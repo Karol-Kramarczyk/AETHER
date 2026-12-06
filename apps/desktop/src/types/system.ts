@@ -1,4 +1,32 @@
-export type OrbState = "idle" | "thinking" | "error";
+export type OrbState =
+  | "idle"
+  | "thinking"
+  | "planning"
+  | "executing"
+  | "awaiting_approval"
+  | "completed"
+  | "error";
+
+export type AppView = "assistant" | "activity" | "settings";
+
+export type TaskStatus =
+  | "pending"
+  | "planning"
+  | "running"
+  | "waiting_for_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type StepStatus =
+  | "pending"
+  | "ready"
+  | "running"
+  | "waiting_for_approval"
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "cancelled";
 
 export interface HealthResponse {
   status: string;
@@ -10,8 +38,10 @@ export interface DatabaseStats {
   db_path: string;
   exists: boolean;
   sqlite_version: string;
+  schema_version?: number;
   session_count: number;
   event_count: number;
+  task_count?: number;
 }
 
 export interface ActivityEvent {
@@ -56,4 +86,39 @@ export interface DiagnosticsResponse {
   };
   database: DatabaseStats;
   tools: ToolCheck[];
+}
+
+export interface TaskStep {
+  id: string;
+  task_id: string;
+  step_index: number;
+  title: string;
+  description: string;
+  action_type: string;
+  status: StepStatus;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface TaskRecord {
+  id: string;
+  session_id: string | null;
+  command: string;
+  title: string;
+  task_type: string;
+  status: TaskStatus;
+  current_step_index: number | null;
+  current_step: TaskStep | null;
+  steps: TaskStep[];
+  progress: {
+    completed_steps: number;
+    total_steps: number;
+  };
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
 }

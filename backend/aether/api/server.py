@@ -14,13 +14,19 @@ from fastapi.responses import JSONResponse
 
 from aether import __version__
 from aether.api.security import LocalIsolationMiddleware, require_session_token
+from aether.api.tasks import router as tasks_router
 from aether.config.logging_setup import configure_logging
 from aether.config.settings import Settings, load_settings
 from aether.core.diagnostics import collect_diagnostics
+from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    task_step_delay_seconds: float = 0.15,
+) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
     logger = configure_logging(
@@ -29,9 +35,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     store = SQLiteStore(resolved_settings.db_path)
 
+    app = FastAPI(
+        title="AETHER Local Backend",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    task_manager = TaskManager(
+        store,
+        host=resolved_settings.host,
+        port=resolved_settings.port,
+        session_id_provider=lambda: app.state.session_id,
+        step_delay_seconds=task_step_delay_seconds,
+    )
+
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(application: FastAPI):
         store.initialize()
+        interrupted = store.mark_interrupted_tasks_failed(
+            "Zadanie zostało przerwane przed ponownym uruchomieniem backendu."
+        )
         session_id = str(uuid.uuid4())
         store.record_session_start(session_id, client_type="backend")
         store.record_event(
@@ -40,33 +65,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             message=f"Backend started on {resolved_settings.host}:{resolved_settings.port}",
             session_id=session_id,
         )
-        app.state.session_id = session_id
-        app.state.started_monotonic = time.monotonic()
+        if interrupted > 0:
+            store.record_event(
+                event_type="tasks_recovered",
+                source="aether.tasks",
+                message=f"Oznaczono {interrupted} przerwanych zadań jako nieudane",
+                session_id=session_id,
+            )
+        application.state.session_id = session_id
+        application.state.started_monotonic = time.monotonic()
         logger.info(
             "AETHER backend initialized on %s:%s (session=%s)",
             resolved_settings.host,
             resolved_settings.port,
             session_id,
         )
-        yield
-        store.record_event(
-            event_type="backend_stopped",
-            source="aether.api",
-            message="Backend stopped cleanly",
-            session_id=session_id,
-        )
-        logger.info("AETHER backend shut down cleanly")
+        try:
+            yield
+        finally:
+            task_manager.shutdown(timeout=2.0)
+            store.record_event(
+                event_type="backend_stopped",
+                source="aether.api",
+                message="Backend stopped cleanly",
+                session_id=session_id,
+            )
+            logger.info("AETHER backend shut down cleanly")
 
-    app = FastAPI(
-        title="AETHER Local Backend",
-        version=__version__,
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-        lifespan=lifespan,
-    )
+    app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
     app.state.store = store
+    app.state.task_manager = task_manager
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -79,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Aether-UI"],
     )
     app.add_middleware(LocalIsolationMiddleware, settings=resolved_settings)
+    app.include_router(tasks_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -108,7 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         uptime = round(time.monotonic() - request.app.state.started_monotonic, 2)
         return {
             "status": "online",
-            "orb_state": "idle",
+            "orb_state": task_manager.derive_orb_state(),
             "version": __version__,
             "host": resolved_settings.host,
             "port": resolved_settings.port,

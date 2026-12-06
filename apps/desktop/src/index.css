@@ -36,6 +36,17 @@ body {
   }
 }
 
+@keyframes tile-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .aether-orb-idle {
   animation: orb-breathe 4.5s ease-in-out infinite;
 }
@@ -44,9 +55,14 @@ body {
   animation: orb-orbit 2.4s linear infinite;
 }
 
+.aether-tile-enter {
+  animation: tile-slide-in 0.22s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aether-orb-idle,
-  .aether-orb-thinking-ring {
+  .aether-orb-thinking-ring,
+  .aether-tile-enter {
     animation: none;
   }
 }
