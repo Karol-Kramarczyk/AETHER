@@ -212,6 +212,24 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
     }),
     getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_OFFLINE),
     updateAIConfig: vi.fn().mockResolvedValue({ ...MOCK_AI_READY, configured_model: "qwen2.5:1.5b" }),
+    getCloudAiConfig: vi.fn().mockResolvedValue({
+      provider: "gemini",
+      enabled: false,
+      api_key_configured: false,
+      storage_backend: "local_secret_file",
+      selected_model: "gemini-2.5-flash",
+      available_models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+      status: "disabled",
+      warning: null,
+    }),
+    updateCloudAiConfig: vi.fn().mockResolvedValue(MOCK_AI_OFFLINE),
+    testCloudAiConnection: vi.fn().mockResolvedValue({
+      ok: true,
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      message: "Połączenie z Google Gemini (gemini-2.5-flash) działa poprawnie.",
+      models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+    }),
     getCurrentConversation: vi.fn().mockResolvedValue({
       conversation: { id: "default", title: "Rozmowa AETHER", created_at: "", updated_at: "" },
       messages: [],
@@ -1056,5 +1074,269 @@ describe("AETHER Stage 3 App", () => {
     expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
     expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
     expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
+  });
+
+  it("defaults to local-first Ollama with cloud disabled and no cloud transmission indicator", async () => {
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockResolvedValue({
+        ...MOCK_AI_READY,
+        active_provider: "ollama",
+        cloud_active: false,
+        cloud_notice: null,
+        cloud: {
+          provider: "gemini",
+          enabled: false,
+          api_key_configured: false,
+          storage_backend: "local_secret_file",
+          selected_model: "gemini-2.5-flash",
+          available_models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+          status: "disabled",
+          warning: null,
+        },
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    // No cloud transmission badges on default local-first mode.
+    expect(screen.queryByTestId("cloud-active-indicator")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("command-cloud-indicator")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const cloudCard = await screen.findByTestId("cloud-ai-settings-card");
+    expect(within(cloudCard).getByTestId("cloud-gemini-toggle")).toHaveAttribute("aria-checked", "false");
+    expect(within(cloudCard).getByTestId("provider-select-gemini")).toBeDisabled();
+    expect(within(cloudCard).getByTestId("cloud-key-status")).toHaveTextContent("Brak klucza");
+    expect(within(cloudCard).getByTestId("cloud-privacy-notice")).toBeInTheDocument();
+  });
+
+  it("configures optional Gemini cloud provider, clears API key input after save without localStorage, and deletes key cleanly", async () => {
+    window.localStorage.clear();
+
+    let currentAiState: AIStatusResponse = {
+      ...MOCK_AI_READY,
+      active_provider: "ollama",
+      cloud_active: false,
+      cloud_notice: null,
+      cloud: {
+        provider: "gemini",
+        enabled: false,
+        api_key_configured: false,
+        storage_backend: "local_secret_file",
+        selected_model: "gemini-2.5-flash",
+        available_models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+        status: "disabled",
+        warning: null,
+      },
+    };
+
+    const updateCloudAiConfig = vi.fn().mockImplementation(async (payload) => {
+      const prevCloud = currentAiState.cloud!;
+      const nextEnabled = payload.enabled !== undefined ? payload.enabled : prevCloud.enabled;
+      const nextKeyConfigured = payload.clear_api_key
+        ? false
+        : payload.api_key
+          ? true
+          : prevCloud.api_key_configured;
+      const nextModel = payload.model ?? prevCloud.selected_model;
+      let nextActive = payload.active_provider ?? currentAiState.active_provider ?? "ollama";
+      if (!nextEnabled || !nextKeyConfigured) {
+        nextActive = "ollama";
+      }
+      const cloudActive = nextActive === "gemini";
+      currentAiState = {
+        ...currentAiState,
+        cloud_enabled: nextEnabled,
+        active_provider: nextActive,
+        cloud_active: cloudActive,
+        cloud_notice: cloudActive
+          ? "Aktywny tryb chmury: zapytania trafiają do Google AI Studio (Gemini)."
+          : null,
+        cloud: {
+          ...prevCloud,
+          enabled: nextEnabled,
+          api_key_configured: nextKeyConfigured,
+          selected_model: nextModel,
+          status: !nextEnabled ? "disabled" : nextKeyConfigured ? "ready" : "not_configured",
+        },
+      };
+      return currentAiState;
+    });
+
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockImplementation(async () => currentAiState),
+      updateCloudAiConfig,
+      testCloudAiConnection: vi.fn().mockResolvedValue({
+        ok: true,
+        provider: "gemini",
+        model: "gemini-2.5-pro",
+        message: "Połączenie z Google Gemini (gemini-2.5-pro) działa poprawnie.",
+        models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await screen.findByTestId("cloud-ai-settings-card");
+
+    // 1. Enable Gemini cloud integration.
+    fireEvent.click(screen.getByTestId("cloud-gemini-toggle"));
+    await waitFor(() => {
+      expect(updateCloudAiConfig).toHaveBeenCalledWith({ enabled: true });
+      expect(screen.getByTestId("cloud-gemini-toggle")).toHaveAttribute("aria-checked", "true");
+    });
+
+    // 2. Save API key via password input and confirm input clears immediately & nothing touches localStorage.
+    const keyInput = screen.getByTestId("cloud-api-key-input") as HTMLInputElement;
+    expect(keyInput.type).toBe("password");
+    expect(keyInput.getAttribute("autocomplete")).toBe("off");
+    fireEvent.change(keyInput, { target: { value: "demo-secret-key-value" } });
+    fireEvent.click(screen.getByTestId("cloud-save-key-btn"));
+
+    await waitFor(() => {
+      expect(updateCloudAiConfig).toHaveBeenCalledWith({ api_key: "demo-secret-key-value" });
+      expect(screen.getByTestId("cloud-key-status")).toHaveTextContent("Klucz skonfigurowany");
+    });
+    expect(keyInput.value).toBe("");
+    expect(window.localStorage.length).toBe(0);
+
+    // 3. Select Gemini model.
+    fireEvent.change(screen.getByTestId("cloud-gemini-model-select"), {
+      target: { value: "gemini-2.5-pro" },
+    });
+    await waitFor(() => {
+      expect(updateCloudAiConfig).toHaveBeenCalledWith({ model: "gemini-2.5-pro" });
+    });
+
+    // 4. Test connection.
+    fireEvent.click(screen.getByTestId("cloud-test-connection-btn"));
+    await waitFor(() => {
+      expect(transport.testCloudAiConnection).toHaveBeenCalled();
+      expect(screen.getByTestId("cloud-test-result")).toHaveTextContent("działa poprawnie");
+    });
+
+    // 5. Switch active provider to Gemini.
+    fireEvent.click(screen.getByTestId("provider-select-gemini"));
+    await waitFor(() => {
+      expect(updateCloudAiConfig).toHaveBeenCalledWith({ active_provider: "gemini" });
+      expect(screen.getByTestId("cloud-active-indicator")).toHaveTextContent("Chmura · Google Gemini");
+    });
+
+    // 6. Clear API key -> reverts back to local Ollama cleanly.
+    fireEvent.click(screen.getByTestId("cloud-clear-key-btn"));
+    await waitFor(() => {
+      expect(updateCloudAiConfig).toHaveBeenCalledWith({ clear_api_key: true });
+      expect(screen.getByTestId("cloud-key-status")).toHaveTextContent("Brak klucza");
+      expect(screen.queryByTestId("cloud-active-indicator")).not.toBeInTheDocument();
+    });
+  });
+
+  it("displays unmistakable cloud transmission badges in Assistant HUD and chat bubble when Gemini cloud is active", async () => {
+    const geminiAiStatus: AIStatusResponse = {
+      ...MOCK_AI_READY,
+      provider: "gemini",
+      configured_model: "gemini-2.5-flash",
+      cloud_enabled: true,
+      active_provider: "gemini",
+      cloud_active: true,
+      cloud_notice: "Dane zapytań są przesyłane poza komputer do Google AI Studio.",
+      capabilities: { streaming: true, local: false, requires_network: true },
+      cloud: {
+        provider: "gemini",
+        enabled: true,
+        api_key_configured: true,
+        storage_backend: "local_secret_file",
+        selected_model: "gemini-2.5-flash",
+        available_models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+        status: "ready",
+        warning: null,
+      },
+    };
+
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockResolvedValue(geminiAiStatus),
+      routeCommand: vi.fn().mockResolvedValue({ route: "chat", reason: "Gemini chat" }),
+      streamAIChat: vi.fn().mockImplementation(async (message, onEvent) => {
+        onEvent({
+          event: "meta",
+          data: {
+            conversation_id: "default",
+            user_message: {
+              id: "cloud-m1",
+              conversation_id: "default",
+              role: "user",
+              content: message,
+              model: null,
+              created_at: "2026-12-06T20:00:00Z",
+            },
+            model: "gemini-2.5-flash",
+            fits_vram: true,
+            warning: null,
+            provider: "gemini",
+            is_cloud: true,
+          },
+        });
+        onEvent({
+          event: "token",
+          data: {
+            delta: "Odpowiedź z Gemini.",
+            model: "gemini-2.5-flash",
+            provider: "gemini",
+            is_cloud: true,
+          },
+        });
+        onEvent({
+          event: "done",
+          data: {
+            conversation_id: "default",
+            assistant_message: {
+              id: "cloud-m2",
+              conversation_id: "default",
+              role: "assistant",
+              content: "Odpowiedź z Gemini.",
+              model: "gemini-2.5-flash",
+              created_at: "2026-12-06T20:00:01Z",
+              provider: "gemini",
+              is_cloud: true,
+            },
+            model: "gemini-2.5-flash",
+            eval_count: 8,
+            provider: "gemini",
+            is_cloud: true,
+          },
+        });
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    // Cloud indicators visible in header and command bar before sending prompt.
+    expect(screen.getByTestId("cloud-active-indicator")).toHaveTextContent("Chmura · Google Gemini");
+    expect(screen.getByTestId("command-cloud-indicator")).toHaveTextContent("Google AI Studio");
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Podsumuj architekturę" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-conversation-card")).toBeInTheDocument();
+    });
+
+    const stage = screen.getByTestId("orb-hud-stage");
+    const card = within(stage).getByTestId("ai-conversation-card");
+    expect(card).toHaveAttribute("data-is-cloud", "true");
+    expect(within(card).getByTestId("chat-cloud-badge")).toHaveTextContent("Chmura · Google Gemini");
+    expect(within(card).getByText("Odpowiedź z Gemini.")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
   });
 });

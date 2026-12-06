@@ -2,6 +2,9 @@ import type {
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
+  CloudAIConfigState,
+  CloudAIConfigUpdatePayload,
+  CloudAITestResult,
   CommandRouteResponse,
   ConversationResponse,
   DiagnosticsResponse,
@@ -43,6 +46,9 @@ export interface AetherTransport {
   cancelTask(taskId: string): Promise<TaskRecord>;
   getAIStatus(): Promise<AIStatusResponse>;
   updateAIConfig(model: string): Promise<AIStatusResponse>;
+  getCloudAiConfig(): Promise<CloudAIConfigState>;
+  updateCloudAiConfig(payload: CloudAIConfigUpdatePayload): Promise<AIStatusResponse>;
+  testCloudAiConnection(): Promise<CloudAITestResult>;
   getCurrentConversation(): Promise<ConversationResponse>;
   clearCurrentConversation(): Promise<ConversationResponse>;
   streamAIChat(
@@ -239,6 +245,25 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
       body: { model },
+    }),
+
+  getCloudAiConfig: () =>
+    requestJson<CloudAIConfigState>("/api/v1/ai/cloud", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateCloudAiConfig: (payload: CloudAIConfigUpdatePayload) =>
+    requestJson<AIStatusResponse>("/api/v1/ai/cloud/config", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  testCloudAiConnection: () =>
+    requestJson<CloudAITestResult>("/api/v1/ai/cloud/test", {
+      method: "POST",
+      protectedEndpoint: true,
     }),
 
   getCurrentConversation: () =>

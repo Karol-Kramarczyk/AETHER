@@ -6,6 +6,8 @@ interface CommandInputProps {
   submitting: boolean;
   commandHistory: string[];
   errorMessage: string | null;
+  cloudActive?: boolean;
+  cloudNotice?: string | null;
 }
 
 export function CommandInput({
@@ -14,6 +16,8 @@ export function CommandInput({
   submitting,
   commandHistory,
   errorMessage,
+  cloudActive = false,
+  cloudNotice = null,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
@@ -59,7 +63,9 @@ export function CommandInput({
     <div className="w-full max-w-xl space-y-2.5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="flex items-center gap-2 rounded-2xl border border-white/10 bg-[#191A20] p-2 shadow-lg transition focus-within:border-[#9275E8]/60"
+        className={`flex items-center gap-2 rounded-2xl border bg-[#191A20] p-2 shadow-lg transition focus-within:border-[#9275E8]/60 ${
+          cloudActive ? "border-[#E5A93C]/40" : "border-white/10"
+        }`}
       >
         <input
           type="text"
@@ -76,7 +82,9 @@ export function CommandInput({
           placeholder={
             disabled
               ? "Oczekiwanie na połączenie z backendem..."
-              : "Wpisz polecenie, np. Uruchom diagnostykę systemu"
+              : cloudActive
+                ? "Wpisz polecenie (aktywny tryb chmury: Google Gemini)..."
+                : "Wpisz polecenie, np. Uruchom diagnostykę systemu"
           }
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
@@ -88,6 +96,21 @@ export function CommandInput({
           {submitting ? "Wysyłanie..." : "Wykonaj"}
         </button>
       </form>
+
+      {cloudActive && (
+        <div
+          data-testid="command-cloud-indicator"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3 py-1.5 text-[11px] text-[#F2C97D]"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+            Chmura · Google Gemini
+          </span>
+          <span className="text-[#F2C97D]/85">
+            {cloudNotice ?? "Zapytania AI są przesyłane poza komputer do Google AI Studio."}
+          </span>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#F2F2F5]/50">
         <div className="flex flex-wrap items-center gap-1.5">

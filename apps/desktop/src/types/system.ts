@@ -306,6 +306,37 @@ export interface RecommendedModelInfo {
   notes: string;
 }
 
+export type AIProviderId = "ollama" | "gemini";
+
+export type CloudProviderStatus = "disabled" | "not_configured" | "ready" | "error";
+
+export interface CloudAIConfigState {
+  provider: "gemini";
+  enabled: boolean;
+  api_key_configured: boolean;
+  storage_backend: string;
+  selected_model: string;
+  available_models: string[];
+  status: CloudProviderStatus;
+  warning: string | null;
+}
+
+export interface CloudAIConfigUpdatePayload {
+  enabled?: boolean;
+  active_provider?: AIProviderId;
+  model?: string;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+}
+
+export interface CloudAITestResult {
+  ok: boolean;
+  provider: "gemini";
+  model: string;
+  message: string;
+  models: string[];
+}
+
 export interface AIStatusResponse {
   provider: string;
   provider_available: boolean;
@@ -323,6 +354,10 @@ export interface AIStatusResponse {
   cloud_enabled: boolean;
   installed_models: InstalledModelInfo[];
   recommended_models: RecommendedModelInfo[];
+  active_provider?: AIProviderId;
+  cloud_active?: boolean;
+  cloud_notice?: string | null;
+  cloud?: CloudAIConfigState;
 }
 
 export interface ConversationMessage {
@@ -332,6 +367,8 @@ export interface ConversationMessage {
   content: string;
   model: string | null;
   created_at: string;
+  provider?: string | null;
+  is_cloud?: boolean;
 }
 
 export interface ConversationResponse {
@@ -347,6 +384,11 @@ export interface ConversationResponse {
 export interface CommandRouteResponse {
   route: "task" | "chat";
   reason: string;
+  source?: string;
+  tool_name?: string | null;
+  tool_names?: string[];
+  step_count?: number;
+  rejected_tool?: string | null;
 }
 
 export type AIChatStreamEvent =
@@ -358,6 +400,8 @@ export type AIChatStreamEvent =
         model: string;
         fits_vram: boolean;
         warning: string | null;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {
@@ -365,6 +409,8 @@ export type AIChatStreamEvent =
       data: {
         delta: string;
         model: string;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {
@@ -374,6 +420,8 @@ export type AIChatStreamEvent =
         assistant_message: ConversationMessage;
         model: string;
         eval_count: number | null;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {

@@ -14,9 +14,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from aether import __version__
-from aether.ai.engine import AIEngine
+from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
+from aether.ai.providers.gemini import GeminiProvider
 from aether.ai.providers.ollama import OllamaProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
@@ -25,6 +26,7 @@ from aether.api.permissions import router as permissions_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
 from aether.config.logging_setup import configure_logging
+from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, load_settings
 from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
@@ -41,6 +43,8 @@ def create_app(
     *,
     task_step_delay_seconds: float = 0.15,
     ai_provider: AIProvider | None = None,
+    cloud_provider: AIProvider | None = None,
+    secret_store: SecretStore | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
@@ -115,13 +119,19 @@ def create_app(
         step_delay_seconds=task_step_delay_seconds,
         on_task_finished=memory_manager.record_task_outcome,
     )
+    resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
     resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
+    resolved_cloud_provider = cloud_provider or GeminiProvider(
+        api_key_provider=lambda: resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
+    )
     ai_engine = AIEngine(
         store,
         resolved_provider,
         session_id_provider=lambda: app.state.session_id,
         memory_context_provider=memory_manager.build_prompt_context,
         default_model=resolved_settings.default_ai_model,
+        cloud_provider=resolved_cloud_provider,
+        secret_store=resolved_secret_store,
     )
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
@@ -178,6 +188,7 @@ def create_app(
     app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
     app.state.store = store
+    app.state.secret_store = resolved_secret_store
     app.state.tool_registry = resolved_registry
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager

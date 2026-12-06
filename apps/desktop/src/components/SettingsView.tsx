@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type {
+  AIProviderId,
   AIStatusResponse,
+  CloudAIConfigUpdatePayload,
+  CloudAITestResult,
   DiagnosticsResponse,
   MemoryCategory,
   MemoryListResponse,
@@ -9,6 +12,12 @@ import type {
   StatusResponse,
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
+
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+];
 
 interface SettingsViewProps {
   status: StatusResponse | null;
@@ -19,11 +28,16 @@ interface SettingsViewProps {
   memoryData: MemoryListResponse | null;
   loading: boolean;
   savingModel: boolean;
+  updatingCloud?: boolean;
+  testingCloud?: boolean;
+  cloudTestResult?: CloudAITestResult | null;
   updatingPermissions: boolean;
   updatingMemory: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
   onSaveModel: (model: string) => Promise<void> | void;
+  onUpdateCloudConfig?: (payload: CloudAIConfigUpdatePayload) => Promise<boolean | void> | void;
+  onTestCloudConnection?: () => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
@@ -52,11 +66,16 @@ export function SettingsView({
   memoryData,
   loading,
   savingModel,
+  updatingCloud = false,
+  testingCloud = false,
+  cloudTestResult = null,
   updatingPermissions,
   updatingMemory,
   errorMessage,
   onRefresh,
   onSaveModel,
+  onUpdateCloudConfig,
+  onTestCloudConnection,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
@@ -69,12 +88,45 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
   const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
+  const [apiKeyInput, setApiKeyInput] = useState("");
 
   useEffect(() => {
     if (aiStatus?.configured_model) {
       setModelInput(aiStatus.configured_model);
     }
   }, [aiStatus?.configured_model]);
+
+  const cloudState = aiStatus?.cloud ?? null;
+  const cloudEnabled = Boolean(cloudState?.enabled ?? aiStatus?.cloud_enabled ?? false);
+  const apiKeyConfigured = Boolean(cloudState?.api_key_configured ?? false);
+  const activeProvider: AIProviderId =
+    aiStatus?.active_provider ?? (aiStatus?.cloud_active ? "gemini" : "ollama");
+  const selectedGeminiModel = cloudState?.selected_model ?? DEFAULT_GEMINI_MODELS[0];
+  const baseGeminiModels =
+    cloudState && cloudState.available_models.length > 0
+      ? cloudState.available_models
+      : DEFAULT_GEMINI_MODELS;
+  const geminiModels = baseGeminiModels.includes(selectedGeminiModel)
+    ? baseGeminiModels
+    : [selectedGeminiModel, ...baseGeminiModels];
+  const canActivateGemini = cloudEnabled && apiKeyConfigured;
+
+  const handleSaveCloudApiKey = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = apiKeyInput.trim();
+    if (!cleaned || !onUpdateCloudConfig) {
+      return;
+    }
+    try {
+      const saved = await onUpdateCloudConfig({ api_key: cleaned });
+      if (saved !== false) {
+        setApiKeyInput("");
+      }
+    } finally {
+      // Never retain plaintext secret input longer than needed.
+      setApiKeyInput("");
+    }
+  };
 
   const handleModelSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -344,6 +396,248 @@ export function SettingsView({
             </ul>
           </div>
         )}
+      </div>
+
+      <div
+        data-testid="cloud-ai-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Opcjonalny provider chmurowy (Google AI Studio / Gemini)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Domyślnie AETHER działa w trybie <strong>local-first (Ollama)</strong>. Chmura jest
+              opcjonalna, wyłączona domyślnie i nie jest wymagana do pracy aplikacji.
+            </p>
+          </div>
+
+          <span
+            data-testid="cloud-status-badge"
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              activeProvider === "gemini" && cloudState?.status === "ready"
+                ? "border border-[#E5A93C]/40 bg-[#E5A93C]/15 text-[#F2C97D]"
+                : cloudState?.status === "ready"
+                  ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                  : cloudState?.status === "error"
+                    ? "bg-[#E05A6D]/20 text-[#F4A6B0]"
+                    : cloudEnabled
+                      ? "bg-[#E5A93C]/20 text-[#F2C97D]"
+                      : "bg-white/10 text-[#F2F2F5]/65"
+            }`}
+          >
+            {!cloudEnabled
+              ? "Wyłączony"
+              : cloudState?.status === "ready"
+                ? activeProvider === "gemini"
+                  ? "Aktywny (Chmura)"
+                  : "Gotowy"
+                : cloudState?.status === "error"
+                  ? "Błąd konfiguracji"
+                  : "Brak klucza API"}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#101114] p-3">
+          <div>
+            <p className="font-medium text-[#F2F2F5]">Włącz integrację Google Gemini</p>
+            <p className="mt-0.5 text-[11px] text-[#F2F2F5]/55">
+              Pozwala ręcznie przełączyć rozmowę i routing na Google AI Studio API.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cloudEnabled}
+            aria-label="Włącz opcjonalnego providera Google Gemini"
+            data-testid="cloud-gemini-toggle"
+            disabled={updatingCloud || !onUpdateCloudConfig}
+            onClick={() =>
+              void onUpdateCloudConfig?.({
+                enabled: !cloudEnabled,
+                ...(!cloudEnabled ? {} : { active_provider: "ollama" }),
+              })
+            }
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+              cloudEnabled
+                ? "border-[#9275E8] bg-[#9275E8]/35"
+                : "border-white/15 bg-[#191A20]"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                cloudEnabled
+                  ? "translate-x-5 bg-[#9275E8]"
+                  : "translate-x-1 bg-[#F2F2F5]/55"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="space-y-2 rounded-xl bg-[#101114] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-[#F2F2F5]">Aktywny provider AI</span>
+            <span className="text-[11px] text-[#F2F2F5]/50">
+              Możesz w każdej chwili wrócić do lokalnej Ollamy
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="provider-select-ollama"
+              disabled={updatingCloud || !onUpdateCloudConfig}
+              aria-pressed={activeProvider === "ollama"}
+              onClick={() => void onUpdateCloudConfig?.({ active_provider: "ollama" })}
+              className={`rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${
+                activeProvider === "ollama"
+                  ? "border-[#9275E8]/70 bg-[#9275E8]/15 text-[#F2F2F5]"
+                  : "border-white/10 bg-[#191A20] text-[#F2F2F5]/70 hover:border-white/25"
+              }`}
+            >
+              <span className="block font-semibold">Lokalny (Ollama)</span>
+              <span className="block text-[11px] text-[#F2F2F5]/55">
+                Domyślny · dane pozostają na komputerze
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="provider-select-gemini"
+              disabled={updatingCloud || !onUpdateCloudConfig || !canActivateGemini}
+              aria-pressed={activeProvider === "gemini"}
+              onClick={() => void onUpdateCloudConfig?.({ active_provider: "gemini" })}
+              className={`rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                activeProvider === "gemini"
+                  ? "border-[#E5A93C]/70 bg-[#E5A93C]/15 text-[#F2F2F5]"
+                  : "border-white/10 bg-[#191A20] text-[#F2F2F5]/70 hover:border-[#E5A93C]/45"
+              }`}
+            >
+              <span className="block font-semibold">Chmura (Google Gemini)</span>
+              <span className="block text-[11px] text-[#F2F2F5]/55">
+                {canActivateGemini
+                  ? "Dane zapytań opuszczają komputer"
+                  : "Wymaga włączenia i zapisanego klucza API"}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-xl bg-[#101114] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="cloud-gemini-model" className="font-medium text-[#F2F2F5]">
+              Model Google Gemini
+            </label>
+            <select
+              id="cloud-gemini-model"
+              aria-label="Model Google Gemini"
+              data-testid="cloud-gemini-model-select"
+              value={selectedGeminiModel}
+              disabled={updatingCloud || !onUpdateCloudConfig}
+              onChange={(e) => void onUpdateCloudConfig?.({ model: e.target.value })}
+              className="rounded-lg border border-white/10 bg-[#191A20] px-2.5 py-1.5 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+            >
+              {geminiModels.map((modelName) => (
+                <option key={modelName} value={modelName}>
+                  {modelName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="border-t border-white/10 pt-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-[#F2F2F5]">Klucz API Google AI Studio</span>
+              <span
+                data-testid="cloud-key-status"
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  apiKeyConfigured
+                    ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                    : "bg-white/10 text-[#F2F2F5]/60"
+                }`}
+              >
+                {apiKeyConfigured
+                  ? `Klucz skonfigurowany${cloudState?.storage_backend ? ` (${cloudState.storage_backend})` : ""}`
+                  : "Brak klucza"}
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveCloudApiKey(e)}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                aria-label="Klucz API Google AI Studio (Gemini)"
+                data-testid="cloud-api-key-input"
+                placeholder={
+                  apiKeyConfigured
+                    ? "Wklej nowy klucz, aby nadpisać zapisany..."
+                    : "Wklej klucz API Google AI Studio..."
+                }
+                className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-[#191A20] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="cloud-save-key-btn"
+                disabled={updatingCloud || !apiKeyInput.trim() || !onUpdateCloudConfig}
+                className="rounded-lg bg-[#9275E8] px-3.5 py-2 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+              >
+                {updatingCloud ? "Zapisywanie..." : "Zapisz klucz"}
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="cloud-test-connection-btn"
+                disabled={testingCloud || updatingCloud || !apiKeyConfigured || !onTestCloudConnection}
+                onClick={() => void onTestCloudConnection?.()}
+                className="rounded-lg border border-[#9275E8]/40 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#C5B4FA] transition hover:bg-[#9275E8]/25 disabled:opacity-45"
+              >
+                {testingCloud ? "Testowanie..." : "Testuj połączenie"}
+              </button>
+              <button
+                type="button"
+                data-testid="cloud-clear-key-btn"
+                disabled={updatingCloud || !apiKeyConfigured || !onUpdateCloudConfig}
+                onClick={() => void onUpdateCloudConfig?.({ clear_api_key: true })}
+                className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/10 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-45"
+              >
+                Usuń klucz
+              </button>
+              <span className="text-[11px] text-[#F2F2F5]/45">
+                Klucz nigdy nie jest zapisywany w przeglądarce, SQLite ani logach.
+              </span>
+            </div>
+
+            {cloudTestResult && (
+              <p
+                data-testid="cloud-test-result"
+                className={`rounded-lg border px-3 py-2 text-[11px] ${
+                  cloudTestResult.ok
+                    ? "border-[#5AC89A]/35 bg-[#5AC89A]/10 text-[#BFEFD9]"
+                    : "border-[#E05A6D]/35 bg-[#E05A6D]/10 text-[#F4A6B0]"
+                }`}
+              >
+                {cloudTestResult.message}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div
+          data-testid="cloud-privacy-notice"
+          className="rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3.5 py-2.5 text-[11px] text-[#F2C97D]"
+        >
+          <strong className="font-semibold">Prywatność i transmisja danych:</strong>{" "}
+          {cloudState?.warning ??
+            aiStatus?.cloud_notice ??
+            "Gdy aktywny jest provider Google Gemini, treść poleceń oraz bieżący kontekst rozmowy są przesyłane poza komputer do serwerów Google AI Studio (Gemini API). Podstawowe funkcje lokalne oraz Ollama działają bez chmury."}
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

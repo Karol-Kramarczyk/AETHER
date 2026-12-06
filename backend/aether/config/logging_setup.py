@@ -8,10 +8,18 @@ from typing import Iterable
 
 REDACTED = "[REDACTED]"
 
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+"),
-    re.compile(r"(?i)(authorization\s*[:=]\s*)(?:Bearer\s+)?[^\s,;]+"),
-    re.compile(r"(?i)((?:session_)?token|api_?key|secret|password|passwd)(\s*[:=]\s*)['\"]?[^\s,'\";]+['\"]?"),
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:Bearer\s+)?[^\s,;]+"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)(x-goog-api-key\s*[:=]\s*)['\"]?[^\s,'\";]+['\"]?"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)([?&]key=)[^\s&#'\"]+"), rf"\1{REDACTED}"),
+    (
+        re.compile(
+            r"(?i)((?:session_)?token|api_?key|secret|password|passwd)(\s*[:=]\s*)['\"]?[^\s,'\";]+['\"]?"
+        ),
+        rf"\1\2{REDACTED}",
+    ),
+    (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), REDACTED),
 )
 
 
@@ -22,9 +30,8 @@ def redact_text(text: str, extra_secrets: Iterable[str] = ()) -> str:
         if secret and len(secret) >= 6:
             masked = masked.replace(secret, REDACTED)
 
-    masked = _SECRET_PATTERNS[0].sub(rf"\1{REDACTED}", masked)
-    masked = _SECRET_PATTERNS[1].sub(rf"\1{REDACTED}", masked)
-    masked = _SECRET_PATTERNS[2].sub(rf"\1\2{REDACTED}", masked)
+    for pattern, replacement in _SECRET_PATTERNS:
+        masked = pattern.sub(replacement, masked)
     return masked
 
 

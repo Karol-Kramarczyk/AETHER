@@ -11,6 +11,8 @@ import { ApiClientError, httpTransport, type AetherTransport } from "./services/
 import type {
   AIStatusResponse,
   AppView,
+  CloudAIConfigUpdatePayload,
+  CloudAITestResult,
   ConversationMessage,
   DiagnosticsResponse,
   MemoryCategory,
@@ -73,13 +75,16 @@ function getOrbLabel(
   orbState: OrbState,
   backendOnline: boolean,
   task: TaskRecord | null,
-  streamingAI: boolean
+  streamingAI: boolean,
+  cloudStreaming: boolean
 ): string {
   if (!backendOnline) {
     return "Brak połączenia z backendem";
   }
   if (streamingAI) {
-    return "Lokalny model generuje odpowiedź...";
+    return cloudStreaming
+      ? "Chmura (Gemini) generuje odpowiedź..."
+      : "Lokalny model generuje odpowiedź...";
   }
   switch (orbState) {
     case "thinking":
@@ -125,6 +130,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [streamingAI, setStreamingAI] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>("");
   const [streamModel, setStreamModel] = useState<string | null>(null);
+  const [streamProvider, setStreamProvider] = useState<string | null>(null);
+  const [streamIsCloud, setStreamIsCloud] = useState<boolean>(false);
   const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [chatDismissed, setChatDismissed] = useState<boolean>(false);
   const [chatSessionKey, setChatSessionKey] = useState<string | null>(null);
@@ -146,6 +153,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
   const [savingModel, setSavingModel] = useState<boolean>(false);
+  const [updatingCloud, setUpdatingCloud] = useState<boolean>(false);
+  const [testingCloud, setTestingCloud] = useState<boolean>(false);
+  const [cloudTestResult, setCloudTestResult] = useState<CloudAITestResult | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const refreshCore = useCallback(async () => {
@@ -331,10 +341,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return;
     }
 
-    // Stage 3 local AI conversation streaming path.
+    // Stage 3 / Phase 2 AI conversation streaming path (local Ollama or optional Gemini cloud).
     setStreamingAI(true);
     setStreamingText("");
     setStreamWarning(null);
+    const activeIsCloud = Boolean(aiStatus?.cloud_active || aiStatus?.active_provider === "gemini");
+    setStreamProvider(activeIsCloud ? "gemini" : aiStatus?.provider ?? "ollama");
+    setStreamIsCloud(activeIsCloud);
     setChatDismissed(false);
     setAssistantPanelMode("chat");
     setChatSessionKey((prev) => {
@@ -352,6 +365,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     let provisionalUserMsgId: string | null = null;
     let streamCompleted = false;
     let hadStreamError = false;
+    let eventProvider: string | undefined;
+    let eventIsCloud: boolean | undefined;
 
     try {
       await transport.streamAIChat(
@@ -361,13 +376,42 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             provisionalUserMsgId = ev.data.user_message.id;
             setStreamModel(ev.data.model);
             setStreamWarning(ev.data.warning);
+            if (ev.data.provider !== undefined) {
+              eventProvider = ev.data.provider;
+              setStreamProvider(ev.data.provider);
+            }
+            if (ev.data.is_cloud !== undefined) {
+              eventIsCloud = ev.data.is_cloud;
+              setStreamIsCloud(ev.data.is_cloud);
+            }
             setMessages((prev) => [...prev, ev.data.user_message]);
           } else if (ev.event === "token") {
+            if (ev.data.provider !== undefined) {
+              eventProvider = ev.data.provider;
+              setStreamProvider(ev.data.provider);
+            }
+            if (ev.data.is_cloud !== undefined) {
+              eventIsCloud = ev.data.is_cloud;
+              setStreamIsCloud(ev.data.is_cloud);
+            }
             setStreamingText((prev) => prev + ev.data.delta);
           } else if (ev.event === "done") {
             streamCompleted = true;
             setStreamModel(ev.data.model);
-            setMessages((prev) => [...prev, ev.data.assistant_message]);
+            const resolvedProvider = ev.data.provider ?? eventProvider ?? ev.data.assistant_message.provider;
+            const resolvedIsCloud = ev.data.is_cloud ?? eventIsCloud ?? ev.data.assistant_message.is_cloud;
+            if (resolvedProvider !== undefined) {
+              setStreamProvider(resolvedProvider);
+            }
+            if (resolvedIsCloud !== undefined) {
+              setStreamIsCloud(Boolean(resolvedIsCloud));
+            }
+            const enrichedAssistantMsg: ConversationMessage = {
+              ...ev.data.assistant_message,
+              ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+              ...(resolvedIsCloud !== undefined ? { is_cloud: Boolean(resolvedIsCloud) } : {}),
+            };
+            setMessages((prev) => [...prev, enrichedAssistantMsg]);
             setStreamingText("");
           } else if (ev.event === "error") {
             hadStreamError = true;
@@ -526,6 +570,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setMessages([]);
       setStreamingText("");
       setStreamModel(null);
+      setStreamProvider(null);
+      setStreamIsCloud(false);
       setStreamWarning(null);
       setChatDismissed(false);
       setChatSessionKey(null);
@@ -686,7 +732,71 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  const orbLabel = getOrbLabel(orbState, backendOnline, currentTask, streamingAI);
+  const handleUpdateCloudConfig = async (
+    payload: CloudAIConfigUpdatePayload
+  ): Promise<boolean> => {
+    setUpdatingCloud(true);
+    setSettingsError(null);
+    if (payload.api_key !== undefined || payload.clear_api_key || payload.enabled !== undefined) {
+      setCloudTestResult(null);
+    }
+    try {
+      const updated = await transport.updateCloudAiConfig(payload);
+      setAIStatus(updated);
+      return true;
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się zaktualizować konfiguracji providera chmurowego."
+      );
+      return false;
+    } finally {
+      setUpdatingCloud(false);
+    }
+  };
+
+  const handleTestCloudConnection = async () => {
+    setTestingCloud(true);
+    setSettingsError(null);
+    setCloudTestResult(null);
+    try {
+      const result = await transport.testCloudAiConnection();
+      setCloudTestResult(result);
+      try {
+        const refreshed = await transport.getAIStatus();
+        setAIStatus(refreshed);
+      } catch {
+        // Keep test result visible even if secondary status refresh fails.
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się przetestować połączenia z Google Gemini.";
+      setCloudTestResult({
+        ok: false,
+        provider: "gemini",
+        model: aiStatus?.cloud?.selected_model ?? "gemini-2.5-flash",
+        message: msg,
+        models: [],
+      });
+    } finally {
+      setTestingCloud(false);
+    }
+  };
+
+  const isCloudActive = Boolean(
+    aiStatus?.cloud_active || aiStatus?.active_provider === "gemini"
+  );
+  const cloudNotice = aiStatus?.cloud_notice ?? aiStatus?.cloud?.warning ?? null;
+  const orbLabel = getOrbLabel(
+    orbState,
+    backendOnline,
+    currentTask,
+    streamingAI,
+    streamIsCloud || isCloudActive
+  );
   const hasChatContent = messages.length > 0 || streamingAI;
   const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
   const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
@@ -716,6 +826,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             <span className="text-xs font-semibold tracking-[0.22em] text-[#F2F2F5]/85">
               AETHER
             </span>
+            {isCloudActive && (
+              <span
+                data-testid="cloud-active-indicator"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#F2C97D]"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                Chmura · Google Gemini
+              </span>
+            )}
           </div>
 
           <nav aria-label="Główna nawigacja" className="flex items-center gap-1.5">
@@ -807,6 +926,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     streaming={streamingAI}
                     aiStatus={aiStatus}
                     activeModel={streamModel}
+                    activeProvider={streamProvider}
+                    isCloudResponse={streamIsCloud}
                     streamWarning={streamWarning}
                     onClear={() => void handleClearConversation()}
                     onStopStream={() => {
@@ -845,6 +966,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
+              cloudActive={isCloudActive}
+              cloudNotice={cloudNotice}
             />
 
             {((messages.length > 0 && !showChatInHud) ||
@@ -873,7 +996,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               </div>
             )}
 
-            {backendOnline && aiStatus && !aiStatus.ready && (
+            {backendOnline && aiStatus && !aiStatus.ready && !isCloudActive && (
               <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
                 Lokalne AI: {aiStatus.status_message}
               </p>
@@ -903,11 +1026,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             memoryData={memoryData}
             loading={settingsLoading}
             savingModel={savingModel}
+            updatingCloud={updatingCloud}
+            testingCloud={testingCloud}
+            cloudTestResult={cloudTestResult}
             updatingPermissions={updatingPermissions}
             updatingMemory={updatingMemory}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
+            onUpdateCloudConfig={handleUpdateCloudConfig}
+            onTestCloudConnection={handleTestCloudConnection}
             onToggleR1AutoAllow={handleToggleR1AutoAllow}
             onStartTrustedSession={handleStartTrustedSession}
             onRevokeTrustedSession={handleRevokeTrustedSession}
