@@ -53,6 +53,14 @@ class LocalIsolationMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Disallowed Origin header"},
             )
 
+        fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+        if fetch_site == "cross-site":
+            logger.warning("Rejected cross-site request via Sec-Fetch-Site header")
+            return JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={"detail": "Disallowed cross-site request"},
+            )
+
         return await call_next(request)
 
 

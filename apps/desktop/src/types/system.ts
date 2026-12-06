@@ -95,6 +95,14 @@ export interface DiagnosticsResponse {
   readiness: {
     core_backend: boolean;
     local_ai: boolean;
+    voice_stt?: boolean;
+    voice_tts?: boolean;
+    vision_capture?: boolean;
+    vision_ocr?: boolean;
+  };
+  plugins?: {
+    discovered: number;
+    enabled: number;
   };
   database: DatabaseStats;
   tools: ToolCheck[];

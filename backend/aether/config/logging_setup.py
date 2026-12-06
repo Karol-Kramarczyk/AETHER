@@ -11,6 +11,7 @@ REDACTED = "[REDACTED]"
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+"), rf"\1{REDACTED}"),
     (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:Bearer\s+)?[^\s,;]+"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)(x-aether-token\s*[:=]\s*)['\"]?[^\s,'\";]+['\"]?"), rf"\1{REDACTED}"),
     (re.compile(r"(?i)(x-goog-api-key\s*[:=]\s*)['\"]?[^\s,'\";]+['\"]?"), rf"\1{REDACTED}"),
     (re.compile(r"(?i)([?&]key=)[^\s&#'\"]+"), rf"\1{REDACTED}"),
     (

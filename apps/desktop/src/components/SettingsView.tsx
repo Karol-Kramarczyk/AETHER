@@ -24,6 +24,22 @@ const DEFAULT_GEMINI_MODELS = [
   "gemini-2.5-pro",
 ];
 
+const DIAGNOSTIC_TOOL_LABELS: Record<string, string> = {
+  python: "Python",
+  git: "Git",
+  node: "Node.js",
+  npm: "npm",
+  gpu: "GPU (NVIDIA)",
+  ollama: "Ollama (lokalne AI)",
+  webview2: "WebView2 Runtime",
+  voice_microphone: "Głos · Mikrofon",
+  voice_stt: "Głos · Rozpoznawanie mowy (STT)",
+  voice_tts: "Głos · Synteza mowy (TTS)",
+  vision_capture: "Vision · Przechwytywanie ekranu",
+  vision_ocr: "Vision · Silnik OCR",
+  plugins: "Pluginy / Rozszerzenia",
+};
+
 interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
@@ -1145,38 +1161,54 @@ export function SettingsView({
       </div>
 
       {diagnostics && (
-        <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">
-          <div className="mb-3 flex items-center justify-between">
+        <div
+          data-testid="diagnostics-card"
+          className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
               Środowisko i narzędzia ({diagnostics.platform.system} {diagnostics.platform.machine})
             </h2>
-            <span className="text-[11px] text-[#F2F2F5]/45">
-              AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#F2F2F5]/55">
+              <span>
+                AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
+              </span>
+              {diagnostics.plugins && (
+                <span data-testid="diagnostics-plugins-summary">
+                  · Pluginy: {diagnostics.plugins.enabled}/{diagnostics.plugins.discovered} aktywnych
+                </span>
+              )}
+            </div>
           </div>
           <ul className="space-y-1.5">
-            {diagnostics.tools.map((tool) => (
-              <li
-                key={tool.name}
-                className="flex items-center justify-between gap-3 rounded-lg bg-[#101114] px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <span className="font-medium uppercase text-[#F2F2F5]">{tool.name}</span>
-                  <span className="ml-2 truncate text-[#F2F2F5]/60">
-                    {tool.version ?? tool.details ?? "Brak informacji"}
-                  </span>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                    tool.available
-                      ? "bg-[#9275E8]/20 text-[#C5B4FA]"
-                      : "bg-white/5 text-[#F2F2F5]/50"
-                  }`}
+            {diagnostics.tools.map((tool) => {
+              const displayName = DIAGNOSTIC_TOOL_LABELS[tool.name] ?? tool.name;
+              const summaryText =
+                tool.version && tool.details
+                  ? `${tool.version} — ${tool.details}`
+                  : tool.version ?? tool.details ?? "Brak informacji";
+              return (
+                <li
+                  key={tool.name}
+                  data-testid={`diag-tool-${tool.name}`}
+                  className="flex items-center justify-between gap-3 rounded-lg bg-[#101114] px-3 py-2"
                 >
-                  {tool.available ? "Dostępne" : "Brak"}
-                </span>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <span className="font-medium text-[#F2F2F5]">{displayName}</span>
+                    <span className="ml-2 text-[#F2F2F5]/60">{summaryText}</span>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      tool.available
+                        ? "bg-[#9275E8]/20 text-[#C5B4FA]"
+                        : "bg-white/5 text-[#F2F2F5]/50"
+                    }`}
+                  >
+                    {tool.available ? "Dostępne" : "Brak"}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

@@ -277,6 +277,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, []);
 
+  const safeOptional = useCallback(async <T,>(promise: Promise<T>): Promise<T | null> => {
+    try {
+      return await promise;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const refreshCore = useCallback(async () => {
     setOrbState("thinking");
     setConnectionError(null);
@@ -290,8 +298,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           transport.getCurrentConversation(),
           transport.getPermissionsStatus(),
           transport.getSessionRecovery(),
-          transport.getVoiceStatus(),
-          transport.getVisionStatus(),
+          safeOptional(transport.getVoiceStatus()),
+          safeOptional(transport.getVisionStatus()),
         ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -323,7 +331,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setConnectionError(msg);
       setOrbState("error");
     }
-  }, [transport]);
+  }, [safeOptional, transport]);
 
   const loadActivity = useCallback(
     async (filter: TaskStatus | "all") => {
@@ -359,9 +367,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           transport.getPermissionsStatus(),
           transport.listTools(),
           transport.listMemories(memoryFilter.category, memoryFilter.query),
-          transport.getVoiceStatus(),
-          transport.getVisionStatus(),
-          transport.listPlugins(),
+          safeOptional(transport.getVoiceStatus()),
+          safeOptional(transport.getVisionStatus()),
+          safeOptional(transport.listPlugins()),
         ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -380,7 +388,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [transport, memoryFilter.category, memoryFilter.query]);
+  }, [safeOptional, transport, memoryFilter.category, memoryFilter.query]);
 
   useEffect(() => {
     void refreshCore();
