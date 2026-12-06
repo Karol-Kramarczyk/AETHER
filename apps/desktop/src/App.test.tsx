@@ -5,6 +5,8 @@ import { ApiClientError, type AetherTransport } from "./services/apiClient";
 import type {
   AIStatusResponse,
   DiagnosticsResponse,
+  PermissionsStatusResponse,
+  RegisteredToolInfo,
   StatusResponse,
   TaskRecord,
 } from "./types/system";
@@ -148,6 +150,46 @@ const COMPLETED_TASK: TaskRecord = {
   result: { summary: "Diagnostyka zakończona pomyślnie." },
 };
 
+const MOCK_PERMISSIONS: PermissionsStatusResponse = {
+  policy: {
+    r0_auto_allow: true,
+    r1_auto_allow: true,
+    r2_requires_approval_or_trusted_session: true,
+    r3_always_requires_approval: true,
+    r4_blocked: true,
+  },
+  trusted_session: null,
+  pending_approvals: [],
+  recent_security_events: [],
+};
+
+const MOCK_TOOLS: RegisteredToolInfo[] = [
+  {
+    name: "system.health_check",
+    title: "Kontrola stanu backendu",
+    description: "Sprawdza lokalny backend",
+    risk_level: "R0",
+    required_capabilities: ["read_system"],
+    reversible: true,
+    sends_data_externally: false,
+    timeout_seconds: 5,
+    available: true,
+    availability_details: null,
+  },
+  {
+    name: "notes.save",
+    title: "Zapis notatki roboczej",
+    description: "Zapisuje notatkę w workspace_notes",
+    risk_level: "R2",
+    required_capabilities: ["write_workspace_notes"],
+    reversible: true,
+    sends_data_externally: false,
+    timeout_seconds: 5,
+    available: true,
+    availability_details: null,
+  },
+];
+
 function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTransport {
   return {
     getHealth: vi.fn().mockResolvedValue({ status: "ok", service: "aether-backend", version: "0.1.0" }),
@@ -174,6 +216,53 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
     }),
     streamAIChat: vi.fn().mockResolvedValue(undefined),
     routeCommand: vi.fn().mockResolvedValue({ route: "task", reason: "test" }),
+    listTools: vi.fn().mockResolvedValue(MOCK_TOOLS),
+    getPermissionsStatus: vi.fn().mockResolvedValue(MOCK_PERMISSIONS),
+    updatePermissionPolicy: vi.fn().mockResolvedValue({
+      ...MOCK_PERMISSIONS,
+      policy: { ...MOCK_PERMISSIONS.policy, r1_auto_allow: false },
+    }),
+    decideApproval: vi.fn().mockResolvedValue({
+      id: "appr-1",
+      task_id: "task-appr",
+      step_id: "step-appr",
+      tool_name: "notes.save",
+      operation_summary: "Zapis notatki roboczej",
+      target_resources: ["notatka.txt"],
+      expected_effect: "Zapis pliku",
+      risk_level: "R2",
+      reversible: true,
+      sends_data_externally: false,
+      arguments: { filename: "notatka.txt", content: "plan" },
+      status: "approved",
+      decision_reason: null,
+      created_at: "2026-12-06T18:00:00Z",
+      decided_at: "2026-12-06T18:00:01Z",
+      consumed_at: null,
+    }),
+    startTrustedSession: vi.fn().mockResolvedValue({
+      id: "ts-1",
+      scope_path: "C:\\Users\\Test\\workspace_notes",
+      allowed_tools: ["notes.save"],
+      created_at: "2026-12-06T18:00:00Z",
+      expires_at: "2026-12-06T18:15:00Z",
+      revoked_at: null,
+      remaining_seconds: 900,
+    }),
+    revokeTrustedSession: vi.fn().mockResolvedValue(MOCK_PERMISSIONS),
+    listSecurityEvents: vi.fn().mockResolvedValue([
+      {
+        id: 1,
+        session_id: "sess-123",
+        task_id: "task-1",
+        step_id: "step-1",
+        tool_name: "system.elevated_maintenance",
+        risk_level: "R4",
+        decision: "blocked_r4",
+        reason: "Zablokowano operację R4.",
+        created_at: "2026-12-06T18:00:00Z",
+      },
+    ]),
     ...overrides,
   };
 }
@@ -381,5 +470,79 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Brak połączenia z backendem");
     });
     expect(container.querySelector("[data-orb-state='error']")).toBeInTheDocument();
+  });
+
+  it("renders approval prompt inside main TaskTile and forwards user approval", async () => {
+    const waitingTask: TaskRecord = {
+      ...RUNNING_TASK,
+      id: "task-appr",
+      title: "Zapis notatki: notatka.txt",
+      command: "Zapisz notatkę: plan",
+      status: "waiting_for_approval",
+      pending_approval: {
+        id: "appr-1",
+        task_id: "task-appr",
+        step_id: "step-appr",
+        tool_name: "notes.save",
+        operation_summary: "Zapis notatki roboczej",
+        target_resources: ["C:\\workspace_notes\\notatka.txt"],
+        expected_effect: "Utworzenie pliku notatka.txt",
+        risk_level: "R2",
+        reversible: true,
+        sends_data_externally: false,
+        arguments: { filename: "notatka.txt", content: "plan" },
+        status: "pending",
+        decision_reason: null,
+        created_at: "2026-12-06T18:00:00Z",
+        decided_at: null,
+        consumed_at: null,
+      },
+    };
+    const transport = makeTransport({
+      createTask: vi.fn().mockResolvedValue(waitingTask),
+      getTask: vi.fn().mockResolvedValue({ ...COMPLETED_TASK, id: "task-appr", pending_approval: null }),
+    });
+
+    render(<App transport={transport} pollIntervalMs={500} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Zapisz notatkę: plan" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("approval-prompt")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Poziom R2/)).toBeInTheDocument();
+    expect(screen.getByText(/Wyłącznie lokalnie/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Zatwierdź" }));
+
+    await waitFor(() => {
+      expect(transport.decideApproval).toHaveBeenCalledWith("appr-1", true);
+    });
+  });
+
+  it("displays Tool Registry in Settings and security events in Activity", async () => {
+    const transport = makeTransport();
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("tool-registry-card")).toBeInTheDocument();
+      expect(screen.getByText("notes.save")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Bezpieczeństwo i zgody/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("security-events-list")).toBeInTheDocument();
+      expect(screen.getByText("Zablokowano operację R4.")).toBeInTheDocument();
+    });
   });
 });

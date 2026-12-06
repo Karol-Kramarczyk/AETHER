@@ -90,16 +90,23 @@ export function CommandInput({
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#F2F2F5]/50">
-        <div className="flex items-center gap-2">
-          <span>Dostępne zadanie:</span>
-          <button
-            type="button"
-            disabled={disabled || submitting}
-            onClick={() => setValue("Uruchom diagnostykę systemu")}
-            className="rounded-md border border-[#9275E8]/35 bg-[#9275E8]/10 px-2 py-0.5 text-[#C5B4FA] transition hover:bg-[#9275E8]/20 disabled:opacity-40"
-          >
-            Uruchom diagnostykę systemu
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>Przykłady:</span>
+          {[
+            "Uruchom diagnostykę systemu",
+            "Pokaż dostępne narzędzia",
+            "Zapisz notatkę: plan dnia",
+          ].map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              disabled={disabled || submitting}
+              onClick={() => setValue(suggestion)}
+              className="rounded-md border border-[#9275E8]/35 bg-[#9275E8]/10 px-2 py-0.5 text-[#C5B4FA] transition hover:bg-[#9275E8]/20 disabled:opacity-40"
+            >
+              {suggestion}
+            </button>
+          ))}
         </div>
         {commandHistory.length > 0 && <span>↑/↓ historia sesji</span>}
       </div>

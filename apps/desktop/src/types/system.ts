@@ -34,6 +34,8 @@ export interface HealthResponse {
   version: string;
 }
 
+export type RiskLevel = "R0" | "R1" | "R2" | "R3" | "R4";
+
 export interface DatabaseStats {
   db_path: string;
   exists: boolean;
@@ -43,6 +45,7 @@ export interface DatabaseStats {
   event_count: number;
   task_count?: number;
   message_count?: number;
+  security_event_count?: number;
 }
 
 export interface ActivityEvent {
@@ -103,6 +106,73 @@ export interface TaskStep {
   completed_at: string | null;
 }
 
+export interface ApprovalRequestRecord {
+  id: string;
+  task_id: string;
+  step_id: string;
+  tool_name: string;
+  operation_summary: string;
+  target_resources: string[];
+  expected_effect: string;
+  risk_level: RiskLevel;
+  reversible: boolean;
+  sends_data_externally: boolean;
+  arguments: Record<string, unknown>;
+  status: "pending" | "approved" | "denied" | "consumed" | "cancelled";
+  decision_reason: string | null;
+  created_at: string;
+  decided_at: string | null;
+  consumed_at: string | null;
+}
+
+export interface TrustedSessionRecord {
+  id: string;
+  scope_path: string;
+  allowed_tools: string[];
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  remaining_seconds: number;
+}
+
+export interface SecurityEventRecord {
+  id: number;
+  session_id: string | null;
+  task_id: string | null;
+  step_id: string | null;
+  tool_name: string | null;
+  risk_level: RiskLevel | null;
+  decision: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface RegisteredToolInfo {
+  name: string;
+  title: string;
+  description: string;
+  risk_level: RiskLevel;
+  required_capabilities: string[];
+  reversible: boolean;
+  sends_data_externally: boolean;
+  timeout_seconds: number;
+  available: boolean;
+  availability_details: string | null;
+}
+
+export interface PermissionsStatusResponse {
+  policy: {
+    r0_auto_allow: boolean;
+    r1_auto_allow: boolean;
+    r2_requires_approval_or_trusted_session: boolean;
+    r3_always_requires_approval: boolean;
+    r4_blocked: boolean;
+  };
+  trusted_session: TrustedSessionRecord | null;
+  pending_approvals: ApprovalRequestRecord[];
+  recent_security_events: SecurityEventRecord[];
+}
+
 export interface TaskRecord {
   id: string;
   session_id: string | null;
@@ -117,6 +187,7 @@ export interface TaskRecord {
     completed_steps: number;
     total_steps: number;
   };
+  pending_approval?: ApprovalRequestRecord | null;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;

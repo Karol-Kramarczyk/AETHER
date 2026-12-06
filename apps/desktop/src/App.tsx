@@ -12,6 +12,9 @@ import type {
   ConversationMessage,
   DiagnosticsResponse,
   OrbState,
+  PermissionsStatusResponse,
+  RegisteredToolInfo,
+  SecurityEventRecord,
   StatusResponse,
   TaskRecord,
   TaskStatus,
@@ -98,16 +101,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [assistantPanelMode, setAssistantPanelMode] = useState<"task" | "chat">("task");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
+  const [decidingApproval, setDecidingApproval] = useState<boolean>(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
 
   const [aiStatus, setAIStatus] = useState<AIStatusResponse | null>(null);
+  const [permissionsStatus, setPermissionsStatus] = useState<PermissionsStatusResponse | null>(null);
+  const [registeredTools, setRegisteredTools] = useState<RegisteredToolInfo[]>([]);
+  const [updatingPermissions, setUpdatingPermissions] = useState<boolean>(false);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [streamingAI, setStreamingAI] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>("");
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const [activityTasks, setActivityTasks] = useState<TaskRecord[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<SecurityEventRecord[]>([]);
   const [activityFilter, setActivityFilter] = useState<TaskStatus | "all">("all");
   const [activityLoading, setActivityLoading] = useState<boolean>(false);
   const [activityError, setActivityError] = useState<string | null>(null);
@@ -123,16 +131,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv] = await Promise.all([
+      const [status, latestTask, aiState, conv, permStatus] = await Promise.all([
         transport.getStatus(),
         transport.getCurrentTask(),
         transport.getAIStatus(),
         transport.getCurrentConversation(),
+        transport.getPermissionsStatus(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
       setAIStatus(aiState);
+      setPermissionsStatus(permStatus);
       setMessages(conv.messages);
       if (latestTask && isTaskActive(latestTask)) {
         setAssistantPanelMode("task");
@@ -160,8 +170,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setActivityLoading(true);
       setActivityError(null);
       try {
-        const tasks = await transport.listTasks(filter === "all" ? undefined : filter);
+        const [tasks, events] = await Promise.all([
+          transport.listTasks(filter === "all" ? undefined : filter),
+          transport.listSecurityEvents(),
+        ]);
         setActivityTasks(tasks);
+        setSecurityEvents(events);
       } catch (err) {
         setActivityError(
           err instanceof ApiClientError ? err.message : "Nie udało się pobrać historii zadań."
@@ -177,15 +191,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState] = await Promise.all([
+      const [status, diagnostics, aiState, permStatus, tools] = await Promise.all([
         transport.getStatus(),
         transport.getDiagnostics(),
         transport.getAIStatus(),
+        transport.getPermissionsStatus(),
+        transport.listTools(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
       setDiagnosticsData(diagnostics);
       setAIStatus(aiState);
+      setPermissionsStatus(permStatus);
+      setRegisteredTools(tools);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -363,6 +381,73 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
+  const handleDecideApproval = async (approvalId: string, approved: boolean) => {
+    setDecidingApproval(true);
+    setCommandError(null);
+    try {
+      await transport.decideApproval(approvalId, approved);
+      if (currentTask) {
+        const updated = await transport.getTask(currentTask.id);
+        setCurrentTask(updated);
+        setOrbState(mapTaskToOrbState(updated, true));
+      }
+      const permStatus = await transport.getPermissionsStatus();
+      setPermissionsStatus(permStatus);
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zapisać decyzji o zgodzie."
+      );
+    } finally {
+      setDecidingApproval(false);
+    }
+  };
+
+  const handleToggleR1AutoAllow = async (enabled: boolean) => {
+    setUpdatingPermissions(true);
+    setSettingsError(null);
+    try {
+      const updated = await transport.updatePermissionPolicy(enabled);
+      setPermissionsStatus(updated);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zaktualizować polityki R1."
+      );
+    } finally {
+      setUpdatingPermissions(false);
+    }
+  };
+
+  const handleStartTrustedSession = async (durationMinutes: number, allowedTools: string[]) => {
+    setUpdatingPermissions(true);
+    setSettingsError(null);
+    try {
+      await transport.startTrustedSession(durationMinutes, allowedTools);
+      const updated = await transport.getPermissionsStatus();
+      setPermissionsStatus(updated);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się uruchomić sesji zaufanej."
+      );
+    } finally {
+      setUpdatingPermissions(false);
+    }
+  };
+
+  const handleRevokeTrustedSession = async () => {
+    setUpdatingPermissions(true);
+    setSettingsError(null);
+    try {
+      const updated = await transport.revokeTrustedSession();
+      setPermissionsStatus(updated);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zakończyć sesji zaufanej."
+      );
+    } finally {
+      setUpdatingPermissions(false);
+    }
+  };
+
   const handleClearConversation = async () => {
     try {
       await transport.clearCurrentConversation();
@@ -434,6 +519,28 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         </div>
       </header>
 
+      {permissionsStatus?.trusted_session && (
+        <div
+          data-testid="trusted-session-banner"
+          className="border-b border-[#5AC89A]/30 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
+            <span>
+              Sesja zaufana aktywna ({Math.ceil(permissionsStatus.trusted_session.remaining_seconds / 60)} min) · Narzędzia:{" "}
+              <strong>{permissionsStatus.trusted_session.allowed_tools.join(", ")}</strong>
+            </span>
+            <button
+              type="button"
+              disabled={updatingPermissions}
+              onClick={() => void handleRevokeTrustedSession()}
+              className="rounded-md border border-[#5AC89A]/40 bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-[#F2F2F5] hover:border-[#E05A6D]/60"
+            >
+              Zakończ sesję zaufaną
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-8">
         {view === "assistant" && (
           <div className="flex w-full max-w-2xl flex-col items-center gap-7">
@@ -473,7 +580,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               <TaskTile
                 task={currentTask}
                 cancelling={cancelling}
+                decidingApproval={decidingApproval}
                 onCancel={(id) => void handleCancelTask(id)}
+                onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
+                onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
               />
             )}
 
@@ -495,6 +605,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         {view === "activity" && (
           <ActivityView
             tasks={activityTasks}
+            securityEvents={securityEvents}
             loading={activityLoading}
             errorMessage={activityError}
             activeFilter={activityFilter}
@@ -508,11 +619,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             status={statusData}
             diagnostics={diagnosticsData}
             aiStatus={aiStatus}
+            permissionsStatus={permissionsStatus}
+            registeredTools={registeredTools}
             loading={settingsLoading}
             savingModel={savingModel}
+            updatingPermissions={updatingPermissions}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
+            onToggleR1AutoAllow={handleToggleR1AutoAllow}
+            onStartTrustedSession={handleStartTrustedSession}
+            onRevokeTrustedSession={handleRevokeTrustedSession}
           />
         )}
       </main>

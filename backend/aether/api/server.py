@@ -18,13 +18,18 @@ from aether.ai.providers.base import AIProvider
 from aether.ai.providers.ollama import OllamaProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
+from aether.api.permissions import router as permissions_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
 from aether.config.logging_setup import configure_logging
 from aether.config.settings import Settings, load_settings
 from aether.core.diagnostics import collect_diagnostics
+from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.tools.builtin import build_default_tool_registry
+from aether.tools.models import ToolExecutionContext
+from aether.tools.registry import ToolRegistry
 
 
 def create_app(
@@ -32,6 +37,7 @@ def create_app(
     *,
     task_step_delay_seconds: float = 0.15,
     ai_provider: AIProvider | None = None,
+    tool_registry: ToolRegistry | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -49,11 +55,27 @@ def create_app(
         openapi_url=None,
     )
 
+    resolved_registry = tool_registry or build_default_tool_registry()
+    tool_context = ToolExecutionContext(
+        workspace_notes_dir=resolved_settings.data_dir / "workspace_notes",
+        host=resolved_settings.host,
+        port=resolved_settings.port,
+        diagnostics_provider=lambda: collect_diagnostics(store),
+        registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
+    )
+    permission_manager = PermissionManager(
+        store,
+        resolved_registry,
+        session_id_provider=lambda: app.state.session_id,
+    )
     task_manager = TaskManager(
         store,
         host=resolved_settings.host,
         port=resolved_settings.port,
         session_id_provider=lambda: app.state.session_id,
+        tool_registry=resolved_registry,
+        permission_manager=permission_manager,
+        tool_context=tool_context,
         step_delay_seconds=task_step_delay_seconds,
     )
     resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
@@ -109,6 +131,9 @@ def create_app(
     app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
     app.state.store = store
+    app.state.tool_registry = resolved_registry
+    app.state.tool_context = tool_context
+    app.state.permission_manager = permission_manager
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.session_id = "uninitialized"
@@ -126,6 +151,7 @@ def create_app(
     app.include_router(tasks_router)
     app.include_router(ai_router)
     app.include_router(commands_router)
+    app.include_router(permissions_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 _UNSET = object()
 _ACTIVE_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 
@@ -87,6 +87,8 @@ class SQLiteStore:
                 self._migrate_to_v2(conn)
             if version < 3:
                 self._migrate_to_v3(conn)
+            if version < 4:
+                self._migrate_to_v4(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -161,6 +163,80 @@ class SQLiteStore:
 
             CREATE INDEX IF NOT EXISTS idx_messages_conversation
             ON messages(conversation_id, created_at);
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '3', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v4(self, conn: sqlite3.Connection) -> None:
+        """Safely extend v3 schema with approvals, trusted sessions, security events, and tool step columns."""
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(task_steps);").fetchall()
+        }
+        if "tool_name" not in existing_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN tool_name TEXT;")
+        if "tool_args_json" not in existing_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN tool_args_json TEXT;")
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS approval_requests (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                step_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                operation_summary TEXT NOT NULL,
+                target_resources_json TEXT NOT NULL,
+                expected_effect TEXT NOT NULL,
+                risk_level TEXT NOT NULL,
+                reversible INTEGER NOT NULL,
+                sends_data_externally INTEGER NOT NULL,
+                arguments_json TEXT NOT NULL,
+                arguments_sha256 TEXT NOT NULL,
+                status TEXT NOT NULL,
+                decision_reason TEXT,
+                created_at TEXT NOT NULL,
+                decided_at TEXT,
+                consumed_at TEXT,
+                FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_approvals_task_status
+            ON approval_requests(task_id, status);
+
+            CREATE TABLE IF NOT EXISTS trusted_sessions (
+                id TEXT PRIMARY KEY,
+                scope_path TEXT NOT NULL,
+                allowed_tools_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                revoked_at TEXT,
+                revoke_reason TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS security_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT,
+                task_id TEXT,
+                step_id TEXT,
+                tool_name TEXT,
+                risk_level TEXT,
+                decision TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_security_events_created
+            ON security_events(created_at);
             """
         )
         conn.execute(
@@ -366,9 +442,10 @@ class SQLiteStore:
             conn.executemany(
                 """
                 INSERT INTO task_steps (
-                    id, task_id, step_index, title, description, action_type, status
+                    id, task_id, step_index, title, description, action_type,
+                    tool_name, tool_args_json, status
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
                     (
@@ -378,6 +455,10 @@ class SQLiteStore:
                         step["title"],
                         step["description"],
                         step["action_type"],
+                        step.get("tool_name"),
+                        json.dumps(step.get("tool_args", {}), ensure_ascii=False)
+                        if step.get("tool_name")
+                        else None,
                         step["status"],
                     )
                     for step in steps
@@ -467,11 +548,45 @@ class SQLiteStore:
             with closing(self._connect()) as conn, conn:
                 conn.execute(sql, values)
 
+    def _format_approval_row(
+        self, row: sqlite3.Row, *, include_digest: bool = False
+    ) -> dict[str, Any]:
+        resources: list[str] = []
+        try:
+            parsed_res = json.loads(row["target_resources_json"])
+            if isinstance(parsed_res, list):
+                resources = [str(item) for item in parsed_res]
+        except json.JSONDecodeError:
+            resources = []
+
+        record: dict[str, Any] = {
+            "id": row["id"],
+            "task_id": row["task_id"],
+            "step_id": row["step_id"],
+            "tool_name": row["tool_name"],
+            "operation_summary": row["operation_summary"],
+            "target_resources": resources,
+            "expected_effect": row["expected_effect"],
+            "risk_level": row["risk_level"],
+            "reversible": bool(row["reversible"]),
+            "sends_data_externally": bool(row["sends_data_externally"]),
+            "arguments": _parse_json_field(row["arguments_json"]) or {},
+            "status": row["status"],
+            "decision_reason": row["decision_reason"],
+            "created_at": row["created_at"],
+            "decided_at": row["decided_at"],
+            "consumed_at": row["consumed_at"],
+        }
+        if include_digest:
+            record["arguments_sha256"] = row["arguments_sha256"]
+        return record
+
     def _hydrate_task(self, conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         step_rows = conn.execute(
             """
             SELECT id, task_id, step_index, title, description, action_type,
-                   status, result_json, error, started_at, completed_at
+                   tool_name, tool_args_json, status, result_json, error,
+                   started_at, completed_at
             FROM task_steps
             WHERE task_id = ?
             ORDER BY step_index ASC;
@@ -489,6 +604,8 @@ class SQLiteStore:
                     "title": s["title"],
                     "description": s["description"],
                     "action_type": s["action_type"],
+                    "tool_name": s["tool_name"],
+                    "tool_args": _parse_json_field(s["tool_args_json"]) or {},
                     "status": s["status"],
                     "result": _parse_json_field(s["result_json"]),
                     "error": s["error"],
@@ -501,6 +618,21 @@ class SQLiteStore:
         current_step = next(
             (step for step in steps if step["step_index"] == row["current_step_index"]),
             None,
+        )
+
+        approval_row = conn.execute(
+            """
+            SELECT * FROM approval_requests
+            WHERE task_id = ? AND status = 'pending'
+            ORDER BY rowid DESC
+            LIMIT 1;
+            """,
+            (row["id"],),
+        ).fetchone()
+        pending_approval = (
+            self._format_approval_row(approval_row, include_digest=False)
+            if approval_row is not None
+            else None
         )
 
         return {
@@ -517,6 +649,7 @@ class SQLiteStore:
                 "completed_steps": completed_steps,
                 "total_steps": len(steps),
             },
+            "pending_approval": pending_approval,
             "created_at": row["created_at"],
             "started_at": row["started_at"],
             "completed_at": row["completed_at"],
@@ -616,7 +749,275 @@ class SQLiteStore:
                 """,
                 [now, *task_ids],
             )
+            conn.execute(
+                f"""
+                UPDATE approval_requests
+                SET status = 'cancelled', decided_at = ?, decision_reason = ?
+                WHERE task_id IN ({task_placeholders})
+                  AND status IN ('pending', 'approved');
+                """,
+                [now, reason, *task_ids],
+            )
             return len(task_ids)
+
+    def create_approval_request(
+        self,
+        *,
+        approval_id: str,
+        task_id: str,
+        step_id: str,
+        tool_name: str,
+        operation_summary: str,
+        target_resources: list[str],
+        expected_effect: str,
+        risk_level: str,
+        reversible: bool,
+        sends_data_externally: bool,
+        arguments: dict[str, Any],
+        arguments_sha256: str,
+    ) -> dict[str, Any]:
+        """Persist a new pending approval request."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO approval_requests (
+                    id, task_id, step_id, tool_name, operation_summary,
+                    target_resources_json, expected_effect, risk_level,
+                    reversible, sends_data_externally, arguments_json,
+                    arguments_sha256, status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?);
+                """,
+                (
+                    approval_id,
+                    task_id,
+                    step_id,
+                    tool_name,
+                    operation_summary,
+                    json.dumps(target_resources, ensure_ascii=False),
+                    expected_effect,
+                    risk_level,
+                    1 if reversible else 0,
+                    1 if sends_data_externally else 0,
+                    json.dumps(arguments, ensure_ascii=False),
+                    arguments_sha256,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM approval_requests WHERE id = ?;", (approval_id,)
+            ).fetchone()
+        assert row is not None
+        return self._format_approval_row(row, include_digest=False)
+
+    def get_approval_request(
+        self, approval_id: str, *, include_digest: bool = False
+    ) -> dict[str, Any] | None:
+        """Retrieve an approval request by id."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM approval_requests WHERE id = ?;", (approval_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return self._format_approval_row(row, include_digest=include_digest)
+
+    def list_pending_approvals(self) -> list[dict[str, Any]]:
+        """List all currently pending approval requests."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM approval_requests WHERE status = 'pending' ORDER BY rowid DESC;"
+            ).fetchall()
+        return [self._format_approval_row(r, include_digest=False) for r in rows]
+
+    def decide_approval_request(
+        self,
+        approval_id: str,
+        *,
+        approved: bool,
+        reason: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Record user approval or denial for a pending request."""
+        now = _utc_now_iso()
+        next_status = "approved" if approved else "denied"
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                UPDATE approval_requests
+                SET status = ?, decided_at = ?, decision_reason = ?
+                WHERE id = ? AND status = 'pending';
+                """,
+                (next_status, now, reason, approval_id),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT * FROM approval_requests WHERE id = ?;", (approval_id,)
+            ).fetchone()
+        return self._format_approval_row(row, include_digest=False) if row else None
+
+    def consume_approval_request(self, approval_id: str) -> dict[str, Any] | None:
+        """Atomically consume an approved request so it can never be replayed."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                UPDATE approval_requests
+                SET status = 'consumed', consumed_at = ?
+                WHERE id = ? AND status = 'approved' AND consumed_at IS NULL;
+                """,
+                (now, approval_id),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT * FROM approval_requests WHERE id = ?;", (approval_id,)
+            ).fetchone()
+        return self._format_approval_row(row, include_digest=True) if row else None
+
+    def cancel_pending_approvals_for_task(self, task_id: str, reason: str) -> int:
+        """Cancel any pending or unconsumed approvals for a cancelled task."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                UPDATE approval_requests
+                SET status = 'cancelled', decided_at = ?, decision_reason = ?
+                WHERE task_id = ? AND status IN ('pending', 'approved');
+                """,
+                (now, reason, task_id),
+            )
+            return int(cursor.rowcount)
+
+    def create_trusted_session(
+        self,
+        *,
+        session_record_id: str,
+        scope_path: str,
+        allowed_tools: list[str],
+        expires_at: str,
+    ) -> dict[str, Any]:
+        """Start a new time-limited trusted session, revoking any previous active one."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                UPDATE trusted_sessions
+                SET revoked_at = ?, revoke_reason = 'Zastąpiona nową sesją zaufaną'
+                WHERE revoked_at IS NULL AND expires_at > ?;
+                """,
+                (now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO trusted_sessions (
+                    id, scope_path, allowed_tools_json, created_at, expires_at
+                )
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (
+                    session_record_id,
+                    scope_path,
+                    json.dumps(allowed_tools, ensure_ascii=False),
+                    now,
+                    expires_at,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM trusted_sessions WHERE id = ?;", (session_record_id,)
+            ).fetchone()
+        assert row is not None
+        return {
+            "id": row["id"],
+            "scope_path": row["scope_path"],
+            "allowed_tools": json.loads(row["allowed_tools_json"]),
+            "created_at": row["created_at"],
+            "expires_at": row["expires_at"],
+            "revoked_at": row["revoked_at"],
+        }
+
+    def get_active_trusted_session(self, now_iso: str | None = None) -> dict[str, Any] | None:
+        """Return the currently active non-expired trusted session, or None."""
+        check_time = now_iso or _utc_now_iso()
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM trusted_sessions
+                WHERE revoked_at IS NULL AND expires_at > ?
+                ORDER BY rowid DESC
+                LIMIT 1;
+                """,
+                (check_time,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row["id"],
+            "scope_path": row["scope_path"],
+            "allowed_tools": json.loads(row["allowed_tools_json"]),
+            "created_at": row["created_at"],
+            "expires_at": row["expires_at"],
+            "revoked_at": row["revoked_at"],
+        }
+
+    def revoke_active_trusted_session(
+        self, reason: str = "Zakończona ręcznie przez użytkownika"
+    ) -> bool:
+        """Immediately revoke any active trusted session."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                UPDATE trusted_sessions
+                SET revoked_at = ?, revoke_reason = ?
+                WHERE revoked_at IS NULL AND expires_at > ?;
+                """,
+                (now, reason, now),
+            )
+            return cursor.rowcount > 0
+
+    def record_security_event(
+        self,
+        *,
+        decision: str,
+        reason: str,
+        session_id: str | None = None,
+        task_id: str | None = None,
+        step_id: str | None = None,
+        tool_name: str | None = None,
+        risk_level: str | None = None,
+    ) -> int:
+        """Persist a security/permission audit decision."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO security_events (
+                    session_id, task_id, step_id, tool_name, risk_level,
+                    decision, reason, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (session_id, task_id, step_id, tool_name, risk_level, decision, reason, now),
+            )
+            return int(cursor.lastrowid or 0)
+
+    def list_security_events(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Return recent security/permission audit decisions ordered newest first."""
+        safe_limit = max(1, min(limit, 100))
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, task_id, step_id, tool_name, risk_level,
+                       decision, reason, created_at
+                FROM security_events
+                ORDER BY id DESC
+                LIMIT ?;
+                """,
+                (safe_limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_stats(self) -> dict[str, Any]:
         """Return basic database statistics."""
@@ -631,6 +1032,7 @@ class SQLiteStore:
                 "event_count": 0,
                 "task_count": 0,
                 "message_count": 0,
+                "security_event_count": 0,
             }
         with closing(self._connect()) as conn:
             session_count = conn.execute("SELECT COUNT(*) FROM sessions;").fetchone()[0]
@@ -651,6 +1053,14 @@ class SQLiteStore:
                 if msg_table
                 else 0
             )
+            sec_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='security_events';"
+            ).fetchone()
+            security_event_count = (
+                conn.execute("SELECT COUNT(*) FROM security_events;").fetchone()[0]
+                if sec_table
+                else 0
+            )
             ver_row = conn.execute(
                 "SELECT value FROM app_metadata WHERE key = 'schema_version';"
             ).fetchone()
@@ -664,4 +1074,5 @@ class SQLiteStore:
             "event_count": int(event_count),
             "task_count": int(task_count),
             "message_count": int(message_count),
+            "security_event_count": int(security_event_count),
         }

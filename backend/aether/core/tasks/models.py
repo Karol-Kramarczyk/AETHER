@@ -47,6 +47,8 @@ class PlannedStep:
     title: str
     description: str
     action_type: str
+    tool_name: str | None = None
+    tool_args: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

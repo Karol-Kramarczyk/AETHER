@@ -1,4 +1,4 @@
-"""Task lifecycle coordinator separating planning, execution, verification, and reporting."""
+"""Task lifecycle coordinator integrating ToolRegistry and PermissionManager R0-R4."""
 
 from __future__ import annotations
 
@@ -8,10 +8,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from aether.core.permissions.manager import (
+    ApprovalReplayError,
+    PermissionDecisionKind,
+    PermissionDeniedError,
+    PermissionManager,
+)
 from aether.core.tasks.executor import execute_task_step
-from aether.core.tasks.models import StepStatus, TaskStatus
+from aether.core.tasks.models import StepExecutionResult, StepStatus, TaskStatus
 from aether.core.tasks.planner import RuleBasedTaskPlanner, TaskPlanner
 from aether.database.sqlite_store import SQLiteStore
+from aether.tools.models import ToolError, ToolExecutionContext
+from aether.tools.registry import ToolRegistry
 
 logger = logging.getLogger("aether.tasks")
 
@@ -29,7 +37,7 @@ class TaskNotFoundError(Exception):
 
 
 class TaskManager:
-    """Manages planning, background execution, cancellation, and persistence of tasks."""
+    """Manages planning, permission checks, execution, cancellation, and persistence of tasks."""
 
     def __init__(
         self,
@@ -38,6 +46,9 @@ class TaskManager:
         host: str,
         port: int,
         session_id_provider: Callable[[], str],
+        tool_registry: ToolRegistry,
+        permission_manager: PermissionManager,
+        tool_context: ToolExecutionContext,
         planner: TaskPlanner | None = None,
         step_delay_seconds: float = 0.15,
     ) -> None:
@@ -45,6 +56,9 @@ class TaskManager:
         self._host = host
         self._port = port
         self._session_id_provider = session_id_provider
+        self._tool_registry = tool_registry
+        self._permission_manager = permission_manager
+        self._tool_context = tool_context
         self._planner: TaskPlanner = planner or RuleBasedTaskPlanner()
         self._step_delay_seconds = max(0.0, step_delay_seconds)
         self._lock = threading.Lock()
@@ -71,7 +85,7 @@ class TaskManager:
                 TaskStatus.WAITING_FOR_APPROVAL,
             }:
                 raise TaskConflictError(
-                    "Inne zadanie jest obecnie wykonywane. Zatrzymaj je lub poczekaj na zakończenie."
+                    "Inne zadanie jest obecnie wykonywane lub oczekuje na zgodę. Zatrzymaj je lub rozstrzygnij."
                 )
 
             task_id = str(uuid.uuid4())
@@ -122,6 +136,8 @@ class TaskManager:
                     "title": planned.title,
                     "description": planned.description,
                     "action_type": planned.action_type,
+                    "tool_name": planned.tool_name,
+                    "tool_args": planned.tool_args,
                     "status": StepStatus.PENDING,
                 }
                 for idx, planned in enumerate(plan.steps)
@@ -151,6 +167,109 @@ class TaskManager:
             if task is None:
                 raise RuntimeError("Failed to load started task")
             return task
+
+    def _execute_tool_step(
+        self,
+        *,
+        task_id: str,
+        step: dict[str, Any],
+        steps: list[dict[str, Any]],
+        session_id: str | None,
+        cancel_event: threading.Event,
+        context: dict[str, Any],
+    ) -> tuple[StepExecutionResult | None, bool]:
+        """Run a step through PermissionManager and ToolRegistry. Returns (result, cancelled)."""
+        tool_name = str(step["tool_name"])
+        raw_args = step.get("tool_args") if isinstance(step.get("tool_args"), dict) else {}
+        step_id = step["id"]
+        step_index = step["step_index"]
+
+        try:
+            auth = self._permission_manager.evaluate_and_authorize(
+                tool_name=tool_name,
+                raw_args=raw_args,
+                ctx=self._tool_context,
+                task_id=task_id,
+                step_id=step_id,
+            )
+        except (PermissionDeniedError, ToolError) as exc:
+            return StepExecutionResult(success=False, error=str(exc)), False
+
+        token = auth.auth_token
+        if auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL:
+            assert auth.approval_request is not None
+            approval_id = auth.approval_request["id"]
+            waiter = self._permission_manager.register_approval_waiter(approval_id)
+            try:
+                self._store.update_task_step(step_id, status=StepStatus.WAITING_FOR_APPROVAL)
+                self._store.update_task(
+                    task_id,
+                    status=TaskStatus.WAITING_FOR_APPROVAL,
+                    current_step_index=step_index,
+                )
+
+                while not waiter.is_set():
+                    if cancel_event.is_set():
+                        self._store.cancel_pending_approvals_for_task(
+                            task_id, "Zadanie zostało zatrzymane przez użytkownika."
+                        )
+                        self._finalize_cancelled(task_id, steps, step_index, session_id)
+                        return None, True
+                    waiter.wait(timeout=0.05)
+
+                decision_record = self._store.get_approval_request(approval_id)
+                if decision_record is None or decision_record["status"] != "approved":
+                    reason = (
+                        decision_record.get("decision_reason")
+                        if decision_record and decision_record.get("decision_reason")
+                        else f"Operacja '{auth.spec.title}' została odrzucona przez użytkownika."
+                    )
+                    return StepExecutionResult(success=False, error=reason), False
+
+                try:
+                    token = self._permission_manager.consume_approval_and_issue_token(
+                        approval_id,
+                        task_id=task_id,
+                        step_id=step_id,
+                        spec=auth.spec,
+                        parsed_args=auth.parsed_args,
+                    )
+                except (ApprovalReplayError, PermissionDeniedError) as exc:
+                    return StepExecutionResult(success=False, error=str(exc)), False
+
+                self._store.update_task(task_id, status=TaskStatus.RUNNING)
+                self._store.update_task_step(step_id, status=StepStatus.RUNNING)
+            finally:
+                self._permission_manager.unregister_approval_waiter(approval_id)
+
+        assert token is not None
+        try:
+            output = self._tool_registry.execute(
+                auth.spec,
+                auth.parsed_args,
+                self._tool_context,
+                auth_token=token,
+                verify_token=self._permission_manager.verify_and_burn_token,
+            )
+        except (PermissionDeniedError, ToolError) as exc:
+            return StepExecutionResult(success=False, error=str(exc)), False
+
+        # Feed downstream context for multi-step diagnostics or single-step tool summaries.
+        if tool_name == "system.health_check":
+            context["backend_health"] = output
+        elif tool_name == "system.collect_diagnostics":
+            context["diagnostics"] = output
+            tools = output.get("tools", [])
+            output = {
+                "collected_at": output.get("collected_at"),
+                "available_tools": [t["name"] for t in tools if t.get("available")],
+                "missing_tools": [t["name"] for t in tools if not t.get("available")],
+                "readiness": output.get("readiness", {}),
+            }
+        elif "summary" in output:
+            context["final_report"] = output
+
+        return StepExecutionResult(success=True, output=output), False
 
     def _run_task(
         self,
@@ -184,13 +303,25 @@ class TaskManager:
                         self._finalize_cancelled(task_id, steps, step_index, session_id)
                         return
 
-                outcome = execute_task_step(
-                    step["action_type"],
-                    store=self._store,
-                    host=self._host,
-                    port=self._port,
-                    context=context,
-                )
+                if step.get("tool_name"):
+                    outcome, was_cancelled = self._execute_tool_step(
+                        task_id=task_id,
+                        step=step,
+                        steps=steps,
+                        session_id=session_id,
+                        cancel_event=cancel_event,
+                        context=context,
+                    )
+                    if was_cancelled or outcome is None:
+                        return
+                else:
+                    outcome = execute_task_step(
+                        step["action_type"],
+                        store=self._store,
+                        host=self._host,
+                        port=self._port,
+                        context=context,
+                    )
 
                 if cancel_event.is_set():
                     self._finalize_cancelled(task_id, steps, step_index, session_id)
@@ -213,6 +344,7 @@ class TaskManager:
                     self._store.update_task(
                         task_id,
                         status=TaskStatus.FAILED,
+                        current_step_index=None,
                         completed_at=now,
                         error=outcome.error or "Zadanie nie powiodło się.",
                     )
@@ -231,7 +363,6 @@ class TaskManager:
                     completed_at=_utc_now_iso(),
                 )
 
-            # Final status is computed only after all steps + verification succeed.
             final_task = self._store.get_task(task_id)
             all_verified = bool(
                 final_task
@@ -323,7 +454,7 @@ class TaskManager:
         return self._store.get_task(task_id)
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
-        """Request cancellation of an active task."""
+        """Request cancellation of an active or waiting task."""
         with self._lock:
             task = self._store.get_task(task_id)
             if task is None:
@@ -336,6 +467,9 @@ class TaskManager:
             if cancel_event is not None:
                 cancel_event.set()
 
+        self._store.cancel_pending_approvals_for_task(
+            task_id, "Zadanie zostało zatrzymane przez użytkownika."
+        )
         if worker is not None:
             worker.join(timeout=2.0)
 
@@ -345,19 +479,27 @@ class TaskManager:
         if not TaskStatus(updated["status"]).is_terminal:
             now = _utc_now_iso()
             for step in updated["steps"]:
-                if step["status"] in {StepStatus.PENDING, StepStatus.READY, StepStatus.RUNNING}:
+                if step["status"] in {
+                    StepStatus.PENDING,
+                    StepStatus.READY,
+                    StepStatus.RUNNING,
+                    StepStatus.WAITING_FOR_APPROVAL,
+                }:
                     self._store.update_task_step(
                         step["id"],
                         status=StepStatus.CANCELLED,
                         completed_at=now,
                     )
-            updated = self._store.update_task(
-                task_id,
-                status=TaskStatus.CANCELLED,
-                current_step_index=None,
-                completed_at=now,
-                error="Zadanie zostało zatrzymane przez użytkownika.",
-            ) or updated
+            updated = (
+                self._store.update_task(
+                    task_id,
+                    status=TaskStatus.CANCELLED,
+                    current_step_index=None,
+                    completed_at=now,
+                    error="Zadanie zostało zatrzymane przez użytkownika.",
+                )
+                or updated
+            )
         return updated
 
     def derive_orb_state(self) -> str:

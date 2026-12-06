@@ -1,13 +1,18 @@
 import type {
   AIChatStreamEvent,
   AIStatusResponse,
+  ApprovalRequestRecord,
   CommandRouteResponse,
   ConversationResponse,
   DiagnosticsResponse,
   HealthResponse,
+  PermissionsStatusResponse,
+  RegisteredToolInfo,
+  SecurityEventRecord,
   StatusResponse,
   TaskRecord,
   TaskStatus,
+  TrustedSessionRecord,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -39,6 +44,20 @@ export interface AetherTransport {
     signal?: AbortSignal
   ): Promise<void>;
   routeCommand(command: string): Promise<CommandRouteResponse>;
+  listTools(): Promise<RegisteredToolInfo[]>;
+  getPermissionsStatus(): Promise<PermissionsStatusResponse>;
+  updatePermissionPolicy(r1AutoAllow: boolean): Promise<PermissionsStatusResponse>;
+  decideApproval(
+    approvalId: string,
+    approved: boolean,
+    reason?: string
+  ): Promise<ApprovalRequestRecord>;
+  startTrustedSession(
+    durationMinutes: number,
+    allowedTools: string[]
+  ): Promise<TrustedSessionRecord>;
+  revokeTrustedSession(): Promise<PermissionsStatusResponse>;
+  listSecurityEvents(): Promise<SecurityEventRecord[]>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -263,4 +282,68 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
       body: { command },
     }),
+
+  listTools: async () => {
+    const data = await requestJson<{ tools: RegisteredToolInfo[] }>("/api/v1/tools", {
+      method: "GET",
+      protectedEndpoint: true,
+    });
+    return data.tools;
+  },
+
+  getPermissionsStatus: () =>
+    requestJson<PermissionsStatusResponse>("/api/v1/permissions/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updatePermissionPolicy: (r1AutoAllow: boolean) =>
+    requestJson<PermissionsStatusResponse>("/api/v1/permissions/policy", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { r1_auto_allow: r1AutoAllow },
+    }),
+
+  decideApproval: async (approvalId: string, approved: boolean, reason?: string) => {
+    const data = await requestJson<{ approval: ApprovalRequestRecord }>(
+      `/api/v1/permissions/approvals/${encodeURIComponent(approvalId)}/decide`,
+      {
+        method: "POST",
+        protectedEndpoint: true,
+        body: { approved, reason: reason ?? null },
+      }
+    );
+    return data.approval;
+  },
+
+  startTrustedSession: async (durationMinutes: number, allowedTools: string[]) => {
+    const data = await requestJson<{ trusted_session: TrustedSessionRecord }>(
+      "/api/v1/permissions/trusted-session",
+      {
+        method: "POST",
+        protectedEndpoint: true,
+        body: { duration_minutes: durationMinutes, allowed_tools: allowedTools },
+      }
+    );
+    return data.trusted_session;
+  },
+
+  revokeTrustedSession: async () => {
+    const data = await requestJson<{ status: PermissionsStatusResponse }>(
+      "/api/v1/permissions/trusted-session",
+      {
+        method: "DELETE",
+        protectedEndpoint: true,
+      }
+    );
+    return data.status;
+  },
+
+  listSecurityEvents: async () => {
+    const data = await requestJson<{ events: SecurityEventRecord[] }>("/api/v1/permissions/events", {
+      method: "GET",
+      protectedEndpoint: true,
+    });
+    return data.events;
+  },
 };

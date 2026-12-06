@@ -81,11 +81,12 @@ def test_sqlite_migrates_v1_through_v3_without_losing_existing_data(tmp_path: Pa
     store.initialize()
 
     stats = store.get_stats()
-    assert stats["schema_version"] == 3
+    assert stats["schema_version"] == 4
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["task_count"] == 0
     assert stats["message_count"] == 0
+    assert stats["security_event_count"] == 0
 
     events = store.list_recent_events(limit=5)
     assert events[0]["message"] == "Preserved row"

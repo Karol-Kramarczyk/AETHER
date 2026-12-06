@@ -4,7 +4,10 @@ import type { StepStatus, TaskRecord, TaskStatus } from "../types/system";
 interface TaskTileProps {
   task: TaskRecord;
   cancelling: boolean;
+  decidingApproval: boolean;
   onCancel: (taskId: string) => void;
+  onApprove: (approvalId: string) => void;
+  onDeny: (approvalId: string) => void;
 }
 
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
@@ -33,6 +36,8 @@ function stepSymbol(status: StepStatus): string {
       return "✓";
     case "running":
       return "●";
+    case "waiting_for_approval":
+      return "?";
     case "failed":
       return "✕";
     case "cancelled":
@@ -49,6 +54,8 @@ function stepTextColor(status: StepStatus): string {
       return "text-[#7FDAB3]";
     case "running":
       return "text-[#C5B4FA] font-medium";
+    case "waiting_for_approval":
+      return "text-[#F2C97D] font-medium";
     case "failed":
       return "text-[#F4A6B0]";
     case "cancelled":
@@ -74,7 +81,14 @@ export function formatTimestamp(iso: string | null): string {
   });
 }
 
-export function TaskTile({ task, cancelling, onCancel }: TaskTileProps) {
+export function TaskTile({
+  task,
+  cancelling,
+  decidingApproval,
+  onCancel,
+  onApprove,
+  onDeny,
+}: TaskTileProps) {
   const [expanded, setExpanded] = useState(false);
 
   const isActive =
@@ -148,6 +162,76 @@ export function TaskTile({ task, cancelling, onCancel }: TaskTileProps) {
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {task.status === "waiting_for_approval" && task.pending_approval && (
+        <div
+          data-testid="approval-prompt"
+          className="mt-4 space-y-2.5 rounded-xl border border-[#E5A93C]/45 bg-[#E5A93C]/10 p-3.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[#F2C97D]">
+              Wymagana zgoda użytkownika
+            </span>
+            <span className="rounded-full bg-[#E5A93C]/25 px-2 py-0.5 text-[11px] font-semibold text-[#F7DC9E]">
+              Poziom {task.pending_approval.risk_level}
+            </span>
+          </div>
+
+          <dl className="space-y-1 text-[#F2F2F5]/85">
+            <div>
+              <dt className="inline text-[#F2F2F5]/55">Operacja: </dt>
+              <dd className="inline font-medium">
+                {task.pending_approval.operation_summary} ({task.pending_approval.tool_name})
+              </dd>
+            </div>
+            <div>
+              <dt className="inline text-[#F2F2F5]/55">Zasoby: </dt>
+              <dd className="inline break-all font-mono text-[11px]">
+                {task.pending_approval.target_resources.join(", ")}
+              </dd>
+            </div>
+            <div>
+              <dt className="inline text-[#F2F2F5]/55">Skutek: </dt>
+              <dd className="inline">{task.pending_approval.expected_effect}</dd>
+            </div>
+            <div className="flex flex-wrap gap-4 pt-0.5 text-[11px] text-[#F2F2F5]/70">
+              <span>
+                Odwracalność:{" "}
+                <strong className="text-[#F2F2F5]">
+                  {task.pending_approval.reversible ? "Odwracalne" : "Nieodwracalne"}
+                </strong>
+              </span>
+              <span>
+                Dane zewnętrzne:{" "}
+                <strong className="text-[#F2F2F5]">
+                  {task.pending_approval.sends_data_externally
+                    ? "Wysyła poza komputer"
+                    : "Wyłącznie lokalnie"}
+                </strong>
+              </span>
+            </div>
+          </dl>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              disabled={decidingApproval}
+              onClick={() => onApprove(task.pending_approval!.id)}
+              className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+            >
+              {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
+            </button>
+            <button
+              type="button"
+              disabled={decidingApproval}
+              onClick={() => onDeny(task.pending_approval!.id)}
+              className="rounded-lg border border-[#E05A6D]/45 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/15 disabled:opacity-50"
+            >
+              Odrzuć
+            </button>
           </div>
         </div>
       )}

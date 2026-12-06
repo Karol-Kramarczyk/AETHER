@@ -1,0 +1,107 @@
+"""Tool contract, risk levels R0-R4, and structured execution types."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Callable
+
+from pydantic import BaseModel
+
+
+class RiskLevel(StrEnum):
+    """Risk classification defined in README.md §10.1."""
+
+    R0 = "R0"  # Read-only without changing system state
+    R1 = "R1"  # Low risk, bounded, easily reversible
+    R2 = "R2"  # Medium risk, data/config modification; approval or trusted session
+    R3 = "R3"  # High risk, destructive/install/external; always separate approval
+    R4 = "R4"  # Critical/admin; blocked by default
+
+
+class ToolError(Exception):
+    """Base error for Tool Registry operations."""
+
+
+class UnknownToolError(ToolError):
+    """Raised when an invocation references a tool not in ToolRegistry."""
+
+
+class ToolValidationError(ToolError):
+    """Raised when tool arguments fail strict schema validation."""
+
+
+class ToolScopeViolationError(ToolError):
+    """Raised when validated arguments target a resource outside allowed scope."""
+
+
+class ToolUnavailableError(ToolError):
+    """Raised when a registered tool is currently unavailable."""
+
+
+class ToolExecutionError(ToolError):
+    """Raised when a tool handler fails during execution."""
+
+
+class ToolVerificationError(ToolError):
+    """Raised when independent result verification fails after execution."""
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeAssessment:
+    """Result of validating an invocation against tool resource boundaries."""
+
+    allowed: bool
+    scope_path: str
+    target_resources: tuple[str, ...]
+    expected_effect: str
+    denial_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationOutcome:
+    """Result of independent post-execution verification."""
+
+    verified: bool
+    details: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ToolExecutionContext:
+    """Least-privilege execution context passed to tools (no direct DB or PermissionManager access)."""
+
+    workspace_notes_dir: Path
+    host: str
+    port: int
+    diagnostics_provider: Callable[[], dict[str, Any]]
+    registry_summary_provider: Callable[[], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationToken:
+    """Single-use capability token issued exclusively by PermissionManager."""
+
+    token_id: str
+    tool_name: str
+    arguments_sha256: str
+    gate_signature: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolSpec:
+    """Immutable specification of a registered AETHER tool."""
+
+    name: str
+    title: str
+    description: str
+    risk_level: RiskLevel
+    args_model: type[BaseModel]
+    required_capabilities: frozenset[str]
+    reversible: bool
+    sends_data_externally: bool
+    timeout_seconds: float
+    scope_validator: Callable[[BaseModel, ToolExecutionContext], ScopeAssessment]
+    handler: Callable[[BaseModel, ToolExecutionContext], dict[str, Any]]
+    verifier: Callable[[BaseModel, dict[str, Any], ToolExecutionContext], VerificationOutcome]
+    availability_check: Callable[[ToolExecutionContext], tuple[bool, str | None]]

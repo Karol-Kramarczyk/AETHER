@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0, 1 i 2 ukończone; Etap 3 (AI Engine w trybie lokalnym) zaimplementowany i przetestowany w kodzie (do rozmowy z żywym modelem wymagana jest ręczna instalacja Ollama i pobranie lekkiego modelu 1.5B–3B); Etapy 4–11 zaplanowane
+**Status implementacji:** Etapy 0, 1, 2 i 4 ukończone; Etap 3 (AI Engine w trybie lokalnym) zaimplementowany i przetestowany automatycznie (do rozmowy z żywym modelem wymagana jest ręczna instalacja Ollama i pobranie lekkiego modelu 1.5B–3B); Etapy 5–11 zaplanowane
 
 ---
 
@@ -1408,8 +1408,9 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 | Etap 0 | Inspekcja i przygotowanie projektu | **Ukończony** |
 | Etap 1 | Fundament aplikacji (FastAPI `127.0.0.1`, SQLite, React/Vite/Tailwind, proxy bezpieczeństwa) | **Ukończony** (`21fe5fa`) |
 | Etap 2 | Minimalistyczny interfejs AETHER, orkiestracja zadań, kafelek, Activity i Settings | **Ukończony** (`90e2504`) |
-| Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Zaimplementowany** *(wymaga lokalnej instalacji Ollama i pobrania modelu do inferencji na żywo)* |
-| Etapy 4–11 | Tool Registry i R0–R4, Windows Control, Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+| Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Zaimplementowany** (`bd98ab5`, *wymaga lokalnej instalacji Ollama i pobrania modelu do inferencji na żywo*) |
+| Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** |
+| Etapy 5–11 | Windows Control, Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
 
 **Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
 
@@ -1505,7 +1506,7 @@ npm.cmd --prefix apps\desktop run build
 - model można zmienić przez konfigurację;
 - podstawowe działanie nie wymaga chmury.
 
-### Etap 4 — Tool Registry i system bezpieczeństwa
+### Etap 4 — Tool Registry i system bezpieczeństwa `[Ukończony]`
 
 **Zakres:**
 
@@ -1667,14 +1668,14 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [ ] Obsługuje głos z push-to-talk i kontynuowaną sesją.
 - [ ] Umożliwia wybór głosu i szybkości mówienia.
 - [ ] Potrafi wykonywać dozwolone polecenia Windows.
-- [ ] Ma kontrolowany rejestr narzędzi.
-- [ ] Posiada system uprawnień R0–R4.
-- [ ] Posiada ograniczoną czasowo sesję zaufaną.
-- [ ] Nie pozwala AI samodzielnie przyznawać sobie uprawnień.
+- [x] Ma kontrolowany rejestr narzędzi.
+- [x] Posiada system uprawnień R0–R4.
+- [x] Posiada ograniczoną czasowo sesję zaufaną.
+- [x] Nie pozwala AI samodzielnie przyznawać sobie uprawnień.
 - [ ] Realizuje zadania wieloetapowe.
 - [x] Pokazuje bieżące zadanie i kroki na jednym głównym kafelku.
 - [x] Umożliwia zatrzymanie wykonywania.
-- [ ] Weryfikuje rezultaty działań.
+- [x] Weryfikuje rezultaty działań.
 - [ ] Posiada lokalną pamięć długoterminową.
 - [ ] Potrafi odnajdywać i wznawiać wcześniejsze zadania.
 - [ ] Umożliwia analizę zrzutów ekranu na żądanie.

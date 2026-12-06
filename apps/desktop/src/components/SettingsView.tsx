@@ -1,28 +1,47 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { AIStatusResponse, DiagnosticsResponse, StatusResponse } from "../types/system";
+import type {
+  AIStatusResponse,
+  DiagnosticsResponse,
+  PermissionsStatusResponse,
+  RegisteredToolInfo,
+  StatusResponse,
+} from "../types/system";
 
 interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
+  permissionsStatus: PermissionsStatusResponse | null;
+  registeredTools: RegisteredToolInfo[];
   loading: boolean;
   savingModel: boolean;
+  updatingPermissions: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
   onSaveModel: (model: string) => Promise<void> | void;
+  onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
+  onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
+  onRevokeTrustedSession: () => Promise<void> | void;
 }
 
 export function SettingsView({
   status,
   diagnostics,
   aiStatus,
+  permissionsStatus,
+  registeredTools,
   loading,
   savingModel,
+  updatingPermissions,
   errorMessage,
   onRefresh,
   onSaveModel,
+  onToggleR1AutoAllow,
+  onStartTrustedSession,
+  onRevokeTrustedSession,
 }: SettingsViewProps) {
   const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
+  const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
 
   useEffect(() => {
     if (aiStatus?.configured_model) {
@@ -65,6 +84,107 @@ export function SettingsView({
         >
           {errorMessage}
         </p>
+      )}
+
+      <div
+        data-testid="permissions-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Permission Manager (R0–R4) i Sesja zaufana
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              R0: odczyt auto · R2: zgoda lub sesja zaufana · R3: zawsze osobna zgoda · R4: zablokowane
+            </p>
+          </div>
+          {permissionsStatus && (
+            <button
+              type="button"
+              disabled={updatingPermissions}
+              onClick={() => void onToggleR1AutoAllow(!permissionsStatus.policy.r1_auto_allow)}
+              className="rounded-lg border border-white/10 bg-[#101114] px-3 py-1.5 text-xs font-medium text-[#F2F2F5] transition hover:border-[#9275E8]/60 disabled:opacity-50"
+            >
+              R1 auto: {permissionsStatus.policy.r1_auto_allow ? "Włączone" : "Wymaga zgody"}
+            </button>
+          )}
+        </div>
+
+        <div className="rounded-xl bg-[#101114] p-3">
+          {permissionsStatus?.trusted_session ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-[#7FDAB3]">
+                  Sesja zaufana aktywna ({Math.ceil(permissionsStatus.trusted_session.remaining_seconds / 60)} min)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#F2F2F5]/60">
+                  Narzędzia: {permissionsStatus.trusted_session.allowed_tools.join(", ")} · Zakres:{" "}
+                  <code>{permissionsStatus.trusted_session.scope_path}</code>
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={updatingPermissions}
+                onClick={() => void onRevokeTrustedSession()}
+                className="rounded-lg border border-[#E05A6D]/45 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] hover:bg-[#E05A6D]/25 disabled:opacity-50"
+              >
+                Zakończ sesję zaufaną
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[#F2F2F5]/70">Sesja zaufana dla R2 (notes.save):</span>
+                <select
+                  aria-label="Czas sesji zaufanej"
+                  value={trustedMinutes}
+                  onChange={(e) => setTrustedMinutes(Number(e.target.value))}
+                  className="rounded-md border border-white/10 bg-[#191A20] px-2 py-1 text-xs text-[#F2F2F5]"
+                >
+                  <option value={5}>5 min</option>
+                  <option value={15}>15 min</option>
+                  <option value={30}>30 min</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={updatingPermissions}
+                onClick={() => void onStartTrustedSession(trustedMinutes, ["notes.save"])}
+                className="rounded-lg border border-[#9275E8]/45 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#F2F2F5] hover:bg-[#9275E8]/25 disabled:opacity-50"
+              >
+                Uruchom sesję zaufaną
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {registeredTools.length > 0 && (
+        <div
+          data-testid="tool-registry-card"
+          className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs"
+        >
+          <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+            Tool Registry ({registeredTools.length})
+          </h2>
+          <ul className="space-y-1.5">
+            {registeredTools.map((tool) => (
+              <li
+                key={tool.name}
+                className="flex items-center justify-between gap-3 rounded-lg bg-[#101114] px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <span className="font-mono font-medium text-[#F2F2F5]">{tool.name}</span>
+                  <span className="ml-2 text-[#F2F2F5]/60">{tool.description}</span>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#9275E8]/20 px-2 py-0.5 text-[11px] font-semibold text-[#C5B4FA]">
+                  {tool.risk_level}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">

@@ -1,0 +1,423 @@
+"""Built-in Stage 4 tools covering R0-R4 strictly within safe local boundaries."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from aether import __version__
+from aether.tools.models import (
+    RiskLevel,
+    ScopeAssessment,
+    ToolExecutionContext,
+    ToolExecutionError,
+    ToolSpec,
+    VerificationOutcome,
+)
+from aether.tools.registry import ToolRegistry
+
+_SAFE_NOTE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,64}\.(txt|md)$")
+
+
+class EmptyArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SaveNoteArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(..., min_length=5, max_length=68)
+    content: str = Field(..., min_length=1, max_length=10000)
+
+
+class DeleteNoteArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(..., min_length=5, max_length=68)
+
+
+class ElevatedMaintenanceArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: str = Field(..., min_length=1, max_length=200)
+
+
+def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
+    return True, None
+
+
+def _resolve_note_path(filename: str, notes_dir: Path) -> Path | None:
+    """Resolve a filename strictly inside workspace_notes_dir, blocking traversal."""
+    if not _SAFE_NOTE_FILENAME.match(filename) or ".." in filename or "/" in filename or "\\" in filename:
+        return None
+    root = notes_dir.resolve()
+    candidate = (root / filename).resolve()
+    if not candidate.is_relative_to(root):
+        return None
+    return candidate
+
+
+# --- R0: system.health_check ---
+def _health_scope(_args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
+    return ScopeAssessment(
+        allowed=ctx.host == "127.0.0.1",
+        scope_path="system:local-backend",
+        target_resources=(f"{ctx.host}:{ctx.port}", "SQLite"),
+        expected_effect="Odczyt stanu lokalnego backendu i bazy SQLite bez zmian w systemie.",
+        denial_reason=None if ctx.host == "127.0.0.1" else f"Niedozwolony host: {ctx.host}",
+    )
+
+
+def _health_handler(_args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    diag = ctx.diagnostics_provider()
+    db_info = diag.get("database", {})
+    return {
+        "backend_version": __version__,
+        "host": ctx.host,
+        "port": ctx.port,
+        "database_exists": bool(db_info.get("exists")),
+        "sqlite_version": db_info.get("sqlite_version"),
+    }
+
+
+def _health_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if not output.get("database_exists"):
+        return VerificationOutcome(False, "Lokalna baza danych SQLite nie jest dostępna.")
+    if output.get("host") != "127.0.0.1":
+        return VerificationOutcome(False, "Backend nie nasłuchuje na 127.0.0.1.")
+    return VerificationOutcome(True, "Stan backendu i bazy SQLite zweryfikowany.")
+
+
+# --- R0: system.collect_diagnostics ---
+def _diag_scope(_args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="system:diagnostics",
+        target_resources=("Python", "Git", "Node.js", "GPU", "Ollama", "WebView2"),
+        expected_effect="Odczyt wersji narzędzi lokalnych i stanu sprzętu (tylko do odczytu).",
+    )
+
+
+def _diag_handler(_args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    return ctx.diagnostics_provider()
+
+
+def _diag_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    tools = output.get("tools")
+    if not isinstance(tools, list) or not tools:
+        return VerificationOutcome(False, "Lista narzędzi diagnostycznych jest pusta.")
+    py = next((t for t in tools if t.get("name") == "python"), None)
+    if not py or not py.get("available"):
+        return VerificationOutcome(False, "Nie potwierdzono aktywnego interpretera Python.")
+    return VerificationOutcome(True, f"Zweryfikowano {len(tools)} pozycji diagnostycznych.")
+
+
+# --- R0: tools.list_registered ---
+def _list_tools_scope(_args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="aether:tool-registry",
+        target_resources=("Tool Registry",),
+        expected_effect="Odczyt listy zarejestrowanych narzędzi i ich poziomów ryzyka R0–R4.",
+    )
+
+
+def _list_tools_handler(_args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    tools = ctx.registry_summary_provider()
+    names = [f"{t['name']} ({t['risk_level']})" for t in tools]
+    return {
+        "tools": tools,
+        "count": len(tools),
+        "summary": f"Zarejestrowane narzędzia ({len(tools)}): {', '.join(names)}.",
+    }
+
+
+def _list_tools_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if not isinstance(output.get("tools"), list) or output.get("count", 0) < 1:
+        return VerificationOutcome(False, "Rejestr narzędzi zwrócił pustą listę.")
+    return VerificationOutcome(True, "Lista narzędzi zweryfikowana.")
+
+
+# --- R1: notes.list ---
+def _notes_list_scope(_args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
+    root = str(ctx.workspace_notes_dir.resolve())
+    return ScopeAssessment(
+        allowed=True,
+        scope_path=root,
+        target_resources=(root,),
+        expected_effect="Odczyt listy notatek w bezpiecznym katalogu roboczym AETHER (workspace_notes).",
+    )
+
+
+def _notes_list_handler(_args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    ctx.workspace_notes_dir.mkdir(parents=True, exist_ok=True)
+    notes: list[dict[str, Any]] = []
+    for path in sorted(ctx.workspace_notes_dir.iterdir()):
+        if path.is_file() and _SAFE_NOTE_FILENAME.match(path.name):
+            notes.append({"filename": path.name, "size_bytes": path.stat().st_size})
+    names = ", ".join(n["filename"] for n in notes) if notes else "brak notatek"
+    return {
+        "directory": str(ctx.workspace_notes_dir.resolve()),
+        "notes": notes,
+        "count": len(notes),
+        "summary": f"Notatki w katalogu roboczym AETHER ({len(notes)}): {names}.",
+    }
+
+
+def _notes_list_verifier(
+    _args: BaseModel, output: dict[str, Any], ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if not ctx.workspace_notes_dir.exists():
+        return VerificationOutcome(False, "Katalog workspace_notes nie istnieje.")
+    if not isinstance(output.get("notes"), list):
+        return VerificationOutcome(False, "Niepoprawny format listy notatek.")
+    return VerificationOutcome(True, "Lista notatek zweryfikowana.")
+
+
+# --- R2: notes.save ---
+def _notes_save_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, SaveNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    root = str(ctx.workspace_notes_dir.resolve())
+    if target is None:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path=root,
+            target_resources=(args.filename,),
+            expected_effect="Zablokowana próba zapisu poza katalogiem workspace_notes.",
+            denial_reason=(
+                f"Nieprawidłowa nazwa pliku '{args.filename}'. "
+                "Dozwolone są wyłącznie pliki .txt/.md bez ścieżek w katalogu workspace_notes."
+            ),
+        )
+    return ScopeAssessment(
+        allowed=True,
+        scope_path=root,
+        target_resources=(str(target),),
+        expected_effect=f"Utworzenie lub nadpisanie pliku notatki '{args.filename}' w katalogu workspace_notes.",
+    )
+
+
+def _notes_save_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, SaveNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    if target is None:
+        raise ToolExecutionError("Ścieżka docelowa wykracza poza katalog workspace_notes.")
+    ctx.workspace_notes_dir.mkdir(parents=True, exist_ok=True)
+    target.write_text(args.content, encoding="utf-8")
+    return {
+        "filename": args.filename,
+        "path": str(target),
+        "bytes_written": len(args.content.encode("utf-8")),
+        "summary": f"Zapisano notatkę '{args.filename}' w katalogu workspace_notes.",
+    }
+
+
+def _notes_save_verifier(
+    args: BaseModel, _output: dict[str, Any], ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    assert isinstance(args, SaveNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    if target is None or not target.is_file():
+        return VerificationOutcome(False, f"Plik '{args.filename}' nie istnieje po zapisie.")
+    actual = target.read_text(encoding="utf-8")
+    if actual != args.content:
+        return VerificationOutcome(False, "Zweryfikowana zawartość pliku nie zgadza się z zapisaną treścią.")
+    return VerificationOutcome(True, "Zapis pliku potwierdzony odczytem z dysku.")
+
+
+# --- R3: notes.delete ---
+def _notes_delete_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, DeleteNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    root = str(ctx.workspace_notes_dir.resolve())
+    if target is None:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path=root,
+            target_resources=(args.filename,),
+            expected_effect="Zablokowana próba usunięcia pliku poza katalogiem workspace_notes.",
+            denial_reason=(
+                f"Nieprawidłowa nazwa pliku '{args.filename}'. "
+                "Usuwanie jest ograniczone wyłącznie do plików .txt/.md w workspace_notes."
+            ),
+        )
+    return ScopeAssessment(
+        allowed=True,
+        scope_path=root,
+        target_resources=(str(target),),
+        expected_effect=f"Trwałe usunięcie pliku notatki '{args.filename}' z katalogu workspace_notes.",
+    )
+
+
+def _notes_delete_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, DeleteNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    if target is None:
+        raise ToolExecutionError("Ścieżka docelowa wykracza poza katalog workspace_notes.")
+    if not target.exists():
+        raise ToolExecutionError(f"Plik notatki '{args.filename}' nie istnieje w katalogu workspace_notes.")
+    target.unlink()
+    return {
+        "filename": args.filename,
+        "path": str(target),
+        "deleted": True,
+        "summary": f"Usunięto notatkę '{args.filename}' z katalogu workspace_notes.",
+    }
+
+
+def _notes_delete_verifier(
+    args: BaseModel, _output: dict[str, Any], ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    assert isinstance(args, DeleteNoteArgs)
+    target = _resolve_note_path(args.filename, ctx.workspace_notes_dir)
+    if target is None:
+        return VerificationOutcome(False, "Nieprawidłowa ścieżka weryfikacji.")
+    if target.exists():
+        return VerificationOutcome(False, f"Plik '{args.filename}' nadal istnieje na dysku po próbie usunięcia.")
+    return VerificationOutcome(True, "Usunięcie pliku potwierdzone na dysku.")
+
+
+# --- R4: system.elevated_maintenance (always blocked in default configuration) ---
+def _r4_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, ElevatedMaintenanceArgs)
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="system:admin",
+        target_resources=(args.operation,),
+        expected_effect=f"Krytyczna operacja administracyjna R4: {args.operation}",
+    )
+
+
+def _r4_handler(_args: BaseModel, _ctx: ToolExecutionContext) -> dict[str, Any]:
+    raise RuntimeError("R4 tool handler must never execute in default configuration.")
+
+
+def _r4_verifier(
+    _args: BaseModel, _output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    return VerificationOutcome(False, "R4 operations are blocked by default.")
+
+
+def build_default_tool_registry() -> ToolRegistry:
+    """Create and populate the default Stage 4 ToolRegistry."""
+    registry = ToolRegistry()
+    specs = (
+        ToolSpec(
+            name="system.health_check",
+            title="Kontrola stanu backendu",
+            description="Sprawdza izolację lokalnego backendu (127.0.0.1) oraz dostępność bazy SQLite.",
+            risk_level=RiskLevel.R0,
+            args_model=EmptyArgs,
+            required_capabilities=frozenset({"read_system"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_health_scope,
+            handler=_health_handler,
+            verifier=_health_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="system.collect_diagnostics",
+            title="Diagnostyka środowiska lokalnego",
+            description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
+            risk_level=RiskLevel.R0,
+            args_model=EmptyArgs,
+            required_capabilities=frozenset({"read_system"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=10.0,
+            scope_validator=_diag_scope,
+            handler=_diag_handler,
+            verifier=_diag_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="tools.list_registered",
+            title="Lista zarejestrowanych narzędzi",
+            description="Zwraca katalog narzędzi w Tool Registry wraz z poziomami ryzyka R0–R4.",
+            risk_level=RiskLevel.R0,
+            args_model=EmptyArgs,
+            required_capabilities=frozenset({"read_registry"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_list_tools_scope,
+            handler=_list_tools_handler,
+            verifier=_list_tools_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="notes.list",
+            title="Lista notatek roboczych AETHER",
+            description="Wyświetla listę notatek zapisanych w katalogu roboczym workspace_notes.",
+            risk_level=RiskLevel.R1,
+            args_model=EmptyArgs,
+            required_capabilities=frozenset({"read_workspace_notes"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_notes_list_scope,
+            handler=_notes_list_handler,
+            verifier=_notes_list_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="notes.save",
+            title="Zapis notatki roboczej",
+            description="Tworzy lub aktualizuje plik notatki (.txt/.md) w katalogu workspace_notes.",
+            risk_level=RiskLevel.R2,
+            args_model=SaveNoteArgs,
+            required_capabilities=frozenset({"write_workspace_notes"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_notes_save_scope,
+            handler=_notes_save_handler,
+            verifier=_notes_save_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="notes.delete",
+            title="Usunięcie notatki roboczej",
+            description="Trwale usuwa wybrany plik notatki (.txt/.md) z katalogu workspace_notes.",
+            risk_level=RiskLevel.R3,
+            args_model=DeleteNoteArgs,
+            required_capabilities=frozenset({"delete_workspace_notes"}),
+            reversible=False,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_notes_delete_scope,
+            handler=_notes_delete_handler,
+            verifier=_notes_delete_verifier,
+            availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="system.elevated_maintenance",
+            title="Operacja administracyjna (R4)",
+            description="Operacja krytyczna poziomu R4 — zawsze blokowana w domyślnej konfiguracji.",
+            risk_level=RiskLevel.R4,
+            args_model=ElevatedMaintenanceArgs,
+            required_capabilities=frozenset({"admin_system"}),
+            reversible=False,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_r4_scope,
+            handler=_r4_handler,
+            verifier=_r4_verifier,
+            availability_check=_always_available,
+        ),
+    )
+    for spec in specs:
+        registry.register(spec)
+    return registry
