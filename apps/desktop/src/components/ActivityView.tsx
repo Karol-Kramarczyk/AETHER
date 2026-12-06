@@ -14,6 +14,7 @@ interface ActivityViewProps {
 
 const FILTERS: Array<{ key: TaskStatus | "all"; label: string }> = [
   { key: "all", label: "Wszystkie" },
+  { key: "paused", label: "Wstrzymane" },
   { key: "completed", label: "Wykonane" },
   { key: "failed", label: "Nieudane" },
   { key: "cancelled", label: "Anulowane" },
@@ -24,6 +25,7 @@ const STATUS_BADGE: Record<TaskStatus, string> = {
   planning: "bg-[#9275E8]/20 text-[#C5B4FA]",
   running: "bg-[#9275E8]/25 text-[#D4C7FC]",
   waiting_for_approval: "bg-[#E5A93C]/20 text-[#F2C97D]",
+  paused: "bg-[#7AA7E8]/20 text-[#A7C7F5]",
   completed: "bg-[#5AC89A]/20 text-[#7FDAB3]",
   failed: "bg-[#E05A6D]/20 text-[#F4A6B0]",
   cancelled: "bg-white/10 text-[#F2F2F5]/65",

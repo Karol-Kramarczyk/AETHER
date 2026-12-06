@@ -85,12 +85,54 @@ def get_task(
     return {"task": task}
 
 
+@router.post("/{task_id}/pause")
+def pause_task(
+    task_id: str,
+    manager: TaskManager = Depends(_get_task_manager),
+) -> dict[str, Any]:
+    """Pause an active task at a safe checkpoint."""
+    try:
+        task = manager.pause_task(task_id)
+    except TaskNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except TaskConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    return {"task": task}
+
+
+@router.post("/{task_id}/resume")
+def resume_task(
+    task_id: str,
+    manager: TaskManager = Depends(_get_task_manager),
+) -> dict[str, Any]:
+    """Safely resume a paused task from its last checkpoint."""
+    try:
+        task = manager.resume_task(task_id)
+    except TaskNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except TaskConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    return {"task": task}
+
+
 @router.post("/{task_id}/cancel")
 def cancel_task(
     task_id: str,
     manager: TaskManager = Depends(_get_task_manager),
 ) -> dict[str, Any]:
-    """Cancel an active task."""
+    """Cancel an active or paused task."""
     try:
         task = manager.cancel_task(task_id)
     except TaskNotFoundError as exc:

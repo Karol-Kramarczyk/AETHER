@@ -1,4 +1,4 @@
-"""Task planner layer (Stage 5 deterministic tool-backed planner, extensible for AI Engine)."""
+"""Task planner layer (Stage 6 multi-step deterministic planner with explicit dependencies)."""
 
 from __future__ import annotations
 
@@ -60,6 +60,25 @@ _R4_TEST_COMMANDS = frozenset(
     }
 )
 
+_GIT_FULL_INSPECTION_COMMANDS = frozenset(
+    {
+        "pelny przeglad git",
+        "przeglad repozytorium git",
+        "sprawdz pelny stan git",
+        "full git inspection",
+    }
+)
+
+_PROJECT_REPORT_COMMANDS = frozenset(
+    {
+        "przygotuj raport projektu",
+        "zbadaj projekt i zapisz raport",
+        "audyt projektu",
+        "audyt repozytorium",
+        "project audit report",
+    }
+)
+
 _LAUNCH_APP_ALIASES: dict[str, str] = {
     "uruchom notatnik": "notepad",
     "otworz notatnik": "notepad",
@@ -96,6 +115,16 @@ _TERMINAL_SHORTCUTS: dict[str, str] = {
     "sprawdz wersje node": "node_version",
     "terminal node version": "node_version",
 }
+
+_PROJECT_REPORT_NAMED_RE = re.compile(
+    r"^(?:przygotuj\s+raport\s+projektu|zbadaj\s+projekt\s+i\s+zapisz\s+raport)\s*:\s*([A-Za-z0-9._-]+\.(?:md|txt))$",
+    re.IGNORECASE,
+)
+
+_FIND_AND_READ_RE = re.compile(
+    r"^(?:znajd[zź]|wyszukaj)\s+i\s+(?:odczytaj|przeczytaj)\s+plik(?:\s+w\s+(projekcie|workspace))?\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
 
 _SAVE_NOTE_RE = re.compile(
     r"^(?:zapisz|utw[oó]rz)\s+notatk[eę](?:\s+([A-Za-z0-9._-]+\.(?:txt|md)))?\s*:\s*(.+)$",
@@ -137,6 +166,9 @@ _TERMINAL_GENERIC_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CHAIN_SPLIT_RE = re.compile(r"\s+->\s+|\s*;\s+nast[eę]pnie\s+", re.IGNORECASE)
+_MAX_CHAINED_SEGMENTS = 6
+
 
 def _normalize_command(command: str) -> str:
     """Lowercase, strip punctuation, and fold Polish diacritics for matching."""
@@ -149,7 +181,7 @@ def _normalize_command(command: str) -> str:
 
 
 class TaskPlanner(Protocol):
-    """Contract for planners (deterministic now, AI-backed in future stages)."""
+    """Contract for planners (deterministic now, extensible for AI-assisted planning)."""
 
     def plan(self, command: str) -> TaskPlan:
         """Analyze a user command and return an explicit plan or unsupported status."""
@@ -157,12 +189,209 @@ class TaskPlanner(Protocol):
 
 
 class RuleBasedTaskPlanner:
-    """Deterministic Stage 5 planner routing commands to registered R0-R4 tools."""
+    """Deterministic Stage 6 planner with multi-step dependency graphs and typed steps."""
 
     def plan(self, command: str) -> TaskPlan:
         raw = command.strip()
+
+        # 1. Try sequential multi-step composition ("A -> B -> C" or "A; następnie B").
+        # Only activates when 2..6 segments are present AND every segment is a supported plan.
+        if _CHAIN_SPLIT_RE.search(raw):
+            segments = [seg.strip() for seg in _CHAIN_SPLIT_RE.split(raw) if seg.strip()]
+            if 2 <= len(segments) <= _MAX_CHAINED_SEGMENTS:
+                sub_plans = [self._plan_single(seg) for seg in segments]
+                if all(sp.supported and sp.steps for sp in sub_plans):
+                    combined_steps: list[PlannedStep] = []
+                    prev_step_index: int | None = None
+                    for sp in sub_plans:
+                        base_offset = len(combined_steps)
+                        for local_idx, step in enumerate(sp.steps):
+                            remapped_deps = tuple(base_offset + dep for dep in step.depends_on)
+                            if not remapped_deps and prev_step_index is not None:
+                                remapped_deps = (prev_step_index,)
+                            combined_steps.append(
+                                PlannedStep(
+                                    title=step.title,
+                                    description=step.description,
+                                    action_type=step.action_type,
+                                    tool_name=step.tool_name,
+                                    tool_args=dict(step.tool_args),
+                                    intent=step.intent or step.description,
+                                    success_condition=step.success_condition,
+                                    depends_on=remapped_deps,
+                                    mutates_state=step.mutates_state,
+                                    output_key=step.output_key,
+                                    condition_type=step.condition_type,
+                                )
+                            )
+                        prev_step_index = len(combined_steps) - 1
+                    return TaskPlan(
+                        title=f"Zadanie wieloetapowe ({len(combined_steps)} kroków)",
+                        task_type="chained_workflow",
+                        supported=True,
+                        steps=tuple(combined_steps),
+                    )
+
+        return self._plan_single(raw)
+
+    def _build_project_report_plan(self, filename: str) -> TaskPlan:
+        return TaskPlan(
+            title=f"Raport projektu ({filename})",
+            task_type="project_audit_report",
+            supported=True,
+            steps=(
+                PlannedStep(
+                    title="Odczyt parametrów systemu Windows",
+                    description="Zebranie aktualnych danych OS, CPU, RAM i dysku narzędziem R0.",
+                    action_type="tool_invocation",
+                    tool_name="windows.system_info",
+                    tool_args={},
+                    intent="Pozyskać zweryfikowane parametry sprzętu i systemu Windows.",
+                    success_condition="Zwrócono rzeczywiste metryki CPU, RAM i przestrzeni dyskowej.",
+                    depends_on=(),
+                    mutates_state=False,
+                    output_key="sysinfo",
+                    condition_type="tool_verified",
+                ),
+                PlannedStep(
+                    title="Kontrola statusu repozytorium Git",
+                    description="Sprawdzenie gałęzi i zmian w projekcie przez kontrolowany terminal R2.",
+                    action_type="tool_invocation",
+                    tool_name="terminal.run_allowed",
+                    tool_args={"command_id": "git_status", "cwd_scope": "project"},
+                    intent="Ustalić bieżący stan repozytorium Git w katalogu projektu.",
+                    success_condition="Polecenie git status zakończyło się kodem wyjścia 0.",
+                    depends_on=(0,),
+                    mutates_state=False,
+                    output_key="git_status",
+                    condition_type="tool_verified",
+                ),
+                PlannedStep(
+                    title="Wyszukanie dokumentacji projektu (README)",
+                    description="Przeszukanie katalogu projektu narzędziem R0 files.search.",
+                    action_type="tool_invocation",
+                    tool_name="files.search",
+                    tool_args={"query": "README", "scope": "project"},
+                    intent="Zlokalizować pliki dokumentacji README w katalogu projektu.",
+                    success_condition="Znaleziono co najmniej jeden plik pasujący do 'README'.",
+                    depends_on=(0,),
+                    mutates_state=False,
+                    output_key="project_docs",
+                    condition_type="non_empty_search_matches",
+                ),
+                PlannedStep(
+                    title=f"Zapis raportu Markdown '{filename}' w workspace",
+                    description="Wygenerowanie i zapisanie raportu na podstawie zweryfikowanych kroków 1–3 (R2).",
+                    action_type="tool_invocation",
+                    tool_name="files.write",
+                    tool_args={"$template": "project_audit_markdown", "path": filename},
+                    intent=f"Zapisać zweryfikowany raport projektu jako '{filename}' w katalogu roboczym.",
+                    success_condition=f"Plik '{filename}' istnieje na dysku, jest niepusty i zawiera wygenerowaną treść.",
+                    depends_on=(0, 1, 2),
+                    mutates_state=True,
+                    output_key="report_file",
+                    condition_type="file_exists_non_empty",
+                ),
+            ),
+        )
+
+    def _plan_single(self, raw: str) -> TaskPlan:
         normalized = _normalize_command(raw)
 
+        # --- Stage 6 multi-step workflows ---
+        if normalized in _PROJECT_REPORT_COMMANDS:
+            return self._build_project_report_plan("raport_projektu.md")
+
+        if named_report := _PROJECT_REPORT_NAMED_RE.match(raw):
+            return self._build_project_report_plan(named_report.group(1).strip())
+
+        if find_read := _FIND_AND_READ_RE.match(raw):
+            scope_word = (find_read.group(1) or "workspace").strip().lower()
+            scope = "project" if scope_word == "projekcie" else "workspace"
+            query = find_read.group(2).strip()
+            return TaskPlan(
+                title=f"Wyszukanie i odczyt pliku: {query}",
+                task_type="find_and_read_file",
+                supported=True,
+                steps=(
+                    PlannedStep(
+                        title=f"Wyszukanie pliku '{query}' ({scope})",
+                        description="Wyszukanie pasującego pliku narzędziem R0 files.search.",
+                        action_type="tool_invocation",
+                        tool_name="files.search",
+                        tool_args={"query": query, "scope": scope},
+                        intent=f"Znaleźć plik pasujący do zapytania '{query}'.",
+                        success_condition="Znaleziono co najmniej jeden pasujący plik.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="search_res",
+                        condition_type="non_empty_search_matches",
+                    ),
+                    PlannedStep(
+                        title=f"Odczyt znalezionego pliku dla '{query}'",
+                        description="Odczyt zawartości pierwszego dopasowania narzędziem R0 files.read.",
+                        action_type="tool_invocation",
+                        tool_name="files.read",
+                        tool_args={"path": {"$ref": "search_res.first_match_path"}},
+                        intent="Odczytać tekstową zawartość odnalezionego pliku.",
+                        success_condition="Plik istnieje w dozwolonym zakresie i został poprawnie odczytany.",
+                        depends_on=(0,),
+                        mutates_state=False,
+                        output_key="read_res",
+                        condition_type="tool_verified",
+                    ),
+                ),
+            )
+
+        if normalized in _GIT_FULL_INSPECTION_COMMANDS:
+            return TaskPlan(
+                title="Pełny przegląd repozytorium Git",
+                task_type="git_full_inspection",
+                supported=True,
+                steps=(
+                    PlannedStep(
+                        title="Sprawdzenie aktywnej gałęzi Git",
+                        description="Wywołanie narzędzia R2 terminal.run_allowed (git_branch).",
+                        action_type="tool_invocation",
+                        tool_name="terminal.run_allowed",
+                        tool_args={"command_id": "git_branch", "cwd_scope": "project"},
+                        intent="Ustalić nazwę aktywnej gałęzi Git.",
+                        success_condition="Polecenie git branch zakończyło się kodem 0.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="git_branch",
+                        condition_type="tool_verified",
+                    ),
+                    PlannedStep(
+                        title="Sprawdzenie statusu zmian Git",
+                        description="Wywołanie narzędzia R2 terminal.run_allowed (git_status).",
+                        action_type="tool_invocation",
+                        tool_name="terminal.run_allowed",
+                        tool_args={"command_id": "git_status", "cwd_scope": "project"},
+                        intent="Odczytać listę zmodyfikowanych i nieśledzonych plików.",
+                        success_condition="Polecenie git status zakończyło się kodem 0.",
+                        depends_on=(0,),
+                        mutates_state=False,
+                        output_key="git_status",
+                        condition_type="tool_verified",
+                    ),
+                    PlannedStep(
+                        title="Pobranie ostatnich commitów Git",
+                        description="Wywołanie narzędzia R2 terminal.run_allowed (git_log).",
+                        action_type="tool_invocation",
+                        tool_name="terminal.run_allowed",
+                        tool_args={"command_id": "git_log", "cwd_scope": "project", "limit": 5},
+                        intent="Pobrać ostatnie 5 commitów z historii repozytorium.",
+                        success_condition="Polecenie git log zakończyło się kodem 0.",
+                        depends_on=(1,),
+                        mutates_state=False,
+                        output_key="git_log",
+                        condition_type="tool_verified",
+                    ),
+                ),
+            )
+
+        # --- Stage 2-5 commands (preserved with Stage 6 metadata) ---
         if normalized in _DIAGNOSTICS_COMMANDS:
             return TaskPlan(
                 title="Diagnostyka systemu AETHER",
@@ -175,6 +404,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="system.health_check",
                         tool_args={},
+                        intent="Zweryfikować lokalny backend 127.0.0.1 i bazę SQLite.",
+                        success_condition="Backend odpowiada na 127.0.0.1, a baza SQLite istnieje.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="backend_health",
+                        condition_type="tool_verified",
                     ),
                     PlannedStep(
                         title="Zebranie diagnostyki środowiska lokalnego",
@@ -182,16 +417,34 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="system.collect_diagnostics",
                         tool_args={},
+                        intent="Wykryć dostępne narzędzia i parametry środowiska lokalnego.",
+                        success_condition="Zebrano niepustą listę sprawdzonych komponentów środowiska.",
+                        depends_on=(0,),
+                        mutates_state=False,
+                        output_key="diagnostics_summary",
+                        condition_type="tool_verified",
                     ),
                     PlannedStep(
                         title="Weryfikacja kompletności danych diagnostycznych",
                         description="Niezależne sprawdzenie poprawności zebranych wyników i stanu bazy.",
                         action_type="verify_diagnostics_result",
+                        intent="Potwierdzić obecność interpretera Python oraz poprawność bazy SQLite.",
+                        success_condition="Wszystkie kluczowe warunki diagnostyczne zostały potwierdzone.",
+                        depends_on=(1,),
+                        mutates_state=False,
+                        output_key="verification",
+                        condition_type="diagnostics_verified",
                     ),
                     PlannedStep(
                         title="Przygotowanie raportu końcowego",
                         description="Zestawienie dostępnych i brakujących komponentów systemu.",
                         action_type="finalize_diagnostics_report",
+                        intent="Złożyć czytelny raport końcowy ze zweryfikowanej diagnostyki.",
+                        success_condition="Wygenerowano niepuste podsumowanie raportu diagnostycznego.",
+                        depends_on=(2,),
+                        mutates_state=False,
+                        output_key="final_report_summary",
+                        condition_type="report_verified",
                     ),
                 ),
             )
@@ -208,6 +461,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="windows.system_info",
                         tool_args={},
+                        intent="Odczytać parametry OS, CPU, RAM i dysku.",
+                        success_condition="Zwrócono zweryfikowane metryki systemu Windows.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="sysinfo",
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -224,6 +483,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="tools.list_registered",
                         tool_args={},
+                        intent="Wylistować wszystkie zarejestrowane narzędzia i ich poziomy ryzyka.",
+                        success_condition="Zwrócono aktualną listę narzędzi z Tool Registry.",
+                        depends_on=(),
+                        mutates_state=False,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -240,6 +504,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="notes.list",
                         tool_args={},
+                        intent="Pobrać listę notatek w katalogu roboczym AETHER.",
+                        success_condition="Zwrócono listę plików w workspace_notes.",
+                        depends_on=(),
+                        mutates_state=False,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -257,6 +526,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="windows.launch_app",
                         tool_args={"app_id": app_id},
+                        intent=f"Uruchomić aplikację '{app_id}' z jawnej allowlisty.",
+                        success_condition="Proces aplikacji wystartował (PID > 0) bez natychmiastowego błędu.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -274,6 +548,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="windows.launch_app",
                         tool_args={"app_id": requested_app},
+                        intent=f"Zweryfikować na allowliście i uruchomić aplikację '{requested_app}'.",
+                        success_condition="Aplikacja przeszła kontrolę allowlisty i uruchomiła się poprawnie.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -293,6 +572,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="files.search",
                         tool_args={"query": query, "scope": scope},
+                        intent=f"Wyszukać pliki pasujące do '{query}' w zakresie '{scope}'.",
+                        success_condition="Zwrócono zweryfikowaną listę dopasowań z dozwolonego katalogu.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="search_res",
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -310,6 +595,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="files.read",
                         tool_args={"path": target_path},
+                        intent=f"Odczytać tekstową zawartość pliku '{target_path}'.",
+                        success_condition="Plik istnieje w dozwolonym zakresie i został zweryfikowany odczytem.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="read_res",
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -328,6 +619,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="files.write",
                         tool_args={"path": target_path, "content": content, "mode": "overwrite"},
+                        intent=f"Zapisać treść w pliku '{target_path}' w katalogu roboczym.",
+                        success_condition="Plik istnieje na dysku i zawiera dokładnie zapisaną treść.",
+                        depends_on=(),
+                        mutates_state=True,
+                        output_key="written_file",
+                        condition_type="file_exists_non_empty",
                     ),
                 ),
             )
@@ -346,6 +643,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="files.write",
                         tool_args={"path": target_path, "content": content, "mode": "append"},
+                        intent=f"Dopisać nową treść na końcu pliku '{target_path}'.",
+                        success_condition="Plik istnieje na dysku i kończy się dopisaną treścią.",
+                        depends_on=(),
+                        mutates_state=True,
+                        output_key="appended_file",
+                        condition_type="file_exists_non_empty",
                     ),
                 ),
             )
@@ -363,6 +666,12 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="terminal.run_allowed",
                         tool_args={"command_id": cmd_id},
+                        intent=f"Wykonać zatwierdzone polecenie CLI '{cmd_id}'.",
+                        success_condition="Polecenie zakończyło się kodem wyjścia 0.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key=cmd_id,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -381,6 +690,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="terminal.run_allowed",
                         tool_args={"command_id": mapped},
+                        intent=f"Zweryfikować na allowliście i wykonać polecenie '{raw_cmd}'.",
+                        success_condition="Polecenie przeszło allowlistę i zakończyło się kodem 0.",
+                        depends_on=(),
+                        mutates_state=False,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -399,6 +713,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="notes.save",
                         tool_args={"filename": filename, "content": content},
+                        intent=f"Zapisać notatkę '{filename}' w workspace_notes.",
+                        success_condition="Notatka istnieje na dysku i ma zweryfikowaną zawartość.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -416,6 +735,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="notes.delete",
                         tool_args={"filename": filename},
+                        intent=f"Usunąć notatkę '{filename}' po uzyskaniu jawnej zgody R3.",
+                        success_condition="Plik notatki został usunięty z dysku.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -432,6 +756,11 @@ class RuleBasedTaskPlanner:
                         action_type="tool_invocation",
                         tool_name="system.elevated_maintenance",
                         tool_args={"operation": "modify_system_security_policy"},
+                        intent="Sprawdzić, czy Permission Manager blokuje operację R4.",
+                        success_condition="Operacja R4 podlega ścisłej polityce blokady.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
                     ),
                 ),
             )
@@ -442,9 +771,10 @@ class RuleBasedTaskPlanner:
             supported=False,
             steps=(),
             unsupported_reason=(
-                "Polecenie nie jest jeszcze obsługiwane w Etapie 5. Dostępne przykłady: "
-                "„Uruchom diagnostykę systemu”, „Pokaż informacje o systemie”, "
-                "„Uruchom Notatnik”, „Wyszukaj pliki w projekcie: README”, "
-                "„Odczytaj plik: ...”, „Zapisz plik raport.txt: treść”, „Sprawdź status Git”."
+                "Polecenie nie jest jeszcze obsługiwane w Etapie 6. Dostępne przykłady: "
+                "„Przygotuj raport projektu”, „Znajdź i odczytaj plik: README”, "
+                "„Pełny przegląd Git”, „Uruchom diagnostykę systemu”, "
+                "„Pokaż informacje o systemie”, „Zapisz plik raport.txt: treść” "
+                "lub łączenie kroków operatorem „ -> ”."
             ),
         )

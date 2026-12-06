@@ -9,9 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 _UNSET = object()
-_ACTIVE_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
+_INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
+_CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
 
 
 def _utc_now_iso() -> str:
@@ -89,6 +90,8 @@ class SQLiteStore:
                 self._migrate_to_v3(conn)
             if version < 4:
                 self._migrate_to_v4(conn)
+            if version < 5:
+                self._migrate_to_v5(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -239,6 +242,53 @@ class SQLiteStore:
             ON security_events(created_at);
             """
         )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '4', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v5(self, conn: sqlite3.Connection) -> None:
+        """Safely extend v4 schema with Stage 6 Agent Engine columns (pause/resume, verification, repair)."""
+        task_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(tasks);").fetchall()
+        }
+        if "execution_context_json" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN execution_context_json TEXT;")
+        if "error_report_json" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN error_report_json TEXT;")
+        if "paused_at" not in task_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN paused_at TEXT;")
+
+        step_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(task_steps);").fetchall()
+        }
+        if "intent" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN intent TEXT;")
+        if "success_condition" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN success_condition TEXT;")
+        if "depends_on_json" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN depends_on_json TEXT;")
+        if "mutates_state" not in step_cols:
+            conn.execute(
+                "ALTER TABLE task_steps ADD COLUMN mutates_state INTEGER NOT NULL DEFAULT 0;"
+            )
+        if "output_key" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN output_key TEXT;")
+        if "condition_type" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN condition_type TEXT;")
+        if "verification_json" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN verification_json TEXT;")
+        if "repair_json" not in step_cols:
+            conn.execute("ALTER TABLE task_steps ADD COLUMN repair_json TEXT;")
+
         conn.execute(
             """
             INSERT INTO app_metadata (key, value, updated_at)
@@ -443,9 +493,11 @@ class SQLiteStore:
                 """
                 INSERT INTO task_steps (
                     id, task_id, step_index, title, description, action_type,
-                    tool_name, tool_args_json, status
+                    tool_name, tool_args_json, status,
+                    intent, success_condition, depends_on_json,
+                    mutates_state, output_key, condition_type
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
                     (
@@ -460,6 +512,13 @@ class SQLiteStore:
                         if step.get("tool_name")
                         else None,
                         step["status"],
+                        step.get("intent") or step["description"],
+                        step.get("success_condition")
+                        or "Operacja zakończona i niezależnie zweryfikowana.",
+                        json.dumps(list(step.get("depends_on", ())), ensure_ascii=False),
+                        1 if step.get("mutates_state") else 0,
+                        step.get("output_key"),
+                        step.get("condition_type") or "tool_verified",
                     )
                     for step in steps
                 ],
@@ -475,8 +534,11 @@ class SQLiteStore:
         current_step_index: int | None | object = _UNSET,
         started_at: str | None | object = _UNSET,
         completed_at: str | None | object = _UNSET,
+        paused_at: str | None | object = _UNSET,
         result: dict[str, Any] | None | object = _UNSET,
         error: str | None | object = _UNSET,
+        error_report: dict[str, Any] | None | object = _UNSET,
+        execution_context: dict[str, Any] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
         """Update selected fields on a task row."""
         assignments: list[str] = []
@@ -499,12 +561,27 @@ class SQLiteStore:
         if completed_at is not _UNSET:
             assignments.append("completed_at = ?")
             values.append(completed_at)
+        if paused_at is not _UNSET:
+            assignments.append("paused_at = ?")
+            values.append(paused_at)
         if result is not _UNSET:
             assignments.append("result_json = ?")
-            values.append(json.dumps(result) if result is not None else None)
+            values.append(json.dumps(result, ensure_ascii=False) if result is not None else None)
         if error is not _UNSET:
             assignments.append("error = ?")
             values.append(error)
+        if error_report is not _UNSET:
+            assignments.append("error_report_json = ?")
+            values.append(
+                json.dumps(error_report, ensure_ascii=False) if error_report is not None else None
+            )
+        if execution_context is not _UNSET:
+            assignments.append("execution_context_json = ?")
+            values.append(
+                json.dumps(execution_context, ensure_ascii=False)
+                if execution_context is not None
+                else None
+            )
 
         if assignments:
             values.append(task_id)
@@ -513,13 +590,26 @@ class SQLiteStore:
                 conn.execute(sql, values)
         return self.get_task(task_id)
 
+    def get_task_execution_context(self, task_id: str) -> dict[str, Any]:
+        """Load the persisted execution context dictionary for safe task resume."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT execution_context_json FROM tasks WHERE id = ?;", (task_id,)
+            ).fetchone()
+        if row is None:
+            return {}
+        return _parse_json_field(row["execution_context_json"]) or {}
+
     def update_task_step(
         self,
         step_id: str,
         *,
         status: str | object = _UNSET,
+        tool_args: dict[str, Any] | None | object = _UNSET,
         result: dict[str, Any] | None | object = _UNSET,
         error: str | None | object = _UNSET,
+        verification: dict[str, Any] | None | object = _UNSET,
+        repair: dict[str, Any] | None | object = _UNSET,
         started_at: str | None | object = _UNSET,
         completed_at: str | None | object = _UNSET,
     ) -> None:
@@ -529,12 +619,25 @@ class SQLiteStore:
         if status is not _UNSET:
             assignments.append("status = ?")
             values.append(status)
+        if tool_args is not _UNSET:
+            assignments.append("tool_args_json = ?")
+            values.append(
+                json.dumps(tool_args, ensure_ascii=False) if tool_args is not None else None
+            )
         if result is not _UNSET:
             assignments.append("result_json = ?")
-            values.append(json.dumps(result) if result is not None else None)
+            values.append(json.dumps(result, ensure_ascii=False) if result is not None else None)
         if error is not _UNSET:
             assignments.append("error = ?")
             values.append(error)
+        if verification is not _UNSET:
+            assignments.append("verification_json = ?")
+            values.append(
+                json.dumps(verification, ensure_ascii=False) if verification is not None else None
+            )
+        if repair is not _UNSET:
+            assignments.append("repair_json = ?")
+            values.append(json.dumps(repair, ensure_ascii=False) if repair is not None else None)
         if started_at is not _UNSET:
             assignments.append("started_at = ?")
             values.append(started_at)
@@ -586,7 +689,9 @@ class SQLiteStore:
             """
             SELECT id, task_id, step_index, title, description, action_type,
                    tool_name, tool_args_json, status, result_json, error,
-                   started_at, completed_at
+                   started_at, completed_at,
+                   intent, success_condition, depends_on_json, mutates_state,
+                   output_key, condition_type, verification_json, repair_json
             FROM task_steps
             WHERE task_id = ?
             ORDER BY step_index ASC;
@@ -596,6 +701,14 @@ class SQLiteStore:
 
         steps: list[dict[str, Any]] = []
         for s in step_rows:
+            depends_on: list[int] = []
+            if s["depends_on_json"]:
+                try:
+                    parsed_deps = json.loads(s["depends_on_json"])
+                    if isinstance(parsed_deps, list):
+                        depends_on = [int(idx) for idx in parsed_deps]
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    depends_on = []
             steps.append(
                 {
                     "id": s["id"],
@@ -603,11 +716,20 @@ class SQLiteStore:
                     "step_index": int(s["step_index"]),
                     "title": s["title"],
                     "description": s["description"],
+                    "intent": s["intent"] or s["description"],
+                    "success_condition": s["success_condition"]
+                    or "Operacja zakończona i niezależnie zweryfikowana.",
+                    "depends_on": depends_on,
+                    "mutates_state": bool(s["mutates_state"]),
+                    "output_key": s["output_key"],
+                    "condition_type": s["condition_type"] or "tool_verified",
                     "action_type": s["action_type"],
                     "tool_name": s["tool_name"],
                     "tool_args": _parse_json_field(s["tool_args_json"]) or {},
                     "status": s["status"],
                     "result": _parse_json_field(s["result_json"]),
+                    "verification": _parse_json_field(s["verification_json"]),
+                    "repair": _parse_json_field(s["repair_json"]),
                     "error": s["error"],
                     "started_at": s["started_at"],
                     "completed_at": s["completed_at"],
@@ -652,9 +774,11 @@ class SQLiteStore:
             "pending_approval": pending_approval,
             "created_at": row["created_at"],
             "started_at": row["started_at"],
+            "paused_at": row["paused_at"],
             "completed_at": row["completed_at"],
             "result": _parse_json_field(row["result_json"]),
             "error": row["error"],
+            "error_report": _parse_json_field(row["error_report_json"]),
         }
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
@@ -666,8 +790,8 @@ class SQLiteStore:
             return self._hydrate_task(conn, row)
 
     def get_current_task(self) -> dict[str, Any] | None:
-        """Return the active task if any, otherwise the most recent task."""
-        placeholders = ",".join("?" for _ in _ACTIVE_TASK_STATUSES)
+        """Return the active or paused task if any, otherwise the most recent task."""
+        placeholders = ",".join("?" for _ in _CURRENT_TASK_STATUSES)
         with closing(self._connect()) as conn:
             active = conn.execute(
                 f"""
@@ -676,7 +800,7 @@ class SQLiteStore:
                 ORDER BY rowid DESC
                 LIMIT 1;
                 """,
-                _ACTIVE_TASK_STATUSES,
+                _CURRENT_TASK_STATUSES,
             ).fetchone()
             if active is not None:
                 return self._hydrate_task(conn, active)
@@ -719,13 +843,13 @@ class SQLiteStore:
             return [self._hydrate_task(conn, row) for row in rows]
 
     def mark_interrupted_tasks_failed(self, reason: str) -> int:
-        """Mark any leftover active tasks from an interrupted run as failed."""
+        """Mark any leftover running/pending tasks from an interrupted run as failed (preserving paused tasks)."""
         now = _utc_now_iso()
-        placeholders = ",".join("?" for _ in _ACTIVE_TASK_STATUSES)
+        placeholders = ",".join("?" for _ in _INTERRUPTED_TASK_STATUSES)
         with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 f"SELECT id FROM tasks WHERE status IN ({placeholders});",
-                _ACTIVE_TASK_STATUSES,
+                _INTERRUPTED_TASK_STATUSES,
             ).fetchall()
             task_ids = [r["id"] for r in rows]
             if not task_ids:

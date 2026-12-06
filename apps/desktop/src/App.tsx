@@ -52,6 +52,9 @@ function mapTaskToOrbState(task: TaskRecord | null, backendOnline: boolean): Orb
   if (task.status === "waiting_for_approval") {
     return "awaiting_approval";
   }
+  if (task.status === "paused") {
+    return "paused";
+  }
   if (task.status === "completed") {
     return "completed";
   }
@@ -82,6 +85,8 @@ function getOrbLabel(
       return task?.current_step ? task.current_step.title : "Wykonywanie zadania...";
     case "awaiting_approval":
       return "Oczekiwanie na zgodę";
+    case "paused":
+      return "Zadanie wstrzymane";
     case "completed":
       return "Zadanie ukończone";
     case "error":
@@ -100,6 +105,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [currentTask, setCurrentTask] = useState<TaskRecord | null>(null);
   const [assistantPanelMode, setAssistantPanelMode] = useState<"task" | "chat">("task");
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [pausing, setPausing] = useState<boolean>(false);
+  const [resuming, setResuming] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const [decidingApproval, setDecidingApproval] = useState<boolean>(false);
   const [commandError, setCommandError] = useState<string | null>(null);
@@ -144,7 +151,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setAIStatus(aiState);
       setPermissionsStatus(permStatus);
       setMessages(conv.messages);
-      if (latestTask && isTaskActive(latestTask)) {
+      if (latestTask && (isTaskActive(latestTask) || latestTask.status === "paused")) {
         setAssistantPanelMode("task");
         setOrbState(mapTaskToOrbState(latestTask, true));
       } else if (conv.messages.length > 0 && !latestTask) {
@@ -365,6 +372,38 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
+  const handlePauseTask = async (taskId: string) => {
+    setPausing(true);
+    setCommandError(null);
+    try {
+      const updated = await transport.pauseTask(taskId);
+      setCurrentTask(updated);
+      setOrbState(mapTaskToOrbState(updated, true));
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wstrzymać zadania."
+      );
+    } finally {
+      setPausing(false);
+    }
+  };
+
+  const handleResumeTask = async (taskId: string) => {
+    setResuming(true);
+    setCommandError(null);
+    try {
+      const updated = await transport.resumeTask(taskId);
+      setCurrentTask(updated);
+      setOrbState(mapTaskToOrbState(updated, true));
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wznowić zadania."
+      );
+    } finally {
+      setResuming(false);
+    }
+  };
+
   const handleCancelTask = async (taskId: string) => {
     setCancelling(true);
     setCommandError(null);
@@ -564,7 +603,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             <CommandInput
               onSubmit={handleSubmitCommand}
-              disabled={!backendOnline || isTaskActive(currentTask) || streamingAI}
+              disabled={
+                !backendOnline ||
+                isTaskActive(currentTask) ||
+                currentTask?.status === "paused" ||
+                streamingAI
+              }
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
@@ -579,8 +623,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             {assistantPanelMode === "task" && currentTask && (
               <TaskTile
                 task={currentTask}
+                pausing={pausing}
+                resuming={resuming}
                 cancelling={cancelling}
                 decidingApproval={decidingApproval}
+                onPause={(id) => void handlePauseTask(id)}
+                onResume={(id) => void handleResumeTask(id)}
                 onCancel={(id) => void handleCancelTask(id)}
                 onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
                 onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}

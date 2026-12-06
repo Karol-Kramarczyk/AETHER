@@ -33,6 +33,8 @@ export interface AetherTransport {
   getCurrentTask(): Promise<TaskRecord | null>;
   listTasks(statusFilter?: TaskStatus): Promise<TaskRecord[]>;
   getTask(taskId: string): Promise<TaskRecord>;
+  pauseTask(taskId: string): Promise<TaskRecord>;
+  resumeTask(taskId: string): Promise<TaskRecord>;
   cancelTask(taskId: string): Promise<TaskRecord>;
   getAIStatus(): Promise<AIStatusResponse>;
   updateAIConfig(model: string): Promise<AIStatusResponse>;
@@ -174,6 +176,22 @@ export const httpTransport: AetherTransport = {
     const data = await requestJson<{ task: TaskRecord }>(
       `/api/v1/tasks/${encodeURIComponent(taskId)}`,
       { method: "GET", protectedEndpoint: true }
+    );
+    return data.task;
+  },
+
+  pauseTask: async (taskId: string) => {
+    const data = await requestJson<{ task: TaskRecord }>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/pause`,
+      { method: "POST", protectedEndpoint: true }
+    );
+    return data.task;
+  },
+
+  resumeTask: async (taskId: string) => {
+    const data = await requestJson<{ task: TaskRecord }>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/resume`,
+      { method: "POST", protectedEndpoint: true }
     );
     return data.task;
   },

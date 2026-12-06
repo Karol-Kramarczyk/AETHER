@@ -3,8 +3,12 @@ import type { StepStatus, TaskRecord, TaskStatus } from "../types/system";
 
 interface TaskTileProps {
   task: TaskRecord;
+  pausing: boolean;
+  resuming: boolean;
   cancelling: boolean;
   decidingApproval: boolean;
+  onPause: (taskId: string) => void;
+  onResume: (taskId: string) => void;
   onCancel: (taskId: string) => void;
   onApprove: (approvalId: string) => void;
   onDeny: (approvalId: string) => void;
@@ -15,6 +19,7 @@ const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   planning: "Planowanie",
   running: "Wykonywanie",
   waiting_for_approval: "Oczekuje na zgodę",
+  paused: "Wstrzymane",
   completed: "Zakończone",
   failed: "Nieudane",
   cancelled: "Anulowane",
@@ -25,9 +30,21 @@ const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
   planning: "bg-[#9275E8]/20 text-[#C5B4FA]",
   running: "bg-[#9275E8]/25 text-[#D4C7FC]",
   waiting_for_approval: "bg-[#E5A93C]/20 text-[#F2C97D]",
+  paused: "bg-[#7AA7E8]/20 text-[#A7C7F5]",
   completed: "bg-[#5AC89A]/20 text-[#7FDAB3]",
   failed: "bg-[#E05A6D]/20 text-[#F4A6B0]",
   cancelled: "bg-white/10 text-[#F2F2F5]/65",
+};
+
+const STEP_STATUS_LABEL: Record<StepStatus, string> = {
+  pending: "oczekuje",
+  ready: "gotowy",
+  running: "wykonywany",
+  waiting_for_approval: "czeka na zgodę",
+  completed: "zweryfikowany",
+  failed: "błąd",
+  skipped: "pominięty",
+  cancelled: "anulowany",
 };
 
 function stepSymbol(status: StepStatus): string {
@@ -36,12 +53,15 @@ function stepSymbol(status: StepStatus): string {
       return "✓";
     case "running":
       return "●";
+    case "ready":
+      return "◉";
     case "waiting_for_approval":
       return "?";
     case "failed":
       return "✕";
-    case "cancelled":
     case "skipped":
+      return "↷";
+    case "cancelled":
       return "–";
     default:
       return "○";
@@ -54,6 +74,8 @@ function stepTextColor(status: StepStatus): string {
       return "text-[#7FDAB3]";
     case "running":
       return "text-[#C5B4FA] font-medium";
+    case "ready":
+      return "text-[#F2F2F5]/90";
     case "waiting_for_approval":
       return "text-[#F2C97D] font-medium";
     case "failed":
@@ -62,7 +84,7 @@ function stepTextColor(status: StepStatus): string {
     case "skipped":
       return "text-[#F2F2F5]/45";
     default:
-      return "text-[#F2F2F5]/75";
+      return "text-[#F2F2F5]/65";
   }
 }
 
@@ -83,19 +105,26 @@ export function formatTimestamp(iso: string | null): string {
 
 export function TaskTile({
   task,
+  pausing,
+  resuming,
   cancelling,
   decidingApproval,
+  onPause,
+  onResume,
   onCancel,
   onApprove,
   onDeny,
 }: TaskTileProps) {
   const [expanded, setExpanded] = useState(false);
 
-  const isActive =
+  const canPause = task.status === "running" || task.status === "waiting_for_approval";
+  const canResume = task.status === "paused";
+  const canCancel =
     task.status === "pending" ||
     task.status === "planning" ||
     task.status === "running" ||
-    task.status === "waiting_for_approval";
+    task.status === "waiting_for_approval" ||
+    task.status === "paused";
 
   const totalSteps = task.progress.total_steps;
   const completedSteps = task.progress.completed_steps;
@@ -137,8 +166,17 @@ export function TaskTile({
 
       {task.current_step && (
         <div className="mt-3 rounded-xl border border-[#9275E8]/25 bg-[#101114] px-3 py-2 text-xs">
-          <span className="text-[#F2F2F5]/50">Aktualny krok: </span>
-          <span className="font-medium text-[#C5B4FA]">{task.current_step.title}</span>
+          <div>
+            <span className="text-[#F2F2F5]/50">
+              {task.status === "paused"
+                ? `Następny krok po wznowieniu (${task.current_step.step_index + 1}/${totalSteps}): `
+                : `Aktualny krok (${task.current_step.step_index + 1}/${totalSteps}): `}
+            </span>
+            <span className="font-medium text-[#C5B4FA]">{task.current_step.title}</span>
+          </div>
+          {task.current_step.intent && (
+            <p className="mt-0.5 text-[11px] text-[#F2F2F5]/55">{task.current_step.intent}</p>
+          )}
         </div>
       )}
 
@@ -146,21 +184,32 @@ export function TaskTile({
         <div className="mt-4 space-y-2">
           <ul className="space-y-1.5 text-xs">
             {task.steps.map((step) => (
-              <li key={step.id} className="flex items-start gap-2.5">
-                <span className={`w-3.5 shrink-0 text-center ${stepTextColor(step.status)}`}>
-                  {stepSymbol(step.status)}
+              <li key={step.id} className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <span className={`w-3.5 shrink-0 text-center ${stepTextColor(step.status)}`}>
+                    {stepSymbol(step.status)}
+                  </span>
+                  <span className={stepTextColor(step.status)}>{step.title}</span>
+                </div>
+                <span className="shrink-0 text-[10px] text-[#F2F2F5]/45">
+                  {step.repair?.attempted && step.status === "completed"
+                    ? "naprawiono · zweryfikowany"
+                    : STEP_STATUS_LABEL[step.status]}
                 </span>
-                <span className={stepTextColor(step.status)}>{step.title}</span>
               </li>
             ))}
           </ul>
 
           <div className="pt-2">
             <div className="mb-1 flex items-center justify-between text-[11px] text-[#F2F2F5]/60">
-              <span>
+              <span data-testid="task-progress-text">
                 Postęp: {completedSteps} z {totalSteps} kroków
               </span>
-              <span>Start: {formatTimestamp(task.started_at ?? task.created_at)}</span>
+              <span>
+                {task.status === "paused" && task.paused_at
+                  ? `Wstrzymano: ${formatTimestamp(task.paused_at)}`
+                  : `Start: ${formatTimestamp(task.started_at ?? task.created_at)}`}
+              </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#101114]">
               <div
@@ -180,6 +229,7 @@ export function TaskTile({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[#F2C97D]">
               Wymagana zgoda użytkownika
+              {task.current_step ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}` : ""}
             </span>
             <span className="rounded-full bg-[#E5A93C]/25 px-2 py-0.5 text-[11px] font-semibold text-[#F7DC9E]">
               Poziom {task.pending_approval.risk_level}
@@ -269,6 +319,65 @@ export function TaskTile({
         </div>
       )}
 
+      {task.error_report && (
+        <div
+          data-testid="task-error-report"
+          className="mt-3 space-y-2 rounded-xl border border-[#E05A6D]/30 bg-[#101114] p-3.5 text-xs text-[#F2F2F5]/85"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[#F4A6B0]">
+              Raport błędu · Krok {task.error_report.step_index + 1}: {task.error_report.step_title}
+            </span>
+            <span className="text-[11px] text-[#F2F2F5]/55">
+              Stan systemu zmieniony:{" "}
+              <strong className="text-[#F2F2F5]">
+                {task.error_report.system_state_changed ? "Tak" : "Nie"}
+              </strong>
+            </span>
+          </div>
+
+          {task.error_report.tool_name && (
+            <p className="text-[11px] text-[#F2F2F5]/65">
+              Narzędzie: <code className="text-[#C5B4FA]">{task.error_report.tool_name}</code>
+            </p>
+          )}
+
+          {task.error_report.repair_attempts.length > 0 ? (
+            <div>
+              <p className="text-[11px] font-medium text-[#F2C97D]">
+                Wykonane próby samonaprawy ({task.error_report.repair_attempts.length}/1):
+              </p>
+              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/75">
+                {task.error_report.repair_attempts.map((attempt, idx) => (
+                  <li key={idx}>{attempt}</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#F2F2F5]/55">
+              Samonaprawa: nie podjęto (brak bezpiecznej ścieżki lub blokada polityki).
+            </p>
+          )}
+
+          {task.error_report.reverification_result && (
+            <p className="text-[11px] text-[#F2F2F5]/75">
+              Weryfikacja: {task.error_report.reverification_result}
+            </p>
+          )}
+
+          {task.error_report.suggested_solutions.length > 0 && (
+            <div>
+              <p className="text-[11px] font-medium text-[#F2F2F5]/70">Proponowane rozwiązania:</p>
+              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/70">
+                {task.error_report.suggested_solutions.map((sol, idx) => (
+                  <li key={idx}>{sol}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
         <button
           type="button"
@@ -279,16 +388,43 @@ export function TaskTile({
           {expanded ? "Zwiń szczegóły" : "Szczegóły"}
         </button>
 
-        {isActive && (
-          <button
-            type="button"
-            disabled={cancelling}
-            onClick={() => onCancel(task.id)}
-            className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
-          >
-            {cancelling ? "Zatrzymywanie..." : "Zatrzymaj"}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canPause && (
+            <button
+              type="button"
+              data-testid="pause-task-btn"
+              disabled={pausing || cancelling}
+              onClick={() => onPause(task.id)}
+              className="rounded-lg border border-[#7AA7E8]/45 bg-[#7AA7E8]/15 px-3 py-1.5 text-xs font-medium text-[#A7C7F5] transition hover:bg-[#7AA7E8]/25 disabled:opacity-50"
+            >
+              {pausing ? "Wstrzymywanie..." : "Pauza"}
+            </button>
+          )}
+
+          {canResume && (
+            <button
+              type="button"
+              data-testid="resume-task-btn"
+              disabled={resuming || cancelling}
+              onClick={() => onResume(task.id)}
+              className="rounded-lg bg-[#9275E8] px-3 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+            >
+              {resuming ? "Wznawianie..." : "Wznów"}
+            </button>
+          )}
+
+          {canCancel && (
+            <button
+              type="button"
+              data-testid="cancel-task-btn"
+              disabled={cancelling || pausing || resuming}
+              onClick={() => onCancel(task.id)}
+              className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
+            >
+              {cancelling ? "Zatrzymywanie..." : "Zatrzymaj"}
+            </button>
+          )}
+        </div>
       </div>
 
       {expanded && (
@@ -305,20 +441,48 @@ export function TaskTile({
           </div>
 
           {task.steps.map((step) => (
-            <div key={step.id} className="rounded-xl bg-[#101114] p-3">
+            <div key={step.id} className="space-y-1.5 rounded-xl bg-[#101114] p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-[#F2F2F5]">
                   {step.step_index + 1}. {step.title}
                 </span>
                 <span className="text-[11px] uppercase text-[#F2F2F5]/50">{step.status}</span>
               </div>
-              <p className="mt-1 text-[#F2F2F5]/60">{step.description}</p>
+              <p className="text-[#F2F2F5]/65">
+                <strong className="text-[#F2F2F5]/80">Zamiar:</strong> {step.intent || step.description}
+              </p>
+              {step.tool_name && (
+                <p className="text-[11px] text-[#F2F2F5]/60">
+                  <strong className="text-[#F2F2F5]/80">Wykonanie:</strong>{" "}
+                  <code className="text-[#C5B4FA]">{step.tool_name}</code>
+                </p>
+              )}
+              {step.success_condition && (
+                <p className="text-[11px] text-[#F2F2F5]/60">
+                  <strong className="text-[#F2F2F5]/80">Warunek sukcesu:</strong> {step.success_condition}
+                </p>
+              )}
+              {step.verification && (
+                <p
+                  className={`text-[11px] ${
+                    step.verification.verified ? "text-[#7FDAB3]" : "text-[#F4A6B0]"
+                  }`}
+                >
+                  <strong>Weryfikacja:</strong> {step.verification.details}
+                </p>
+              )}
+              {step.repair?.attempted && (
+                <p className="text-[11px] text-[#F2C97D]">
+                  <strong>Samonaprawa ({step.repair.attempts_count}/1):</strong>{" "}
+                  {step.repair.actions.join("; ")}
+                </p>
+              )}
               {step.result && (
-                <pre className="mt-2 overflow-x-auto rounded-lg bg-[#191A20] p-2 text-[11px] text-[#C5B4FA]">
+                <pre className="mt-1 overflow-x-auto rounded-lg bg-[#191A20] p-2 text-[11px] text-[#C5B4FA]">
                   {JSON.stringify(step.result, null, 2)}
                 </pre>
               )}
-              {step.error && <p className="mt-1 text-[#F4A6B0]">{step.error}</p>}
+              {step.error && <p className="text-[#F4A6B0]">{step.error}</p>}
             </div>
           ))}
         </div>

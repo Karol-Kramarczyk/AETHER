@@ -44,6 +44,13 @@ const STATE_STYLES: Record<
     badge: "text-[#F2C97D]",
     showOrbit: false,
   },
+  paused: {
+    ring: "border-[#7AA7E8]/70",
+    core: "from-[#7AA7E8]/65 via-[#4E6FA8]/55 to-[#191A20]",
+    glow: "shadow-[0_0_48px_-8px_rgba(122,167,232,0.45)]",
+    badge: "text-[#A7C7F5]",
+    showOrbit: false,
+  },
   completed: {
     ring: "border-[#5AC89A]/70",
     core: "from-[#5AC89A]/70 via-[#3B8F6D]/60 to-[#191A20]",

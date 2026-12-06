@@ -199,6 +199,12 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
     getCurrentTask: vi.fn().mockResolvedValue(null),
     listTasks: vi.fn().mockResolvedValue([COMPLETED_TASK]),
     getTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
+    pauseTask: vi.fn().mockResolvedValue({
+      ...RUNNING_TASK,
+      status: "paused",
+      paused_at: "2026-12-06T16:00:02Z",
+    }),
+    resumeTask: vi.fn().mockResolvedValue(RUNNING_TASK),
     cancelTask: vi.fn().mockResolvedValue({
       ...RUNNING_TASK,
       status: "cancelled",
@@ -591,6 +597,93 @@ describe("AETHER Stage 3 App", () => {
         "files.write",
         "terminal.run_allowed",
       ]);
+    });
+  });
+
+  it("supports pausing and resuming a multi-step task on a single TaskTile and displays error reports", async () => {
+    const pausedTask: TaskRecord = {
+      ...RUNNING_TASK,
+      id: "task-multi",
+      title: "Raport projektu (raport.md)",
+      status: "paused",
+      paused_at: "2026-12-06T18:30:00Z",
+      steps: [
+        { ...RUNNING_TASK.steps[0], status: "completed" },
+        { ...RUNNING_TASK.steps[1], status: "ready" },
+      ],
+    };
+    const transport = makeTransport({
+      createTask: vi.fn().mockResolvedValue({ ...RUNNING_TASK, id: "task-multi" }),
+      getTask: vi.fn().mockResolvedValue({ ...RUNNING_TASK, id: "task-multi" }),
+      pauseTask: vi.fn().mockResolvedValue(pausedTask),
+      resumeTask: vi.fn().mockResolvedValue({ ...COMPLETED_TASK, id: "task-multi" }),
+    });
+
+    const { container } = render(<App transport={transport} pollIntervalMs={500} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Przygotuj raport projektu" } });
+    fireEvent.submit(input.closest("form")!);
+
+    const pauseBtn = await screen.findByTestId("pause-task-btn");
+    fireEvent.click(pauseBtn);
+
+    await waitFor(() => {
+      expect(transport.pauseTask).toHaveBeenCalledWith("task-multi");
+      expect(screen.getByTestId("task-status-badge")).toHaveTextContent("Wstrzymane");
+      expect(container.querySelector("[data-orb-state='paused']")).toBeInTheDocument();
+    });
+
+    const resumeBtn = screen.getByTestId("resume-task-btn");
+    fireEvent.click(resumeBtn);
+
+    await waitFor(() => {
+      expect(transport.resumeTask).toHaveBeenCalledWith("task-multi");
+      expect(screen.getByTestId("task-status-badge")).toHaveTextContent("Zakończone");
+    });
+  });
+
+  it("renders structured §18.4 error report in TaskTile on task failure", async () => {
+    const failedTask: TaskRecord = {
+      ...RUNNING_TASK,
+      id: "task-fail",
+      status: "failed",
+      current_step_index: null,
+      current_step: null,
+      error: "Plik nie istnieje: 'brak.txt'.",
+      error_report: {
+        step_index: 0,
+        step_title: "Odczyt pliku 'brak.txt'",
+        tool_name: "files.read",
+        action_type: "tool_invocation",
+        error_excerpt: "Plik nie istnieje: 'brak.txt'.",
+        repair_attempts: ["Wyszukanie pliku 'brak.txt' w katalogu projektu (R0)."],
+        reverification_result: "Ponowna weryfikacja nieudana: brak dopasowań.",
+        possible_causes: ["Zasób docelowy nie istnieje."],
+        suggested_solutions: ["Sprawdź nazwę pliku."],
+        system_state_changed: false,
+      },
+    };
+    const transport = makeTransport({
+      createTask: vi.fn().mockResolvedValue(failedTask),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Odczytaj plik: brak.txt" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("task-error-report")).toBeInTheDocument();
+      expect(screen.getByTestId("task-error-report")).toHaveTextContent("Wykonane próby samonaprawy (1/1)");
+      expect(screen.getByTestId("task-error-report")).toHaveTextContent("Stan systemu zmieniony: Nie");
     });
   });
 });

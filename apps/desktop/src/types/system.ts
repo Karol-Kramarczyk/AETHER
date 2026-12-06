@@ -4,6 +4,7 @@ export type OrbState =
   | "planning"
   | "executing"
   | "awaiting_approval"
+  | "paused"
   | "completed"
   | "error";
 
@@ -14,6 +15,7 @@ export type TaskStatus =
   | "planning"
   | "running"
   | "waiting_for_approval"
+  | "paused"
   | "completed"
   | "failed"
   | "cancelled";
@@ -92,15 +94,51 @@ export interface DiagnosticsResponse {
   tools: ToolCheck[];
 }
 
+export interface StepVerificationInfo {
+  verified: boolean;
+  condition: string;
+  details: string;
+  verified_at: string;
+}
+
+export interface StepRepairInfo {
+  attempted: boolean;
+  attempts_count: number;
+  actions: string[];
+  reverification: string | null;
+}
+
+export interface TaskErrorReport {
+  step_index: number;
+  step_title: string;
+  tool_name: string | null;
+  action_type: string;
+  error_excerpt: string;
+  repair_attempts: string[];
+  reverification_result: string | null;
+  possible_causes: string[];
+  suggested_solutions: string[];
+  system_state_changed: boolean;
+}
+
 export interface TaskStep {
   id: string;
   task_id: string;
   step_index: number;
   title: string;
   description: string;
+  intent?: string;
+  success_condition?: string;
+  depends_on?: number[];
+  mutates_state?: boolean;
+  output_key?: string | null;
+  condition_type?: string;
   action_type: string;
+  tool_name?: string | null;
   status: StepStatus;
   result: Record<string, unknown> | null;
+  verification?: StepVerificationInfo | null;
+  repair?: StepRepairInfo | null;
   error: string | null;
   started_at: string | null;
   completed_at: string | null;
@@ -194,9 +232,11 @@ export interface TaskRecord {
   pending_approval?: ApprovalRequestRecord | null;
   created_at: string;
   started_at: string | null;
+  paused_at?: string | null;
   completed_at: string | null;
   result: Record<string, unknown> | null;
   error: string | null;
+  error_report?: TaskErrorReport | null;
 }
 
 export interface InstalledModelInfo {

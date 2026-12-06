@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0–5 ukończone (w tym lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU oraz Windows Control przez Tool Registry i Permission Manager R0–R4); Etapy 6–11 zaplanowane
+**Status implementacji:** Etapy 0–6 ukończone (w tym lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU, Windows Control R0–R4 oraz wieloetapowy Agent Engine z pauzą/wznowieniem i samonaprawą §18); Etapy 7–11 zaplanowane
 
 ---
 
@@ -1410,8 +1410,9 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 | Etap 2 | Minimalistyczny interfejs AETHER, orkiestracja zadań, kafelek, Activity i Settings | **Ukończony** (`90e2504`) |
 | Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Ukończony** (`bd98ab5`, zweryfikowany z lokalną Ollamą `0.40.21` + `qwen2.5:1.5b` na GPU) |
 | Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** (`0c176a2`) |
-| Etap 5 | Windows Control (informacje systemowe, allowlista aplikacji, wyszukiwanie/odczyt/zapis plików, kontrolowany terminal) | **Ukończony** |
-| Etapy 6–11 | Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+| Etap 5 | Windows Control (informacje systemowe, allowlista aplikacji, wyszukiwanie/odczyt/zapis plików, kontrolowany terminal) | **Ukończony** (`8b00691`) |
+| Etap 6 | Agent Engine i wykonywanie zadań (planowanie wieloetapowe, stany kroków, pauza/wznowienie, weryfikacja, samonaprawa §18, SQLite v5) | **Ukończony** |
+| Etapy 7–11 | Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
 
 **Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
 
@@ -1544,7 +1545,7 @@ npm.cmd --prefix apps\desktop run build
 - wynik jest niezależnie weryfikowany;
 - operacje ryzykowne wymagają zgody.
 
-### Etap 6 — Agent Engine i wykonywanie zadań
+### Etap 6 — Agent Engine i wykonywanie zadań `[Ukończony]`
 
 **Zakres:**
 
@@ -1673,7 +1674,7 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [x] Posiada system uprawnień R0–R4.
 - [x] Posiada ograniczoną czasowo sesję zaufaną.
 - [x] Nie pozwala AI samodzielnie przyznawać sobie uprawnień.
-- [ ] Realizuje zadania wieloetapowe.
+- [x] Realizuje zadania wieloetapowe.
 - [x] Pokazuje bieżące zadanie i kroki na jednym głównym kafelku.
 - [x] Umożliwia zatrzymanie wykonywania.
 - [x] Weryfikuje rezultaty działań.
