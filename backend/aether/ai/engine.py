@@ -77,7 +77,7 @@ class AIEngine:
     async def generate_intent_completion(
         self, system_prompt: str, user_command: str
     ) -> str | None:
-        """Run a low-temperature JSON-mode local completion for hybrid intent classification."""
+        """Run a low-temperature JSON-mode local completion for LLM-first intent classification."""
         try:
             health = await self._provider.health_check()
             if not health.available:
@@ -90,10 +90,10 @@ class AIEngine:
             )
             opts = GenerationOptions(
                 temperature=0.0,
-                num_ctx=min(decision.options.num_ctx, 2048),
+                num_ctx=min(decision.options.num_ctx, 3072),
                 keep_alive=decision.options.keep_alive,
                 json_mode=True,
-                extra={"num_predict": 220},
+                extra={"num_predict": 380},
             )
             result = await self._provider.generate(
                 [
@@ -104,7 +104,7 @@ class AIEngine:
                 options=opts,
             )
             return result.content
-        except (AIProviderError, ValueError, RuntimeError):
+        except (AIProviderError, TimeoutError, ValueError, RuntimeError):
             return None
 
     async def get_status(self) -> dict[str, Any]:

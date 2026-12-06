@@ -33,10 +33,10 @@ def create_task(
     request: Request,
     manager: TaskManager = Depends(_get_task_manager),
 ) -> dict[str, Any]:
-    """Create, plan (deterministic or pre-classified via /commands/route), and start a task."""
+    """Create, plan (LLM-first cached plan from /commands/route or deterministic fallback), and start a task."""
     cleaned = payload.command.strip()
     resolved_plan = None
-    if cleaned and not manager.supports_command(cleaned):
+    if cleaned:
         intent_planner = getattr(request.app.state, "intent_planner", None)
         if intent_planner is not None:
             resolved_plan = intent_planner.pop_cached_plan(cleaned)

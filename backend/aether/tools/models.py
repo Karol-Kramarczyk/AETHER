@@ -120,3 +120,6 @@ class ToolSpec:
     handler: Callable[[BaseModel, ToolExecutionContext], dict[str, Any]]
     verifier: Callable[[BaseModel, dict[str, Any], ToolExecutionContext], VerificationOutcome]
     availability_check: Callable[[ToolExecutionContext], tuple[bool, str | None]]
+    short_description: str = ""
+    examples: tuple[str, ...] = ()
+

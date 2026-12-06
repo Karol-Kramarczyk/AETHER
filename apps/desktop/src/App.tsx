@@ -124,6 +124,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [streamingAI, setStreamingAI] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>("");
+  const [streamModel, setStreamModel] = useState<string | null>(null);
+  const [streamWarning, setStreamWarning] = useState<string | null>(null);
+  const [chatDismissed, setChatDismissed] = useState<boolean>(false);
+  const [chatSessionKey, setChatSessionKey] = useState<string | null>(null);
+  const chatSessionSeqRef = useRef<number>(0);
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const [activityTasks, setActivityTasks] = useState<TaskRecord[]>([]);
@@ -168,6 +173,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setOrbState(mapTaskToOrbState(latestTask, true));
       } else if (conv.messages.length > 0 && !latestTask) {
         setAssistantPanelMode("chat");
+        setChatDismissed(false);
+        setChatSessionKey((prev) => prev ?? `chat-${conv.conversation.id || "restored"}`);
         setOrbState("idle");
       } else {
         setOrbState("idle");
@@ -327,7 +334,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     // Stage 3 local AI conversation streaming path.
     setStreamingAI(true);
     setStreamingText("");
+    setStreamWarning(null);
+    setChatDismissed(false);
     setAssistantPanelMode("chat");
+    setChatSessionKey((prev) => {
+      if (prev && assistantPanelMode === "chat" && !chatDismissed) {
+        return prev;
+      }
+      chatSessionSeqRef.current += 1;
+      return `chat-session-${chatSessionSeqRef.current}`;
+    });
     setOrbState("executing");
 
     const controller = new AbortController();
@@ -343,11 +359,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         (ev) => {
           if (ev.event === "meta") {
             provisionalUserMsgId = ev.data.user_message.id;
+            setStreamModel(ev.data.model);
+            setStreamWarning(ev.data.warning);
             setMessages((prev) => [...prev, ev.data.user_message]);
           } else if (ev.event === "token") {
             setStreamingText((prev) => prev + ev.data.delta);
           } else if (ev.event === "done") {
             streamCompleted = true;
+            setStreamModel(ev.data.model);
             setMessages((prev) => [...prev, ev.data.assistant_message]);
             setStreamingText("");
           } else if (ev.event === "error") {
@@ -506,6 +525,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       await transport.clearCurrentConversation();
       setMessages([]);
       setStreamingText("");
+      setStreamModel(null);
+      setStreamWarning(null);
+      setChatDismissed(false);
+      setChatSessionKey(null);
       setOrbState("idle");
     } catch (err) {
       setCommandError(
@@ -664,6 +687,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   const orbLabel = getOrbLabel(orbState, backendOnline, currentTask, streamingAI);
+  const hasChatContent = messages.length > 0 || streamingAI;
+  const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
+  const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+
+  const handleOpenChatHud = () => {
+    setChatDismissed(false);
+    setAssistantPanelMode("chat");
+    setChatSessionKey((prev) => {
+      if (prev) {
+        return prev;
+      }
+      chatSessionSeqRef.current += 1;
+      return `chat-session-${chatSessionSeqRef.current}`;
+    });
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#101114] text-[#F2F2F5]">
@@ -743,9 +781,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             <OrbHudStage
               orb={<AetherOrb state={orbState} label={orbLabel} />}
-              taskId={assistantPanelMode === "task" && currentTask ? currentTask.id : null}
+              taskId={showTaskInHud && currentTask ? currentTask.id : null}
               taskTile={
-                assistantPanelMode === "task" && currentTask ? (
+                showTaskInHud && currentTask ? (
                   <TaskTile
                     task={currentTask}
                     pausing={pausing}
@@ -757,6 +795,24 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     onCancel={(id) => void handleCancelTask(id)}
                     onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
                     onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+                  />
+                ) : null
+              }
+              chatKey={showChatInHud ? chatSessionKey : null}
+              chatTile={
+                showChatInHud ? (
+                  <AssistantResponseCard
+                    messages={messages}
+                    streamingText={streamingText}
+                    streaming={streamingAI}
+                    aiStatus={aiStatus}
+                    activeModel={streamModel}
+                    streamWarning={streamWarning}
+                    onClear={() => void handleClearConversation()}
+                    onStopStream={() => {
+                      streamAbortRef.current?.abort();
+                    }}
+                    onDismiss={() => setChatDismissed(true)}
                   />
                 ) : null
               }
@@ -791,23 +847,36 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               errorMessage={commandError}
             />
 
+            {((messages.length > 0 && !showChatInHud) ||
+              (currentTask !== null && !showTaskInHud)) && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                {messages.length > 0 && !showChatInHud && (
+                  <button
+                    type="button"
+                    data-testid="reopen-chat-btn"
+                    onClick={handleOpenChatHud}
+                    className="rounded-lg border border-[#9275E8]/35 bg-[#191A20] px-3 py-1 font-medium text-[#C5B4FA] transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                  >
+                    Pokaż rozmowę ({messages.length})
+                  </button>
+                )}
+                {currentTask !== null && !showTaskInHud && (
+                  <button
+                    type="button"
+                    data-testid="reopen-task-btn"
+                    onClick={() => setAssistantPanelMode("task")}
+                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1 font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                  >
+                    Pokaż ostatnie zadanie
+                  </button>
+                )}
+              </div>
+            )}
+
             {backendOnline && aiStatus && !aiStatus.ready && (
               <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
                 Lokalne AI: {aiStatus.status_message}
               </p>
-            )}
-
-            {assistantPanelMode === "chat" && (
-              <AssistantResponseCard
-                messages={messages}
-                streamingText={streamingText}
-                streaming={streamingAI}
-                aiStatus={aiStatus}
-                onClear={() => void handleClearConversation()}
-                onStopStream={() => {
-                  streamAbortRef.current?.abort();
-                }}
-              />
             )}
           </div>
         )}

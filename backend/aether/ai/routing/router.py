@@ -143,7 +143,7 @@ class ModelRouter:
         if task_kind == "planning":
             options = GenerationOptions(temperature=0.15, num_ctx=4096, keep_alive="5m")
         elif task_kind == "intent":
-            options = GenerationOptions(temperature=0.1, num_ctx=2048, keep_alive="5m")
+            options = GenerationOptions(temperature=0.0, num_ctx=3072, keep_alive="5m")
         else:
             options = GenerationOptions(temperature=0.35, num_ctx=4096, keep_alive="5m")
 

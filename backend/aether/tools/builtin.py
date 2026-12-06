@@ -30,35 +30,79 @@ class EmptyArgs(BaseModel):
 class SaveNoteArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    filename: str = Field(..., min_length=5, max_length=68)
-    content: str = Field(..., min_length=1, max_length=10000)
+    filename: str = Field(
+        ...,
+        min_length=5,
+        max_length=68,
+        description="Nazwa pliku notatki (.txt lub .md) bez ścieżek, np. 'zakupy.txt'.",
+    )
+    content: str = Field(
+        ...,
+        min_length=1,
+        max_length=10000,
+        description="Treść notatki do zapisania.",
+    )
 
 
 class DeleteNoteArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    filename: str = Field(..., min_length=5, max_length=68)
+    filename: str = Field(
+        ...,
+        min_length=5,
+        max_length=68,
+        description="Nazwa pliku notatki (.txt lub .md) do trwałego usunięcia.",
+    )
 
 
 class ElevatedMaintenanceArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    operation: str = Field(..., min_length=1, max_length=200)
+    operation: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Nazwa krytycznej operacji administracyjnej (blokowana domyślnie).",
+    )
 
 
 class MemorySearchArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    query: str = Field(..., min_length=1, max_length=200)
-    category: str = Field(default="all", pattern=r"^(all|user|project|system|tasks)$")
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Fraza wyszukiwania w pamięci i historii wcześniejszych zadań.",
+    )
+    category: str = Field(
+        default="all",
+        pattern=r"^(all|user|project|system|tasks)$",
+        description="Kategoria pamięci: all, user, project, system lub tasks.",
+    )
 
 
 class MemoryRememberArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    key: str = Field(..., min_length=1, max_length=120)
-    title: str = Field(..., min_length=1, max_length=200)
-    content: str = Field(..., min_length=1, max_length=2000)
+    key: str = Field(
+        ...,
+        min_length=1,
+        max_length=120,
+        description="Krótki identyfikator wpisu pamięci, np. 'user:edytor'.",
+    )
+    title: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Czytelny tytuł zapamiętywanej preferencji lub informacji.",
+    )
+    content: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        description="Treść preferencji lub faktu użytkownika (bez haseł i tokenów).",
+    )
 
 
 def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
@@ -403,6 +447,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.health_check",
             title="Kontrola stanu backendu",
             description="Sprawdza izolację lokalnego backendu (127.0.0.1) oraz dostępność bazy SQLite.",
+            short_description="Sprawdza czy lokalny backend AETHER i baza SQLite działają poprawnie.",
+            examples=(
+                "sprawdź czy backend działa",
+                "czy baza danych AETHER jest sprawna?",
+                "skontroluj stan serwera lokalnego",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -418,6 +468,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.collect_diagnostics",
             title="Diagnostyka środowiska lokalnego",
             description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
+            short_description="Zbiera diagnostykę środowiska (Python, Git, Node.js, GPU, Ollama).",
+            examples=(
+                "uruchom diagnostykę systemu",
+                "sprawdź co mam zainstalowane na kompie",
+                "zrób przegląd środowiska i narzędzi",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -433,6 +489,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="tools.list_registered",
             title="Lista zarejestrowanych narzędzi",
             description="Zwraca katalog narzędzi w Tool Registry wraz z poziomami ryzyka R0–R4.",
+            short_description="Pokazuje wszystkie dostępne narzędzia AETHER i ich poziomy ryzyka.",
+            examples=(
+                "jakie masz narzędzia?",
+                "co potrafisz zrobić na komputerze?",
+                "pokaż listę dostępnych narzędzi",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_registry"}),
@@ -448,6 +510,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.list",
             title="Lista notatek roboczych AETHER",
             description="Wyświetla listę notatek zapisanych w katalogu roboczym workspace_notes.",
+            short_description="Wylistowuje pliki notatek zapisane w katalogu roboczym AETHER.",
+            examples=(
+                "pokaż moje notatki",
+                "jakie mam zapisane notatki?",
+                "sprawdź listę notatek",
+            ),
             risk_level=RiskLevel.R1,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_workspace_notes"}),
@@ -463,6 +531,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.save",
             title="Zapis notatki roboczej",
             description="Tworzy lub aktualizuje plik notatki (.txt/.md) w katalogu workspace_notes.",
+            short_description="Zapisuje lub nadpisuje plik notatki (.txt/.md) w workspace_notes.",
+            examples=(
+                "zapisz notatkę zakupy.txt: mleko i chleb",
+                "zanotuj w pliku pomysly.md że trzeba dodać testy",
+                "utwórz notatkę spotkanie.txt z planem dnia",
+            ),
             risk_level=RiskLevel.R2,
             args_model=SaveNoteArgs,
             required_capabilities=frozenset({"write_workspace_notes"}),
@@ -478,6 +552,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.delete",
             title="Usunięcie notatki roboczej",
             description="Trwale usuwa wybrany plik notatki (.txt/.md) z katalogu workspace_notes.",
+            short_description="Trwale usuwa notatkę (.txt/.md) z workspace_notes (wymaga zgody R3).",
+            examples=(
+                "usuń notatkę stara.txt",
+                "skasuj notatkę zakupy.txt",
+                "wywal notatkę robocza.md",
+            ),
             risk_level=RiskLevel.R3,
             args_model=DeleteNoteArgs,
             required_capabilities=frozenset({"delete_workspace_notes"}),
@@ -493,6 +573,11 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.elevated_maintenance",
             title="Operacja administracyjna (R4)",
             description="Operacja krytyczna poziomu R4 — zawsze blokowana w domyślnej konfiguracji.",
+            short_description="Krytyczna operacja administracyjna R4 (zablokowana domyślnie).",
+            examples=(
+                "test blokady R4",
+                "uruchom operację administracyjną R4",
+            ),
             risk_level=RiskLevel.R4,
             args_model=ElevatedMaintenanceArgs,
             required_capabilities=frozenset({"admin_system"}),
@@ -508,6 +593,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.search",
             title="Wyszukiwanie w pamięci i historii zadań",
             description="Wyszukuje zapisane preferencje, kontekst projektu/systemu oraz wcześniejsze zadania.",
+            short_description="Przeszukuje lokalną pamięć i historię wcześniejszych zadań.",
+            examples=(
+                "wróćmy do poprzedniego projektu",
+                "poszukaj w pamięci co robiliśmy z git",
+                "znajdź moje wcześniejsze zadania o raportach",
+            ),
             risk_level=RiskLevel.R0,
             args_model=MemorySearchArgs,
             required_capabilities=frozenset({"read_memory"}),
@@ -523,6 +614,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.remember",
             title="Zapis w pamięci użytkownika",
             description="Zapisuje jawną preferencję lub informację użytkownika w lokalnej bazie SQLite (z blokadą sekretów).",
+            short_description="Zapamiętuje jawną preferencję lub fakt użytkownika w lokalnej pamięci.",
+            examples=(
+                "zapamiętaj że wolę zwięzłe odpowiedzi",
+                "zapisz w pamięci że mój główny edytor to VS Code",
+                "zapamiętaj preferencję jezyk: polski",
+            ),
             risk_level=RiskLevel.R1,
             args_model=MemoryRememberArgs,
             required_capabilities=frozenset({"write_memory"}),

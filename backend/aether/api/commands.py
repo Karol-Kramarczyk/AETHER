@@ -1,4 +1,4 @@
-"""Hybrid command routing endpoint: deterministic planner -> local LLM intent -> chat."""
+"""LLM-first command routing endpoint with structured JSON tool catalog and deterministic fallback."""
 
 from __future__ import annotations
 
@@ -28,13 +28,22 @@ class RouteCommandRequest(BaseModel):
 
 @router.post("/route")
 async def route_command(payload: RouteCommandRequest, request: Request) -> dict[str, Any]:
-    """Classify a command using deterministic fast-path first, then local LLM JSON intent.
+    """Route a user command LLM-first using the ToolRegistry JSON catalog, with safe fallback.
 
-    - ``task`` (deterministic): known pattern in ``RuleBasedTaskPlanner``.
-    - ``task`` (llm_intent): local LLM selected a registered tool validated by Pydantic/ToolRegistry
-      (still enforced by PermissionManager R0-R4 when executed).
-    - ``chat``: conversational query or invalid/non-tool LLM output when local AI is reachable.
-    - ``task`` (offline_fallback): local AI is unreachable, so TaskManager gives honest unsupported feedback.
+    Routing order:
+    1. When the AI provider (e.g. Ollama) is available, ALL commands go FIRST to the LLM
+       with the structured JSON tool catalog:
+       - ``task`` (``llm_intent``): LLM selected a validated single-tool or multi-step plan
+         checked against Pydantic, ``ToolRegistry``, and scope rules (still enforced by
+         ``PermissionManager`` R0–R4 upon execution).
+       - ``chat`` (``chat``): LLM explicitly determined that no tool matches -> regular chat.
+       - ``chat`` (``llm_rejected``): LLM proposed an unknown tool, R4 tool, invalid args,
+         scope violation, or risk-level override -> rejected safely without executing any tool.
+       - ``invalid_output`` / ``provider_error``: safe fallback to deterministic ``RuleBasedTaskPlanner``
+         if supported, otherwise regular chat (for invalid output) or ``offline_fallback``.
+    2. When the AI provider is unavailable:
+       - ``task`` (``deterministic_fallback``): handled by deterministic ``RuleBasedTaskPlanner``.
+       - ``task`` (``offline_fallback``): honest unsupported feedback via ``TaskManager``.
     """
     task_manager: TaskManager = request.app.state.task_manager
     ai_engine: AIEngine = request.app.state.ai_engine
@@ -47,29 +56,83 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             detail="Polecenie nie może być puste.",
         )
 
-    if task_manager.supports_command(cleaned):
-        return {
-            "route": "task",
-            "source": "deterministic",
-            "reason": "Polecenie ma deterministyczną implementację w planerze zadań.",
-        }
-
     if await ai_engine.is_provider_available():
-        llm_plan = await intent_planner.classify_command(cleaned)
-        if llm_plan is not None and llm_plan.steps:
+        outcome = await intent_planner.classify_command_detailed(cleaned)
+
+        if outcome.status == "tool_plan" and outcome.plan is not None and outcome.plan.steps:
+            tool_names = [
+                step.tool_name for step in outcome.plan.steps if step.tool_name is not None
+            ]
+            primary_tool = tool_names[0] if tool_names else None
+            if len(tool_names) > 1:
+                reason = (
+                    f"Lokalny model AI zaplanował zadanie wieloetapowe ({len(tool_names)} kroków: "
+                    f"{', '.join(tool_names)})."
+                )
+            else:
+                reason = (
+                    f"Lokalny model AI rozpoznał intencję wywołania narzędzia '{primary_tool}'."
+                )
             return {
                 "route": "task",
                 "source": "llm_intent",
-                "tool_name": llm_plan.steps[0].tool_name,
+                "tool_name": primary_tool,
+                "tool_names": tool_names,
+                "step_count": len(outcome.plan.steps),
+                "reason": reason,
+            }
+
+        if outcome.status == "chat":
+            return {
+                "route": "chat",
+                "source": "chat",
+                "reason": outcome.reason or "Polecenie zostanie przekazane do lokalnego modelu AI.",
+            }
+
+        if outcome.status == "rejected":
+            return {
+                "route": "chat",
+                "source": "llm_rejected",
+                "rejected_tool": outcome.rejected_tool,
+                "reason": outcome.reason
+                or "Propozycja narzędzia z modelu AI została odrzucona przez walidację bezpieczeństwa.",
+            }
+
+        # Safe fallback to deterministic planner when LLM returns malformed JSON or provider errors.
+        if task_manager.supports_command(cleaned):
+            return {
+                "route": "task",
+                "source": "deterministic_fallback",
                 "reason": (
-                    f"Lokalny model AI rozpoznał intencję wywołania narzędzia "
-                    f"'{llm_plan.steps[0].tool_name}'."
+                    "Model AI nie zwrócił poprawnej decyzji JSON lub wystąpił błąd komunikacji; "
+                    "użyto bezpiecznego planera deterministycznego."
                 ),
             }
+
+        if outcome.status == "invalid_output":
+            return {
+                "route": "chat",
+                "source": "chat",
+                "reason": "Polecenie zostanie przekazane do lokalnego modelu AI.",
+            }
+
         return {
-            "route": "chat",
-            "source": "chat",
-            "reason": "Polecenie zostanie przekazane do lokalnego modelu AI.",
+            "route": "task",
+            "source": "offline_fallback",
+            "reason": (
+                "Lokalny dostawca AI nie odpowiedział poprawnie; polecenie trafi do planera zadań."
+            ),
+        }
+
+    # Provider unavailable -> discard any stale cached LLM plan and fall back safely.
+    intent_planner.discard_cached_plan(cleaned)
+    if task_manager.supports_command(cleaned):
+        return {
+            "route": "task",
+            "source": "deterministic_fallback",
+            "reason": (
+                "Lokalny dostawca AI jest niedostępny; polecenie obsłuży planer deterministyczny."
+            ),
         }
 
     return {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 from aether.core.diagnostics import check_command_tool, collect_diagnostics
@@ -19,8 +21,12 @@ def test_collect_diagnostics_reports_real_environment(tmp_path: Path) -> None:
     tools = {tool["name"]: tool for tool in diag["tools"]}
     assert "python" in tools
     assert tools["python"]["available"] is True
-    assert "3.13" in (tools["python"]["version"] or "")
-    assert "64bit" in (tools["python"]["version"] or "")
+    reported_version = tools["python"]["version"] or ""
+    assert sys.version_info >= (3, 12)
+    assert f"{sys.version_info.major}.{sys.version_info.minor}" in reported_version
+    if os.name == "nt":
+        assert "3.13" in reported_version
+    assert "64bit" in reported_version
 
 
 def test_missing_tool_reports_unavailable_cleanly() -> None:

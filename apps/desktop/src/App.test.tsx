@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { ApiClientError, type AetherTransport } from "./services/apiClient";
@@ -914,5 +914,147 @@ describe("AETHER Stage 3 App", () => {
     await waitFor(() => {
       expect(transport.clearMemoryCategory).toHaveBeenCalledWith("user");
     });
+  });
+
+  it("renders AI chat bubble inside OrbHudStage slot with a single #9275E8 SVG connector and no duplicate outside HUD", async () => {
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_READY),
+      routeCommand: vi.fn().mockResolvedValue({ route: "chat", reason: "LLM chat" }),
+      streamAIChat: vi.fn().mockImplementation(async (message, onEvent) => {
+        onEvent({
+          event: "meta",
+          data: {
+            conversation_id: "default",
+            user_message: {
+              id: "hud-m1",
+              conversation_id: "default",
+              role: "user",
+              content: message,
+              model: null,
+              created_at: "2026-12-06T19:10:00Z",
+            },
+            model: "qwen2.5:3b",
+            fits_vram: true,
+            warning: null,
+          },
+        });
+        onEvent({ event: "token", data: { delta: "Jestem lokalnym asystentem AETHER.", model: "qwen2.5:3b" } });
+        onEvent({
+          event: "done",
+          data: {
+            conversation_id: "default",
+            assistant_message: {
+              id: "hud-m2",
+              conversation_id: "default",
+              role: "assistant",
+              content: "Jestem lokalnym asystentem AETHER.",
+              model: "qwen2.5:3b",
+              created_at: "2026-12-06T19:10:01Z",
+            },
+            model: "qwen2.5:3b",
+            eval_count: 12,
+          },
+        });
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Kim jesteś?" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-conversation-card")).toBeInTheDocument();
+    });
+
+    const stage = screen.getByTestId("orb-hud-stage");
+    // Only one conversation card in the entire DOM, and it lives inside OrbHudStage.
+    expect(screen.getAllByTestId("ai-conversation-card")).toHaveLength(1);
+    expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
+
+    // Valid HUD slot and single #9275E8 SVG connector line attached to the Orb.
+    const chatSlot = stage.getAttribute("data-chat-slot");
+    expect(["top-left", "top-right", "bottom-left", "bottom-right"]).toContain(chatSlot);
+    expect(stage.getAttribute("data-hud-slot")).toBe(chatSlot);
+
+    const connector = within(stage).getByTestId("orb-chat-connector");
+    expect(connector).toHaveAttribute("data-slot", chatSlot);
+    const paths = connector.querySelectorAll("path");
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toHaveAttribute("stroke", "#9275E8");
+    expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
+
+    // Model & provider metadata + user/assistant content displayed cleanly inside HUD bubble.
+    expect(within(stage).getByTestId("chat-model-label")).toHaveTextContent("qwen2.5:3b");
+    expect(within(stage).getByText("Kim jesteś?")).toBeInTheDocument();
+    expect(within(stage).getByText("Jestem lokalnym asystentem AETHER.")).toBeInTheDocument();
+
+    // Dismissing hides the HUD bubble cleanly and exposes subtle reopen control.
+    fireEvent.click(screen.getByTestId("dismiss-chat-btn"));
+    expect(screen.queryByTestId("ai-conversation-card")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("orb-chat-connector")).not.toBeInTheDocument();
+    expect(stage).toHaveAttribute("data-hud-slot", "idle");
+
+    fireEvent.click(screen.getByTestId("reopen-chat-btn"));
+    expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+  });
+
+  it("switches cleanly between TaskTile and AI chat bubble inside OrbHudStage and supports full history toggle", async () => {
+    const sixMessages = Array.from({ length: 6 }, (_, idx) => ({
+      id: `hist-${idx + 1}`,
+      conversation_id: "default",
+      role: (idx % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: `Wiadomość numer ${idx + 1}`,
+      model: idx % 2 === 1 ? "qwen2.5:3b" : null,
+      created_at: `2026-12-06T19:00:0${idx}Z`,
+    }));
+
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_READY),
+      getCurrentConversation: vi.fn().mockResolvedValue({
+        conversation: { id: "default", title: "Rozmowa AETHER", created_at: "", updated_at: "" },
+        messages: sixMessages,
+      }),
+      routeCommand: vi.fn().mockResolvedValue({ route: "task", reason: "diagnostics" }),
+      createTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
+    });
+
+    render(<App transport={transport} />);
+
+    // Restored conversation opens inside OrbHudStage with latest 4 messages and full history toggle.
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-conversation-card")).toBeInTheDocument();
+    });
+    const stage = screen.getByTestId("orb-hud-stage");
+    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+    expect(screen.queryByText("Wiadomość numer 1")).not.toBeInTheDocument();
+    expect(screen.getByText("Wiadomość numer 6")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("chat-history-toggle"));
+    expect(screen.getByText("Wiadomość numer 1")).toBeInTheDocument();
+
+    // Running a task transitions the HUD stage cleanly from chat bubble to TaskTile.
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Uruchom diagnostykę systemu" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(within(stage).getByTestId("main-task-tile")).toBeInTheDocument();
+      expect(within(stage).getByTestId("orb-task-connector")).toBeInTheDocument();
+    });
+    expect(within(stage).queryByTestId("orb-chat-connector")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ai-conversation-card")).not.toBeInTheDocument();
+
+    // User can switch back to the saved conversation in HUD via reopen button.
+    fireEvent.click(screen.getByTestId("reopen-chat-btn"));
+    expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+    expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
   });
 });
