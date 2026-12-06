@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0, 1, 2 i 4 ukończone; Etap 3 (AI Engine w trybie lokalnym) zaimplementowany i przetestowany automatycznie (do rozmowy z żywym modelem wymagana jest ręczna instalacja Ollama i pobranie lekkiego modelu 1.5B–3B); Etapy 5–11 zaplanowane
+**Status implementacji:** Etapy 0–5 ukończone (w tym lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU oraz Windows Control przez Tool Registry i Permission Manager R0–R4); Etapy 6–11 zaplanowane
 
 ---
 
@@ -1408,9 +1408,10 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 | Etap 0 | Inspekcja i przygotowanie projektu | **Ukończony** |
 | Etap 1 | Fundament aplikacji (FastAPI `127.0.0.1`, SQLite, React/Vite/Tailwind, proxy bezpieczeństwa) | **Ukończony** (`21fe5fa`) |
 | Etap 2 | Minimalistyczny interfejs AETHER, orkiestracja zadań, kafelek, Activity i Settings | **Ukończony** (`90e2504`) |
-| Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Zaimplementowany** (`bd98ab5`, *wymaga lokalnej instalacji Ollama i pobrania modelu do inferencji na żywo*) |
-| Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** |
-| Etapy 5–11 | Windows Control, Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+| Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Ukończony** (`bd98ab5`, zweryfikowany z lokalną Ollamą `0.40.21` + `qwen2.5:1.5b` na GPU) |
+| Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** (`0c176a2`) |
+| Etap 5 | Windows Control (informacje systemowe, allowlista aplikacji, wyszukiwanie/odczyt/zapis plików, kontrolowany terminal) | **Ukończony** |
+| Etapy 6–11 | Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
 
 **Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
 
@@ -1488,7 +1489,7 @@ npm.cmd --prefix apps\desktop run build
 - kafelek potrafi pokazać przykładowy stan zadania z prawdziwego backendu;
 - UI pozostaje responsywny.
 
-### Etap 3 — AI Engine w trybie lokalnym `[Zaimplementowany — wymaga lokalnej instalacji Ollama do inferencji na żywo]`
+### Etap 3 — AI Engine w trybie lokalnym `[Ukończony]`
 
 **Zakres:**
 
@@ -1526,7 +1527,7 @@ npm.cmd --prefix apps\desktop run build
 - R4 jest blokowane domyślnie;
 - model nie może zmienić polityki bezpieczeństwa.
 
-### Etap 5 — Windows Control
+### Etap 5 — Windows Control `[Ukończony]`
 
 **Zakres:**
 
@@ -1662,12 +1663,12 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 
 - [x] Uruchamia się na Windows 11.
 - [x] Podstawowe funkcje nie wymagają płatnego API ani abonamentu.
-- [ ] Działa z lokalnym modelem AI.
+- [x] Działa z lokalnym modelem AI.
 - [ ] Architektura umożliwia opcjonalne podłączenie providera chmurowego.
-- [ ] Obsługuje rozmowę tekstową.
+- [x] Obsługuje rozmowę tekstową.
 - [ ] Obsługuje głos z push-to-talk i kontynuowaną sesją.
 - [ ] Umożliwia wybór głosu i szybkości mówienia.
-- [ ] Potrafi wykonywać dozwolone polecenia Windows.
+- [x] Potrafi wykonywać dozwolone polecenia Windows.
 - [x] Ma kontrolowany rejestr narzędzi.
 - [x] Posiada system uprawnień R0–R4.
 - [x] Posiada ograniczoną czasowo sesję zaufaną.

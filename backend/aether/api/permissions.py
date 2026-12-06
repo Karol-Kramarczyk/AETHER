@@ -53,22 +53,35 @@ def list_registered_tools(request: Request) -> dict[str, Any]:
     return {"tools": registry.list_tools(tool_ctx)}
 
 
+def _attach_scopes(status_payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    tool_ctx = request.app.state.tool_context
+    return {
+        **status_payload,
+        "allowed_scopes": {
+            "read_roots": [str(p.resolve()) for p in tool_ctx.effective_read_roots()],
+            "write_roots": [str(p.resolve()) for p in tool_ctx.effective_write_roots()],
+        },
+    }
+
+
 @router.get("/permissions/status")
 def get_permissions_status(
+    request: Request,
     pm: PermissionManager = Depends(_get_permission_manager),
 ) -> dict[str, Any]:
-    """Return active R0-R4 policy, active trusted session, and pending approvals."""
-    return pm.get_status()
+    """Return active R0-R4 policy, active trusted session, allowed scopes, and pending approvals."""
+    return _attach_scopes(pm.get_status(), request)
 
 
 @router.post("/permissions/policy")
 def update_permission_policy(
     payload: UpdatePolicyRequest,
+    request: Request,
     pm: PermissionManager = Depends(_get_permission_manager),
 ) -> dict[str, Any]:
     """Update user-configurable R1 auto-allow policy (R2/R3/R4 rules remain fixed)."""
     pm.set_r1_auto_allow(payload.r1_auto_allow)
-    return pm.get_status()
+    return _attach_scopes(pm.get_status(), request)
 
 
 @router.post("/permissions/approvals/{approval_id}/decide")
@@ -97,13 +110,16 @@ def start_trusted_session(
     request: Request,
     pm: PermissionManager = Depends(_get_permission_manager),
 ) -> dict[str, Any]:
-    """Start a time-limited trusted session strictly for R1/R2 tools in workspace_notes."""
+    """Start a time-limited trusted session strictly for R1/R2 tools in allowed scopes."""
     tool_ctx = request.app.state.tool_context
+    scope_roots = list(tool_ctx.effective_write_roots())
+    if "terminal.run_allowed" in payload.allowed_tools:
+        scope_roots.extend(tool_ctx.effective_read_roots())
     try:
         session = pm.start_trusted_session(
             duration_minutes=payload.duration_minutes,
             allowed_tools=payload.allowed_tools,
-            scope_path=tool_ctx.workspace_notes_dir,
+            scope_path=scope_roots,
         )
     except (ValueError, UnknownToolError) as exc:
         raise HTTPException(
@@ -115,11 +131,12 @@ def start_trusted_session(
 
 @router.delete("/permissions/trusted-session")
 def revoke_trusted_session(
+    request: Request,
     pm: PermissionManager = Depends(_get_permission_manager),
 ) -> dict[str, Any]:
     """Immediately revoke any active trusted session."""
     revoked = pm.revoke_trusted_session()
-    return {"revoked": revoked, "status": pm.get_status()}
+    return {"revoked": revoked, "status": _attach_scopes(pm.get_status(), request)}
 
 
 @router.get("/permissions/events")

@@ -545,4 +545,52 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByText("Zablokowano operację R4.")).toBeInTheDocument();
     });
   });
+
+  it("renders terminal stdout preview in TaskTile and starts Stage 5 trusted session in Settings", async () => {
+    const terminalTask: TaskRecord = {
+      ...COMPLETED_TASK,
+      id: "task-term",
+      title: "Terminal: git_status",
+      command: "Sprawdź status Git",
+      result: {
+        summary: "Polecenie 'git status --short --branch' zakończone (kod 0): ## main",
+        stdout: "## main...origin/main\n?? new_file.py",
+      },
+    };
+    const transport = makeTransport({
+      createTask: vi.fn().mockResolvedValue(terminalTask),
+      getPermissionsStatus: vi.fn().mockResolvedValue({
+        ...MOCK_PERMISSIONS,
+        allowed_scopes: {
+          read_roots: ["C:\\workspace", "C:\\repo"],
+          write_roots: ["C:\\workspace"],
+        },
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Sprawdź status Git" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("task-result-preview")).toHaveTextContent("## main...origin/main");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const tsBtn = await screen.findByRole("button", { name: "Uruchom sesję zaufaną" });
+    fireEvent.click(tsBtn);
+
+    await waitFor(() => {
+      expect(transport.startTrustedSession).toHaveBeenCalledWith(15, [
+        "notes.save",
+        "files.write",
+        "terminal.run_allowed",
+      ]);
+    });
+  });
 });

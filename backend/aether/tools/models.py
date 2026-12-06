@@ -76,6 +76,19 @@ class ToolExecutionContext:
     port: int
     diagnostics_provider: Callable[[], dict[str, Any]]
     registry_summary_provider: Callable[[], list[dict[str, Any]]]
+    workspace_dir: Path | None = None
+    allowed_read_roots: tuple[Path, ...] = ()
+    allowed_write_roots: tuple[Path, ...] = ()
+    app_launcher: Callable[[str, Path], dict[str, Any]] | None = None
+
+    def effective_workspace_dir(self) -> Path:
+        return self.workspace_dir or self.workspace_notes_dir
+
+    def effective_read_roots(self) -> tuple[Path, ...]:
+        return self.allowed_read_roots or (self.effective_workspace_dir(), self.workspace_notes_dir)
+
+    def effective_write_roots(self) -> tuple[Path, ...]:
+        return self.allowed_write_roots or (self.effective_workspace_dir(), self.workspace_notes_dir)
 
 
 @dataclass(frozen=True, slots=True)

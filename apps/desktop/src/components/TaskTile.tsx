@@ -103,6 +103,12 @@ export function TaskTile({
 
   const resultSummary =
     task.result && typeof task.result.summary === "string" ? task.result.summary : null;
+  const resultPreview =
+    task.result && typeof task.result.stdout === "string" && task.result.stdout.trim().length > 0
+      ? task.result.stdout
+      : task.result && typeof task.result.content === "string" && task.result.content.trim().length > 0
+        ? task.result.content
+        : null;
 
   return (
     <section
@@ -239,9 +245,17 @@ export function TaskTile({
       {resultSummary && (
         <div
           data-testid="task-result-summary"
-          className="mt-4 rounded-xl border border-[#5AC89A]/25 bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
+          className="mt-4 space-y-2 rounded-xl border border-[#5AC89A]/25 bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
         >
-          {resultSummary}
+          <p>{resultSummary}</p>
+          {resultPreview && (
+            <pre
+              data-testid="task-result-preview"
+              className="max-h-40 overflow-auto rounded-lg bg-[#101114]/90 p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
+            >
+              {resultPreview}
+            </pre>
+          )}
         </div>
       )}
 

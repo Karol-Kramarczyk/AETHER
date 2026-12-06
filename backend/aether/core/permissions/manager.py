@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from pydantic import BaseModel
 
@@ -346,12 +346,17 @@ class PermissionManager:
             return False
         if tool_name not in active["allowed_tools"]:
             return False
-        try:
-            session_root = Path(active["scope_path"]).resolve()
-            requested = Path(scope_path).resolve()
-            return requested == session_root or requested.is_relative_to(session_root)
-        except OSError:
-            return active["scope_path"] == scope_path
+        stored_roots = [part.strip() for part in active["scope_path"].split(";") if part.strip()]
+        for raw_root in stored_roots:
+            try:
+                session_root = Path(raw_root).resolve()
+                requested = Path(scope_path).resolve()
+                if requested == session_root or requested.is_relative_to(session_root):
+                    return True
+            except OSError:
+                if raw_root == scope_path:
+                    return True
+        return False
 
     def decide_approval(
         self,
@@ -455,7 +460,7 @@ class PermissionManager:
         *,
         duration_minutes: int,
         allowed_tools: list[str],
-        scope_path: Path,
+        scope_path: Path | Sequence[Path],
     ) -> dict[str, Any]:
         """Manually activate a time-limited trusted session strictly for R1/R2 tools."""
         if not (1 <= duration_minutes <= 60):
@@ -479,9 +484,16 @@ class PermissionManager:
 
         now = self._now_provider()
         expires = now + timedelta(minutes=duration_minutes)
+        roots = [scope_path] if isinstance(scope_path, Path) else list(scope_path)
+        unique_roots: list[str] = []
+        for r in roots:
+            resolved_str = str(Path(r).resolve())
+            if resolved_str not in unique_roots:
+                unique_roots.append(resolved_str)
+        serialized_scope = ";".join(unique_roots)
         record = self._store.create_trusted_session(
             session_record_id=str(uuid.uuid4()),
-            scope_path=str(scope_path.resolve()),
+            scope_path=serialized_scope,
             allowed_tools=validated_tools,
             expires_at=expires.isoformat(),
         )

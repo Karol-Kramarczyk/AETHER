@@ -18,6 +18,7 @@ from aether.tools.models import (
     VerificationOutcome,
 )
 from aether.tools.registry import ToolRegistry
+from aether.tools.windows_control import build_windows_control_tools
 
 _SAFE_NOTE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,64}\.(txt|md)$")
 
@@ -420,4 +421,6 @@ def build_default_tool_registry() -> ToolRegistry:
     )
     for spec in specs:
         registry.register(spec)
+    for win_spec in build_windows_control_tools():
+        registry.register(win_spec)
     return registry

@@ -135,7 +135,9 @@ export function SettingsView({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-[#F2F2F5]/70">Sesja zaufana dla R2 (notes.save):</span>
+                <span className="text-[#F2F2F5]/70">
+                  Sesja zaufana dla R2 (notes.save, files.write, terminal.run_allowed):
+                </span>
                 <select
                   aria-label="Czas sesji zaufanej"
                   value={trustedMinutes}
@@ -150,7 +152,13 @@ export function SettingsView({
               <button
                 type="button"
                 disabled={updatingPermissions}
-                onClick={() => void onStartTrustedSession(trustedMinutes, ["notes.save"])}
+                onClick={() =>
+                  void onStartTrustedSession(trustedMinutes, [
+                    "notes.save",
+                    "files.write",
+                    "terminal.run_allowed",
+                  ])
+                }
                 className="rounded-lg border border-[#9275E8]/45 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#F2F2F5] hover:bg-[#9275E8]/25 disabled:opacity-50"
               >
                 Uruchom sesję zaufaną
@@ -158,6 +166,23 @@ export function SettingsView({
             </div>
           )}
         </div>
+
+        {permissionsStatus?.allowed_scopes && (
+          <div className="rounded-xl bg-[#101114] p-3 text-[11px] text-[#F2F2F5]/70 space-y-1.5">
+            <div>
+              <span className="font-medium text-[#F2F2F5]/90">Dozwolone katalogi zapisu (R2): </span>
+              <code className="break-all text-[#C5B4FA]">
+                {permissionsStatus.allowed_scopes.write_roots.join(" · ")}
+              </code>
+            </div>
+            <div>
+              <span className="font-medium text-[#F2F2F5]/90">Dozwolone katalogi odczytu (R0): </span>
+              <code className="break-all text-[#F2F2F5]/75">
+                {permissionsStatus.allowed_scopes.read_roots.join(" · ")}
+              </code>
+            </div>
+          </div>
+        )}
       </div>
 
       {registeredTools.length > 0 && (

@@ -171,6 +171,10 @@ export interface PermissionsStatusResponse {
   trusted_session: TrustedSessionRecord | null;
   pending_approvals: ApprovalRequestRecord[];
   recent_security_events: SecurityEventRecord[];
+  allowed_scopes?: {
+    read_roots: string[];
+    write_roots: string[];
+  };
 }
 
 export interface TaskRecord {

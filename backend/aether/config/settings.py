@@ -30,6 +30,11 @@ def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def default_project_root() -> Path:
+    """Return the repository root directory by default."""
+    return Path(__file__).resolve().parents[3]
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Runtime settings for the AETHER local backend."""
@@ -43,6 +48,8 @@ class Settings:
     log_level: str = "INFO"
     ollama_url: str = DEFAULT_OLLAMA_URL
     default_ai_model: str = DEFAULT_AI_MODEL
+    workspace_dir: Path | None = None
+    project_root: Path | None = None
 
     def __post_init__(self) -> None:
         if self.host != "127.0.0.1":
@@ -66,6 +73,8 @@ def load_settings(
     session_token: str | None = None,
     allowed_origins: tuple[str, ...] | None = None,
     log_level: str | None = None,
+    workspace_dir: Path | None = None,
+    project_root: Path | None = None,
 ) -> Settings:
     """Load and validate settings from explicit overrides or environment variables."""
     resolved_host = (host if host is not None else os.environ.get("AETHER_BACKEND_HOST", DEFAULT_HOST)).strip()
@@ -91,6 +100,20 @@ def load_settings(
     resolved_ollama_url = os.environ.get("AETHER_OLLAMA_URL", DEFAULT_OLLAMA_URL).strip()
     resolved_ai_model = os.environ.get("AETHER_AI_MODEL", DEFAULT_AI_MODEL).strip()
 
+    if workspace_dir is not None:
+        resolved_workspace_dir = Path(workspace_dir)
+    elif env_ws := os.environ.get("AETHER_WORKSPACE_DIR"):
+        resolved_workspace_dir = Path(env_ws)
+    else:
+        resolved_workspace_dir = resolved_data_dir / "workspace"
+
+    if project_root is not None:
+        resolved_project_root = Path(project_root)
+    elif env_proj := os.environ.get("AETHER_PROJECT_ROOT"):
+        resolved_project_root = Path(env_proj)
+    else:
+        resolved_project_root = default_project_root()
+
     return Settings(
         host=resolved_host,
         port=raw_port,
@@ -101,4 +124,6 @@ def load_settings(
         log_level=resolved_log_level,
         ollama_url=resolved_ollama_url,
         default_ai_model=resolved_ai_model,
+        workspace_dir=resolved_workspace_dir,
+        project_root=resolved_project_root,
     )

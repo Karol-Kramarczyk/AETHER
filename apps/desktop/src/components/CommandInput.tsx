@@ -93,9 +93,10 @@ export function CommandInput({
         <div className="flex flex-wrap items-center gap-1.5">
           <span>Przykłady:</span>
           {[
-            "Uruchom diagnostykę systemu",
-            "Pokaż dostępne narzędzia",
-            "Zapisz notatkę: plan dnia",
+            "Pokaż informacje o systemie",
+            "Sprawdź status Git",
+            "Wyszukaj pliki w projekcie: README",
+            "Zapisz plik raport.txt: test Etapu 5",
           ].map((suggestion) => (
             <button
               key={suggestion}

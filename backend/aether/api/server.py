@@ -6,7 +6,8 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +39,7 @@ def create_app(
     task_step_delay_seconds: float = 0.15,
     ai_provider: AIProvider | None = None,
     tool_registry: ToolRegistry | None = None,
+    app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -56,12 +58,21 @@ def create_app(
     )
 
     resolved_registry = tool_registry or build_default_tool_registry()
+    workspace_dir = resolved_settings.workspace_dir or (resolved_settings.data_dir / "workspace")
+    workspace_notes_dir = resolved_settings.data_dir / "workspace_notes"
+    project_root = resolved_settings.project_root or Path.cwd()
+    workspace_dir.mkdir(parents=True, exist_ok=True)
+
     tool_context = ToolExecutionContext(
-        workspace_notes_dir=resolved_settings.data_dir / "workspace_notes",
+        workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
         port=resolved_settings.port,
         diagnostics_provider=lambda: collect_diagnostics(store),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
+        workspace_dir=workspace_dir,
+        allowed_read_roots=(workspace_dir, workspace_notes_dir, project_root),
+        allowed_write_roots=(workspace_dir, workspace_notes_dir),
+        app_launcher=app_launcher,
     )
     permission_manager = PermissionManager(
         store,
