@@ -53,6 +53,10 @@ class ToolRegistry:
             raise ValueError(f"Narzędzie '{name}' jest już zarejestrowane.")
         self._tools[name] = spec
 
+    def unregister(self, name: str) -> bool:
+        """Remove a registered tool by name (used when disabling/revoking plugins)."""
+        return self._tools.pop(name.strip(), None) is not None
+
     def get(self, name: str) -> ToolSpec:
         """Retrieve a tool specification or raise UnknownToolError."""
         spec = self._tools.get(name)

@@ -14,6 +14,8 @@ import type {
   MemoryEntryRecord,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PluginListResponse,
+  PluginRecord,
   RegisteredToolInfo,
   SecurityEventRecord,
   SessionRecoveryResponse,
@@ -108,6 +110,14 @@ export interface AetherTransport {
   submitVoiceUtterance(payload: VoiceUtterancePayload): Promise<VoiceUtteranceResponse>;
   getVisionStatus(): Promise<VisionStatusResponse>;
   analyzeVision(payload: VisionAnalyzePayload): Promise<VisionAnalysisResponse>;
+  listPlugins(): Promise<PluginListResponse>;
+  refreshPlugins(): Promise<PluginListResponse>;
+  validatePlugin(pluginId: string): Promise<PluginRecord>;
+  testPlugin(pluginId: string): Promise<PluginRecord>;
+  acceptPlugin(pluginId: string): Promise<PluginRecord>;
+  enablePlugin(pluginId: string): Promise<PluginRecord>;
+  disablePlugin(pluginId: string): Promise<PluginRecord>;
+  revokePlugin(pluginId: string): Promise<PluginRecord>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -578,5 +588,53 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
       body: payload,
+    }),
+
+  listPlugins: () =>
+    requestJson<PluginListResponse>("/api/v1/plugins", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  refreshPlugins: () =>
+    requestJson<PluginListResponse>("/api/v1/plugins/refresh", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  validatePlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/validate`, {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  testPlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/test`, {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  acceptPlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/accept`, {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  enablePlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/enable`, {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  disablePlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/disable`, {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  revokePlugin: (pluginId) =>
+    requestJson<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(pluginId)}/revoke`, {
+      method: "POST",
+      protectedEndpoint: true,
     }),
 };

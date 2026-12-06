@@ -564,3 +564,90 @@ export interface VisionAnalysisResponse {
   model_used: string | null;
   warning: string | null;
 }
+
+export type PluginStatus =
+  | "disabled"
+  | "validated"
+  | "tested"
+  | "accepted"
+  | "enabled"
+  | "rejected"
+  | "tampered";
+
+export interface PluginFilesystemPermissions {
+  read: string[];
+  write: string[];
+}
+
+export interface PluginPermissions {
+  filesystem: PluginFilesystemPermissions;
+  network: boolean;
+  admin: boolean;
+}
+
+export interface PluginToolSummary {
+  name: string;
+  title?: string;
+  description: string;
+  short_description?: string;
+  risk_level?: RiskLevel;
+  registered_name?: string;
+}
+
+export interface PluginValidationIssue {
+  code: string;
+  severity: string;
+  message: string;
+  location?: string | null;
+}
+
+export interface PluginValidationReport {
+  passed: boolean;
+  sha256: string;
+  checked_at?: string;
+  issues: PluginValidationIssue[];
+}
+
+export interface PluginTestCheck {
+  name: string;
+  passed: boolean;
+  details: string;
+  duration_ms?: number;
+}
+
+export interface PluginTestReport {
+  passed: boolean;
+  sha256: string;
+  duration_ms: number;
+  ran_at?: string;
+  checks: PluginTestCheck[];
+}
+
+export interface PluginRecord {
+  id: string;
+  schema_version: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  entrypoint: string;
+  capabilities: string[];
+  permissions: PluginPermissions;
+  risk_level: RiskLevel;
+  tools: PluginToolSummary[];
+  status: PluginStatus;
+  sha256: string;
+  accepted: boolean;
+  enabled: boolean;
+  accepted_sha256?: string | null;
+  accepted_at?: string | null;
+  validation?: PluginValidationReport | null;
+  test_report?: PluginTestReport | null;
+  registered_tools?: string[];
+  last_error?: string | null;
+}
+
+export interface PluginListResponse {
+  plugins: PluginRecord[];
+  isolation_notice: string;
+}

@@ -227,11 +227,24 @@ def collect_diagnostics(
     *,
     voice_engine: Any = None,
     vision_service: Any = None,
+    plugin_manager: Any = None,
 ) -> dict[str, Any]:
     """Collect real, non-fabricated diagnostics about the local environment."""
     npm_exec = "npm.cmd" if os.name == "nt" else "npm"
     voice_checks = check_voice_components(voice_engine)
     vision_checks = check_vision_components(vision_service)
+    discovered_plugins, enabled_plugins = (
+        plugin_manager.get_counts() if plugin_manager is not None else (0, 0)
+    )
+    plugin_check = ToolCheck(
+        name="plugins",
+        available=True,
+        version=f"{enabled_plugins}/{discovered_plugins} aktywnych",
+        details=(
+            f"Wykryte rozszerzenia: {discovered_plugins}, aktywne: {enabled_plugins} "
+            "(wymagają walidacji, testów i jawnej akceptacji)."
+        ),
+    )
     checks = [
         check_python(),
         check_command_tool("git", "git", ["--version"]),
@@ -242,6 +255,7 @@ def collect_diagnostics(
         check_webview2(),
         *voice_checks,
         *vision_checks,
+        plugin_check,
     ]
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -257,6 +271,10 @@ def collect_diagnostics(
             "voice_tts": any(c.name == "voice_tts" and c.available for c in checks),
             "vision_capture": any(c.name == "vision_capture" and c.available for c in checks),
             "vision_ocr": any(c.name == "vision_ocr" and c.available for c in checks),
+        },
+        "plugins": {
+            "discovered": discovered_plugins,
+            "enabled": enabled_plugins,
         },
         "database": store.get_stats(),
         "tools": [asdict(c) for c in checks],

@@ -23,18 +23,20 @@ from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
+from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
 from aether.api.vision import router as vision_router
 from aether.api.voice import router as voice_router
 from aether.config.logging_setup import configure_logging
 from aether.config.secrets import SecretStore
-from aether.config.settings import Settings, load_settings
+from aether.config.settings import Settings, default_project_root, load_settings
 from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
@@ -51,6 +53,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
+    plugins_dir: Path | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
@@ -74,10 +77,12 @@ def create_app(
     workspace_dir = resolved_settings.workspace_dir or (resolved_settings.data_dir / "workspace")
     workspace_notes_dir = resolved_settings.data_dir / "workspace_notes"
     project_root = resolved_settings.project_root or Path.cwd()
+    resolved_plugins_dir = Path(plugins_dir) if plugins_dir is not None else (default_project_root() / "plugins")
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     memory_holder: dict[str, MemoryManager] = {}
     vision_holder: dict[str, VisionService] = {}
+    plugin_holder: dict[str, PluginManager] = {}
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
         session_id_provider=lambda: app.state.session_id,
@@ -91,6 +96,7 @@ def create_app(
             store,
             voice_engine=resolved_voice_engine,
             vision_service=vision_holder.get("service"),
+            plugin_manager=plugin_holder.get("manager"),
         ),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
         workspace_dir=workspace_dir,
@@ -126,6 +132,13 @@ def create_app(
         resolved_registry,
         session_id_provider=lambda: app.state.session_id,
     )
+    plugin_manager = PluginManager(
+        store,
+        resolved_registry,
+        plugins_dir=resolved_plugins_dir,
+        session_id_provider=lambda: app.state.session_id,
+    )
+    plugin_holder["manager"] = plugin_manager
     task_manager = TaskManager(
         store,
         host=resolved_settings.host,
@@ -188,6 +201,10 @@ def create_app(
         application.state.session_id = session_id
         application.state.started_monotonic = time.monotonic()
         try:
+            plugin_manager.refresh()
+        except Exception:
+            pass
+        try:
             memory_manager.refresh_project_memory()
         except Exception:
             pass
@@ -218,6 +235,7 @@ def create_app(
     app.state.tool_registry = resolved_registry
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
+    app.state.plugin_manager = plugin_manager
     app.state.memory_manager = memory_manager
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
@@ -240,6 +258,7 @@ def create_app(
     app.include_router(ai_router)
     app.include_router(commands_router)
     app.include_router(permissions_router)
+    app.include_router(plugins_router)
     app.include_router(memory_router)
     app.include_router(voice_router)
     app.include_router(vision_router)
@@ -300,6 +319,7 @@ def create_app(
             store,
             voice_engine=resolved_voice_engine,
             vision_service=resolved_vision_service,
+            plugin_manager=plugin_manager,
         )
 
     return app

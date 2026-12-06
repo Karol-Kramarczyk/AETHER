@@ -21,6 +21,8 @@ import type {
   MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
+  PluginListResponse,
+  PluginRecord,
   RegisteredToolInfo,
   SecurityEventRecord,
   SessionRecoveryResponse,
@@ -251,6 +253,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [visionStatus, setVisionStatus] = useState<VisionStatusResponse | null>(null);
   const [visionResult, setVisionResult] = useState<VisionAnalysisResponse | null>(null);
   const [visionBusy, setVisionBusy] = useState<boolean>(false);
+  const [pluginsData, setPluginsData] = useState<PluginListResponse | null>(null);
+  const [updatingPlugins, setUpdatingPlugins] = useState<boolean>(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
@@ -347,7 +351,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState, permStatus, tools, mem, voice, vision] =
+      const [status, diagnostics, aiState, permStatus, tools, mem, voice, vision, plugins] =
         await Promise.all([
           transport.getStatus(),
           transport.getDiagnostics(),
@@ -357,6 +361,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           transport.listMemories(memoryFilter.category, memoryFilter.query),
           transport.getVoiceStatus(),
           transport.getVisionStatus(),
+          transport.listPlugins(),
         ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -367,6 +372,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setMemoryData(mem);
       setVoiceStatus(voice);
       setVisionStatus(vision);
+      setPluginsData(plugins);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -1128,6 +1134,123 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [transport]
   );
 
+  const handleRefreshPlugins = useCallback(async () => {
+    setUpdatingPlugins(true);
+    setSettingsError(null);
+    try {
+      const [plugins, tools] = await Promise.all([
+        transport.refreshPlugins(),
+        transport.listTools(),
+      ]);
+      setPluginsData(plugins);
+      setRegisteredTools(tools);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się odświeżyć listy rozszerzeń."
+      );
+    } finally {
+      setUpdatingPlugins(false);
+    }
+  }, [transport]);
+
+  const runPluginAction = useCallback(
+    async (
+      action: () => Promise<PluginRecord>,
+      refreshToolsAfter: boolean,
+      fallbackError: string
+    ) => {
+      setUpdatingPlugins(true);
+      setSettingsError(null);
+      try {
+        const updatedRecord = await action();
+        setPluginsData((prev) => {
+          if (!prev) {
+            return { plugins: [updatedRecord], isolation_notice: "" };
+          }
+          const exists = prev.plugins.some((p) => p.id === updatedRecord.id);
+          return {
+            ...prev,
+            plugins: exists
+              ? prev.plugins.map((p) => (p.id === updatedRecord.id ? updatedRecord : p))
+              : [...prev.plugins, updatedRecord],
+          };
+        });
+        if (refreshToolsAfter) {
+          try {
+            setRegisteredTools(await transport.listTools());
+          } catch {
+            // Keep updated plugin record even if secondary tool list refresh fails.
+          }
+        }
+      } catch (err) {
+        setSettingsError(err instanceof ApiClientError ? err.message : fallbackError);
+      } finally {
+        setUpdatingPlugins(false);
+      }
+    },
+    [transport]
+  );
+
+  const handleValidatePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.validatePlugin(pluginId),
+        false,
+        "Nie udało się zwalidować rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleTestPlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.testPlugin(pluginId),
+        false,
+        "Nie udało się uruchomić testów izolowanych rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleAcceptPlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.acceptPlugin(pluginId),
+        false,
+        "Nie udało się zaakceptować rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleEnablePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.enablePlugin(pluginId),
+        true,
+        "Nie udało się włączyć rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleDisablePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.disablePlugin(pluginId),
+        true,
+        "Nie udało się wyłączyć rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleRevokePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.revokePlugin(pluginId),
+        true,
+        "Nie udało się cofnąć akceptacji rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
   // Global Push-to-Talk shortcut (Ctrl+Shift+Space), ignoring password inputs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1429,6 +1552,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             aiStatus={aiStatus}
             voiceStatus={voiceStatus}
             visionStatus={visionStatus}
+            pluginsData={pluginsData}
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
             memoryData={memoryData}
@@ -1439,6 +1563,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             cloudTestResult={cloudTestResult}
             updatingVoice={updatingVoice}
             voiceFeedback={voiceFeedback}
+            updatingPlugins={updatingPlugins}
             updatingPermissions={updatingPermissions}
             updatingMemory={updatingMemory}
             errorMessage={settingsError}
@@ -1449,6 +1574,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
             onInterruptVoice={handleInterruptVoice}
+            onRefreshPlugins={handleRefreshPlugins}
+            onValidatePlugin={handleValidatePlugin}
+            onTestPlugin={handleTestPlugin}
+            onAcceptPlugin={handleAcceptPlugin}
+            onEnablePlugin={handleEnablePlugin}
+            onDisablePlugin={handleDisablePlugin}
+            onRevokePlugin={handleRevokePlugin}
             onToggleR1AutoAllow={handleToggleR1AutoAllow}
             onStartTrustedSession={handleStartTrustedSession}
             onRevokeTrustedSession={handleRevokeTrustedSession}

@@ -6,6 +6,8 @@ import type {
   AIStatusResponse,
   DiagnosticsResponse,
   PermissionsStatusResponse,
+  PluginListResponse,
+  PluginRecord,
   RegisteredToolInfo,
   StatusResponse,
   TaskRecord,
@@ -414,9 +416,59 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
     }),
     getVisionStatus: vi.fn().mockResolvedValue(MOCK_VISION_STATUS),
     analyzeVision: vi.fn().mockResolvedValue(MOCK_VISION_RESULT),
+    listPlugins: vi.fn().mockResolvedValue(MOCK_PLUGINS_LIST),
+    refreshPlugins: vi.fn().mockResolvedValue(MOCK_PLUGINS_LIST),
+    validatePlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
+    testPlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
+    acceptPlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
+    enablePlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
+    disablePlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
+    revokePlugin: vi.fn().mockResolvedValue(MOCK_PLUGIN_DISABLED),
     ...overrides,
   };
 }
+
+const MOCK_PLUGIN_DISABLED: PluginRecord = {
+  id: "text-utils",
+  schema_version: "1.0",
+  name: "Text Utils",
+  version: "1.0.0",
+  description: "Bezpieczne narzędzia tekstowe i formatowanie JSON (R0).",
+  author: "AETHER",
+  entrypoint: "plugin.py",
+  capabilities: ["text_processing"],
+  permissions: {
+    filesystem: { read: [], write: [] },
+    network: false,
+    admin: false,
+  },
+  risk_level: "R0",
+  tools: [
+    {
+      name: "text_stats",
+      description: "Zlicza znaki, słowa i linie tekstu.",
+      risk_level: "R0",
+    },
+    {
+      name: "format_json",
+      description: "Waliduje i formatuje tekst JSON.",
+      risk_level: "R0",
+    },
+  ],
+  status: "disabled",
+  sha256: "a1b2c3d4e5f600112233445566778899a1b2c3d4e5f600112233445566778899",
+  accepted: false,
+  enabled: false,
+  accepted_sha256: null,
+  validation: null,
+  test_report: null,
+};
+
+const MOCK_PLUGINS_LIST: PluginListResponse = {
+  plugins: [MOCK_PLUGIN_DISABLED],
+  isolation_notice:
+    "Pluginy uruchamiane są w izolowanym procesie potomnym (python -I, bez tokenów sesyjnych, limit 5 s).",
+};
 
 const MOCK_VISION_STATUS: VisionStatusResponse = {
   background_recording: false,
@@ -1785,5 +1837,207 @@ describe("AETHER Stage 3 App", () => {
     expect(guarantees).toHaveTextContent("Wyłączone (na stałe)");
     expect(guarantees).toHaveTextContent("Wyłączona");
     expect(guarantees).toHaveTextContent("Wyłączone domyślnie");
+  });
+
+  it("enforces step-by-step plugin lifecycle (validate -> test -> accept -> enable -> disable -> revoke) in Settings", async () => {
+    const sha = MOCK_PLUGIN_DISABLED.sha256;
+    const validatedPlugin: PluginRecord = {
+      ...MOCK_PLUGIN_DISABLED,
+      status: "validated",
+      validation: { passed: true, sha256: sha, issues: [] },
+    };
+    const testedPlugin: PluginRecord = {
+      ...validatedPlugin,
+      status: "tested",
+      test_report: {
+        passed: true,
+        sha256: sha,
+        duration_ms: 42,
+        checks: [
+          { name: "smoke_text_stats", passed: true, details: "Zwrócono poprawne statystyki" },
+          { name: "env_isolation", passed: true, details: "Brak tokenów sesyjnych w procesie" },
+        ],
+      },
+    };
+    const acceptedPlugin: PluginRecord = {
+      ...testedPlugin,
+      status: "accepted",
+      accepted: true,
+      accepted_sha256: sha,
+    };
+    const enabledPlugin: PluginRecord = {
+      ...acceptedPlugin,
+      status: "enabled",
+      enabled: true,
+      registered_tools: ["plugin.text-utils.text_stats", "plugin.text-utils.format_json"],
+    };
+    const disabledPlugin: PluginRecord = {
+      ...acceptedPlugin,
+      status: "accepted",
+      enabled: false,
+      registered_tools: [],
+    };
+    const revokedPlugin: PluginRecord = {
+      ...MOCK_PLUGIN_DISABLED,
+      status: "disabled",
+      accepted: false,
+      enabled: false,
+      validation: null,
+      test_report: null,
+    };
+
+    const transport = makeTransport({
+      listPlugins: vi.fn().mockResolvedValue(MOCK_PLUGINS_LIST),
+      validatePlugin: vi.fn().mockResolvedValue(validatedPlugin),
+      testPlugin: vi.fn().mockResolvedValue(testedPlugin),
+      acceptPlugin: vi.fn().mockResolvedValue(acceptedPlugin),
+      enablePlugin: vi.fn().mockResolvedValue(enabledPlugin),
+      disablePlugin: vi.fn().mockResolvedValue(disabledPlugin),
+      revokePlugin: vi.fn().mockResolvedValue(revokedPlugin),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const pluginsCard = await screen.findByTestId("plugins-settings-card");
+    expect(within(pluginsCard).getByTestId("plugins-isolation-notice")).toHaveTextContent(
+      "python -I"
+    );
+
+    // Initially disabled: Test, Accept, and Enable are strictly blocked.
+    expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+      "Wyłączony"
+    );
+    expect(within(pluginsCard).getByTestId("plugin-test-btn-text-utils")).toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-accept-btn-text-utils")).toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-text-utils")).toBeDisabled();
+
+    // 1. Validate -> status "Zwalidowany", unlocks isolated tests.
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-validate-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.validatePlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Zwalidowany"
+      );
+    });
+    expect(within(pluginsCard).getByTestId("plugin-test-btn-text-utils")).not.toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-accept-btn-text-utils")).toBeDisabled();
+
+    // 2. Isolated tests -> status "Przetestowany", unlocks explicit acceptance.
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-test-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.testPlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Przetestowany"
+      );
+      expect(within(pluginsCard).getByTestId("plugin-test-report-text-utils")).toHaveTextContent(
+        "42 ms"
+      );
+    });
+    expect(within(pluginsCard).getByTestId("plugin-accept-btn-text-utils")).not.toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-text-utils")).toBeDisabled();
+
+    // 3. Accept -> status "Zaakceptowany", unlocks Enable.
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-accept-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.acceptPlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Zaakceptowany"
+      );
+    });
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-text-utils")).not.toBeDisabled();
+
+    // 4. Enable -> status "Aktywny", shows Disable and Revoke.
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-enable-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.enablePlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Aktywny"
+      );
+    });
+
+    // 5. Disable -> status returns to "Zaakceptowany".
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-disable-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.disablePlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Zaakceptowany"
+      );
+    });
+
+    // 6. Revoke -> status returns to "Wyłączony" and Enable is blocked again.
+    fireEvent.click(within(pluginsCard).getByTestId("plugin-revoke-btn-text-utils"));
+    await waitFor(() => {
+      expect(transport.revokePlugin).toHaveBeenCalledWith("text-utils");
+      expect(within(pluginsCard).getByTestId("plugin-status-text-utils")).toHaveTextContent(
+        "Wyłączony"
+      );
+    });
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-text-utils")).toBeDisabled();
+  });
+
+  it("displays validation issues for rejected plugin and tamper warning for modified plugin while blocking activation", async () => {
+    const rejectedPlugin: PluginRecord = {
+      ...MOCK_PLUGIN_DISABLED,
+      id: "unsafe-plugin",
+      name: "Unsafe Plugin",
+      status: "rejected",
+      validation: {
+        passed: false,
+        sha256: MOCK_PLUGIN_DISABLED.sha256,
+        issues: [
+          {
+            code: "FORBIDDEN_IMPORT",
+            severity: "error",
+            message: "Niedozwolony import 'subprocess'.",
+            location: "plugin.py:1",
+          },
+        ],
+      },
+    };
+    const tamperedPlugin: PluginRecord = {
+      ...MOCK_PLUGIN_DISABLED,
+      id: "tampered-plugin",
+      name: "Tampered Plugin",
+      status: "tampered",
+      accepted: false,
+      enabled: false,
+    };
+
+    const transport = makeTransport({
+      listPlugins: vi.fn().mockResolvedValue({
+        plugins: [rejectedPlugin, tamperedPlugin],
+        isolation_notice: "Izolacja procesu potomnego aktywna.",
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const pluginsCard = await screen.findByTestId("plugins-settings-card");
+
+    expect(within(pluginsCard).getByTestId("plugin-status-unsafe-plugin")).toHaveTextContent(
+      "Odrzucony"
+    );
+    expect(
+      within(pluginsCard).getByTestId("plugin-validation-report-unsafe-plugin")
+    ).toHaveTextContent("FORBIDDEN_IMPORT");
+    expect(within(pluginsCard).getByTestId("plugin-test-btn-unsafe-plugin")).toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-accept-btn-unsafe-plugin")).toBeDisabled();
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-unsafe-plugin")).toBeDisabled();
+
+    expect(within(pluginsCard).getByTestId("plugin-status-tampered-plugin")).toHaveTextContent(
+      "Zmodyfikowany / wymaga ponownej akceptacji"
+    );
+    expect(
+      within(pluginsCard).getByTestId("plugin-tampered-warning-tampered-plugin")
+    ).toBeInTheDocument();
+    expect(within(pluginsCard).getByTestId("plugin-enable-btn-tampered-plugin")).toBeDisabled();
   });
 });

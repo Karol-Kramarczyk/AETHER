@@ -8,6 +8,7 @@ import type {
   MemoryCategory,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PluginListResponse,
   RegisteredToolInfo,
   StatusResponse,
   VisionStatusResponse,
@@ -15,6 +16,7 @@ import type {
   VoiceStatusResponse,
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
+import { PluginSettingsCard } from "./PluginSettingsCard";
 
 const DEFAULT_GEMINI_MODELS = [
   "gemini-2.5-flash",
@@ -28,6 +30,7 @@ interface SettingsViewProps {
   aiStatus: AIStatusResponse | null;
   voiceStatus?: VoiceStatusResponse | null;
   visionStatus?: VisionStatusResponse | null;
+  pluginsData?: PluginListResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
@@ -38,6 +41,7 @@ interface SettingsViewProps {
   cloudTestResult?: CloudAITestResult | null;
   updatingVoice?: boolean;
   voiceFeedback?: string | null;
+  updatingPlugins?: boolean;
   updatingPermissions: boolean;
   updatingMemory: boolean;
   errorMessage: string | null;
@@ -48,6 +52,13 @@ interface SettingsViewProps {
   onUpdateVoiceSettings?: (payload: VoiceSettingsUpdatePayload) => Promise<void> | void;
   onTestVoiceSpeak?: () => Promise<void> | void;
   onInterruptVoice?: () => Promise<void> | void;
+  onRefreshPlugins?: () => Promise<void> | void;
+  onValidatePlugin?: (pluginId: string) => Promise<void> | void;
+  onTestPlugin?: (pluginId: string) => Promise<void> | void;
+  onAcceptPlugin?: (pluginId: string) => Promise<void> | void;
+  onEnablePlugin?: (pluginId: string) => Promise<void> | void;
+  onDisablePlugin?: (pluginId: string) => Promise<void> | void;
+  onRevokePlugin?: (pluginId: string) => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
@@ -73,6 +84,7 @@ export function SettingsView({
   aiStatus,
   voiceStatus = null,
   visionStatus = null,
+  pluginsData = null,
   permissionsStatus,
   registeredTools,
   memoryData,
@@ -83,6 +95,7 @@ export function SettingsView({
   cloudTestResult = null,
   updatingVoice = false,
   voiceFeedback = null,
+  updatingPlugins = false,
   updatingPermissions,
   updatingMemory,
   errorMessage,
@@ -93,6 +106,13 @@ export function SettingsView({
   onUpdateVoiceSettings,
   onTestVoiceSpeak,
   onInterruptVoice,
+  onRefreshPlugins,
+  onValidatePlugin,
+  onTestPlugin,
+  onAcceptPlugin,
+  onEnablePlugin,
+  onDisablePlugin,
+  onRevokePlugin,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
@@ -291,6 +311,26 @@ export function SettingsView({
         onClearCategory={onClearMemoryCategory}
         onRefreshProbes={onRefreshMemoryProbes}
       />
+
+      {onRefreshPlugins &&
+        onValidatePlugin &&
+        onTestPlugin &&
+        onAcceptPlugin &&
+        onEnablePlugin &&
+        onDisablePlugin &&
+        onRevokePlugin && (
+          <PluginSettingsCard
+            pluginsData={pluginsData}
+            busy={updatingPlugins}
+            onRefresh={onRefreshPlugins}
+            onValidate={onValidatePlugin}
+            onTest={onTestPlugin}
+            onAccept={onAcceptPlugin}
+            onEnable={onEnablePlugin}
+            onDisable={onDisablePlugin}
+            onRevoke={onRevokePlugin}
+          />
+        )}
 
       {registeredTools.length > 0 && (
         <div
