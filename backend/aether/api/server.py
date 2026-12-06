@@ -25,6 +25,7 @@ from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
+from aether.api.voice import router as voice_router
 from aether.config.logging_setup import configure_logging
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, load_settings
@@ -36,6 +37,7 @@ from aether.database.sqlite_store import SQLiteStore
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
+from aether.voice.controller import VoiceEngine
 
 
 def create_app(
@@ -45,6 +47,7 @@ def create_app(
     ai_provider: AIProvider | None = None,
     cloud_provider: AIProvider | None = None,
     secret_store: SecretStore | None = None,
+    voice_engine: VoiceEngine | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
@@ -71,12 +74,16 @@ def create_app(
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     memory_holder: dict[str, MemoryManager] = {}
+    resolved_voice_engine = voice_engine or VoiceEngine(
+        store,
+        session_id_provider=lambda: app.state.session_id,
+    )
 
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
         port=resolved_settings.port,
-        diagnostics_provider=lambda: collect_diagnostics(store),
+        diagnostics_provider=lambda: collect_diagnostics(store, voice_engine=resolved_voice_engine),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
         workspace_dir=workspace_dir,
         allowed_read_roots=(workspace_dir, workspace_notes_dir, project_root),
@@ -175,6 +182,7 @@ def create_app(
         try:
             yield
         finally:
+            resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
             store.record_event(
@@ -196,6 +204,7 @@ def create_app(
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
+    app.state.voice_engine = resolved_voice_engine
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -213,6 +222,7 @@ def create_app(
     app.include_router(commands_router)
     app.include_router(permissions_router)
     app.include_router(memory_router)
+    app.include_router(voice_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -240,9 +250,14 @@ def create_app(
     def get_status(request: Request) -> dict[str, Any]:
         """Return authenticated runtime status and recent persisted events."""
         uptime = round(time.monotonic() - request.app.state.started_monotonic, 2)
+        orb_state = task_manager.derive_orb_state()
+        if orb_state == "idle":
+            voice_state = resolved_voice_engine.get_status()["state"]
+            if voice_state == "listening":
+                orb_state = "listening"
         return {
             "status": "online",
-            "orb_state": task_manager.derive_orb_state(),
+            "orb_state": orb_state,
             "version": __version__,
             "host": resolved_settings.host,
             "port": resolved_settings.port,
@@ -261,6 +276,6 @@ def create_app(
             message="Environment diagnostics collected",
             session_id=app.state.session_id,
         )
-        return collect_diagnostics(store)
+        return collect_diagnostics(store, voice_engine=resolved_voice_engine)
 
     return app

@@ -9,6 +9,7 @@ import type {
   RegisteredToolInfo,
   StatusResponse,
   TaskRecord,
+  VoiceStatusResponse,
 } from "./types/system";
 
 const MOCK_STATUS: StatusResponse = {
@@ -376,9 +377,98 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
       ...RUNNING_TASK,
       status: "cancelled",
     }),
+    getVoiceStatus: vi.fn().mockResolvedValue(MOCK_VOICE_IDLE),
+    updateVoiceSettings: vi.fn().mockResolvedValue(MOCK_VOICE_IDLE),
+    startVoiceSession: vi.fn().mockResolvedValue({
+      ...MOCK_VOICE_IDLE,
+      state: "listening",
+      session_active: true,
+      session_id: "vs-1",
+      microphone_active: true,
+    }),
+    stopVoiceSession: vi.fn().mockResolvedValue(MOCK_VOICE_IDLE),
+    interruptVoice: vi.fn().mockResolvedValue({
+      ...MOCK_VOICE_IDLE,
+      state: "listening",
+      session_active: true,
+      session_id: "vs-1",
+      speaking: false,
+    }),
+    speakVoice: vi.fn().mockResolvedValue({
+      spoken: true,
+      interrupted: false,
+      fallback_to_browser_tts: true,
+      text: "Test",
+      voice_id: "pl-PL-aether-neutral",
+      speech_rate: 1.0,
+      volume: 0.8,
+      status: MOCK_VOICE_IDLE,
+    }),
+    submitVoiceUtterance: vi.fn().mockResolvedValue({
+      transcript: "test",
+      engine: "transcript",
+      confidence: 1.0,
+      status: MOCK_VOICE_IDLE,
+    }),
     ...overrides,
   };
 }
+
+const MOCK_VOICE_IDLE: VoiceStatusResponse = {
+  state: "idle",
+  session_active: false,
+  session_id: null,
+  microphone_active: false,
+  speaking: false,
+  conversation_mode: true,
+  wake_word_enabled: false,
+  audio_input_available: false,
+  audio_output_available: false,
+  stt_engine: {
+    name: "faster-whisper",
+    available: false,
+    reason: "Biblioteka faster-whisper nie jest zainstalowana.",
+  },
+  tts_engine: {
+    name: "local-tts",
+    available: false,
+    reason: "Brak lokalnego silnika TTS — dostępny fallback przeglądarkowy.",
+  },
+  settings: {
+    voice_enabled: true,
+    default_voice_id: "pl-PL-aether-neutral",
+    speech_rate: 1.0,
+    volume: 0.8,
+    conversation_mode: true,
+    push_to_talk_shortcut: "Ctrl+Shift+Space",
+  },
+  voices: [
+    {
+      id: "pl-PL-aether-neutral",
+      name: "AETHER Polski (Neutralny)",
+      language: "pl-PL",
+      engine: "local-tts",
+      available: true,
+    },
+    {
+      id: "pl-PL-aether-calm",
+      name: "AETHER Polski (Spokojny)",
+      language: "pl-PL",
+      engine: "local-tts",
+      available: true,
+    },
+    {
+      id: "en-US-aether-neutral",
+      name: "AETHER English (Neutral)",
+      language: "en-US",
+      engine: "local-tts",
+      available: true,
+    },
+  ],
+  last_transcript: null,
+  last_spoken_text: null,
+  last_error: null,
+};
 
 describe("AETHER Stage 3 App", () => {
   it("submits deterministic diagnostics task even when Ollama is offline", async () => {
@@ -1338,5 +1428,224 @@ describe("AETHER Stage 3 App", () => {
     expect(within(card).getByTestId("chat-cloud-badge")).toHaveTextContent("Chmura · Google Gemini");
     expect(within(card).getByText("Odpowiedź z Gemini.")).toBeInTheDocument();
     expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+  });
+
+  it("keeps microphone OFF by default on load and does not auto-start voice session", async () => {
+    const transport = makeTransport();
+    const { container } = render(<App transport={transport} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    expect(transport.startVoiceSession).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("voice-session-bar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("voice-ptt-btn")).toHaveAttribute("aria-pressed", "false");
+    expect(container.querySelector("[data-orb-state='idle']")).toBeInTheDocument();
+  });
+
+  it("starts Conversation Mode via Push-to-Talk button & Ctrl+Shift+Space, speaks AI reply, interrupts, and stops session cleanly", async () => {
+    const activeListeningVoice: VoiceStatusResponse = {
+      ...MOCK_VOICE_IDLE,
+      state: "listening",
+      session_active: true,
+      session_id: "vs-live-1",
+      microphone_active: true,
+    };
+
+    const transport = makeTransport({
+      getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_READY),
+      routeCommand: vi.fn().mockResolvedValue({ route: "chat", reason: "Voice chat" }),
+      startVoiceSession: vi.fn().mockResolvedValue(activeListeningVoice),
+      stopVoiceSession: vi.fn().mockResolvedValue(MOCK_VOICE_IDLE),
+      interruptVoice: vi.fn().mockResolvedValue(activeListeningVoice),
+      speakVoice: vi.fn().mockResolvedValue({
+        spoken: true,
+        interrupted: false,
+        fallback_to_browser_tts: true,
+        text: "Odpowiadam głosowo.",
+        voice_id: "pl-PL-aether-neutral",
+        speech_rate: 1.0,
+        volume: 0.8,
+        status: activeListeningVoice,
+      }),
+      streamAIChat: vi.fn().mockImplementation(async (message, onEvent) => {
+        onEvent({
+          event: "meta",
+          data: {
+            conversation_id: "default",
+            user_message: {
+              id: "vm-1",
+              conversation_id: "default",
+              role: "user",
+              content: message,
+              model: null,
+              created_at: "2026-12-06T20:10:00Z",
+            },
+            model: "qwen2.5:3b",
+            fits_vram: true,
+            warning: null,
+          },
+        });
+        onEvent({
+          event: "done",
+          data: {
+            conversation_id: "default",
+            assistant_message: {
+              id: "vm-2",
+              conversation_id: "default",
+              role: "assistant",
+              content: "Odpowiadam głosowo.",
+              model: "qwen2.5:3b",
+              created_at: "2026-12-06T20:10:01Z",
+            },
+            model: "qwen2.5:3b",
+            eval_count: 6,
+          },
+        });
+      }),
+    });
+
+    const { container } = render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    // 1. Start voice session via Push-to-Talk button -> Orb enters listening state.
+    fireEvent.click(screen.getByTestId("voice-ptt-btn"));
+    await waitFor(() => {
+      expect(transport.startVoiceSession).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("voice-session-bar")).toBeInTheDocument();
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Nasłuchuję · Tryb rozmowy");
+    });
+    expect(container.querySelector("[data-orb-state='listening']")).toBeInTheDocument();
+    expect(screen.getByTestId("voice-fallback-notice")).toBeInTheDocument();
+
+    // 2. Completing an AI reply during active voice session invokes speakVoice and stays listening.
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Powiedz cześć" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(transport.speakVoice).toHaveBeenCalledWith({ text: "Odpowiadam głosowo." });
+    });
+    expect(screen.getByTestId("voice-session-bar")).toBeInTheDocument();
+
+    // 3. Interrupt button calls interruptVoice.
+    fireEvent.click(screen.getByTestId("voice-interrupt-btn"));
+    await waitFor(() => {
+      expect(transport.interruptVoice).toHaveBeenCalledTimes(1);
+    });
+
+    // 4. Stop session button ends session and returns Orb to idle.
+    fireEvent.click(screen.getByTestId("voice-stop-session-btn"));
+    await waitFor(() => {
+      expect(transport.stopVoiceSession).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("voice-session-bar")).not.toBeInTheDocument();
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    // 5. Global Ctrl+Shift+Space shortcut starts voice session cleanly.
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, code: "Space", key: " " });
+    await waitFor(() => {
+      expect(transport.startVoiceSession).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("voice-session-bar")).toBeInTheDocument();
+    });
+  });
+
+  it("updates voice settings (voice profile, speech rate, volume, conversation mode) and tests/interrupts speech in Settings", async () => {
+    let voiceState: VoiceStatusResponse = { ...MOCK_VOICE_IDLE };
+
+    const updateVoiceSettings = vi.fn().mockImplementation(async (payload) => {
+      voiceState = {
+        ...voiceState,
+        conversation_mode:
+          payload.conversation_mode !== undefined
+            ? payload.conversation_mode
+            : voiceState.conversation_mode,
+        settings: {
+          ...voiceState.settings,
+          ...payload,
+        },
+      };
+      return voiceState;
+    });
+
+    const transport = makeTransport({
+      getVoiceStatus: vi.fn().mockImplementation(async () => voiceState),
+      updateVoiceSettings,
+      speakVoice: vi.fn().mockImplementation(async (payload) => ({
+        spoken: true,
+        interrupted: false,
+        fallback_to_browser_tts: true,
+        text: payload.text,
+        voice_id: voiceState.settings.default_voice_id,
+        speech_rate: voiceState.settings.speech_rate,
+        volume: voiceState.settings.volume,
+        status: voiceState,
+      })),
+      interruptVoice: vi.fn().mockImplementation(async () => voiceState),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const voiceCard = await screen.findByTestId("voice-settings-card");
+
+    // Honest diagnostics badges shown for Audio Input, STT, TTS.
+    expect(within(voiceCard).getByTestId("voice-diag-audio-input")).toHaveTextContent("Brak urządzenia");
+    expect(within(voiceCard).getByTestId("voice-diag-stt")).toHaveTextContent("Niedostępny");
+    expect(within(voiceCard).getByTestId("voice-diag-tts")).toHaveTextContent("Tryb fallback");
+
+    // Shortcut is ignored when focused inside a password input (API key field).
+    const passwordInput = screen.getByTestId("cloud-api-key-input");
+    passwordInput.focus();
+    fireEvent.keyDown(passwordInput, { ctrlKey: true, shiftKey: true, code: "Space", key: " " });
+    expect(transport.startVoiceSession).not.toHaveBeenCalled();
+
+    // Change default voice.
+    fireEvent.change(within(voiceCard).getByTestId("voice-default-select"), {
+      target: { value: "pl-PL-aether-calm" },
+    });
+    await waitFor(() => {
+      expect(updateVoiceSettings).toHaveBeenCalledWith({ default_voice_id: "pl-PL-aether-calm" });
+    });
+
+    // Adjust speech rate slider.
+    fireEvent.change(within(voiceCard).getByTestId("voice-rate-slider"), {
+      target: { value: "1.3" },
+    });
+    await waitFor(() => {
+      expect(updateVoiceSettings).toHaveBeenCalledWith({ speech_rate: 1.3 });
+    });
+
+    // Adjust volume slider (65% -> 0.65).
+    fireEvent.change(within(voiceCard).getByTestId("voice-volume-slider"), {
+      target: { value: "65" },
+    });
+    await waitFor(() => {
+      expect(updateVoiceSettings).toHaveBeenCalledWith({ volume: 0.65 });
+    });
+
+    // Toggle Conversation Mode.
+    fireEvent.click(within(voiceCard).getByTestId("voice-conversation-mode-toggle"));
+    await waitFor(() => {
+      expect(updateVoiceSettings).toHaveBeenCalledWith({ conversation_mode: false });
+    });
+
+    // Test voice speak & interrupt.
+    fireEvent.click(within(voiceCard).getByTestId("voice-test-speak-btn"));
+    await waitFor(() => {
+      expect(transport.speakVoice).toHaveBeenCalled();
+      expect(within(voiceCard).getByTestId("voice-feedback-banner")).toHaveTextContent("pl-PL-aether-calm");
+    });
+
+    fireEvent.click(within(voiceCard).getByTestId("voice-settings-interrupt-btn"));
+    await waitFor(() => {
+      expect(transport.interruptVoice).toHaveBeenCalled();
+    });
   });
 });

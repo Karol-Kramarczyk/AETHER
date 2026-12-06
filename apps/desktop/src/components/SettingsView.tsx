@@ -10,6 +10,8 @@ import type {
   PermissionsStatusResponse,
   RegisteredToolInfo,
   StatusResponse,
+  VoiceSettingsUpdatePayload,
+  VoiceStatusResponse,
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
 
@@ -23,6 +25,7 @@ interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
+  voiceStatus?: VoiceStatusResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
@@ -31,6 +34,8 @@ interface SettingsViewProps {
   updatingCloud?: boolean;
   testingCloud?: boolean;
   cloudTestResult?: CloudAITestResult | null;
+  updatingVoice?: boolean;
+  voiceFeedback?: string | null;
   updatingPermissions: boolean;
   updatingMemory: boolean;
   errorMessage: string | null;
@@ -38,6 +43,9 @@ interface SettingsViewProps {
   onSaveModel: (model: string) => Promise<void> | void;
   onUpdateCloudConfig?: (payload: CloudAIConfigUpdatePayload) => Promise<boolean | void> | void;
   onTestCloudConnection?: () => Promise<void> | void;
+  onUpdateVoiceSettings?: (payload: VoiceSettingsUpdatePayload) => Promise<void> | void;
+  onTestVoiceSpeak?: () => Promise<void> | void;
+  onInterruptVoice?: () => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
@@ -61,6 +69,7 @@ export function SettingsView({
   status,
   diagnostics,
   aiStatus,
+  voiceStatus = null,
   permissionsStatus,
   registeredTools,
   memoryData,
@@ -69,6 +78,8 @@ export function SettingsView({
   updatingCloud = false,
   testingCloud = false,
   cloudTestResult = null,
+  updatingVoice = false,
+  voiceFeedback = null,
   updatingPermissions,
   updatingMemory,
   errorMessage,
@@ -76,6 +87,9 @@ export function SettingsView({
   onSaveModel,
   onUpdateCloudConfig,
   onTestCloudConnection,
+  onUpdateVoiceSettings,
+  onTestVoiceSpeak,
+  onInterruptVoice,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
@@ -638,6 +652,293 @@ export function SettingsView({
             aiStatus?.cloud_notice ??
             "Gdy aktywny jest provider Google Gemini, treść poleceń oraz bieżący kontekst rozmowy są przesyłane poza komputer do serwerów Google AI Studio (Gemini API). Podstawowe funkcje lokalne oraz Ollama działają bez chmury."}
         </div>
+      </div>
+
+      <div
+        data-testid="voice-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              System głosowy (Voice Engine)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Mikrofon jest <strong>domyślnie wyłączony</strong>, bez ciągłego nasłuchiwania (wake
+              word wyłączony). Sesja startuje wyłącznie ręcznie przez Push-to-Talk.
+            </p>
+          </div>
+          <span
+            data-testid="voice-status-badge"
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              voiceStatus?.session_active
+                ? "bg-[#9275E8]/25 text-[#D4C7FC]"
+                : voiceStatus?.settings.voice_enabled
+                  ? "bg-white/10 text-[#F2F2F5]/80"
+                  : "bg-white/5 text-[#F2F2F5]/55"
+            }`}
+          >
+            {voiceStatus?.session_active
+              ? voiceStatus.speaking
+                ? "Sesja aktywna · Mówi"
+                : "Sesja aktywna · Nasłuch"
+              : "Mikrofon wyłączony"}
+          </span>
+        </div>
+
+        {voiceStatus && (
+          <>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div
+                data-testid="voice-diag-audio-input"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">Audio Input (Mikrofon)</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.audio_input_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.audio_input_available ? "Dostępny" : "Brak urządzenia"}
+                </span>
+              </div>
+              <div
+                data-testid="voice-diag-stt"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">STT ({voiceStatus.stt_engine.name})</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.stt_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.stt_engine.available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {voiceStatus.stt_engine.reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {voiceStatus.stt_engine.reason}
+                  </span>
+                )}
+              </div>
+              <div
+                data-testid="voice-diag-tts"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">TTS ({voiceStatus.tts_engine.name})</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.tts_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.tts_engine.available ? "Gotowy" : "Tryb fallback"}
+                </span>
+                {voiceStatus.tts_engine.reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {voiceStatus.tts_engine.reason}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl bg-[#101114] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-medium text-[#F2F2F5]">Tryb głosowy dostępny</p>
+                  <p className="text-[11px] text-[#F2F2F5]/55">
+                    Wyłączenie natychmiast kończy aktywną sesję i zwalnia mikrofon.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={voiceStatus.settings.voice_enabled}
+                  aria-label="Tryb głosowy dostępny"
+                  data-testid="voice-enabled-toggle"
+                  disabled={updatingVoice || !onUpdateVoiceSettings}
+                  onClick={() =>
+                    void onUpdateVoiceSettings?.({
+                      voice_enabled: !voiceStatus.settings.voice_enabled,
+                    })
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+                    voiceStatus.settings.voice_enabled
+                      ? "border-[#9275E8] bg-[#9275E8]/35"
+                      : "border-white/15 bg-[#191A20]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      voiceStatus.settings.voice_enabled
+                        ? "translate-x-5 bg-[#9275E8]"
+                        : "translate-x-1 bg-[#F2F2F5]/55"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                <div>
+                  <p className="font-medium text-[#F2F2F5]">
+                    Conversation Mode (kontynuuj nasłuchiwanie po odpowiedzi)
+                  </p>
+                  <p className="text-[11px] text-[#F2F2F5]/55">
+                    Po odpowiedzi AETHER pozostaje w aktywnej sesji, aż ją ręcznie zakończysz.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={voiceStatus.settings.conversation_mode}
+                  aria-label="Conversation Mode"
+                  data-testid="voice-conversation-mode-toggle"
+                  disabled={updatingVoice || !onUpdateVoiceSettings}
+                  onClick={() =>
+                    void onUpdateVoiceSettings?.({
+                      conversation_mode: !voiceStatus.settings.conversation_mode,
+                    })
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+                    voiceStatus.settings.conversation_mode
+                      ? "border-[#9275E8] bg-[#9275E8]/35"
+                      : "border-white/15 bg-[#191A20]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      voiceStatus.settings.conversation_mode
+                        ? "translate-x-5 bg-[#9275E8]"
+                        : "translate-x-1 bg-[#F2F2F5]/55"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="voice-default-select" className="block font-medium text-[#F2F2F5]">
+                    Wybór głosu domyślnego
+                  </label>
+                  <select
+                    id="voice-default-select"
+                    aria-label="Wybór głosu domyślnego"
+                    data-testid="voice-default-select"
+                    value={voiceStatus.settings.default_voice_id}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({ default_voice_id: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-white/10 bg-[#191A20] px-2.5 py-1.5 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+                  >
+                    {voiceStatus.voices.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.name} ({voice.language})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="block font-medium text-[#F2F2F5]">Skrót Push-to-Talk</span>
+                  <div
+                    data-testid="voice-shortcut-display"
+                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1.5 font-mono text-[11px] text-[#C5B4FA]"
+                  >
+                    {voiceStatus.settings.push_to_talk_shortcut}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="voice-rate-slider" className="font-medium text-[#F2F2F5]">
+                      Szybkość mówienia
+                    </label>
+                    <span data-testid="voice-rate-value" className="font-mono text-[#C5B4FA]">
+                      {voiceStatus.settings.speech_rate.toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    id="voice-rate-slider"
+                    type="range"
+                    aria-label="Szybkość mówienia"
+                    data-testid="voice-rate-slider"
+                    min={0.5}
+                    max={2.0}
+                    step={0.1}
+                    value={voiceStatus.settings.speech_rate}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({ speech_rate: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#9275E8]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="voice-volume-slider" className="font-medium text-[#F2F2F5]">
+                      Głośność
+                    </label>
+                    <span data-testid="voice-volume-value" className="font-mono text-[#C5B4FA]">
+                      {Math.round(voiceStatus.settings.volume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="voice-volume-slider"
+                    type="range"
+                    aria-label="Głośność głosu"
+                    data-testid="voice-volume-slider"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(voiceStatus.settings.volume * 100)}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({
+                        volume: Number(e.target.value) / 100,
+                      })
+                    }
+                    className="w-full accent-[#9275E8]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  data-testid="voice-test-speak-btn"
+                  disabled={updatingVoice || !onTestVoiceSpeak}
+                  onClick={() => void onTestVoiceSpeak?.()}
+                  className="rounded-lg border border-[#9275E8]/45 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#C5B4FA] transition hover:bg-[#9275E8]/25 disabled:opacity-50"
+                >
+                  Testuj głos
+                </button>
+                <button
+                  type="button"
+                  data-testid="voice-settings-interrupt-btn"
+                  disabled={updatingVoice || !onInterruptVoice}
+                  onClick={() => void onInterruptVoice?.()}
+                  className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1.5 text-xs font-medium text-[#F2F2F5]/80 transition hover:border-[#E5A93C]/50 hover:text-[#F2C97D] disabled:opacity-50"
+                >
+                  Przerwij
+                </button>
+                <span className="text-[11px] text-[#F2F2F5]/45">
+                  Wake word: wyłączony (Push-to-Talk)
+                </span>
+              </div>
+
+              {voiceFeedback && (
+                <p
+                  data-testid="voice-feedback-banner"
+                  className="rounded-lg border border-[#9275E8]/35 bg-[#9275E8]/10 px-3 py-1.5 text-[11px] text-[#D4C7FC]"
+                >
+                  {voiceFeedback}
+                </p>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

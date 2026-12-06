@@ -1,5 +1,6 @@
 export type OrbState =
   | "idle"
+  | "listening"
   | "thinking"
   | "planning"
   | "executing"
@@ -430,3 +431,87 @@ export type AIChatStreamEvent =
         detail: string;
       };
     };
+
+export type VoiceState = "idle" | "listening" | "processing" | "speaking";
+
+export interface VoiceProfile {
+  id: string;
+  name: string;
+  language: string;
+  engine: string;
+  available: boolean;
+}
+
+export interface VoiceEngineCapability {
+  name: string;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface VoiceSettings {
+  voice_enabled: boolean;
+  default_voice_id: string;
+  speech_rate: number;
+  volume: number;
+  conversation_mode: boolean;
+  push_to_talk_shortcut: string;
+}
+
+export interface VoiceSettingsUpdatePayload {
+  voice_enabled?: boolean;
+  default_voice_id?: string;
+  speech_rate?: number;
+  volume?: number;
+  conversation_mode?: boolean;
+  push_to_talk_shortcut?: string;
+}
+
+export interface VoiceStatusResponse {
+  state: VoiceState;
+  session_active: boolean;
+  session_id: string | null;
+  microphone_active: boolean;
+  speaking: boolean;
+  conversation_mode: boolean;
+  wake_word_enabled: boolean;
+  audio_input_available: boolean;
+  audio_output_available: boolean;
+  stt_engine: VoiceEngineCapability;
+  tts_engine: VoiceEngineCapability;
+  settings: VoiceSettings;
+  voices: VoiceProfile[];
+  last_transcript: string | null;
+  last_spoken_text: string | null;
+  last_error: string | null;
+}
+
+export interface VoiceSpeakPayload {
+  text: string;
+  voice_id?: string;
+  speech_rate?: number;
+  volume?: number;
+}
+
+export interface VoiceSpeakResponse {
+  spoken: boolean;
+  interrupted: boolean;
+  fallback_to_browser_tts: boolean;
+  text: string;
+  voice_id: string;
+  speech_rate: number;
+  volume: number;
+  status: VoiceStatusResponse;
+}
+
+export interface VoiceUtterancePayload {
+  transcript?: string;
+  audio_base64?: string;
+  mime_type?: string;
+}
+
+export interface VoiceUtteranceResponse {
+  transcript: string;
+  engine: string;
+  confidence: number | null;
+  status: VoiceStatusResponse;
+}

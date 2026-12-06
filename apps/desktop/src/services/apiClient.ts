@@ -21,6 +21,12 @@ import type {
   TaskRecord,
   TaskStatus,
   TrustedSessionRecord,
+  VoiceSettingsUpdatePayload,
+  VoiceSpeakPayload,
+  VoiceSpeakResponse,
+  VoiceStatusResponse,
+  VoiceUtterancePayload,
+  VoiceUtteranceResponse,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -90,6 +96,13 @@ export interface AetherTransport {
   getSessionRecovery(): Promise<SessionRecoveryResponse>;
   resumeRecoveredTask(taskId: string): Promise<{ task: TaskRecord; environment_check: EnvironmentResumeCheck }>;
   dismissRecoveredTask(taskId: string): Promise<TaskRecord>;
+  getVoiceStatus(): Promise<VoiceStatusResponse>;
+  updateVoiceSettings(payload: VoiceSettingsUpdatePayload): Promise<VoiceStatusResponse>;
+  startVoiceSession(): Promise<VoiceStatusResponse>;
+  stopVoiceSession(): Promise<VoiceStatusResponse>;
+  interruptVoice(): Promise<VoiceStatusResponse>;
+  speakVoice(payload: VoiceSpeakPayload): Promise<VoiceSpeakResponse>;
+  submitVoiceUtterance(payload: VoiceUtterancePayload): Promise<VoiceUtteranceResponse>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -503,4 +516,49 @@ export const httpTransport: AetherTransport = {
     );
     return data.task;
   },
+
+  getVoiceStatus: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateVoiceSettings: (payload) =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  startVoiceSession: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/session/start", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  stopVoiceSession: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/session/stop", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  interruptVoice: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/interrupt", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  speakVoice: (payload) =>
+    requestJson<VoiceSpeakResponse>("/api/v1/voice/speak", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  submitVoiceUtterance: (payload) =>
+    requestJson<VoiceUtteranceResponse>("/api/v1/voice/utterance", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
 };

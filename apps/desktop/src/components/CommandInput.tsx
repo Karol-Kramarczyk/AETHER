@@ -8,6 +8,11 @@ interface CommandInputProps {
   errorMessage: string | null;
   cloudActive?: boolean;
   cloudNotice?: string | null;
+  voiceSessionActive?: boolean;
+  voiceBusy?: boolean;
+  voiceDisabled?: boolean;
+  voiceShortcut?: string;
+  onToggleVoiceSession?: () => void;
 }
 
 export function CommandInput({
@@ -18,6 +23,11 @@ export function CommandInput({
   errorMessage,
   cloudActive = false,
   cloudNotice = null,
+  voiceSessionActive = false,
+  voiceBusy = false,
+  voiceDisabled = false,
+  voiceShortcut = "Ctrl+Shift+Space",
+  onToggleVoiceSession,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
@@ -64,7 +74,11 @@ export function CommandInput({
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className={`flex items-center gap-2 rounded-2xl border bg-[#191A20] p-2 shadow-lg transition focus-within:border-[#9275E8]/60 ${
-          cloudActive ? "border-[#E5A93C]/40" : "border-white/10"
+          voiceSessionActive
+            ? "border-[#9275E8]/70"
+            : cloudActive
+              ? "border-[#E5A93C]/40"
+              : "border-white/10"
         }`}
       >
         <input
@@ -88,6 +102,56 @@ export function CommandInput({
           }
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
+        {onToggleVoiceSession && (
+          <button
+            type="button"
+            data-testid="voice-ptt-btn"
+            aria-pressed={voiceSessionActive}
+            aria-label={
+              voiceSessionActive
+                ? `Zakończ sesję głosową (${voiceShortcut})`
+                : `Rozpocznij sesję głosową Push-to-Talk (${voiceShortcut})`
+            }
+            title={
+              voiceDisabled
+                ? "Tryb głosowy jest wyłączony lub backend niedostępny"
+                : voiceSessionActive
+                  ? `Zakończ sesję głosową (${voiceShortcut})`
+                  : `Push-to-Talk (${voiceShortcut}) — mikrofon domyślnie wyłączony`
+            }
+            disabled={voiceDisabled || voiceBusy}
+            onClick={onToggleVoiceSession}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+              voiceSessionActive
+                ? "border-[#9275E8]/70 bg-[#9275E8]/20 text-[#D4C7FC] hover:bg-[#9275E8]/30"
+                : "border-white/10 bg-[#101114] text-[#F2F2F5]/75 hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="h-3.5 w-3.5"
+            >
+              <rect
+                x="7"
+                y="2.5"
+                width="6"
+                height="9.5"
+                rx="3"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5M7.5 17.5h5"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>{voiceSessionActive ? "Nasłuch" : "Głos"}</span>
+          </button>
+        )}
         <button
           type="submit"
           disabled={!canSubmit}

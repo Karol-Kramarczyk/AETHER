@@ -124,9 +124,66 @@ def check_webview2() -> ToolCheck:
     return ToolCheck(name="webview2", available=False, details="Runtime directory not found")
 
 
-def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
+def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
+    """Report real microphone, STT, and TTS availability without activating hardware."""
+    if voice_engine is not None:
+        status = voice_engine.get_status()
+        mic_ok = bool(status.get("audio_input_available"))
+        stt = status.get("stt_engine") or {}
+        tts = status.get("tts_engine") or {}
+        return [
+            ToolCheck(
+                name="voice_microphone",
+                available=mic_ok,
+                details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else "Brak wykrytego sterownika/mikrofonu",
+            ),
+            ToolCheck(
+                name="voice_stt",
+                available=bool(stt.get("available")),
+                version=str(stt.get("name")) if stt.get("available") else None,
+                details=stt.get("reason"),
+            ),
+            ToolCheck(
+                name="voice_tts",
+                available=bool(tts.get("available")),
+                version=str(tts.get("name")) if tts.get("available") else None,
+                details=tts.get("reason"),
+            ),
+        ]
+
+    from aether.voice.audio_input import LocalAudioInput
+    from aether.voice.stt import FasterWhisperSTTEngine
+    from aether.voice.tts import LocalTTSEngine
+
+    audio_in = LocalAudioInput()
+    stt_cap = FasterWhisperSTTEngine().capability()
+    tts_cap = LocalTTSEngine().capability()
+    mic_ok = audio_in.device_available
+    return [
+        ToolCheck(
+            name="voice_microphone",
+            available=mic_ok,
+            details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else audio_in.availability_reason(),
+        ),
+        ToolCheck(
+            name="voice_stt",
+            available=stt_cap.available,
+            version=stt_cap.name if stt_cap.available else None,
+            details=stt_cap.reason,
+        ),
+        ToolCheck(
+            name="voice_tts",
+            available=tts_cap.available,
+            version=tts_cap.name if tts_cap.available else None,
+            details=tts_cap.reason,
+        ),
+    ]
+
+
+def collect_diagnostics(store: SQLiteStore, *, voice_engine: Any = None) -> dict[str, Any]:
     """Collect real, non-fabricated diagnostics about the local environment."""
     npm_exec = "npm.cmd" if os.name == "nt" else "npm"
+    voice_checks = check_voice_components(voice_engine)
     checks = [
         check_python(),
         check_command_tool("git", "git", ["--version"]),
@@ -135,6 +192,7 @@ def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
         check_gpu(),
         check_ollama(),
         check_webview2(),
+        *voice_checks,
     ]
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -146,6 +204,8 @@ def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
         "readiness": {
             "core_backend": True,
             "local_ai": any(c.name == "ollama" and c.available for c in checks),
+            "voice_stt": any(c.name == "voice_stt" and c.available for c in checks),
+            "voice_tts": any(c.name == "voice_tts" and c.available for c in checks),
         },
         "database": store.get_stats(),
         "tools": [asdict(c) for c in checks],
