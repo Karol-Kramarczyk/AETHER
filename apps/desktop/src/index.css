@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --aether-bg: #101114;
+  --aether-surface: #191a20;
+  --aether-text: #f2f2f5;
+  --aether-accent: #9275e8;
+}
+
+body {
+  margin: 0;
+  background-color: var(--aether-bg);
+  color: var(--aether-text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes orb-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.aether-orb-idle {
+  animation: orb-breathe 4.5s ease-in-out infinite;
+}
+
+.aether-orb-thinking-ring {
+  animation: orb-orbit 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aether-orb-idle,
+  .aether-orb-thinking-ring {
+    animation: none;
+  }
+}
