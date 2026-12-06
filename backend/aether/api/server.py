@@ -13,6 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from aether import __version__
+from aether.ai.engine import AIEngine
+from aether.ai.providers.base import AIProvider
+from aether.ai.providers.ollama import OllamaProvider
+from aether.api.ai import router as ai_router
+from aether.api.commands import router as commands_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
 from aether.config.logging_setup import configure_logging
@@ -26,6 +31,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     task_step_delay_seconds: float = 0.15,
+    ai_provider: AIProvider | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -49,6 +55,13 @@ def create_app(
         port=resolved_settings.port,
         session_id_provider=lambda: app.state.session_id,
         step_delay_seconds=task_step_delay_seconds,
+    )
+    resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
+    ai_engine = AIEngine(
+        store,
+        resolved_provider,
+        session_id_provider=lambda: app.state.session_id,
+        default_model=resolved_settings.default_ai_model,
     )
 
     @asynccontextmanager
@@ -84,6 +97,7 @@ def create_app(
             yield
         finally:
             task_manager.shutdown(timeout=2.0)
+            await ai_engine.close()
             store.record_event(
                 event_type="backend_stopped",
                 source="aether.api",
@@ -96,6 +110,7 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.store = store
     app.state.task_manager = task_manager
+    app.state.ai_engine = ai_engine
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -104,11 +119,13 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(resolved_settings.allowed_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Aether-UI"],
     )
     app.add_middleware(LocalIsolationMiddleware, settings=resolved_settings)
     app.include_router(tasks_router)
+    app.include_router(ai_router)
+    app.include_router(commands_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

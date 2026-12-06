@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** do ustalenia po inspekcji repozytorium
+**Status implementacji:** Etapy 0, 1 i 2 ukończone; Etap 3 (AI Engine w trybie lokalnym) zaimplementowany i przetestowany w kodzie (do rozmowy z żywym modelem wymagana jest ręczna instalacja Ollama i pobranie lekkiego modelu 1.5B–3B); Etapy 4–11 zaplanowane
 
 ---
 
@@ -1401,7 +1401,42 @@ Funkcję można uznać za gotową, gdy:
 
 Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich modułów jednocześnie. Każdy etap ma zakończyć się działającą wersją.
 
-### Etap 0 — Inspekcja i przygotowanie projektu
+### Status realizacji etapów i szybkie uruchomienie
+
+| Etap | Nazwa | Status |
+|---|---|---|
+| Etap 0 | Inspekcja i przygotowanie projektu | **Ukończony** |
+| Etap 1 | Fundament aplikacji (FastAPI `127.0.0.1`, SQLite, React/Vite/Tailwind, proxy bezpieczeństwa) | **Ukończony** (`21fe5fa`) |
+| Etap 2 | Minimalistyczny interfejs AETHER, orkiestracja zadań, kafelek, Activity i Settings | **Ukończony** (`90e2504`) |
+| Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Zaimplementowany** *(wymaga lokalnej instalacji Ollama i pobrania modelu do inferencji na żywo)* |
+| Etapy 4–11 | Tool Registry i R0–R4, Windows Control, Agent Engine, Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+
+**Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
+
+```cmd
+scripts\dev.cmd
+```
+
+Po uruchomieniu interfejs dostępny jest pod adresem `http://127.0.0.1:5173`, a lokalny backend nasłuchuje wyłącznie na `http://127.0.0.1:8765` z jednorazowym tokenem sesyjnym wstrzykiwanym po stronie procesu Node/Vite.
+
+**Uruchamianie testów:**
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend\tests -v
+npm.cmd --prefix apps\desktop run typecheck
+npm.cmd --prefix apps\desktop test
+npm.cmd --prefix apps\desktop run build
+```
+
+**Opcjonalne uruchomienie lokalnego modelu AI (Etap 3):**
+
+1. Zainstaluj [Ollama](https://ollama.com) dla Windows.
+2. Pobierz lekki model dopasowany do 4 GB VRAM (GTX 1650 SUPER), np.:
+   - `ollama pull qwen2.5:1.5b` (~1.0 GB, licencja Apache-2.0), lub
+   - `ollama pull qwen2.5:3b` (~1.9 GB, Qwen Research License — niekomercyjna).
+3. Wybierz pobrany model w zakładce **Settings** w interfejsie AETHER.
+
+### Etap 0 — Inspekcja i przygotowanie projektu `[Ukończony]`
 
 **Zakres:**
 
@@ -1418,7 +1453,7 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 - istnieje krótki, zatwierdzony plan pierwszego przyrostu;
 - decyzje technologiczne są zapisane wraz z uzasadnieniem.
 
-### Etap 1 — Fundament aplikacji
+### Etap 1 — Fundament aplikacji `[Ukończony]`
 
 **Zakres:**
 
@@ -1435,7 +1470,7 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 - brak wymagania płatnego API;
 - podstawowe testy przechodzą.
 
-### Etap 2 — Minimalistyczny interfejs AETHER
+### Etap 2 — Minimalistyczny interfejs AETHER `[Ukończony]`
 
 **Zakres:**
 
@@ -1452,7 +1487,7 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 - kafelek potrafi pokazać przykładowy stan zadania z prawdziwego backendu;
 - UI pozostaje responsywny.
 
-### Etap 3 — AI Engine w trybie lokalnym
+### Etap 3 — AI Engine w trybie lokalnym `[Zaimplementowany — wymaga lokalnej instalacji Ollama do inferencji na żywo]`
 
 **Zakres:**
 
@@ -1624,8 +1659,8 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 
 AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszystkie poniższe warunki:
 
-- [ ] Uruchamia się na Windows 11.
-- [ ] Podstawowe funkcje nie wymagają płatnego API ani abonamentu.
+- [x] Uruchamia się na Windows 11.
+- [x] Podstawowe funkcje nie wymagają płatnego API ani abonamentu.
 - [ ] Działa z lokalnym modelem AI.
 - [ ] Architektura umożliwia opcjonalne podłączenie providera chmurowego.
 - [ ] Obsługuje rozmowę tekstową.
@@ -1637,13 +1672,13 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [ ] Posiada ograniczoną czasowo sesję zaufaną.
 - [ ] Nie pozwala AI samodzielnie przyznawać sobie uprawnień.
 - [ ] Realizuje zadania wieloetapowe.
-- [ ] Pokazuje bieżące zadanie i kroki na jednym głównym kafelku.
-- [ ] Umożliwia zatrzymanie wykonywania.
+- [x] Pokazuje bieżące zadanie i kroki na jednym głównym kafelku.
+- [x] Umożliwia zatrzymanie wykonywania.
 - [ ] Weryfikuje rezultaty działań.
 - [ ] Posiada lokalną pamięć długoterminową.
 - [ ] Potrafi odnajdywać i wznawiać wcześniejsze zadania.
 - [ ] Umożliwia analizę zrzutów ekranu na żądanie.
-- [ ] Posiada historię aktywności.
+- [x] Posiada historię aktywności.
 - [ ] Umożliwia zarządzanie pamięcią i usuwanie danych.
 - [ ] Obsługuje rozszerzenia przez kontrolowany proces akceptacji.
 - [ ] Ma testy automatyczne i testy bezpieczeństwa.

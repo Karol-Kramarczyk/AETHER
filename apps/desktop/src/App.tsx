@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
+import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { CommandInput } from "./components/CommandInput";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import type {
+  AIStatusResponse,
   AppView,
+  ConversationMessage,
   DiagnosticsResponse,
   OrbState,
   StatusResponse,
@@ -55,9 +58,17 @@ function mapTaskToOrbState(task: TaskRecord | null, backendOnline: boolean): Orb
   return "idle";
 }
 
-function getOrbLabel(orbState: OrbState, backendOnline: boolean, task: TaskRecord | null): string {
+function getOrbLabel(
+  orbState: OrbState,
+  backendOnline: boolean,
+  task: TaskRecord | null,
+  streamingAI: boolean
+): string {
   if (!backendOnline) {
     return "Brak połączenia z backendem";
+  }
+  if (streamingAI) {
+    return "Lokalny model generuje odpowiedź...";
   }
   switch (orbState) {
     case "thinking":
@@ -84,10 +95,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   const [currentTask, setCurrentTask] = useState<TaskRecord | null>(null);
+  const [assistantPanelMode, setAssistantPanelMode] = useState<"task" | "chat">("task");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
+
+  const [aiStatus, setAIStatus] = useState<AIStatusResponse | null>(null);
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [streamingAI, setStreamingAI] = useState<boolean>(false);
+  const [streamingText, setStreamingText] = useState<string>("");
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   const [activityTasks, setActivityTasks] = useState<TaskRecord[]>([]);
   const [activityFilter, setActivityFilter] = useState<TaskStatus | "all">("all");
@@ -97,6 +115,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [statusData, setStatusData] = useState<StatusResponse | null>(null);
   const [diagnosticsData, setDiagnosticsData] = useState<DiagnosticsResponse | null>(null);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
+  const [savingModel, setSavingModel] = useState<boolean>(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const refreshCore = useCallback(async () => {
@@ -104,14 +123,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask] = await Promise.all([
+      const [status, latestTask, aiState, conv] = await Promise.all([
         transport.getStatus(),
         transport.getCurrentTask(),
+        transport.getAIStatus(),
+        transport.getCurrentConversation(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
-      setOrbState(isTaskActive(latestTask) ? mapTaskToOrbState(latestTask, true) : "idle");
+      setAIStatus(aiState);
+      setMessages(conv.messages);
+      if (latestTask && isTaskActive(latestTask)) {
+        setAssistantPanelMode("task");
+        setOrbState(mapTaskToOrbState(latestTask, true));
+      } else if (conv.messages.length > 0 && !latestTask) {
+        setAssistantPanelMode("chat");
+        setOrbState("idle");
+      } else {
+        setOrbState("idle");
+      }
     } catch (err) {
       const msg =
         err instanceof ApiClientError
@@ -146,13 +177,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics] = await Promise.all([
+      const [status, diagnostics, aiState] = await Promise.all([
         transport.getStatus(),
         transport.getDiagnostics(),
+        transport.getAIStatus(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
       setDiagnosticsData(diagnostics);
+      setAIStatus(aiState);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -164,6 +197,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
   useEffect(() => {
     void refreshCore();
+    return () => {
+      streamAbortRef.current?.abort();
+    };
   }, [refreshCore]);
 
   // Poll only while the current task is active; stop immediately on terminal status.
@@ -188,7 +224,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       } catch (err) {
         if (!cancelled) {
           setCommandError(
-            err instanceof ApiClientError ? err.message : "Utracono połączenie podczas śledzenia zadania."
+            err instanceof ApiClientError
+              ? err.message
+              : "Utracono połączenie podczas śledzenia zadania."
           );
           setOrbState("error");
           window.clearInterval(timer);
@@ -211,20 +249,100 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, [view, activityFilter, loadActivity, loadSettings]);
 
   const handleSubmitCommand = async (command: string) => {
-    setSubmitting(true);
     setCommandError(null);
-    setOrbState("planning");
+    setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
+
+    // Routing is decided by the backend planner/AI Engine (single source of truth).
+    setSubmitting(true);
+    let route: "task" | "chat";
     try {
-      const task = await transport.createTask(command);
-      setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
-      setCurrentTask(task);
-      setOrbState(mapTaskToOrbState(task, true));
+      route = (await transport.routeCommand(command)).route;
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? err.message : "Nie udało się utworzyć zadania.";
-      setCommandError(msg);
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się przetworzyć polecenia."
+      );
       setOrbState(backendOnline ? "idle" : "error");
+      setSubmitting(false);
+      return;
+    }
+
+    if (route === "task") {
+      // Deterministic task path (also gives honest unsupported feedback if AI is unavailable).
+      setAssistantPanelMode("task");
+      setOrbState("planning");
+      try {
+        const task = await transport.createTask(command);
+        setCurrentTask(task);
+        setOrbState(mapTaskToOrbState(task, true));
+      } catch (err) {
+        const msg =
+          err instanceof ApiClientError ? err.message : "Nie udało się utworzyć zadania.";
+        setCommandError(msg);
+        setOrbState(backendOnline ? "idle" : "error");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // Stage 3 local AI conversation streaming path.
+    setStreamingAI(true);
+    setStreamingText("");
+    setAssistantPanelMode("chat");
+    setOrbState("executing");
+
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
+    let provisionalUserMsgId: string | null = null;
+    let streamCompleted = false;
+    let hadStreamError = false;
+
+    try {
+      await transport.streamAIChat(
+        command,
+        (ev) => {
+          if (ev.event === "meta") {
+            provisionalUserMsgId = ev.data.user_message.id;
+            setMessages((prev) => [...prev, ev.data.user_message]);
+          } else if (ev.event === "token") {
+            setStreamingText((prev) => prev + ev.data.delta);
+          } else if (ev.event === "done") {
+            streamCompleted = true;
+            setMessages((prev) => [...prev, ev.data.assistant_message]);
+            setStreamingText("");
+          } else if (ev.event === "error") {
+            hadStreamError = true;
+            setCommandError(ev.data.detail);
+            setOrbState("error");
+          }
+        },
+        controller.signal
+      );
+
+      if (!streamCompleted) {
+        if (provisionalUserMsgId) {
+          const rollbackId = provisionalUserMsgId;
+          setMessages((prev) => prev.filter((m) => m.id !== rollbackId));
+        }
+        setStreamingText("");
+      }
+      setOrbState(hadStreamError ? "error" : "idle");
+    } catch (err) {
+      if (provisionalUserMsgId) {
+        const rollbackId = provisionalUserMsgId;
+        setMessages((prev) => prev.filter((m) => m.id !== rollbackId));
+      }
+      setStreamingText("");
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się uzyskać odpowiedzi od lokalnego modelu AI.";
+      setCommandError(msg);
+      setOrbState("error");
     } finally {
+      streamAbortRef.current = null;
+      setStreamingAI(false);
       setSubmitting(false);
     }
   };
@@ -245,7 +363,35 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  const orbLabel = getOrbLabel(orbState, backendOnline, currentTask);
+  const handleClearConversation = async () => {
+    try {
+      await transport.clearCurrentConversation();
+      setMessages([]);
+      setStreamingText("");
+      setOrbState("idle");
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wyczyścić kontekstu."
+      );
+    }
+  };
+
+  const handleSaveModel = async (model: string) => {
+    setSavingModel(true);
+    setSettingsError(null);
+    try {
+      const updated = await transport.updateAIConfig(model);
+      setAIStatus(updated);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zapisać modelu."
+      );
+    } finally {
+      setSavingModel(false);
+    }
+  };
+
+  const orbLabel = getOrbLabel(orbState, backendOnline, currentTask, streamingAI);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#101114] text-[#F2F2F5]">
@@ -311,17 +457,36 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             <CommandInput
               onSubmit={handleSubmitCommand}
-              disabled={!backendOnline || isTaskActive(currentTask)}
+              disabled={!backendOnline || isTaskActive(currentTask) || streamingAI}
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
             />
 
-            {currentTask && (
+            {backendOnline && aiStatus && !aiStatus.ready && (
+              <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
+                Lokalne AI: {aiStatus.status_message}
+              </p>
+            )}
+
+            {assistantPanelMode === "task" && currentTask && (
               <TaskTile
                 task={currentTask}
                 cancelling={cancelling}
                 onCancel={(id) => void handleCancelTask(id)}
+              />
+            )}
+
+            {assistantPanelMode === "chat" && (
+              <AssistantResponseCard
+                messages={messages}
+                streamingText={streamingText}
+                streaming={streamingAI}
+                aiStatus={aiStatus}
+                onClear={() => void handleClearConversation()}
+                onStopStream={() => {
+                  streamAbortRef.current?.abort();
+                }}
               />
             )}
           </div>
@@ -342,9 +507,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           <SettingsView
             status={statusData}
             diagnostics={diagnosticsData}
+            aiStatus={aiStatus}
             loading={settingsLoading}
+            savingModel={savingModel}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
+            onSaveModel={handleSaveModel}
           />
         )}
       </main>

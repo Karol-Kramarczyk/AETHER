@@ -1,27 +1,51 @@
-import type { DiagnosticsResponse, StatusResponse } from "../types/system";
+import { useEffect, useState, type FormEvent } from "react";
+import type { AIStatusResponse, DiagnosticsResponse, StatusResponse } from "../types/system";
 
 interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
+  aiStatus: AIStatusResponse | null;
   loading: boolean;
+  savingModel: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
+  onSaveModel: (model: string) => Promise<void> | void;
 }
 
 export function SettingsView({
   status,
   diagnostics,
+  aiStatus,
   loading,
+  savingModel,
   errorMessage,
   onRefresh,
+  onSaveModel,
 }: SettingsViewProps) {
+  const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
+
+  useEffect(() => {
+    if (aiStatus?.configured_model) {
+      setModelInput(aiStatus.configured_model);
+    }
+  }, [aiStatus?.configured_model]);
+
+  const handleModelSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = modelInput.trim();
+    if (!cleaned) {
+      return;
+    }
+    await onSaveModel(cleaned);
+  };
+
   return (
     <section aria-label="Ustawienia i diagnostyka" className="w-full max-w-2xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#191A20] p-4">
         <div>
           <h1 className="text-base font-semibold text-[#F2F2F5]">Settings</h1>
           <p className="text-xs text-[#F2F2F5]/55">
-            Rzeczywisty stan lokalnego backendu, bazy danych i środowiska
+            Rzeczywisty stan backendu, lokalnego AI Engine, bazy danych i środowiska
           </p>
         </div>
         <button
@@ -42,6 +66,102 @@ export function SettingsView({
           {errorMessage}
         </p>
       )}
+
+      <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Lokalne AI Engine ({aiStatus?.provider ?? "ollama"})
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/80">
+              {aiStatus?.status_message ?? "Sprawdzanie dostępności lokalnego providera..."}
+            </p>
+          </div>
+
+          <span
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              aiStatus?.ready
+                ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                : aiStatus?.provider_available
+                  ? "bg-[#E5A93C]/20 text-[#F2C97D]"
+                  : "bg-white/10 text-[#F2F2F5]/65"
+            }`}
+          >
+            {aiStatus?.ready
+              ? "Model gotowy"
+              : aiStatus?.provider_available
+                ? "Brak modelu"
+                : "Ollama niedostępna"}
+          </span>
+        </div>
+
+        {aiStatus?.routing_warning && (
+          <p className="mt-3 rounded-lg border border-[#E5A93C]/30 bg-[#E5A93C]/10 px-3 py-2 text-[#F2C97D]">
+            {aiStatus.routing_warning}
+          </p>
+        )}
+
+        <form onSubmit={(e) => void handleModelSubmit(e)} className="mt-4 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={modelInput}
+            onChange={(e) => setModelInput(e.target.value)}
+            aria-label="Aktywny model lokalny"
+            placeholder="np. qwen2.5:3b"
+            className="min-w-[180px] flex-1 rounded-lg border border-white/10 bg-[#101114] px-3 py-2 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={savingModel || !modelInput.trim()}
+            className="rounded-lg bg-[#9275E8] px-3.5 py-2 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+          >
+            {savingModel ? "Zapisywanie..." : "Zapisz model"}
+          </button>
+        </form>
+
+        {aiStatus && aiStatus.installed_models.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[#F2F2F5]/50">Zainstalowane w Ollama:</span>
+            {aiStatus.installed_models.map((m) => (
+              <button
+                key={m.name}
+                type="button"
+                onClick={() => setModelInput(m.name)}
+                className="rounded-md border border-[#9275E8]/35 bg-[#9275E8]/10 px-2 py-0.5 text-[11px] text-[#C5B4FA] hover:bg-[#9275E8]/20"
+              >
+                {m.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {aiStatus && (
+          <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+            <div className="flex flex-wrap justify-between gap-2 text-[11px] text-[#F2F2F5]/55">
+              <span>Adres lokalny: {aiStatus.base_url}</span>
+              <span>Chmura: {aiStatus.cloud_enabled ? "włączona" : "wyłączona (local-first)"}</span>
+            </div>
+            <p className="text-[11px] text-[#F2F2F5]/55">
+              Rekomendowane lekkie modele dla 4 GB VRAM (GTX 1650 SUPER):
+            </p>
+            <ul className="grid gap-1.5 sm:grid-cols-3">
+              {aiStatus.recommended_models.map((rec) => (
+                <li key={rec.name} className="rounded-lg bg-[#101114] p-2.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setModelInput(rec.name)}
+                    className="font-semibold text-[#C5B4FA] hover:underline"
+                  >
+                    {rec.name}
+                  </button>
+                  <span className="block text-[#F2F2F5]/55">{rec.approx_size}</span>
+                  <span className="block text-[#F2F2F5]/45">{rec.license}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">
@@ -89,8 +209,10 @@ export function SettingsView({
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Zapisane zadania</dt>
-                <dd className="font-medium text-[#F2F2F5]">{status.database.task_count ?? 0}</dd>
+                <dt className="text-[#F2F2F5]/55">Zadania / Wiadomości</dt>
+                <dd className="font-medium text-[#F2F2F5]">
+                  {status.database.task_count ?? 0} / {status.database.message_count ?? 0}
+                </dd>
               </div>
               <div className="flex justify-between gap-2">
                 <dt className="text-[#F2F2F5]/55">Zdarzenia / Sesje</dt>
@@ -118,7 +240,7 @@ export function SettingsView({
               Środowisko i narzędzia ({diagnostics.platform.system} {diagnostics.platform.machine})
             </h2>
             <span className="text-[11px] text-[#F2F2F5]/45">
-              AI lokalne: {diagnostics.readiness.local_ai ? "gotowe" : "nieaktywne (Etap 3)"}
+              AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
             </span>
           </div>
           <ul className="space-y-1.5">

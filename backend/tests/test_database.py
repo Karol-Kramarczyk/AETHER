@@ -1,4 +1,4 @@
-"""Tests for the SQLite persistence layer and v1->v2 schema migration."""
+"""Tests for the SQLite persistence layer and schema migrations (v1->v2->v3)."""
 
 from __future__ import annotations
 
@@ -42,9 +42,10 @@ def test_sqlite_initializes_and_persists_sessions_and_events(tmp_path: Path) -> 
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["task_count"] == 0
+    assert stats["message_count"] == 0
 
 
-def test_sqlite_migrates_v1_to_v2_without_losing_existing_data(tmp_path: Path) -> None:
+def test_sqlite_migrates_v1_through_v3_without_losing_existing_data(tmp_path: Path) -> None:
     db_path = tmp_path / "legacy_v1.db"
     with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.executescript(
@@ -80,10 +81,11 @@ def test_sqlite_migrates_v1_to_v2_without_losing_existing_data(tmp_path: Path) -
     store.initialize()
 
     stats = store.get_stats()
-    assert stats["schema_version"] == 2
+    assert stats["schema_version"] == 3
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["task_count"] == 0
+    assert stats["message_count"] == 0
 
     events = store.list_recent_events(limit=5)
     assert events[0]["message"] == "Preserved row"

@@ -9,6 +9,8 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_AI_MODEL = "qwen2.5:3b"
 DEFAULT_ALLOWED_ORIGINS = (
     "http://127.0.0.1:5173",
     "http://localhost:5173",
@@ -39,6 +41,8 @@ class Settings:
     session_token: str
     allowed_origins: tuple[str, ...]
     log_level: str = "INFO"
+    ollama_url: str = DEFAULT_OLLAMA_URL
+    default_ai_model: str = DEFAULT_AI_MODEL
 
     def __post_init__(self) -> None:
         if self.host != "127.0.0.1":
@@ -84,6 +88,8 @@ def load_settings(
         resolved_origins = DEFAULT_ALLOWED_ORIGINS
 
     resolved_log_level = (log_level or os.environ.get("AETHER_LOG_LEVEL", "INFO")).upper()
+    resolved_ollama_url = os.environ.get("AETHER_OLLAMA_URL", DEFAULT_OLLAMA_URL).strip()
+    resolved_ai_model = os.environ.get("AETHER_AI_MODEL", DEFAULT_AI_MODEL).strip()
 
     return Settings(
         host=resolved_host,
@@ -93,4 +99,6 @@ def load_settings(
         session_token=resolved_token,
         allowed_origins=resolved_origins,
         log_level=resolved_log_level,
+        ollama_url=resolved_ollama_url,
+        default_ai_model=resolved_ai_model,
     )

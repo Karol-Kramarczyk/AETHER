@@ -42,6 +42,7 @@ export interface DatabaseStats {
   session_count: number;
   event_count: number;
   task_count?: number;
+  message_count?: number;
 }
 
 export interface ActivityEvent {
@@ -122,3 +123,95 @@ export interface TaskRecord {
   result: Record<string, unknown> | null;
   error: string | null;
 }
+
+export interface InstalledModelInfo {
+  name: string;
+  size_bytes: number | null;
+  parameter_size: string | null;
+  quantization: string | null;
+  family: string | null;
+}
+
+export interface RecommendedModelInfo {
+  name: string;
+  license: string;
+  approx_size: string;
+  notes: string;
+}
+
+export interface AIStatusResponse {
+  provider: string;
+  provider_available: boolean;
+  base_url: string;
+  configured_model: string;
+  model_available: boolean;
+  ready: boolean;
+  status_message: string | null;
+  routing_warning: string | null;
+  capabilities: {
+    streaming: boolean;
+    local: boolean;
+    requires_network: boolean;
+  };
+  cloud_enabled: boolean;
+  installed_models: InstalledModelInfo[];
+  recommended_models: RecommendedModelInfo[];
+}
+
+export interface ConversationMessage {
+  id: string;
+  conversation_id: string;
+  role: "system" | "user" | "assistant";
+  content: string;
+  model: string | null;
+  created_at: string;
+}
+
+export interface ConversationResponse {
+  conversation: {
+    id: string;
+    title: string;
+    created_at: string;
+    updated_at: string;
+  };
+  messages: ConversationMessage[];
+}
+
+export interface CommandRouteResponse {
+  route: "task" | "chat";
+  reason: string;
+}
+
+export type AIChatStreamEvent =
+  | {
+      event: "meta";
+      data: {
+        conversation_id: string;
+        user_message: ConversationMessage;
+        model: string;
+        fits_vram: boolean;
+        warning: string | null;
+      };
+    }
+  | {
+      event: "token";
+      data: {
+        delta: string;
+        model: string;
+      };
+    }
+  | {
+      event: "done";
+      data: {
+        conversation_id: string;
+        assistant_message: ConversationMessage;
+        model: string;
+        eval_count: number | null;
+      };
+    }
+  | {
+      event: "error";
+      data: {
+        detail: string;
+      };
+    };

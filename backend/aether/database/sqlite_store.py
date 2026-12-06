@@ -1,4 +1,4 @@
-"""SQLite persistence layer for sessions, events, tasks, and metadata."""
+"""SQLite persistence layer for sessions, events, tasks, conversations, and settings."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 _UNSET = object()
 _ACTIVE_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 
@@ -85,6 +85,8 @@ class SQLiteStore:
             version = int(row["value"]) if row else 1
             if version < 2:
                 self._migrate_to_v2(conn)
+            if version < 3:
+                self._migrate_to_v3(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -128,6 +130,42 @@ class SQLiteStore:
         conn.execute(
             """
             INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '2', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v3(self, conn: sqlite3.Connection) -> None:
+        """Safely extend v2 schema with AI conversations and messages tables."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                model TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation
+            ON messages(conversation_id, created_at);
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
             VALUES ('schema_version', ?, ?)
             ON CONFLICT(key) DO UPDATE SET
                 value = excluded.value,
@@ -135,6 +173,109 @@ class SQLiteStore:
             """,
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
+
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        """Read a persisted non-secret configuration value from app_metadata."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT value FROM app_metadata WHERE key = ?;",
+                (key,),
+            ).fetchone()
+        return str(row["value"]) if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        """Persist a non-secret configuration value in app_metadata."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO app_metadata (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = excluded.updated_at;
+                """,
+                (key, value, _utc_now_iso()),
+            )
+
+    def ensure_conversation(self, conversation_id: str, title: str = "Rozmowa AETHER") -> dict[str, Any]:
+        """Create or fetch a conversation record."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO conversations (id, title, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(id) DO NOTHING;
+                """,
+                (conversation_id, title, now, now),
+            )
+            row = conn.execute(
+                "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?;",
+                (conversation_id,),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def get_latest_conversation(self) -> dict[str, Any] | None:
+        """Return the most recently updated conversation, or None."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT id, title, created_at, updated_at FROM conversations ORDER BY rowid DESC LIMIT 1;"
+            ).fetchone()
+        return dict(row) if row else None
+
+    def add_message(
+        self,
+        *,
+        message_id: str,
+        conversation_id: str,
+        role: str,
+        content: str,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a message to a conversation and update its timestamp."""
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO messages (id, conversation_id, role, content, model, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (message_id, conversation_id, role, content, model, now),
+            )
+            conn.execute(
+                "UPDATE conversations SET updated_at = ? WHERE id = ?;",
+                (now, conversation_id),
+            )
+            row = conn.execute(
+                "SELECT id, conversation_id, role, content, model, created_at FROM messages WHERE id = ?;",
+                (message_id,),
+            ).fetchone()
+        return dict(row) if row else {}
+
+    def list_messages(self, conversation_id: str, *, limit: int = 24) -> list[dict[str, Any]]:
+        """Return the most recent messages in chronological order."""
+        safe_limit = max(1, min(limit, 100))
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                """
+                SELECT id, conversation_id, role, content, model, created_at
+                FROM (
+                    SELECT id, conversation_id, role, content, model, created_at, rowid
+                    FROM messages
+                    WHERE conversation_id = ?
+                    ORDER BY rowid DESC
+                    LIMIT ?
+                )
+                ORDER BY rowid ASC;
+                """,
+                (conversation_id, safe_limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        """Delete a conversation and its messages."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM conversations WHERE id = ?;", (conversation_id,))
 
     def record_session_start(self, session_id: str, client_type: str = "backend") -> dict[str, Any]:
         """Insert or update a session record and return its stored representation."""
@@ -489,6 +630,7 @@ class SQLiteStore:
                 "session_count": 0,
                 "event_count": 0,
                 "task_count": 0,
+                "message_count": 0,
             }
         with closing(self._connect()) as conn:
             session_count = conn.execute("SELECT COUNT(*) FROM sessions;").fetchone()[0]
@@ -499,6 +641,14 @@ class SQLiteStore:
             task_count = (
                 conn.execute("SELECT COUNT(*) FROM tasks;").fetchone()[0]
                 if task_table
+                else 0
+            )
+            msg_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='messages';"
+            ).fetchone()
+            message_count = (
+                conn.execute("SELECT COUNT(*) FROM messages;").fetchone()[0]
+                if msg_table
                 else 0
             )
             ver_row = conn.execute(
@@ -513,4 +663,5 @@ class SQLiteStore:
             "session_count": int(session_count),
             "event_count": int(event_count),
             "task_count": int(task_count),
+            "message_count": int(message_count),
         }

@@ -1,4 +1,8 @@
 import type {
+  AIChatStreamEvent,
+  AIStatusResponse,
+  CommandRouteResponse,
+  ConversationResponse,
   DiagnosticsResponse,
   HealthResponse,
   StatusResponse,
@@ -25,12 +29,35 @@ export interface AetherTransport {
   listTasks(statusFilter?: TaskStatus): Promise<TaskRecord[]>;
   getTask(taskId: string): Promise<TaskRecord>;
   cancelTask(taskId: string): Promise<TaskRecord>;
+  getAIStatus(): Promise<AIStatusResponse>;
+  updateAIConfig(model: string): Promise<AIStatusResponse>;
+  getCurrentConversation(): Promise<ConversationResponse>;
+  clearCurrentConversation(): Promise<ConversationResponse>;
+  streamAIChat(
+    message: string,
+    onEvent: (event: AIChatStreamEvent) => void,
+    signal?: AbortSignal
+  ): Promise<void>;
+  routeCommand(command: string): Promise<CommandRouteResponse>;
+}
+
+async function parseErrorDetail(response: Response): Promise<string> {
+  let detail = `HTTP ${response.status}`;
+  try {
+    const payload = (await response.json()) as { detail?: string };
+    if (payload.detail) {
+      detail = payload.detail;
+    }
+  } catch {
+    // Preserve generic HTTP status when response body is not JSON.
+  }
+  return detail;
 }
 
 async function requestJson<T>(
   url: string,
   options: {
-    method: "GET" | "POST";
+    method: "GET" | "POST" | "DELETE";
     protectedEndpoint: boolean;
     body?: unknown;
   }
@@ -58,23 +85,31 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
-    let detail = `HTTP ${response.status}`;
-    try {
-      const payload = (await response.json()) as { detail?: string };
-      if (payload.detail) {
-        detail = payload.detail;
-      }
-    } catch {
-      // Preserve generic HTTP status when error body is not JSON.
-    }
-    throw new ApiClientError(detail, response.status);
+    throw new ApiClientError(await parseErrorDetail(response), response.status);
   }
 
   return (await response.json()) as T;
 }
 
+function parseSseBlock(block: string): AIChatStreamEvent | null {
+  let eventName = "";
+  const dataLines: string[] = [];
+  for (const rawLine of block.split(/\r?\n/)) {
+    if (rawLine.startsWith("event:")) {
+      eventName = rawLine.slice(6).trim();
+    } else if (rawLine.startsWith("data:")) {
+      dataLines.push(rawLine.slice(5).trim());
+    }
+  }
+  if (!eventName || dataLines.length === 0) {
+    return null;
+  }
+  const parsed = JSON.parse(dataLines.join("\n")) as unknown;
+  return { event: eventName, data: parsed } as AIChatStreamEvent;
+}
+
 /**
- * Stage 2 HTTP transport routed through the local Node/Vite proxy
+ * Stage 3 HTTP transport routed through the local Node/Vite proxy
  * (or future Tauri IPC host) with zero secrets in browser memory.
  */
 export const httpTransport: AetherTransport = {
@@ -131,4 +166,101 @@ export const httpTransport: AetherTransport = {
     );
     return data.task;
   },
+
+  getAIStatus: () =>
+    requestJson<AIStatusResponse>("/api/v1/ai/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateAIConfig: (model: string) =>
+    requestJson<AIStatusResponse>("/api/v1/ai/config", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { model },
+    }),
+
+  getCurrentConversation: () =>
+    requestJson<ConversationResponse>("/api/v1/ai/conversations/current", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  clearCurrentConversation: () =>
+    requestJson<ConversationResponse>("/api/v1/ai/conversations/current", {
+      method: "DELETE",
+      protectedEndpoint: true,
+    }),
+
+  streamAIChat: async (message, onEvent, signal) => {
+    let response: Response;
+    try {
+      response = await fetch("/api/v1/ai/chat/stream", {
+        method: "POST",
+        headers: {
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+          "X-Aether-UI": "1",
+        },
+        body: JSON.stringify({ message, task_kind: "chat" }),
+        credentials: "omit",
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      throw new ApiClientError("Brak połączenia z lokalnym backendem AETHER.");
+    }
+
+    if (!response.ok) {
+      throw new ApiClientError(await parseErrorDetail(response), response.status);
+    }
+    if (!response.body) {
+      throw new ApiClientError("Backend nie zwrócił strumienia odpowiedzi.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        throw new ApiClientError("Przerwano strumień odpowiedzi lokalnego AI.");
+      }
+      const { value, done } = chunk;
+      if (done) {
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      for (const part of parts) {
+        const parsed = parseSseBlock(part);
+        if (parsed) {
+          onEvent(parsed);
+        }
+      }
+    }
+
+    if (buffer.trim()) {
+      const trailing = parseSseBlock(buffer.trim());
+      if (trailing) {
+        onEvent(trailing);
+      }
+    }
+  },
+
+  routeCommand: (command: string) =>
+    requestJson<CommandRouteResponse>("/api/v1/commands/route", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { command },
+    }),
 };

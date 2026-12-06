@@ -51,6 +51,11 @@ class TaskManager:
         self._cancel_events: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
 
+    def supports_command(self, command: str) -> bool:
+        """Return True if the deterministic planner has an executable plan for the command."""
+        cleaned = command.strip()
+        return bool(cleaned) and self._planner.plan(cleaned).supported
+
     def submit_command(self, command: str) -> dict[str, Any]:
         """Validate, plan, persist, and launch a new task for a user command."""
         cleaned = command.strip()
