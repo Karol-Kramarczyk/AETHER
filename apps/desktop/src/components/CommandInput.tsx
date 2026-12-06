@@ -13,6 +13,9 @@ interface CommandInputProps {
   voiceDisabled?: boolean;
   voiceShortcut?: string;
   onToggleVoiceSession?: () => void;
+  visionBusy?: boolean;
+  visionDisabled?: boolean;
+  onAnalyzeScreen?: () => void;
 }
 
 export function CommandInput({
@@ -28,6 +31,9 @@ export function CommandInput({
   voiceDisabled = false,
   voiceShortcut = "Ctrl+Shift+Space",
   onToggleVoiceSession,
+  visionBusy = false,
+  visionDisabled = false,
+  onAnalyzeScreen,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
@@ -102,6 +108,41 @@ export function CommandInput({
           }
           className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
+        {onAnalyzeScreen && (
+          <button
+            type="button"
+            data-testid="vision-analyze-btn"
+            aria-label="Analizuj ekran"
+            title="Analizuj ekran na żądanie — lokalnie, bez nagrywania w tle"
+            disabled={visionDisabled || visionBusy}
+            onClick={onAnalyzeScreen}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-[#101114] px-3 py-2 text-xs font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="h-3.5 w-3.5"
+            >
+              <rect
+                x="2.5"
+                y="3.5"
+                width="15"
+                height="10.5"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M7 17h6M10 14v3"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>{visionBusy ? "Skan..." : "Analizuj ekran"}</span>
+          </button>
+        )}
         {onToggleVoiceSession && (
           <button
             type="button"

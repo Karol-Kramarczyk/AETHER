@@ -21,6 +21,9 @@ import type {
   TaskRecord,
   TaskStatus,
   TrustedSessionRecord,
+  VisionAnalysisResponse,
+  VisionAnalyzePayload,
+  VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
   VoiceSpeakResponse,
@@ -103,6 +106,8 @@ export interface AetherTransport {
   interruptVoice(): Promise<VoiceStatusResponse>;
   speakVoice(payload: VoiceSpeakPayload): Promise<VoiceSpeakResponse>;
   submitVoiceUtterance(payload: VoiceUtterancePayload): Promise<VoiceUtteranceResponse>;
+  getVisionStatus(): Promise<VisionStatusResponse>;
+  analyzeVision(payload: VisionAnalyzePayload): Promise<VisionAnalysisResponse>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -557,6 +562,19 @@ export const httpTransport: AetherTransport = {
 
   submitVoiceUtterance: (payload) =>
     requestJson<VoiceUtteranceResponse>("/api/v1/voice/utterance", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  getVisionStatus: () =>
+    requestJson<VisionStatusResponse>("/api/v1/vision/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  analyzeVision: (payload) =>
+    requestJson<VisionAnalysisResponse>("/api/v1/vision/analyze", {
       method: "POST",
       protectedEndpoint: true,
       body: payload,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -102,6 +102,28 @@ class MemoryRememberArgs(BaseModel):
         min_length=1,
         max_length=2000,
         description="Treść preferencji lub faktu użytkownika (bez haseł i tokenów).",
+    )
+
+
+class VisionAnalyzeScreenArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["general", "explain_error", "ocr_only"] = Field(
+        default="general",
+        description="Tryb analizy ekranu: general, explain_error lub ocr_only.",
+    )
+    prompt: str = Field(
+        default="",
+        max_length=1000,
+        description="Opcjonalne pytanie użytkownika dotyczące widocznej treści na ekranie.",
+    )
+    allow_cloud: bool = Field(
+        default=False,
+        description="Musi pozostać false dla lokalnego narzędzia R1 (blokada wysyłki zrzutów do chmury).",
+    )
+    save_screenshot: bool = Field(
+        default=False,
+        description="Musi pozostać false dla lokalnego narzędzia R1 (zapis zrzutów na dysk wymaga odrębnej zgody).",
     )
 
 
@@ -439,6 +461,66 @@ def _memory_remember_verifier(
     return VerificationOutcome(False, "Nie potwierdzono zapisu wpisu w pamięci.")
 
 
+# --- R1: vision.analyze_screen (strictly local, on-demand, no cloud, no disk save) ---
+def _vision_analyze_available(ctx: ToolExecutionContext) -> tuple[bool, str | None]:
+    if ctx.vision_analyze_provider is None:
+        return False, "Moduł Vision AETHER nie jest podłączony w tym kontekście."
+    return True, None
+
+
+def _vision_analyze_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, VisionAnalyzeScreenArgs)
+    if args.allow_cloud:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path="vision:cloud-blocked",
+            target_resources=("screen:cloud",),
+            expected_effect="Zablokowana próba wysłania zrzutu ekranu do chmury przez narzędzie R1.",
+            denial_reason=(
+                "Lokalne narzędzie vision.analyze_screen (R1) blokuje wysyłkę zrzutów ekranu do chmury — "
+                "wysyłka zewnętrzna wymaga osobnej, jawnej zgody użytkownika."
+            ),
+        )
+    if args.save_screenshot:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path="vision:disk-blocked",
+            target_resources=("screen:disk",),
+            expected_effect="Zablokowana próba zapisania zrzutu ekranu na dysku przez narzędzie R1.",
+            denial_reason=(
+                "Lokalne narzędzie vision.analyze_screen (R1) nie zapisuje zrzutów ekranu na dysku "
+                "bez odrębnej zgody użytkownika."
+            ),
+        )
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="vision:local-screen",
+        target_resources=("screen:on-demand",),
+        expected_effect=(
+            f"Jednorazowy, lokalny odczyt i analiza ekranu (tryb: {args.mode}, bez nagrywania w tle i bez chmury)."
+        ),
+    )
+
+
+def _vision_analyze_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, VisionAnalyzeScreenArgs)
+    if ctx.vision_analyze_provider is None:
+        raise ToolExecutionError("Moduł Vision nie jest dostępny w tym kontekście.")
+    return ctx.vision_analyze_provider(args.mode, args.prompt)
+
+
+def _vision_analyze_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if output.get("used_cloud") is not False:
+        return VerificationOutcome(False, "Wykryto niedozwolone użycie chmury w lokalnym narzędziu Vision.")
+    if output.get("screenshot_saved") is not False:
+        return VerificationOutcome(False, "Wykryto niedozwolony zapis zrzutu ekranu w lokalnym narzędziu Vision.")
+    if not isinstance(output.get("disclaimer"), str) or not output["disclaimer"].strip():
+        return VerificationOutcome(False, "Brak wymaganego zastrzeżenia obserwacyjnego w wyniku Vision.")
+    return VerificationOutcome(True, "Jednorazowa lokalna analiza Vision zweryfikowana (bez chmury i zapisu na dysk).")
+
+
 def build_default_tool_registry() -> ToolRegistry:
     """Create and populate the default Stage 4 ToolRegistry."""
     registry = ToolRegistry()
@@ -630,6 +712,28 @@ def build_default_tool_registry() -> ToolRegistry:
             handler=_memory_remember_handler,
             verifier=_memory_remember_verifier,
             availability_check=_memory_remember_available,
+        ),
+        ToolSpec(
+            name="vision.analyze_screen",
+            title="Jednorazowa lokalna analiza ekranu (Vision)",
+            description="Wykonuje jednorazowy zrzut ekranu na żądanie i lokalny odczyt OCR/obserwacji błędów bez nagrywania w tle i bez wysyłki do chmury.",
+            short_description="Jednorazowo analizuje ekran lokalnie (OCR i wyjaśnianie błędów, bez nagrywania w tle).",
+            examples=(
+                "sprawdź co jest na ekranie",
+                "wyjaśnij ten błąd na ekranie",
+                "odczytaj tekst z ekranu",
+                "zrób analizę ekranu",
+            ),
+            risk_level=RiskLevel.R1,
+            args_model=VisionAnalyzeScreenArgs,
+            required_capabilities=frozenset({"vision_local_read"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=15.0,
+            scope_validator=_vision_analyze_scope,
+            handler=_vision_analyze_handler,
+            verifier=_vision_analyze_verifier,
+            availability_check=_vision_analyze_available,
         ),
     )
     for spec in specs:

@@ -9,6 +9,8 @@ import type {
   RegisteredToolInfo,
   StatusResponse,
   TaskRecord,
+  VisionAnalysisResponse,
+  VisionStatusResponse,
   VoiceStatusResponse,
 } from "./types/system";
 
@@ -410,9 +412,57 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
       confidence: 1.0,
       status: MOCK_VOICE_IDLE,
     }),
+    getVisionStatus: vi.fn().mockResolvedValue(MOCK_VISION_STATUS),
+    analyzeVision: vi.fn().mockResolvedValue(MOCK_VISION_RESULT),
     ...overrides,
   };
 }
+
+const MOCK_VISION_STATUS: VisionStatusResponse = {
+  background_recording: false,
+  cloud_upload_default: false,
+  capture_available: false,
+  capture_engine: "local-screen-capture",
+  capture_reason: "Brak aktywnego wyświetlacza (środowisko headless).",
+  ocr_available: false,
+  ocr_engine: "local-ocr",
+  ocr_reason: "Biblioteka pytesseract nie jest zainstalowana.",
+  last_analysis_at: null,
+  last_error: null,
+};
+
+const MOCK_VISION_RESULT: VisionAnalysisResponse = {
+  analysis_id: "vis-1",
+  timestamp: "2026-12-06T20:20:00Z",
+  mode: "general",
+  source: "screen_capture",
+  capture_engine: "mss",
+  ocr_engine: "pytesseract",
+  ocr_text: "Traceback (most recent call last):\nModuleNotFoundError: No module named 'httpx'",
+  ocr_confidence: 0.92,
+  observations: [
+    "Na ekranie widoczny jest komunikat błędu Pythona (ModuleNotFoundError).",
+    "Brakujący pakiet wskazany w komunikacie to 'httpx'.",
+  ],
+  detected_errors: [
+    {
+      kind: "Python ModuleNotFoundError",
+      excerpt: "ModuleNotFoundError: No module named 'httpx'",
+      possible_cause: "Pakiet 'httpx' nie jest zainstalowany w aktywnym środowisku Python.",
+      suggested_steps: [
+        "Sprawdź, czy aktywne jest środowisko .venv.",
+        "Zainstaluj zależności projektu za zgodą użytkownika.",
+      ],
+    },
+  ],
+  summary: "Wykryto komunikat błędu Pythona wskazujący na brak modułu httpx.",
+  disclaimer:
+    "Wyniki analizy obrazu i OCR są obserwacjami pomocniczymi — zweryfikuj je przed podjęciem działań.",
+  used_cloud: false,
+  screenshot_saved: false,
+  model_used: "qwen2.5:3b",
+  warning: null,
+};
 
 const MOCK_VOICE_IDLE: VoiceStatusResponse = {
   state: "idle",
@@ -1647,5 +1697,93 @@ describe("AETHER Stage 3 App", () => {
     await waitFor(() => {
       expect(transport.interruptVoice).toHaveBeenCalled();
     });
+  });
+
+  it("triggers Vision strictly on demand with allow_cloud=false and save_screenshot=false, rendering observations, errors, OCR preview, and privacy badges", async () => {
+    const transport = makeTransport();
+    render(<App transport={transport} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    // Vision MUST NEVER run automatically on startup.
+    expect(transport.analyzeVision).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("vision-observation-card")).not.toBeInTheDocument();
+
+    // User explicitly clicks "Analizuj ekran".
+    fireEvent.click(screen.getByTestId("vision-analyze-btn"));
+
+    const visionCard = await screen.findByTestId("vision-observation-card");
+    expect(transport.analyzeVision).toHaveBeenCalledWith({
+      mode: "general",
+      image_base64: null,
+      allow_cloud: false,
+      save_screenshot: false,
+    });
+
+    // Privacy badges: on-demand, no background recording, local processing.
+    const privacyBadges = within(visionCard).getByTestId("vision-privacy-badges");
+    expect(privacyBadges).toHaveTextContent("Na żądanie");
+    expect(privacyBadges).toHaveTextContent("Bez nagrywania w tle");
+    expect(within(visionCard).getByTestId("vision-local-badge")).toHaveTextContent("Lokalnie");
+    expect(within(visionCard).queryByTestId("vision-cloud-badge")).not.toBeInTheDocument();
+
+    // Observations, detected error explanation, and mandatory disclaimer.
+    expect(within(visionCard).getByTestId("vision-observations-list")).toHaveTextContent(
+      "ModuleNotFoundError"
+    );
+    expect(within(visionCard).getByTestId("vision-detected-errors")).toHaveTextContent(
+      "Pakiet 'httpx' nie jest zainstalowany"
+    );
+    expect(within(visionCard).getByTestId("vision-disclaimer")).toHaveTextContent(
+      "obserwacjami pomocniczymi"
+    );
+
+    // Expandable OCR text preview.
+    expect(within(visionCard).queryByTestId("vision-ocr-preview")).not.toBeInTheDocument();
+    fireEvent.click(within(visionCard).getByTestId("vision-ocr-toggle"));
+    expect(within(visionCard).getByTestId("vision-ocr-preview")).toHaveTextContent(
+      "No module named 'httpx'"
+    );
+
+    // Quick re-run mode switch ("Wyjaśnij błąd").
+    fireEvent.click(within(visionCard).getByTestId("vision-mode-explain_error"));
+    await waitFor(() => {
+      expect(transport.analyzeVision).toHaveBeenLastCalledWith({
+        mode: "explain_error",
+        image_base64: null,
+        allow_cloud: false,
+        save_screenshot: false,
+      });
+    });
+
+    // Dismiss button hides card cleanly.
+    fireEvent.click(within(visionCard).getByTestId("vision-dismiss-btn"));
+    expect(screen.queryByTestId("vision-observation-card")).not.toBeInTheDocument();
+  });
+
+  it("displays honest Vision capture/OCR diagnostics and privacy guarantees in Settings", async () => {
+    const transport = makeTransport();
+    render(<App transport={transport} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const visionSettingsCard = await screen.findByTestId("vision-settings-card");
+
+    expect(within(visionSettingsCard).getByTestId("vision-diag-capture")).toHaveTextContent(
+      "Niedostępny"
+    );
+    expect(within(visionSettingsCard).getByTestId("vision-diag-ocr")).toHaveTextContent(
+      "Niedostępny"
+    );
+
+    const guarantees = within(visionSettingsCard).getByTestId("vision-privacy-guarantees");
+    expect(guarantees).toHaveTextContent("Wyłączone (na stałe)");
+    expect(guarantees).toHaveTextContent("Wyłączona");
+    expect(guarantees).toHaveTextContent("Wyłączone domyślnie");
   });
 });

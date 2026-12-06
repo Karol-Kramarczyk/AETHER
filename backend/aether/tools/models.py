@@ -82,6 +82,7 @@ class ToolExecutionContext:
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None
     memory_search_provider: Callable[[str, str], dict[str, Any]] | None = None
     memory_remember_provider: Callable[[str, str, str], dict[str, Any]] | None = None
+    vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

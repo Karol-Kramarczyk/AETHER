@@ -515,3 +515,52 @@ export interface VoiceUtteranceResponse {
   confidence: number | null;
   status: VoiceStatusResponse;
 }
+
+export type VisionMode = "general" | "explain_error" | "ocr_only";
+
+export interface VisionStatusResponse {
+  background_recording: boolean;
+  cloud_upload_default: boolean;
+  capture_available: boolean;
+  capture_engine: string;
+  capture_reason: string | null;
+  ocr_available: boolean;
+  ocr_engine: string;
+  ocr_reason: string | null;
+  last_analysis_at: string | null;
+  last_error: string | null;
+}
+
+export interface DetectedErrorObservation {
+  kind: string;
+  excerpt: string;
+  possible_cause: string;
+  suggested_steps: string[];
+}
+
+export interface VisionAnalyzePayload {
+  prompt?: string;
+  mode?: VisionMode;
+  image_base64?: string | null;
+  allow_cloud?: boolean;
+  save_screenshot?: boolean;
+}
+
+export interface VisionAnalysisResponse {
+  analysis_id: string;
+  timestamp: string;
+  mode: VisionMode;
+  source: string;
+  capture_engine: string;
+  ocr_engine: string;
+  ocr_text: string;
+  ocr_confidence: number;
+  observations: string[];
+  detected_errors: DetectedErrorObservation[];
+  summary: string;
+  disclaimer: string;
+  used_cloud: boolean;
+  screenshot_saved: boolean;
+  model_used: string | null;
+  warning: string | null;
+}

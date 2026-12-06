@@ -372,6 +372,65 @@ class AIEngine:
         except (AIProviderError, TimeoutError, ValueError, RuntimeError):
             return None
 
+    async def generate_vision_explanation(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        allow_cloud: bool = False,
+    ) -> tuple[str | None, str | None, bool]:
+        """Generate a concise Vision OCR explanation strictly respecting allow_cloud.
+
+        - When ``allow_cloud=False`` (default), NEVER transmits Vision data to cloud even if
+          Gemini is active for chat; uses local Ollama only if available.
+        - When ``allow_cloud=True``, uses Gemini only if enabled and configured.
+        Returns ``(text, model_used, used_cloud)``.
+        """
+        try:
+            if allow_cloud:
+                if (
+                    self._cloud_provider is None
+                    or not self.is_cloud_enabled()
+                    or not self.is_cloud_key_configured()
+                ):
+                    return None, None, False
+                cloud_model = self.get_cloud_model()
+                result = await self._cloud_provider.generate(
+                    [
+                        ChatMessage(role="system", content=system_prompt),
+                        ChatMessage(role="user", content=user_prompt),
+                    ],
+                    model=cloud_model,
+                    options=GenerationOptions(temperature=0.2, extra={"max_output_tokens": 220}),
+                )
+                return result.content.strip() or None, cloud_model, True
+
+            health = await self._provider.health_check()
+            if not health.available:
+                return None, None, False
+            available_models = await self._provider.list_models()
+            decision = self._router.select_model(
+                task_kind="chat",
+                configured_model=self.get_configured_model(),
+                available_models=available_models,
+            )
+            result = await self._provider.generate(
+                [
+                    ChatMessage(role="system", content=system_prompt),
+                    ChatMessage(role="user", content=user_prompt),
+                ],
+                model=decision.model,
+                options=GenerationOptions(
+                    temperature=0.2,
+                    num_ctx=min(decision.options.num_ctx, 3072),
+                    keep_alive=decision.options.keep_alive,
+                    extra={"num_predict": 220},
+                ),
+            )
+            return result.content.strip() or None, decision.model, False
+        except (AIProviderError, TimeoutError, ValueError, RuntimeError):
+            return None, None, False
+
     async def get_status(self) -> dict[str, Any]:
         """Return active provider readiness, local models, hardware tips, and optional cloud status."""
         active_provider = self.get_active_provider_name()

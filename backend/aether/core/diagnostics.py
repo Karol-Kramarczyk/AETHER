@@ -180,10 +180,58 @@ def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
     ]
 
 
-def collect_diagnostics(store: SQLiteStore, *, voice_engine: Any = None) -> dict[str, Any]:
+def check_vision_components(vision_service: Any = None) -> list[ToolCheck]:
+    """Report real on-demand Vision capture & OCR availability without capturing any frame."""
+    if vision_service is not None:
+        st = vision_service.get_status()
+        return [
+            ToolCheck(
+                name="vision_capture",
+                available=bool(st.get("capture_available")),
+                version=str(st.get("capture_engine")) if st.get("capture_available") else None,
+                details=st.get("capture_reason") or "Przechwytywanie na żądanie gotowe (bez nagrywania w tle)",
+            ),
+            ToolCheck(
+                name="vision_ocr",
+                available=bool(st.get("ocr_available")),
+                version=str(st.get("ocr_engine")) if st.get("ocr_available") else None,
+                details=st.get("ocr_reason") or "Lokalny silnik OCR gotowy",
+            ),
+        ]
+
+    from aether.vision.capture import LocalScreenCapture
+    from aether.vision.ocr import LocalOCREngine
+
+    cap = LocalScreenCapture()
+    ocr = LocalOCREngine()
+    cap_ok = cap.is_available()
+    ocr_ok = ocr.is_available()
+    return [
+        ToolCheck(
+            name="vision_capture",
+            available=cap_ok,
+            version=cap.engine_name if cap_ok else None,
+            details=cap.availability_reason() or "Przechwytywanie na żądanie gotowe (bez nagrywania w tle)",
+        ),
+        ToolCheck(
+            name="vision_ocr",
+            available=ocr_ok,
+            version=ocr.engine_name if ocr_ok else None,
+            details=ocr.availability_reason() or "Lokalny silnik OCR gotowy",
+        ),
+    ]
+
+
+def collect_diagnostics(
+    store: SQLiteStore,
+    *,
+    voice_engine: Any = None,
+    vision_service: Any = None,
+) -> dict[str, Any]:
     """Collect real, non-fabricated diagnostics about the local environment."""
     npm_exec = "npm.cmd" if os.name == "nt" else "npm"
     voice_checks = check_voice_components(voice_engine)
+    vision_checks = check_vision_components(vision_service)
     checks = [
         check_python(),
         check_command_tool("git", "git", ["--version"]),
@@ -193,6 +241,7 @@ def collect_diagnostics(store: SQLiteStore, *, voice_engine: Any = None) -> dict
         check_ollama(),
         check_webview2(),
         *voice_checks,
+        *vision_checks,
     ]
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -206,6 +255,8 @@ def collect_diagnostics(store: SQLiteStore, *, voice_engine: Any = None) -> dict
             "local_ai": any(c.name == "ollama" and c.available for c in checks),
             "voice_stt": any(c.name == "voice_stt" and c.available for c in checks),
             "voice_tts": any(c.name == "voice_tts" and c.available for c in checks),
+            "vision_capture": any(c.name == "vision_capture" and c.available for c in checks),
+            "vision_ocr": any(c.name == "vision_ocr" and c.available for c in checks),
         },
         "database": store.get_stats(),
         "tools": [asdict(c) for c in checks],

@@ -10,6 +10,7 @@ import type {
   PermissionsStatusResponse,
   RegisteredToolInfo,
   StatusResponse,
+  VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
 } from "../types/system";
@@ -26,6 +27,7 @@ interface SettingsViewProps {
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
   voiceStatus?: VoiceStatusResponse | null;
+  visionStatus?: VisionStatusResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
@@ -70,6 +72,7 @@ export function SettingsView({
   diagnostics,
   aiStatus,
   voiceStatus = null,
+  visionStatus = null,
   permissionsStatus,
   registeredTools,
   memoryData,
@@ -937,6 +940,96 @@ export function SettingsView({
                 </p>
               )}
             </div>
+          </>
+        )}
+      </div>
+
+      <div
+        data-testid="vision-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Vision (Analiza ekranu na żądanie)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Analiza ekranu i OCR uruchamiane są wyłącznie na jawne żądanie użytkownika — nigdy w
+              tle i nigdy nie wysyłają zrzutów do chmury domyślnie.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-[#9275E8]/15 px-2.5 py-1 text-[11px] font-medium text-[#C5B4FA]">
+            Na żądanie
+          </span>
+        </div>
+
+        {visionStatus && (
+          <>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div
+                data-testid="vision-diag-capture"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">
+                  Przechwytywanie ekranu ({visionStatus.capture_engine})
+                </span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    visionStatus.capture_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {visionStatus.capture_available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {visionStatus.capture_reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {visionStatus.capture_reason}
+                  </span>
+                )}
+              </div>
+
+              <div
+                data-testid="vision-diag-ocr"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">
+                  Silnik OCR ({visionStatus.ocr_engine})
+                </span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    visionStatus.ocr_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {visionStatus.ocr_available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {visionStatus.ocr_reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {visionStatus.ocr_reason}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <dl
+              data-testid="vision-privacy-guarantees"
+              className="space-y-1.5 rounded-xl bg-[#101114] p-3 text-[11px]"
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Nagrywanie w tle</dt>
+                <dd className="font-medium text-[#7FDAB3]">
+                  {visionStatus.background_recording ? "Aktywne" : "Wyłączone (na stałe)"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Domyślna wysyłka zrzutów do chmury</dt>
+                <dd className="font-medium text-[#7FDAB3]">
+                  {visionStatus.cloud_upload_default ? "Włączona" : "Wyłączona"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Zapisywanie zrzutów</dt>
+                <dd className="font-medium text-[#7FDAB3]">Wyłączone domyślnie</dd>
+              </div>
+            </dl>
           </>
         )}
       </div>

@@ -25,6 +25,7 @@ from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
+from aether.api.vision import router as vision_router
 from aether.api.voice import router as voice_router
 from aether.config.logging_setup import configure_logging
 from aether.config.secrets import SecretStore
@@ -37,6 +38,7 @@ from aether.database.sqlite_store import SQLiteStore
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
+from aether.vision.service import VisionService
 from aether.voice.controller import VoiceEngine
 
 
@@ -48,6 +50,7 @@ def create_app(
     cloud_provider: AIProvider | None = None,
     secret_store: SecretStore | None = None,
     voice_engine: VoiceEngine | None = None,
+    vision_service: VisionService | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
@@ -74,6 +77,7 @@ def create_app(
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     memory_holder: dict[str, MemoryManager] = {}
+    vision_holder: dict[str, VisionService] = {}
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
         session_id_provider=lambda: app.state.session_id,
@@ -83,7 +87,11 @@ def create_app(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
         port=resolved_settings.port,
-        diagnostics_provider=lambda: collect_diagnostics(store, voice_engine=resolved_voice_engine),
+        diagnostics_provider=lambda: collect_diagnostics(
+            store,
+            voice_engine=resolved_voice_engine,
+            vision_service=vision_holder.get("service"),
+        ),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
         workspace_dir=workspace_dir,
         allowed_read_roots=(workspace_dir, workspace_notes_dir, project_root),
@@ -97,6 +105,9 @@ def create_app(
             content=content,
             source="user_explicit",
             confirmed=True,
+        ),
+        vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
+            mode=mode, prompt=prompt
         ),
     )
     memory_manager = MemoryManager(
@@ -140,6 +151,13 @@ def create_app(
         cloud_provider=resolved_cloud_provider,
         secret_store=resolved_secret_store,
     )
+    resolved_vision_service = vision_service or VisionService(
+        store,
+        ai_engine=ai_engine,
+        workspace_dir=workspace_dir,
+        session_id_provider=lambda: app.state.session_id,
+    )
+    vision_holder["service"] = resolved_vision_service
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -205,6 +223,7 @@ def create_app(
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
     app.state.voice_engine = resolved_voice_engine
+    app.state.vision_service = resolved_vision_service
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -223,6 +242,7 @@ def create_app(
     app.include_router(permissions_router)
     app.include_router(memory_router)
     app.include_router(voice_router)
+    app.include_router(vision_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -276,6 +296,10 @@ def create_app(
             message="Environment diagnostics collected",
             session_id=app.state.session_id,
         )
-        return collect_diagnostics(store, voice_engine=resolved_voice_engine)
+        return collect_diagnostics(
+            store,
+            voice_engine=resolved_voice_engine,
+            vision_service=resolved_vision_service,
+        )
 
     return app

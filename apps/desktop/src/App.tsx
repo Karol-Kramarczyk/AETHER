@@ -7,6 +7,7 @@ import { OrbHudStage } from "./components/OrbHudStage";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
+import { VisionObservationCard } from "./components/VisionObservationCard";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import type {
@@ -26,6 +27,9 @@ import type {
   StatusResponse,
   TaskRecord,
   TaskStatus,
+  VisionAnalysisResponse,
+  VisionMode,
+  VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
 } from "./types/system";
@@ -244,6 +248,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
   const [updatingVoice, setUpdatingVoice] = useState<boolean>(false);
   const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+  const [visionStatus, setVisionStatus] = useState<VisionStatusResponse | null>(null);
+  const [visionResult, setVisionResult] = useState<VisionAnalysisResponse | null>(null);
+  const [visionBusy, setVisionBusy] = useState<boolean>(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
@@ -271,15 +278,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv, permStatus, recovery, voice] = await Promise.all([
-        transport.getStatus(),
-        transport.getCurrentTask(),
-        transport.getAIStatus(),
-        transport.getCurrentConversation(),
-        transport.getPermissionsStatus(),
-        transport.getSessionRecovery(),
-        transport.getVoiceStatus(),
-      ]);
+      const [status, latestTask, aiState, conv, permStatus, recovery, voice, vision] =
+        await Promise.all([
+          transport.getStatus(),
+          transport.getCurrentTask(),
+          transport.getAIStatus(),
+          transport.getCurrentConversation(),
+          transport.getPermissionsStatus(),
+          transport.getSessionRecovery(),
+          transport.getVoiceStatus(),
+          transport.getVisionStatus(),
+        ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
@@ -288,6 +297,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setMessages(conv.messages);
       setSessionRecovery(recovery.recoverable_task ? recovery : null);
       setVoiceStatus(voice);
+      setVisionStatus(vision);
       if (latestTask && (isTaskActive(latestTask) || latestTask.status === "paused")) {
         setAssistantPanelMode("task");
         setOrbState(mapTaskToOrbState(latestTask, true));
@@ -337,15 +347,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState, permStatus, tools, mem, voice] = await Promise.all([
-        transport.getStatus(),
-        transport.getDiagnostics(),
-        transport.getAIStatus(),
-        transport.getPermissionsStatus(),
-        transport.listTools(),
-        transport.listMemories(memoryFilter.category, memoryFilter.query),
-        transport.getVoiceStatus(),
-      ]);
+      const [status, diagnostics, aiState, permStatus, tools, mem, voice, vision] =
+        await Promise.all([
+          transport.getStatus(),
+          transport.getDiagnostics(),
+          transport.getAIStatus(),
+          transport.getPermissionsStatus(),
+          transport.listTools(),
+          transport.listMemories(memoryFilter.category, memoryFilter.query),
+          transport.getVoiceStatus(),
+          transport.getVisionStatus(),
+        ]);
       setBackendOnline(true);
       setStatusData(status);
       setDiagnosticsData(diagnostics);
@@ -354,6 +366,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setRegisteredTools(tools);
       setMemoryData(mem);
       setVoiceStatus(voice);
+      setVisionStatus(vision);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -1085,6 +1098,36 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [transport]);
 
+  const handleAnalyzeVision = useCallback(
+    async (options?: { mode?: VisionMode; image_base64?: string | null }) => {
+      setVisionBusy(true);
+      setCommandError(null);
+      try {
+        const result = await transport.analyzeVision({
+          mode: options?.mode ?? "general",
+          image_base64: options?.image_base64 ?? null,
+          allow_cloud: false,
+          save_screenshot: false,
+        });
+        setVisionResult(result);
+        try {
+          setVisionStatus(await transport.getVisionStatus());
+        } catch {
+          // Keep Vision observations visible even if status refresh fails.
+        }
+      } catch (err) {
+        setCommandError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się wykonać analizy ekranu Vision."
+        );
+      } finally {
+        setVisionBusy(false);
+      }
+    },
+    [transport]
+  );
+
   // Global Push-to-Talk shortcut (Ctrl+Shift+Space), ignoring password inputs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1319,7 +1362,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               voiceDisabled={voiceDisabled}
               voiceShortcut={voiceStatus?.settings.push_to_talk_shortcut ?? "Ctrl+Shift+Space"}
               onToggleVoiceSession={handleToggleVoiceSession}
+              visionBusy={visionBusy}
+              visionDisabled={!backendOnline}
+              onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
             />
+
+            {visionResult && (
+              <VisionObservationCard
+                result={visionResult}
+                busy={visionBusy}
+                onAnalyze={(opts) => void handleAnalyzeVision(opts)}
+                onDismiss={() => setVisionResult(null)}
+              />
+            )}
 
             {((messages.length > 0 && !showChatInHud) ||
               (currentTask !== null && !showTaskInHud)) && (
@@ -1373,6 +1428,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             diagnostics={diagnosticsData}
             aiStatus={aiStatus}
             voiceStatus={voiceStatus}
+            visionStatus={visionStatus}
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
             memoryData={memoryData}
