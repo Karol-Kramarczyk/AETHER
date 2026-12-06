@@ -2,10 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import type {
   AIStatusResponse,
   DiagnosticsResponse,
+  MemoryCategory,
+  MemoryListResponse,
   PermissionsStatusResponse,
   RegisteredToolInfo,
   StatusResponse,
 } from "../types/system";
+import { MemorySettingsCard } from "./MemorySettingsCard";
 
 interface SettingsViewProps {
   status: StatusResponse | null;
@@ -13,15 +16,31 @@ interface SettingsViewProps {
   aiStatus: AIStatusResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
+  memoryData: MemoryListResponse | null;
   loading: boolean;
   savingModel: boolean;
   updatingPermissions: boolean;
+  updatingMemory: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
   onSaveModel: (model: string) => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
+  onFilterMemory: (category?: MemoryCategory, query?: string) => Promise<void> | void;
+  onCreateMemory: (payload: {
+    category: MemoryCategory;
+    key: string;
+    title: string;
+    content: string;
+  }) => Promise<void> | void;
+  onUpdateMemory: (
+    entryId: string,
+    payload: { title?: string; content?: string; confirmed?: boolean }
+  ) => Promise<void> | void;
+  onDeleteMemory: (entryId: string) => Promise<void> | void;
+  onClearMemoryCategory: (category: MemoryCategory) => Promise<void> | void;
+  onRefreshMemoryProbes: () => Promise<void> | void;
 }
 
 export function SettingsView({
@@ -30,15 +49,23 @@ export function SettingsView({
   aiStatus,
   permissionsStatus,
   registeredTools,
+  memoryData,
   loading,
   savingModel,
   updatingPermissions,
+  updatingMemory,
   errorMessage,
   onRefresh,
   onSaveModel,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
+  onFilterMemory,
+  onCreateMemory,
+  onUpdateMemory,
+  onDeleteMemory,
+  onClearMemoryCategory,
+  onRefreshMemoryProbes,
 }: SettingsViewProps) {
   const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
   const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
@@ -184,6 +211,17 @@ export function SettingsView({
           </div>
         )}
       </div>
+
+      <MemorySettingsCard
+        memoryData={memoryData}
+        busy={updatingMemory}
+        onFilter={onFilterMemory}
+        onCreate={onCreateMemory}
+        onUpdate={onUpdateMemory}
+        onDelete={onDeleteMemory}
+        onClearCategory={onClearMemoryCategory}
+        onRefreshProbes={onRefreshMemoryProbes}
+      />
 
       {registeredTools.length > 0 && (
         <div

@@ -1,8 +1,4 @@
-"""Command routing endpoint: decides between deterministic tasks and local AI conversation.
-
-Routing lives in the backend so the planner remains the single source of truth
-about which commands have a real, executable implementation.
-"""
+"""Hybrid command routing endpoint: deterministic planner -> local LLM intent -> chat."""
 
 from __future__ import annotations
 
@@ -12,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from aether.ai.engine import AIEngine
+from aether.ai.intent import HybridIntentPlanner
 from aether.api.security import require_session_token
 from aether.core.tasks.manager import TaskManager
 
@@ -31,16 +28,17 @@ class RouteCommandRequest(BaseModel):
 
 @router.post("/route")
 async def route_command(payload: RouteCommandRequest, request: Request) -> dict[str, Any]:
-    """Return which pipeline should handle the command.
+    """Classify a command using deterministic fast-path first, then local LLM JSON intent.
 
-    - ``task``: the deterministic planner has a real plan (e.g. system diagnostics), or
-      no AI provider is reachable — the task pipeline then reports honestly that the
-      command is unsupported instead of pretending to understand it.
-    - ``chat``: the local AI provider is reachable; the AI Engine answers (and clearly
-      reports a missing model if the configured one is not installed).
+    - ``task`` (deterministic): known pattern in ``RuleBasedTaskPlanner``.
+    - ``task`` (llm_intent): local LLM selected a registered tool validated by Pydantic/ToolRegistry
+      (still enforced by PermissionManager R0-R4 when executed).
+    - ``chat``: conversational query or invalid/non-tool LLM output when local AI is reachable.
+    - ``task`` (offline_fallback): local AI is unreachable, so TaskManager gives honest unsupported feedback.
     """
     task_manager: TaskManager = request.app.state.task_manager
     ai_engine: AIEngine = request.app.state.ai_engine
+    intent_planner: HybridIntentPlanner = request.app.state.intent_planner
 
     cleaned = payload.command.strip()
     if not cleaned:
@@ -50,13 +48,32 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
         )
 
     if task_manager.supports_command(cleaned):
-        route: CommandRoute = "task"
-        reason = "Polecenie ma deterministyczną implementację w planerze zadań."
-    elif await ai_engine.is_provider_available():
-        route = "chat"
-        reason = "Polecenie zostanie przekazane do lokalnego modelu AI."
-    else:
-        route = "task"
-        reason = "Lokalny dostawca AI jest niedostępny; polecenie trafi do planera zadań."
+        return {
+            "route": "task",
+            "source": "deterministic",
+            "reason": "Polecenie ma deterministyczną implementację w planerze zadań.",
+        }
 
-    return {"route": route, "reason": reason}
+    if await ai_engine.is_provider_available():
+        llm_plan = await intent_planner.classify_command(cleaned)
+        if llm_plan is not None and llm_plan.steps:
+            return {
+                "route": "task",
+                "source": "llm_intent",
+                "tool_name": llm_plan.steps[0].tool_name,
+                "reason": (
+                    f"Lokalny model AI rozpoznał intencję wywołania narzędzia "
+                    f"'{llm_plan.steps[0].tool_name}'."
+                ),
+            }
+        return {
+            "route": "chat",
+            "source": "chat",
+            "reason": "Polecenie zostanie przekazane do lokalnego modelu AI.",
+        }
+
+    return {
+        "route": "task",
+        "source": "offline_fallback",
+        "reason": "Lokalny dostawca AI jest niedostępny; polecenie trafi do planera zadań.",
+    }

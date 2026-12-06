@@ -15,16 +15,19 @@ from fastapi.responses import JSONResponse
 
 from aether import __version__
 from aether.ai.engine import AIEngine
+from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
 from aether.ai.providers.ollama import OllamaProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
+from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
 from aether.config.logging_setup import configure_logging
 from aether.config.settings import Settings, load_settings
 from aether.core.diagnostics import collect_diagnostics
+from aether.core.memory.manager import MemoryManager
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
@@ -63,6 +66,8 @@ def create_app(
     project_root = resolved_settings.project_root or Path.cwd()
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
+    memory_holder: dict[str, MemoryManager] = {}
+
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
@@ -73,7 +78,27 @@ def create_app(
         allowed_read_roots=(workspace_dir, workspace_notes_dir, project_root),
         allowed_write_roots=(workspace_dir, workspace_notes_dir),
         app_launcher=app_launcher,
+        memory_search_provider=lambda q, cat: memory_holder["manager"].search_memory_and_tasks(q, cat),
+        memory_remember_provider=lambda key, title, content: memory_holder["manager"].create_or_upsert_entry(
+            category="user",
+            key=key,
+            title=title,
+            content=content,
+            source="user_explicit",
+            confirmed=True,
+        ),
     )
+    memory_manager = MemoryManager(
+        store,
+        project_root=project_root,
+        workspace_dir=workspace_dir,
+        tool_registry=resolved_registry,
+        tool_context=tool_context,
+        session_id_provider=lambda: app.state.session_id,
+        extra_secrets=(resolved_settings.session_token,),
+    )
+    memory_holder["manager"] = memory_manager
+
     permission_manager = PermissionManager(
         store,
         resolved_registry,
@@ -88,19 +113,26 @@ def create_app(
         permission_manager=permission_manager,
         tool_context=tool_context,
         step_delay_seconds=task_step_delay_seconds,
+        on_task_finished=memory_manager.record_task_outcome,
     )
     resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
     ai_engine = AIEngine(
         store,
         resolved_provider,
         session_id_provider=lambda: app.state.session_id,
+        memory_context_provider=memory_manager.build_prompt_context,
         default_model=resolved_settings.default_ai_model,
+    )
+    intent_planner = HybridIntentPlanner(
+        ai_engine=ai_engine,
+        tool_registry=resolved_registry,
+        tool_context=tool_context,
     )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         store.initialize()
-        interrupted = store.mark_interrupted_tasks_failed(
+        recovered = store.prepare_startup_session_recovery(
             "Zadanie zostało przerwane przed ponownym uruchomieniem backendu."
         )
         session_id = str(uuid.uuid4())
@@ -111,15 +143,19 @@ def create_app(
             message=f"Backend started on {resolved_settings.host}:{resolved_settings.port}",
             session_id=session_id,
         )
-        if interrupted > 0:
+        if recovered > 0:
             store.record_event(
                 event_type="tasks_recovered",
                 source="aether.tasks",
-                message=f"Oznaczono {interrupted} przerwanych zadań jako nieudane",
+                message=f"Przygotowano {recovered} przerwanych zadań do bezpiecznego odzyskania sesji",
                 session_id=session_id,
             )
         application.state.session_id = session_id
         application.state.started_monotonic = time.monotonic()
+        try:
+            memory_manager.refresh_project_memory()
+        except Exception:
+            pass
         logger.info(
             "AETHER backend initialized on %s:%s (session=%s)",
             resolved_settings.host,
@@ -145,8 +181,10 @@ def create_app(
     app.state.tool_registry = resolved_registry
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
+    app.state.memory_manager = memory_manager
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
+    app.state.intent_planner = intent_planner
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -155,7 +193,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(resolved_settings.allowed_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Aether-UI"],
     )
     app.add_middleware(LocalIsolationMiddleware, settings=resolved_settings)
@@ -163,6 +201,7 @@ def create_app(
     app.include_router(ai_router)
     app.include_router(commands_router)
     app.include_router(permissions_router)
+    app.include_router(memory_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

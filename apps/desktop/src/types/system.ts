@@ -10,6 +10,10 @@ export type OrbState =
 
 export type AppView = "assistant" | "activity" | "settings";
 
+export type HudSlot = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export type MemoryCategory = "user" | "project" | "system";
+
 export type TaskStatus =
   | "pending"
   | "planning"
@@ -48,6 +52,7 @@ export interface DatabaseStats {
   task_count?: number;
   message_count?: number;
   security_event_count?: number;
+  memory_count?: number;
 }
 
 export interface ActivityEvent {
@@ -237,6 +242,53 @@ export interface TaskRecord {
   result: Record<string, unknown> | null;
   error: string | null;
   error_report?: TaskErrorReport | null;
+  recovery_pending?: boolean;
+}
+
+export interface MemoryEntryRecord {
+  id: string;
+  category: MemoryCategory;
+  key: string;
+  title: string;
+  content: string;
+  metadata: Record<string, unknown>;
+  source: string;
+  confirmed: boolean;
+  created_at: string;
+  updated_at: string;
+  verified_at: string | null;
+  is_stale?: boolean;
+  age_seconds?: number | null;
+}
+
+export interface MemoryListResponse {
+  entries: MemoryEntryRecord[];
+  counts: {
+    user: number;
+    project: number;
+    system: number;
+    tasks: number;
+  };
+  matching_tasks: TaskRecord[];
+}
+
+export interface EnvironmentResumeCheck {
+  ready_to_resume: boolean;
+  workspace_dir: string;
+  workspace_exists: boolean;
+  project_root: string;
+  project_root_exists: boolean;
+  git_branch: string | null;
+  git_dirty_files_count: number;
+  missing_prerequisite_files: string[];
+  unavailable_tools: string[];
+  warnings: string[];
+  checked_at: string;
+}
+
+export interface SessionRecoveryResponse {
+  recoverable_task: TaskRecord | null;
+  environment_check: EnvironmentResumeCheck | null;
 }
 
 export interface InstalledModelInfo {

@@ -27,6 +27,7 @@ from aether.core.tasks.models import (
     StepExecutionResult,
     StepStatus,
     StepVerificationRecord,
+    TaskPlan,
     TaskStatus,
     derive_task_status,
 )
@@ -122,6 +123,7 @@ class TaskManager:
         tool_context: ToolExecutionContext,
         planner: TaskPlanner | None = None,
         step_delay_seconds: float = 0.15,
+        on_task_finished: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._store = store
         self._host = host
@@ -132,6 +134,7 @@ class TaskManager:
         self._tool_context = tool_context
         self._planner: TaskPlanner = planner or RuleBasedTaskPlanner()
         self._step_delay_seconds = max(0.0, step_delay_seconds)
+        self._on_task_finished = on_task_finished
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
         self._pause_events: dict[str, threading.Event] = {}
@@ -142,7 +145,9 @@ class TaskManager:
         cleaned = command.strip()
         return bool(cleaned) and self._planner.plan(cleaned).supported
 
-    def submit_command(self, command: str) -> dict[str, Any]:
+    def submit_command(
+        self, command: str, *, resolved_plan: TaskPlan | None = None
+    ) -> dict[str, Any]:
         """Validate, plan, persist, and launch a new task for a user command."""
         cleaned = command.strip()
         if not cleaned:
@@ -180,7 +185,7 @@ class TaskManager:
                 session_id=resolved_session,
             )
 
-            plan = self._planner.plan(cleaned)
+            plan = resolved_plan if resolved_plan is not None else self._planner.plan(cleaned)
             if not plan.supported:
                 now = _utc_now_iso()
                 derived = derive_task_status((), unsupported=True)
@@ -963,6 +968,13 @@ class TaskManager:
                     message=f"Zadanie {task_id} zakończone i zweryfikowane ({len(final_task['steps'])} kroków)",
                     session_id=session_id,
                 )
+                if self._on_task_finished is not None:
+                    done_snap = self._store.get_task(task_id)
+                    if done_snap is not None:
+                        try:
+                            self._on_task_finished(done_snap)
+                        except Exception:
+                            pass
             else:
                 self._store.update_task(
                     task_id,
@@ -1063,6 +1075,13 @@ class TaskManager:
             message=f"Zadanie {task_id} nie powiodło się na kroku {step_index + 1}",
             session_id=session_id,
         )
+        if self._on_task_finished is not None:
+            fail_snap = self._store.get_task(task_id)
+            if fail_snap is not None:
+                try:
+                    self._on_task_finished(fail_snap)
+                except Exception:
+                    pass
 
     def get_current_task(self) -> dict[str, Any] | None:
         """Return the active/paused task if any, otherwise the most recent task."""

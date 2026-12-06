@@ -125,7 +125,7 @@ class OllamaProvider:
         options: GenerationOptions | None,
     ) -> dict[str, object]:
         opts = options or GenerationOptions()
-        return {
+        payload: dict[str, object] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": stream,
@@ -136,6 +136,9 @@ class OllamaProvider:
                 **opts.extra,
             },
         }
+        if opts.json_mode:
+            payload["format"] = "json"
+        return payload
 
     async def generate(
         self,

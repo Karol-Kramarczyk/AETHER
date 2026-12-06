@@ -30,11 +30,18 @@ def _get_task_manager(request: Request) -> TaskManager:
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_task(
     payload: CreateTaskRequest,
+    request: Request,
     manager: TaskManager = Depends(_get_task_manager),
 ) -> dict[str, Any]:
-    """Create, plan, and start a task from a user command."""
+    """Create, plan (deterministic or pre-classified via /commands/route), and start a task."""
+    cleaned = payload.command.strip()
+    resolved_plan = None
+    if cleaned and not manager.supports_command(cleaned):
+        intent_planner = getattr(request.app.state, "intent_planner", None)
+        if intent_planner is not None:
+            resolved_plan = intent_planner.pop_cached_plan(cleaned)
     try:
-        task = manager.submit_command(payload.command)
+        task = manager.submit_command(payload.command, resolved_plan=resolved_plan)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

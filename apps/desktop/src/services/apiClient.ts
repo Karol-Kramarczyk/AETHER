@@ -5,10 +5,15 @@ import type {
   CommandRouteResponse,
   ConversationResponse,
   DiagnosticsResponse,
+  EnvironmentResumeCheck,
   HealthResponse,
+  MemoryCategory,
+  MemoryEntryRecord,
+  MemoryListResponse,
   PermissionsStatusResponse,
   RegisteredToolInfo,
   SecurityEventRecord,
+  SessionRecoveryResponse,
   StatusResponse,
   TaskRecord,
   TaskStatus,
@@ -60,6 +65,25 @@ export interface AetherTransport {
   ): Promise<TrustedSessionRecord>;
   revokeTrustedSession(): Promise<PermissionsStatusResponse>;
   listSecurityEvents(): Promise<SecurityEventRecord[]>;
+  listMemories(category?: MemoryCategory, query?: string): Promise<MemoryListResponse>;
+  createMemory(payload: {
+    category: MemoryCategory;
+    key: string;
+    title: string;
+    content: string;
+    source?: string;
+    confirmed?: boolean;
+  }): Promise<MemoryEntryRecord>;
+  updateMemory(
+    entryId: string,
+    payload: { title?: string; content?: string; confirmed?: boolean }
+  ): Promise<MemoryEntryRecord>;
+  deleteMemory(entryId: string): Promise<void>;
+  clearMemoryCategory(category: MemoryCategory): Promise<{ category: string; deleted_count: number }>;
+  refreshMemory(): Promise<{ system: MemoryEntryRecord; project: MemoryEntryRecord }>;
+  getSessionRecovery(): Promise<SessionRecoveryResponse>;
+  resumeRecoveredTask(taskId: string): Promise<{ task: TaskRecord; environment_check: EnvironmentResumeCheck }>;
+  dismissRecoveredTask(taskId: string): Promise<TaskRecord>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -78,7 +102,7 @@ async function parseErrorDetail(response: Response): Promise<string> {
 async function requestJson<T>(
   url: string,
   options: {
-    method: "GET" | "POST" | "DELETE";
+    method: "GET" | "POST" | "PUT" | "DELETE";
     protectedEndpoint: boolean;
     body?: unknown;
   }
@@ -363,5 +387,95 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     });
     return data.events;
+  },
+
+  listMemories: (category?: MemoryCategory, query?: string) => {
+    const params = new URLSearchParams();
+    if (category) {
+      params.set("category", category);
+    }
+    if (query && query.trim()) {
+      params.set("query", query.trim());
+    }
+    const qs = params.toString();
+    return requestJson<MemoryListResponse>(`/api/v1/memory${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      protectedEndpoint: true,
+    });
+  },
+
+  createMemory: async (payload) => {
+    const data = await requestJson<{ entry: MemoryEntryRecord }>("/api/v1/memory", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    });
+    return data.entry;
+  },
+
+  updateMemory: async (entryId, payload) => {
+    const data = await requestJson<{ entry: MemoryEntryRecord }>(
+      `/api/v1/memory/${encodeURIComponent(entryId)}`,
+      {
+        method: "PUT",
+        protectedEndpoint: true,
+        body: payload,
+      }
+    );
+    return data.entry;
+  },
+
+  deleteMemory: async (entryId) => {
+    await requestJson<{ deleted: boolean }>(
+      `/api/v1/memory/${encodeURIComponent(entryId)}`,
+      {
+        method: "DELETE",
+        protectedEndpoint: true,
+      }
+    );
+  },
+
+  clearMemoryCategory: (category) =>
+    requestJson<{ category: string; deleted_count: number }>(
+      `/api/v1/memory?category=${encodeURIComponent(category)}`,
+      {
+        method: "DELETE",
+        protectedEndpoint: true,
+      }
+    ),
+
+  refreshMemory: () =>
+    requestJson<{ system: MemoryEntryRecord; project: MemoryEntryRecord }>(
+      "/api/v1/memory/refresh",
+      {
+        method: "POST",
+        protectedEndpoint: true,
+      }
+    ),
+
+  getSessionRecovery: () =>
+    requestJson<SessionRecoveryResponse>("/api/v1/memory/recovery", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  resumeRecoveredTask: (taskId) =>
+    requestJson<{ task: TaskRecord; environment_check: EnvironmentResumeCheck }>(
+      `/api/v1/memory/recovery/${encodeURIComponent(taskId)}/resume`,
+      {
+        method: "POST",
+        protectedEndpoint: true,
+      }
+    ),
+
+  dismissRecoveredTask: async (taskId) => {
+    const data = await requestJson<{ task: TaskRecord }>(
+      `/api/v1/memory/recovery/${encodeURIComponent(taskId)}/dismiss`,
+      {
+        method: "POST",
+        protectedEndpoint: true,
+      }
+    );
+    return data.task;
   },
 };

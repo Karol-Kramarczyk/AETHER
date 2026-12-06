@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0–6 ukończone (w tym lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU, Windows Control R0–R4 oraz wieloetapowy Agent Engine z pauzą/wznowieniem i samonaprawą §18); Etapy 7–11 zaplanowane
+**Status implementacji:** Etapy 0–7 ukończone (lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU, Windows Control R0–R4, wieloetapowy Agent Engine, Memory System SQLite v6, odzyskiwanie sesji, hybrydowy routing LLM i HUD wokół Orba); Etapy 8–11 zaplanowane
 
 ---
 
@@ -1411,8 +1411,9 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 | Etap 3 | AI Engine w trybie lokalnym (Ollama adapter, routing, SSE, SQLite v3) | **Ukończony** (`bd98ab5`, zweryfikowany z lokalną Ollamą `0.40.21` + `qwen2.5:1.5b` na GPU) |
 | Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** (`0c176a2`) |
 | Etap 5 | Windows Control (informacje systemowe, allowlista aplikacji, wyszukiwanie/odczyt/zapis plików, kontrolowany terminal) | **Ukończony** (`8b00691`) |
-| Etap 6 | Agent Engine i wykonywanie zadań (planowanie wieloetapowe, stany kroków, pauza/wznowienie, weryfikacja, samonaprawa §18, SQLite v5) | **Ukończony** |
-| Etapy 7–11 | Pamięć, Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+| Etap 6 | Agent Engine i wykonywanie zadań (planowanie wieloetapowe, stany kroków, pauza/wznowienie, weryfikacja, samonaprawa §18, SQLite v5) | **Ukończony** (`497dfba`) |
+| Etap 7 | Memory System i odzyskiwanie sesji (+ hybrydowy routing naturalnego języka LLM i układ HUD wokół Orba, SQLite v6) | **Ukończony** |
+| Etapy 8–11 | Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
 
 **Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
 
@@ -1563,7 +1564,7 @@ npm.cmd --prefix apps\desktop run build
 - użytkownik może zatrzymać zadanie;
 - agent nie oznacza niezweryfikowanych rezultatów jako gotowe.
 
-### Etap 7 — Memory System i odzyskiwanie sesji
+### Etap 7 — Memory System i odzyskiwanie sesji `[Ukończony]`
 
 **Zakres:**
 
@@ -1678,11 +1679,11 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [x] Pokazuje bieżące zadanie i kroki na jednym głównym kafelku.
 - [x] Umożliwia zatrzymanie wykonywania.
 - [x] Weryfikuje rezultaty działań.
-- [ ] Posiada lokalną pamięć długoterminową.
-- [ ] Potrafi odnajdywać i wznawiać wcześniejsze zadania.
+- [x] Posiada lokalną pamięć długoterminową.
+- [x] Potrafi odnajdywać i wznawiać wcześniejsze zadania.
 - [ ] Umożliwia analizę zrzutów ekranu na żądanie.
 - [x] Posiada historię aktywności.
-- [ ] Umożliwia zarządzanie pamięcią i usuwanie danych.
+- [x] Umożliwia zarządzanie pamięcią i usuwanie danych.
 - [ ] Obsługuje rozszerzenia przez kontrolowany proces akceptacji.
 - [ ] Ma testy automatyczne i testy bezpieczeństwa.
 - [ ] Posiada dokumentację instalacji, konfiguracji i rozwoju.

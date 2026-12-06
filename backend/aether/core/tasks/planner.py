@@ -166,6 +166,16 @@ _TERMINAL_GENERIC_RE = re.compile(
     re.IGNORECASE,
 )
 
+_REMEMBER_RE = re.compile(
+    r"^zapami[eę]taj(?:\s+preferencj[eę]\s+([A-Za-z0-9._-]+))?\s*:\s*(.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_MEMORY_SEARCH_RE = re.compile(
+    r"^(?:przeszukaj\s+pami[eę][cć]|znajd[zź]\s+wcze[sś]niejsze\s+zadani[ae]|wr[oó][cć]my\s+do\s+zadania)\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+
 _CHAIN_SPLIT_RE = re.compile(r"\s+->\s+|\s*;\s+nast[eę]pnie\s+", re.IGNORECASE)
 _MAX_CHAINED_SEGMENTS = 6
 
@@ -739,6 +749,52 @@ class RuleBasedTaskPlanner:
                         success_condition="Plik notatki został usunięty z dysku.",
                         depends_on=(),
                         mutates_state=True,
+                        condition_type="tool_verified",
+                    ),
+                ),
+            )
+
+        if rem_match := _REMEMBER_RE.match(raw):
+            explicit_key = (rem_match.group(1) or "").strip()
+            content = rem_match.group(2).strip()
+            slug = explicit_key or re.sub(r"[^a-z0-9]+", "_", _normalize_command(content))[:40].strip("_") or "notatka"
+            return TaskPlan(
+                title=f"Zapis w pamięci: {slug}",
+                task_type="memory_remember",
+                supported=True,
+                steps=(
+                    PlannedStep(
+                        title=f"Zapisanie preferencji/informacji '{slug}' w pamięci",
+                        description="Wywołanie narzędzia R1 memory.remember z kontrolą sekretów.",
+                        action_type="tool_invocation",
+                        tool_name="memory.remember",
+                        tool_args={"key": f"user:{slug}", "title": slug, "content": content},
+                        intent="Zapisać potwierdzoną informację użytkownika w lokalnej pamięci SQLite.",
+                        success_condition="Wpis został zapisany i zweryfikowany w pamięci lokalnej.",
+                        depends_on=(),
+                        mutates_state=True,
+                        condition_type="tool_verified",
+                    ),
+                ),
+            )
+
+        if mem_search := _MEMORY_SEARCH_RE.match(raw):
+            query = mem_search.group(1).strip()
+            return TaskPlan(
+                title=f"Wyszukiwanie w pamięci: {query}",
+                task_type="memory_search",
+                supported=True,
+                steps=(
+                    PlannedStep(
+                        title=f"Przeszukanie pamięci i historii zadań dla '{query}'",
+                        description="Wywołanie narzędzia R0 memory.search.",
+                        action_type="tool_invocation",
+                        tool_name="memory.search",
+                        tool_args={"query": query, "category": "all"},
+                        intent=f"Odnaleźć zapisane wspomnienia i wcześniejsze zadania pasujące do '{query}'.",
+                        success_condition="Zwrócono zweryfikowaną listę dopasowań z pamięci i zadań.",
+                        depends_on=(),
+                        mutates_state=False,
                         condition_type="tool_verified",
                     ),
                 ),

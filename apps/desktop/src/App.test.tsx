@@ -269,6 +269,95 @@ function makeTransport(overrides: Partial<AetherTransport> = {}): AetherTranspor
         created_at: "2026-12-06T18:00:00Z",
       },
     ]),
+    listMemories: vi.fn().mockResolvedValue({
+      entries: [],
+      counts: { user: 0, project: 0, system: 0, tasks: 1 },
+      matching_tasks: [COMPLETED_TASK],
+    }),
+    createMemory: vi.fn().mockResolvedValue({
+      id: "mem-new",
+      category: "user",
+      key: "styl",
+      title: "Styl",
+      content: "Zwięźle",
+      metadata: {},
+      source: "user_explicit",
+      confirmed: true,
+      created_at: "2026-12-06T18:00:00Z",
+      updated_at: "2026-12-06T18:00:00Z",
+      verified_at: null,
+      is_stale: false,
+    }),
+    updateMemory: vi.fn().mockResolvedValue({
+      id: "mem-1",
+      category: "user",
+      key: "styl",
+      title: "Styl zaktualizowany",
+      content: "Bardzo zwięźle",
+      metadata: {},
+      source: "user_explicit",
+      confirmed: true,
+      created_at: "2026-12-06T18:00:00Z",
+      updated_at: "2026-12-06T18:05:00Z",
+      verified_at: null,
+      is_stale: false,
+    }),
+    deleteMemory: vi.fn().mockResolvedValue(undefined),
+    clearMemoryCategory: vi.fn().mockResolvedValue({ category: "user", deleted_count: 1 }),
+    refreshMemory: vi.fn().mockResolvedValue({
+      system: {
+        id: "mem-sys",
+        category: "system",
+        key: "system:environment",
+        title: "Środowisko",
+        content: "Windows 11",
+        metadata: {},
+        source: "system_probe",
+        confirmed: true,
+        created_at: "2026-12-06T18:00:00Z",
+        updated_at: "2026-12-06T18:00:00Z",
+        verified_at: "2026-12-06T18:00:00Z",
+        is_stale: false,
+      },
+      project: {
+        id: "mem-proj",
+        category: "project",
+        key: "project:AETHER",
+        title: "Projekt: AETHER",
+        content: "Gałąź main",
+        metadata: {},
+        source: "project_probe",
+        confirmed: true,
+        created_at: "2026-12-06T18:00:00Z",
+        updated_at: "2026-12-06T18:00:00Z",
+        verified_at: "2026-12-06T18:00:00Z",
+        is_stale: false,
+      },
+    }),
+    getSessionRecovery: vi.fn().mockResolvedValue({
+      recoverable_task: null,
+      environment_check: null,
+    }),
+    resumeRecoveredTask: vi.fn().mockResolvedValue({
+      task: RUNNING_TASK,
+      environment_check: {
+        ready_to_resume: true,
+        workspace_dir: "C:\\workspace",
+        workspace_exists: true,
+        project_root: "C:\\AETHER",
+        project_root_exists: true,
+        git_branch: "main",
+        git_dirty_files_count: 0,
+        missing_prerequisite_files: [],
+        unavailable_tools: [],
+        warnings: [],
+        checked_at: "2026-12-06T18:00:00Z",
+      },
+    }),
+    dismissRecoveredTask: vi.fn().mockResolvedValue({
+      ...RUNNING_TASK,
+      status: "cancelled",
+    }),
     ...overrides,
   };
 }
@@ -684,6 +773,146 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("task-error-report")).toBeInTheDocument();
       expect(screen.getByTestId("task-error-report")).toHaveTextContent("Wykonane próby samonaprawy (1/1)");
       expect(screen.getByTestId("task-error-report")).toHaveTextContent("Stan systemu zmieniony: Nie");
+    });
+  });
+
+  it("renders TaskTile in a HUD slot around the Orb with an SVG connector line", async () => {
+    const transport = makeTransport({
+      createTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value: "Uruchom diagnostykę systemu" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("main-task-tile")).toBeInTheDocument();
+      expect(screen.getByTestId("orb-task-connector")).toBeInTheDocument();
+    });
+    const stage = screen.getByTestId("orb-hud-stage");
+    expect(["top-left", "top-right", "bottom-left", "bottom-right"]).toContain(
+      stage.getAttribute("data-hud-slot")
+    );
+  });
+
+  it("shows single startup session recovery prompt and resumes task on user click", async () => {
+    const pausedTask: TaskRecord = {
+      ...RUNNING_TASK,
+      id: "task-rec",
+      title: "Raport projektu (raport.md)",
+      status: "paused",
+      recovery_pending: true,
+    };
+    const transport = makeTransport({
+      getCurrentTask: vi.fn().mockResolvedValue(pausedTask),
+      getSessionRecovery: vi.fn().mockResolvedValue({
+        recoverable_task: pausedTask,
+        environment_check: {
+          ready_to_resume: true,
+          workspace_dir: "C:\\workspace",
+          workspace_exists: true,
+          project_root: "C:\\AETHER",
+          project_root_exists: true,
+          git_branch: "main",
+          git_dirty_files_count: 1,
+          missing_prerequisite_files: [],
+          unavailable_tools: [],
+          warnings: [],
+          checked_at: "2026-12-06T19:00:00Z",
+        },
+      }),
+      resumeRecoveredTask: vi.fn().mockResolvedValue({
+        task: { ...COMPLETED_TASK, id: "task-rec" },
+        environment_check: {
+          ready_to_resume: true,
+          workspace_dir: "C:\\workspace",
+          workspace_exists: true,
+          project_root: "C:\\AETHER",
+          project_root_exists: true,
+          git_branch: "main",
+          git_dirty_files_count: 1,
+          missing_prerequisite_files: [],
+          unavailable_tools: [],
+          warnings: [],
+          checked_at: "2026-12-06T19:00:01Z",
+        },
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("session-recovery-prompt")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("session-recovery-prompt")).toHaveTextContent("main");
+
+    fireEvent.click(screen.getByTestId("recovery-resume-btn"));
+    await waitFor(() => {
+      expect(transport.resumeRecoveredTask).toHaveBeenCalledWith("task-rec");
+      expect(screen.queryByTestId("session-recovery-prompt")).not.toBeInTheDocument();
+    });
+  });
+
+  it("manages local memory (create, edit, delete, clear category) in Settings", async () => {
+    const sampleEntry = {
+      id: "mem-1",
+      category: "user" as const,
+      key: "styl",
+      title: "Styl raportów",
+      content: "Krótko i konkretnie",
+      metadata: {},
+      source: "user_explicit",
+      confirmed: true,
+      created_at: "2026-12-06T18:00:00Z",
+      updated_at: "2026-12-06T18:00:00Z",
+      verified_at: null,
+      is_stale: false,
+    };
+    const transport = makeTransport({
+      listMemories: vi.fn().mockResolvedValue({
+        entries: [sampleEntry],
+        counts: { user: 1, project: 0, system: 0, tasks: 1 },
+        matching_tasks: [COMPLETED_TASK],
+      }),
+    });
+
+    render(<App transport={transport} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("memory-manager-card")).toBeInTheDocument();
+      expect(screen.getByText("Styl raportów")).toBeInTheDocument();
+    });
+
+    // Add a new memory entry
+    fireEvent.change(screen.getByLabelText("Klucz wpisu pamięci"), { target: { value: "jezyk" } });
+    fireEvent.change(screen.getByLabelText("Tytuł wpisu pamięci"), { target: { value: "Język" } });
+    fireEvent.change(screen.getByLabelText("Treść wpisu pamięci"), { target: { value: "Polski" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
+
+    await waitFor(() => {
+      expect(transport.createMemory).toHaveBeenCalledWith({
+        category: "user",
+        key: "jezyk",
+        title: "Język",
+        content: "Polski",
+      });
+    });
+
+    // Switch to user category tab and clear category
+    fireEvent.click(screen.getByRole("button", { name: /Użytkownik \(1\)/ }));
+    const clearBtn = await screen.findByTestId("clear-memory-category-btn");
+    fireEvent.click(clearBtn);
+
+    await waitFor(() => {
+      expect(transport.clearMemoryCategory).toHaveBeenCalledWith("user");
     });
   });
 });

@@ -12,6 +12,7 @@ from aether.ai.providers.base import (
     AIProvider,
     AIProviderError,
     ChatMessage,
+    GenerationOptions,
     ModelInfo,
     ModelNotFoundError,
     ProviderUnavailableError,
@@ -38,12 +39,14 @@ class AIEngine:
         *,
         router: ModelRouter | None = None,
         session_id_provider: Callable[[], str] | None = None,
+        memory_context_provider: Callable[[], str] | None = None,
         default_model: str = DEFAULT_LOCAL_MODEL,
     ) -> None:
         self._store = store
         self._provider = provider
         self._router = router or ModelRouter()
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
+        self._memory_context_provider = memory_context_provider
         self._default_model = default_model
 
     def get_configured_model(self) -> str:
@@ -70,6 +73,39 @@ class AIEngine:
     async def is_provider_available(self) -> bool:
         """Lightweight readiness probe used by command routing."""
         return (await self._provider.health_check()).available
+
+    async def generate_intent_completion(
+        self, system_prompt: str, user_command: str
+    ) -> str | None:
+        """Run a low-temperature JSON-mode local completion for hybrid intent classification."""
+        try:
+            health = await self._provider.health_check()
+            if not health.available:
+                return None
+            available_models = await self._provider.list_models()
+            decision = self._router.select_model(
+                task_kind="intent",
+                configured_model=self.get_configured_model(),
+                available_models=available_models,
+            )
+            opts = GenerationOptions(
+                temperature=0.0,
+                num_ctx=min(decision.options.num_ctx, 2048),
+                keep_alive=decision.options.keep_alive,
+                json_mode=True,
+                extra={"num_predict": 220},
+            )
+            result = await self._provider.generate(
+                [
+                    ChatMessage(role="system", content=system_prompt),
+                    ChatMessage(role="user", content=user_command),
+                ],
+                model=decision.model,
+                options=opts,
+            )
+            return result.content
+        except (AIProviderError, ValueError, RuntimeError):
+            return None
 
     async def get_status(self) -> dict[str, Any]:
         """Return provider readiness, configured model, installed models, and hardware tips."""
@@ -170,8 +206,14 @@ class AIEngine:
             "model": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
+        system_content = STAGE3_SYSTEM_PROMPT
+        if self._memory_context_provider is not None:
+            mem_ctx = self._memory_context_provider().strip()
+            if mem_ctx:
+                system_content = f"{STAGE3_SYSTEM_PROMPT}\n\n{mem_ctx}"
+
         prompt_messages: list[ChatMessage] = [
-            ChatMessage(role="system", content=STAGE3_SYSTEM_PROMPT),
+            ChatMessage(role="system", content=system_content),
             *[
                 ChatMessage(
                     role=m["role"] if m["role"] in {"user", "assistant"} else "user",

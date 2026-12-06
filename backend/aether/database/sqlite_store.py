@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -92,6 +92,8 @@ class SQLiteStore:
                 self._migrate_to_v4(conn)
             if version < 5:
                 self._migrate_to_v5(conn)
+            if version < 6:
+                self._migrate_to_v6(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -289,6 +291,51 @@ class SQLiteStore:
         if "repair_json" not in step_cols:
             conn.execute("ALTER TABLE task_steps ADD COLUMN repair_json TEXT;")
 
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '5', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v6(self, conn: sqlite3.Connection) -> None:
+        """Safely extend v5 schema with memory_entries table and startup recovery_pending flag."""
+        task_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(tasks);").fetchall()
+        }
+        if "recovery_pending" not in task_cols:
+            conn.execute(
+                "ALTER TABLE tasks ADD COLUMN recovery_pending INTEGER NOT NULL DEFAULT 0;"
+            )
+
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS memory_entries (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                metadata_json TEXT,
+                source TEXT NOT NULL,
+                confirmed INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                verified_at TEXT
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_cat_key
+            ON memory_entries(category, key);
+
+            CREATE INDEX IF NOT EXISTS idx_memory_category
+            ON memory_entries(category, updated_at);
+            """
+        )
         conn.execute(
             """
             INSERT INTO app_metadata (key, value, updated_at)
@@ -779,6 +826,7 @@ class SQLiteStore:
             "result": _parse_json_field(row["result_json"]),
             "error": row["error"],
             "error_report": _parse_json_field(row["error_report_json"]),
+            "recovery_pending": bool(row["recovery_pending"]),
         }
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
@@ -883,6 +931,335 @@ class SQLiteStore:
                 [now, reason, *task_ids],
             )
             return len(task_ids)
+
+    def prepare_startup_session_recovery(self, reason: str) -> int:
+        """Convert interrupted prior-session tasks with steps into resumable paused state.
+
+        Ensures strictly at most ONE newest unfinished task has ``recovery_pending = 1``
+        (README.md §8.5). Tasks interrupted before planning steps (0 steps) are marked failed.
+        """
+        now = _utc_now_iso()
+        placeholders = ",".join("?" for _ in _INTERRUPTED_TASK_STATUSES)
+        recovered_count = 0
+        with closing(self._connect()) as conn, conn:
+            interrupted_rows = conn.execute(
+                f"SELECT id FROM tasks WHERE status IN ({placeholders}) ORDER BY rowid ASC;",
+                _INTERRUPTED_TASK_STATUSES,
+            ).fetchall()
+
+            for row in interrupted_rows:
+                task_id = row["id"]
+                steps = conn.execute(
+                    "SELECT id, step_index, status FROM task_steps WHERE task_id = ? ORDER BY step_index ASC;",
+                    (task_id,),
+                ).fetchall()
+                conn.execute(
+                    """
+                    UPDATE approval_requests
+                    SET status = 'cancelled', decided_at = ?, decision_reason = ?
+                    WHERE task_id = ? AND status IN ('pending', 'approved');
+                    """,
+                    (now, reason, task_id),
+                )
+                has_resumable = any(
+                    s["status"] in ("pending", "ready", "running", "waiting_for_approval")
+                    for s in steps
+                )
+                if not steps or not has_resumable:
+                    conn.execute(
+                        """
+                        UPDATE tasks
+                        SET status = 'failed', completed_at = ?, error = ?, recovery_pending = 0
+                        WHERE id = ?;
+                        """,
+                        (now, reason, task_id),
+                    )
+                    continue
+
+                conn.execute(
+                    """
+                    UPDATE task_steps
+                    SET status = 'ready', started_at = NULL
+                    WHERE task_id = ? AND status IN ('running', 'waiting_for_approval');
+                    """,
+                    (task_id,),
+                )
+                next_row = conn.execute(
+                    """
+                    SELECT step_index FROM task_steps
+                    WHERE task_id = ? AND status IN ('ready', 'pending')
+                    ORDER BY step_index ASC LIMIT 1;
+                    """,
+                    (task_id,),
+                ).fetchone()
+                next_idx = int(next_row["step_index"]) if next_row else None
+                conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status = 'paused', paused_at = ?, current_step_index = ?, recovery_pending = 0
+                    WHERE id = ?;
+                    """,
+                    (now, next_idx, task_id),
+                )
+                recovered_count += 1
+
+            # Mark ONLY the single newest paused task as recovery_pending = 1.
+            paused_rows = conn.execute(
+                "SELECT id FROM tasks WHERE status = 'paused' ORDER BY rowid DESC;"
+            ).fetchall()
+            if paused_rows:
+                newest_id = paused_rows[0]["id"]
+                conn.execute(
+                    "UPDATE tasks SET recovery_pending = 1 WHERE id = ?;",
+                    (newest_id,),
+                )
+                for older in paused_rows[1:]:
+                    older_id = older["id"]
+                    conn.execute(
+                        """
+                        UPDATE task_steps
+                        SET status = 'cancelled', completed_at = ?
+                        WHERE task_id = ? AND status IN ('pending', 'ready', 'running', 'waiting_for_approval');
+                        """,
+                        (now, older_id),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE tasks
+                        SET status = 'cancelled', completed_at = ?, paused_at = NULL,
+                            current_step_index = NULL, recovery_pending = 0,
+                            error = 'Zastąpione nowszym zadaniem sesji.'
+                        WHERE id = ?;
+                        """,
+                        (now, older_id),
+                    )
+        return recovered_count
+
+    def get_recoverable_task(self) -> dict[str, Any] | None:
+        """Return strictly at most ONE newest paused task awaiting startup session recovery."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM tasks
+                WHERE status = 'paused' AND recovery_pending = 1
+                ORDER BY rowid DESC
+                LIMIT 1;
+                """
+            ).fetchone()
+            if row is None:
+                return None
+            return self._hydrate_task(conn, row)
+
+    def clear_task_recovery_pending(self, task_id: str) -> None:
+        """Clear the startup recovery prompt flag for a task."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "UPDATE tasks SET recovery_pending = 0 WHERE id = ?;",
+                (task_id,),
+            )
+
+    def search_tasks(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Search historical tasks by title, command, type, result, error, or date."""
+        cleaned = query.strip()
+        safe_limit = max(1, min(limit, 50))
+        with closing(self._connect()) as conn:
+            if not cleaned:
+                rows = conn.execute(
+                    "SELECT * FROM tasks ORDER BY rowid DESC LIMIT ?;",
+                    (safe_limit,),
+                ).fetchall()
+            else:
+                pattern = f"%{cleaned}%"
+                rows = conn.execute(
+                    """
+                    SELECT * FROM tasks
+                    WHERE title LIKE ? COLLATE NOCASE
+                       OR command LIKE ? COLLATE NOCASE
+                       OR task_type LIKE ? COLLATE NOCASE
+                       OR COALESCE(result_json, '') LIKE ? COLLATE NOCASE
+                       OR COALESCE(error, '') LIKE ? COLLATE NOCASE
+                       OR created_at LIKE ? COLLATE NOCASE
+                    ORDER BY rowid DESC
+                    LIMIT ?;
+                    """,
+                    (pattern, pattern, pattern, pattern, pattern, pattern, safe_limit),
+                ).fetchall()
+            return [self._hydrate_task(conn, r) for r in rows]
+
+    def _format_memory_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "category": row["category"],
+            "key": row["key"],
+            "title": row["title"],
+            "content": row["content"],
+            "metadata": _parse_json_field(row["metadata_json"]) or {},
+            "source": row["source"],
+            "confirmed": bool(row["confirmed"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "verified_at": row["verified_at"],
+        }
+
+    def upsert_memory_entry(
+        self,
+        *,
+        entry_id: str,
+        category: str,
+        key: str,
+        title: str,
+        content: str,
+        source: str,
+        confirmed: bool = True,
+        metadata: dict[str, Any] | None = None,
+        verified_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert or update a memory entry identified by (category, key)."""
+        now = _utc_now_iso()
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO memory_entries (
+                    id, category, key, title, content, metadata_json,
+                    source, confirmed, created_at, updated_at, verified_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(category, key) DO UPDATE SET
+                    title = excluded.title,
+                    content = excluded.content,
+                    metadata_json = excluded.metadata_json,
+                    source = excluded.source,
+                    confirmed = excluded.confirmed,
+                    updated_at = excluded.updated_at,
+                    verified_at = COALESCE(excluded.verified_at, memory_entries.verified_at);
+                """,
+                (
+                    entry_id,
+                    category,
+                    key,
+                    title,
+                    content,
+                    meta_json,
+                    source,
+                    1 if confirmed else 0,
+                    now,
+                    now,
+                    verified_at,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM memory_entries WHERE category = ? AND key = ?;",
+                (category, key),
+            ).fetchone()
+        assert row is not None
+        return self._format_memory_row(row)
+
+    def get_memory_entry(self, entry_id: str) -> dict[str, Any] | None:
+        """Fetch a single memory entry by ID."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM memory_entries WHERE id = ?;", (entry_id,)
+            ).fetchone()
+        return self._format_memory_row(row) if row else None
+
+    def update_memory_entry(
+        self,
+        entry_id: str,
+        *,
+        title: str | object = _UNSET,
+        content: str | object = _UNSET,
+        confirmed: bool | object = _UNSET,
+        verified_at: str | None | object = _UNSET,
+        metadata: dict[str, Any] | object = _UNSET,
+    ) -> dict[str, Any] | None:
+        """Update editable fields of an existing memory entry."""
+        assignments: list[str] = ["updated_at = ?"]
+        values: list[Any] = [_utc_now_iso()]
+        if title is not _UNSET:
+            assignments.append("title = ?")
+            values.append(title)
+        if content is not _UNSET:
+            assignments.append("content = ?")
+            values.append(content)
+        if confirmed is not _UNSET:
+            assignments.append("confirmed = ?")
+            values.append(1 if confirmed else 0)
+        if verified_at is not _UNSET:
+            assignments.append("verified_at = ?")
+            values.append(verified_at)
+        if metadata is not _UNSET:
+            assignments.append("metadata_json = ?")
+            values.append(json.dumps(metadata, ensure_ascii=False))
+        values.append(entry_id)
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                f"UPDATE memory_entries SET {', '.join(assignments)} WHERE id = ?;",
+                values,
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT * FROM memory_entries WHERE id = ?;", (entry_id,)
+            ).fetchone()
+        return self._format_memory_row(row) if row else None
+
+    def list_memory_entries(
+        self,
+        *,
+        category: str | None = None,
+        query: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List persisted memory entries filtered by category and/or search query."""
+        safe_limit = max(1, min(limit, 200))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        if query and query.strip():
+            pattern = f"%{query.strip()}%"
+            clauses.append(
+                "(title LIKE ? COLLATE NOCASE OR content LIKE ? COLLATE NOCASE "
+                "OR key LIKE ? COLLATE NOCASE OR COALESCE(metadata_json, '') LIKE ? COLLATE NOCASE)"
+            )
+            params.extend([pattern, pattern, pattern, pattern])
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(safe_limit)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT * FROM memory_entries {where_sql} ORDER BY updated_at DESC, rowid DESC LIMIT ?;",
+                params,
+            ).fetchall()
+        return [self._format_memory_row(r) for r in rows]
+
+    def delete_memory_entry(self, entry_id: str) -> bool:
+        """Delete a single memory entry by ID."""
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute("DELETE FROM memory_entries WHERE id = ?;", (entry_id,))
+            return cursor.rowcount > 0
+
+    def delete_memory_category(self, category: str) -> int:
+        """Delete all memory entries belonging to a specific category."""
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "DELETE FROM memory_entries WHERE category = ?;", (category,)
+            )
+            return int(cursor.rowcount)
+
+    def count_memory_by_category(self) -> dict[str, int]:
+        """Return entry counts per memory category."""
+        counts = {"user": 0, "project": 0, "system": 0}
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT category, COUNT(*) AS cnt FROM memory_entries GROUP BY category;"
+            ).fetchall()
+        for r in rows:
+            cat = str(r["category"])
+            if cat in counts:
+                counts[cat] = int(r["cnt"])
+        return counts
 
     def create_approval_request(
         self,
@@ -1157,6 +1534,7 @@ class SQLiteStore:
                 "task_count": 0,
                 "message_count": 0,
                 "security_event_count": 0,
+                "memory_count": 0,
             }
         with closing(self._connect()) as conn:
             session_count = conn.execute("SELECT COUNT(*) FROM sessions;").fetchone()[0]
@@ -1185,6 +1563,14 @@ class SQLiteStore:
                 if sec_table
                 else 0
             )
+            mem_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='memory_entries';"
+            ).fetchone()
+            memory_count = (
+                conn.execute("SELECT COUNT(*) FROM memory_entries;").fetchone()[0]
+                if mem_table
+                else 0
+            )
             ver_row = conn.execute(
                 "SELECT value FROM app_metadata WHERE key = 'schema_version';"
             ).fetchone()
@@ -1199,4 +1585,5 @@ class SQLiteStore:
             "task_count": int(task_count),
             "message_count": int(message_count),
             "security_event_count": int(security_event_count),
+            "memory_count": int(memory_count),
         }

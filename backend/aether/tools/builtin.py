@@ -46,6 +46,21 @@ class ElevatedMaintenanceArgs(BaseModel):
     operation: str = Field(..., min_length=1, max_length=200)
 
 
+class MemorySearchArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(..., min_length=1, max_length=200)
+    category: str = Field(default="all", pattern=r"^(all|user|project|system|tasks)$")
+
+
+class MemoryRememberArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(..., min_length=1, max_length=120)
+    title: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
 def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
     return True, None
 
@@ -309,6 +324,77 @@ def _r4_verifier(
     return VerificationOutcome(False, "R4 operations are blocked by default.")
 
 
+# --- R0: memory.search & R1: memory.remember ---
+def _memory_search_available(ctx: ToolExecutionContext) -> tuple[bool, str | None]:
+    if ctx.memory_search_provider is None:
+        return False, "Moduł pamięci AETHER nie jest podłączony w tym kontekście."
+    return True, None
+
+
+def _memory_remember_available(ctx: ToolExecutionContext) -> tuple[bool, str | None]:
+    if ctx.memory_remember_provider is None:
+        return False, "Moduł zapisu pamięci AETHER nie jest podłączony w tym kontekście."
+    return True, None
+
+
+def _memory_search_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, MemorySearchArgs)
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="memory:local",
+        target_resources=(f"memory:{args.category}", args.query),
+        expected_effect=f"Przeszukanie lokalnej pamięci i historii zadań dla '{args.query}'.",
+    )
+
+
+def _memory_search_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, MemorySearchArgs)
+    if ctx.memory_search_provider is None:
+        raise ToolExecutionError("Moduł pamięci nie jest dostępny.")
+    return ctx.memory_search_provider(args.query, args.category)
+
+
+def _memory_search_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if isinstance(output.get("entries"), list) and isinstance(output.get("tasks"), list):
+        return VerificationOutcome(True, "Wyszukiwanie w pamięci i zadaniach zweryfikowane.")
+    return VerificationOutcome(False, "Niepoprawna odpowiedź z wyszukiwania pamięci.")
+
+
+def _memory_remember_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, MemoryRememberArgs)
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="memory:user",
+        target_resources=(args.key, args.title),
+        expected_effect=f"Zapisanie preferencji/informacji użytkownika '{args.title}' w lokalnej pamięci SQLite.",
+    )
+
+
+def _memory_remember_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, MemoryRememberArgs)
+    if ctx.memory_remember_provider is None:
+        raise ToolExecutionError("Moduł zapisu pamięci nie jest dostępny.")
+    try:
+        entry = ctx.memory_remember_provider(args.key, args.title, args.content)
+    except ValueError as exc:
+        raise ToolExecutionError(str(exc)) from exc
+    return {
+        "entry": entry,
+        "summary": f"Zapamiętano informację użytkownika '{entry['title']}' w lokalnej pamięci.",
+    }
+
+
+def _memory_remember_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    entry = output.get("entry")
+    if isinstance(entry, dict) and entry.get("id"):
+        return VerificationOutcome(True, "Zapis wpisu w pamięci SQLite potwierdzony.")
+    return VerificationOutcome(False, "Nie potwierdzono zapisu wpisu w pamięci.")
+
+
 def build_default_tool_registry() -> ToolRegistry:
     """Create and populate the default Stage 4 ToolRegistry."""
     registry = ToolRegistry()
@@ -417,6 +503,36 @@ def build_default_tool_registry() -> ToolRegistry:
             handler=_r4_handler,
             verifier=_r4_verifier,
             availability_check=_always_available,
+        ),
+        ToolSpec(
+            name="memory.search",
+            title="Wyszukiwanie w pamięci i historii zadań",
+            description="Wyszukuje zapisane preferencje, kontekst projektu/systemu oraz wcześniejsze zadania.",
+            risk_level=RiskLevel.R0,
+            args_model=MemorySearchArgs,
+            required_capabilities=frozenset({"read_memory"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_memory_search_scope,
+            handler=_memory_search_handler,
+            verifier=_memory_search_verifier,
+            availability_check=_memory_search_available,
+        ),
+        ToolSpec(
+            name="memory.remember",
+            title="Zapis w pamięci użytkownika",
+            description="Zapisuje jawną preferencję lub informację użytkownika w lokalnej bazie SQLite (z blokadą sekretów).",
+            risk_level=RiskLevel.R1,
+            args_model=MemoryRememberArgs,
+            required_capabilities=frozenset({"write_memory"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=5.0,
+            scope_validator=_memory_remember_scope,
+            handler=_memory_remember_handler,
+            verifier=_memory_remember_verifier,
+            availability_check=_memory_remember_available,
         ),
     )
     for spec in specs:

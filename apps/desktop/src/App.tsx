@@ -3,6 +3,8 @@ import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { CommandInput } from "./components/CommandInput";
+import { OrbHudStage } from "./components/OrbHudStage";
+import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
@@ -11,10 +13,13 @@ import type {
   AppView,
   ConversationMessage,
   DiagnosticsResponse,
+  MemoryCategory,
+  MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
   RegisteredToolInfo,
   SecurityEventRecord,
+  SessionRecoveryResponse,
   StatusResponse,
   TaskRecord,
   TaskStatus,
@@ -129,6 +134,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
   const [statusData, setStatusData] = useState<StatusResponse | null>(null);
   const [diagnosticsData, setDiagnosticsData] = useState<DiagnosticsResponse | null>(null);
+  const [memoryData, setMemoryData] = useState<MemoryListResponse | null>(null);
+  const [memoryFilter, setMemoryFilter] = useState<{ category?: MemoryCategory; query?: string }>({});
+  const [updatingMemory, setUpdatingMemory] = useState<boolean>(false);
+  const [sessionRecovery, setSessionRecovery] = useState<SessionRecoveryResponse | null>(null);
+  const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
   const [savingModel, setSavingModel] = useState<boolean>(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -138,12 +148,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv, permStatus] = await Promise.all([
+      const [status, latestTask, aiState, conv, permStatus, recovery] = await Promise.all([
         transport.getStatus(),
         transport.getCurrentTask(),
         transport.getAIStatus(),
         transport.getCurrentConversation(),
         transport.getPermissionsStatus(),
+        transport.getSessionRecovery(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -151,6 +162,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setAIStatus(aiState);
       setPermissionsStatus(permStatus);
       setMessages(conv.messages);
+      setSessionRecovery(recovery.recoverable_task ? recovery : null);
       if (latestTask && (isTaskActive(latestTask) || latestTask.status === "paused")) {
         setAssistantPanelMode("task");
         setOrbState(mapTaskToOrbState(latestTask, true));
@@ -198,12 +210,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState, permStatus, tools] = await Promise.all([
+      const [status, diagnostics, aiState, permStatus, tools, mem] = await Promise.all([
         transport.getStatus(),
         transport.getDiagnostics(),
         transport.getAIStatus(),
         transport.getPermissionsStatus(),
         transport.listTools(),
+        transport.listMemories(memoryFilter.category, memoryFilter.query),
       ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -211,6 +224,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setAIStatus(aiState);
       setPermissionsStatus(permStatus);
       setRegisteredTools(tools);
+      setMemoryData(mem);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -218,7 +232,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [transport]);
+  }, [transport, memoryFilter.category, memoryFilter.query]);
 
   useEffect(() => {
     void refreshCore();
@@ -500,6 +514,140 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
+  const handleResumeRecoveredTask = async (taskId: string) => {
+    setHandlingRecovery(true);
+    setCommandError(null);
+    try {
+      const { task } = await transport.resumeRecoveredTask(taskId);
+      setSessionRecovery(null);
+      setAssistantPanelMode("task");
+      setCurrentTask(task);
+      setOrbState(mapTaskToOrbState(task, true));
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wznowić zadania z poprzedniej sesji."
+      );
+    } finally {
+      setHandlingRecovery(false);
+    }
+  };
+
+  const handleDismissRecoveredTask = async (taskId: string) => {
+    setHandlingRecovery(true);
+    setCommandError(null);
+    try {
+      const cancelled = await transport.dismissRecoveredTask(taskId);
+      setSessionRecovery(null);
+      setCurrentTask(cancelled);
+      setOrbState("idle");
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się odrzucić wznowienia zadania."
+      );
+    } finally {
+      setHandlingRecovery(false);
+    }
+  };
+
+  const handleFilterMemory = async (category?: MemoryCategory, query?: string) => {
+    setMemoryFilter({ category, query });
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      const mem = await transport.listMemories(category, query);
+      setMemoryData(mem);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się pobrać pamięci lokalnej."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
+  const handleCreateMemory = async (payload: {
+    category: MemoryCategory;
+    key: string;
+    title: string;
+    content: string;
+  }) => {
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      await transport.createMemory(payload);
+      setMemoryData(await transport.listMemories(memoryFilter.category, memoryFilter.query));
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zapisać wpisu pamięci."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
+  const handleUpdateMemory = async (
+    entryId: string,
+    payload: { title?: string; content?: string; confirmed?: boolean }
+  ) => {
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      await transport.updateMemory(entryId, payload);
+      setMemoryData(await transport.listMemories(memoryFilter.category, memoryFilter.query));
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zaktualizować wpisu pamięci."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
+  const handleDeleteMemory = async (entryId: string) => {
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      await transport.deleteMemory(entryId);
+      setMemoryData(await transport.listMemories(memoryFilter.category, memoryFilter.query));
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się usunąć wpisu pamięci."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
+  const handleClearMemoryCategory = async (category: MemoryCategory) => {
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      await transport.clearMemoryCategory(category);
+      setMemoryData(await transport.listMemories(memoryFilter.category, memoryFilter.query));
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wyczyścić kategorii pamięci."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
+  const handleRefreshMemoryProbes = async () => {
+    setUpdatingMemory(true);
+    setSettingsError(null);
+    try {
+      await transport.refreshMemory();
+      setMemoryData(await transport.listMemories(memoryFilter.category, memoryFilter.query));
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się odświeżyć pamięci systemu i projektu."
+      );
+    } finally {
+      setUpdatingMemory(false);
+    }
+  };
+
   const handleSaveModel = async (model: string) => {
     setSavingModel(true);
     setSettingsError(null);
@@ -582,8 +730,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-8">
         {view === "assistant" && (
-          <div className="flex w-full max-w-2xl flex-col items-center gap-7">
-            <AetherOrb state={orbState} label={orbLabel} />
+          <div className="flex w-full max-w-6xl flex-col items-center gap-6">
+            {sessionRecovery?.recoverable_task && (
+              <SessionRecoveryCard
+                task={sessionRecovery.recoverable_task}
+                environmentCheck={sessionRecovery.environment_check}
+                busy={handlingRecovery}
+                onResume={(id) => void handleResumeRecoveredTask(id)}
+                onDismiss={(id) => void handleDismissRecoveredTask(id)}
+              />
+            )}
+
+            <OrbHudStage
+              orb={<AetherOrb state={orbState} label={orbLabel} />}
+              taskId={assistantPanelMode === "task" && currentTask ? currentTask.id : null}
+              taskTile={
+                assistantPanelMode === "task" && currentTask ? (
+                  <TaskTile
+                    task={currentTask}
+                    pausing={pausing}
+                    resuming={resuming}
+                    cancelling={cancelling}
+                    decidingApproval={decidingApproval}
+                    onPause={(id) => void handlePauseTask(id)}
+                    onResume={(id) => void handleResumeTask(id)}
+                    onCancel={(id) => void handleCancelTask(id)}
+                    onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
+                    onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+                  />
+                ) : null
+              }
+            />
 
             {connectionError && (
               <div
@@ -620,21 +797,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               </p>
             )}
 
-            {assistantPanelMode === "task" && currentTask && (
-              <TaskTile
-                task={currentTask}
-                pausing={pausing}
-                resuming={resuming}
-                cancelling={cancelling}
-                decidingApproval={decidingApproval}
-                onPause={(id) => void handlePauseTask(id)}
-                onResume={(id) => void handleResumeTask(id)}
-                onCancel={(id) => void handleCancelTask(id)}
-                onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
-                onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
-              />
-            )}
-
             {assistantPanelMode === "chat" && (
               <AssistantResponseCard
                 messages={messages}
@@ -669,15 +831,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             aiStatus={aiStatus}
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
+            memoryData={memoryData}
             loading={settingsLoading}
             savingModel={savingModel}
             updatingPermissions={updatingPermissions}
+            updatingMemory={updatingMemory}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
             onToggleR1AutoAllow={handleToggleR1AutoAllow}
             onStartTrustedSession={handleStartTrustedSession}
             onRevokeTrustedSession={handleRevokeTrustedSession}
+            onFilterMemory={handleFilterMemory}
+            onCreateMemory={handleCreateMemory}
+            onUpdateMemory={handleUpdateMemory}
+            onDeleteMemory={handleDeleteMemory}
+            onClearMemoryCategory={handleClearMemoryCategory}
+            onRefreshMemoryProbes={handleRefreshMemoryProbes}
           />
         )}
       </main>
