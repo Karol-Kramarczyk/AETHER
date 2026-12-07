@@ -154,7 +154,11 @@ class GeminiProvider:
         if opts.json_mode:
             generation_config["responseMimeType"] = "application/json"
 
-        max_tokens = opts.extra.get("max_output_tokens") or opts.extra.get("num_predict")
+        max_tokens = (
+            opts.num_predict
+            or opts.extra.get("max_output_tokens")
+            or opts.extra.get("num_predict")
+        )
         if isinstance(max_tokens, int) and max_tokens > 0:
             generation_config["maxOutputTokens"] = max_tokens
 

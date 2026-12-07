@@ -179,6 +179,88 @@ _MEMORY_SEARCH_RE = re.compile(
 _CHAIN_SPLIT_RE = re.compile(r"\s+->\s+|\s*;\s+nast[eę]pnie\s+", re.IGNORECASE)
 _MAX_CHAINED_SEGMENTS = 6
 
+_CONVERSATIONAL_GUARD_RE = re.compile(
+    r"^(?:co\s+to\s+(?:jest|sa)|czym\s+(?:jest|sa)|jak\s+dziala\w*|wyjasnij\b|opowiedz\b|"
+    r"dlaczego\b|kim\s+jestes\b|czesc\b|hej\b|siema\b|witaj\b|dzien\s+dobry\b|"
+    r"dobry\s+wieczor\b|pomoz\s+mi\s+zrozumiec\b)",
+    re.IGNORECASE,
+)
+
+_COLLOQUIAL_APP_MAP: dict[str, str] = {
+    "notatnik": "notepad",
+    "notatnika": "notepad",
+    "notepad": "notepad",
+    "kalkulator": "calc",
+    "kalkulatora": "calc",
+    "calc": "calc",
+    "calculator": "calc",
+    "eksplorator": "explorer",
+    "eksploratora": "explorer",
+    "eksplorator plikow": "explorer",
+    "eksploratora plikow": "explorer",
+    "explorer": "explorer",
+    "vs code": "code",
+    "vscode": "code",
+    "visual studio code": "code",
+    "windows terminal": "wt",
+}
+
+_COLLOQUIAL_LAUNCH_RE = re.compile(
+    r"^(?:wlacz|odpal|uruchom|otworz|wystartuj)\s+(?:(?:mi|prosze|aplikacje|program)\s+){0,2}(.+)$",
+    re.IGNORECASE,
+)
+
+_COLLOQUIAL_SYSTEM_INFO_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\bile\s+(?:mam|zostalo|jest)\s+(?:wolnego\s+)?(?:ramu|ram|pamieci(?:\s+ram)?|miejsca(?:\s+na\s+dysku)?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:jaki|jakiego|jakie)\s+(?:mam\s+)?(?:procek|procesor|cpu|sprzet|parametry\s+(?:komp\w*|systemu))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:sprawdz|pokaz|podaj)\s+(?:mi\s+)?(?:ile\s+mam\s+)?(?:ramu|ram|procek|procesor|cpu|parametry\s+(?:komp\w*|systemu)|miejsce\s+na\s+dysku|zuzycie\s+(?:ramu|ram|cpu|procesora))\b",
+        re.IGNORECASE,
+    ),
+)
+
+_GIT_WORD_RE = re.compile(r"\b(?:git(?:a|u|em|cie)?|gicie)\b", re.IGNORECASE)
+_SHELL_META_TOKENS = ("&&", "||", ";", "|", "$(", "`")
+
+
+def _match_colloquial_launch_app(normalized: str) -> str | None:
+    match = _COLLOQUIAL_LAUNCH_RE.match(normalized)
+    if not match:
+        return None
+    target = match.group(1).strip()
+    return _COLLOQUIAL_APP_MAP.get(target)
+
+
+def _match_colloquial_system_info(normalized: str) -> bool:
+    return any(pattern.search(normalized) for pattern in _COLLOQUIAL_SYSTEM_INFO_RES)
+
+
+def _match_colloquial_terminal(raw: str, normalized: str) -> str | None:
+    if any(tok in raw for tok in _SHELL_META_TOKENS):
+        return None
+    has_git = bool(_GIT_WORD_RE.search(normalized))
+    if has_git and re.search(r"\b(?:status\w*|zmian\w*|stan)\b", normalized):
+        return "git_status"
+    if has_git and re.search(r"\b(?:galaz\w*|galezi\w*|branch\w*)\b", normalized):
+        return "git_branch"
+    if (has_git or re.search(r"\brepo(?:zytorium)?\b", normalized)) and re.search(
+        r"\b(?:commit\w*|histori\w*|log)\b", normalized
+    ):
+        return "git_log"
+    if has_git and re.search(r"\b(?:diff|roznic\w*)\b", normalized):
+        return "git_diff_stat"
+    if re.search(r"\bwersj\w*\b", normalized) and re.search(r"\bpython\w*\b", normalized):
+        return "python_version"
+    if re.search(r"\bwersj\w*\b", normalized) and re.search(r"\bnode(?:js)?\b", normalized):
+        return "node_version"
+    return None
+
 
 def _normalize_command(command: str) -> str:
     """Lowercase, strip punctuation, and fold Polish diacritics for matching."""
@@ -200,6 +282,52 @@ class TaskPlanner(Protocol):
 
 class RuleBasedTaskPlanner:
     """Deterministic Stage 6 planner with multi-step dependency graphs and typed steps."""
+
+    def is_fast_path_command(self, command: str) -> bool:
+        """Return True when ``command`` is an unambiguous preset or explicit structured command."""
+        raw = command.strip()
+        if not raw:
+            return False
+        if _CHAIN_SPLIT_RE.search(raw):
+            segments = [seg.strip() for seg in _CHAIN_SPLIT_RE.split(raw) if seg.strip()]
+            if 2 <= len(segments) <= _MAX_CHAINED_SEGMENTS:
+                return all(self._plan_single(seg).supported for seg in segments)
+        normalized = _normalize_command(raw)
+        if (
+            normalized in _PROJECT_REPORT_COMMANDS
+            or normalized in _GIT_FULL_INSPECTION_COMMANDS
+            or normalized in _DIAGNOSTICS_COMMANDS
+            or normalized in _SYSTEM_INFO_COMMANDS
+            or normalized in _LIST_TOOLS_COMMANDS
+            or normalized in _LIST_NOTES_COMMANDS
+            or normalized in _TERMINAL_SHORTCUTS
+            or normalized in _R4_TEST_COMMANDS
+        ):
+            return True
+        return any(
+            pattern.match(raw)
+            for pattern in (
+                _PROJECT_REPORT_NAMED_RE,
+                _FIND_AND_READ_RE,
+                _LAUNCH_GENERIC_APP_RE,
+                _SEARCH_FILES_RE,
+                _READ_FILE_RE,
+                _WRITE_FILE_RE,
+                _APPEND_FILE_RE,
+                _TERMINAL_GENERIC_RE,
+                _SAVE_NOTE_RE,
+                _DELETE_NOTE_RE,
+                _REMEMBER_RE,
+                _MEMORY_SEARCH_RE,
+            )
+        )
+
+    def plan_fast_path(self, command: str) -> TaskPlan | None:
+        """Return an immediate deterministic TaskPlan for unambiguous presets without invoking the LLM."""
+        if not self.is_fast_path_command(command):
+            return None
+        plan = self.plan(command)
+        return plan if plan.supported and plan.steps else None
 
     def plan(self, command: str) -> TaskPlan:
         raw = command.strip()
@@ -820,6 +948,74 @@ class RuleBasedTaskPlanner:
                     ),
                 ),
             )
+
+        # Safe colloquial Polish fallback (used if LLM returns chat/invalid_output or is offline).
+        # Explicitly excludes definitional/conversational prompts ("co to jest...", "Cześć, kim jesteś?").
+        if normalized and not _CONVERSATIONAL_GUARD_RE.match(normalized):
+            if app_id := _match_colloquial_launch_app(normalized):
+                return TaskPlan(
+                    title=f"Uruchomienie aplikacji: {app_id}",
+                    task_type="windows_launch_app",
+                    supported=True,
+                    steps=(
+                        PlannedStep(
+                            title=f"Uruchomienie zatwierdzonej aplikacji '{app_id}'",
+                            description="Wywołanie narzędzia R1 windows.launch_app.",
+                            action_type="tool_invocation",
+                            tool_name="windows.launch_app",
+                            tool_args={"app_id": app_id},
+                            intent=f"Uruchomić aplikację '{app_id}' z jawnej allowlisty.",
+                            success_condition="Proces aplikacji wystartował (PID > 0) bez natychmiastowego błędu.",
+                            depends_on=(),
+                            mutates_state=True,
+                            condition_type="tool_verified",
+                        ),
+                    ),
+                )
+
+            if _match_colloquial_system_info(normalized):
+                return TaskPlan(
+                    title="Informacje o systemie Windows",
+                    task_type="windows_system_info",
+                    supported=True,
+                    steps=(
+                        PlannedStep(
+                            title="Odczyt parametrów systemu i zasobów",
+                            description="Wywołanie narzędzia R0 windows.system_info.",
+                            action_type="tool_invocation",
+                            tool_name="windows.system_info",
+                            tool_args={},
+                            intent="Odczytać parametry OS, CPU, RAM i dysku.",
+                            success_condition="Zwrócono zweryfikowane metryki systemu Windows.",
+                            depends_on=(),
+                            mutates_state=False,
+                            output_key="sysinfo",
+                            condition_type="tool_verified",
+                        ),
+                    ),
+                )
+
+            if cmd_id := _match_colloquial_terminal(raw, normalized):
+                return TaskPlan(
+                    title=f"Terminal: {cmd_id}",
+                    task_type="terminal_run",
+                    supported=True,
+                    steps=(
+                        PlannedStep(
+                            title=f"Wykonanie kontrolowanego polecenia '{cmd_id}'",
+                            description="Wywołanie narzędzia R2 terminal.run_allowed bez powłoki shell.",
+                            action_type="tool_invocation",
+                            tool_name="terminal.run_allowed",
+                            tool_args={"command_id": cmd_id, "cwd_scope": "project"},
+                            intent=f"Wykonać zatwierdzone polecenie CLI '{cmd_id}'.",
+                            success_condition="Polecenie zakończyło się kodem wyjścia 0.",
+                            depends_on=(),
+                            mutates_state=False,
+                            output_key=cmd_id,
+                            condition_type="tool_verified",
+                        ),
+                    ),
+                )
 
         return TaskPlan(
             title="Nieobsługiwane polecenie",

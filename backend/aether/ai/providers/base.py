@@ -82,8 +82,9 @@ class GenerationOptions:
 
     temperature: float = 0.3
     num_ctx: int = 4096
-    keep_alive: str = "5m"
+    keep_alive: str = "15m"
     json_mode: bool = False
+    num_predict: int | None = None
     extra: dict[str, object] = field(default_factory=dict)
 
 

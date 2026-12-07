@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
@@ -11,6 +13,13 @@ from aether.ai.providers.base import GenerationOptions, ModelInfo, ModelNotFound
 
 DEFAULT_LOCAL_MODEL = "qwen2.5:3b"
 SAFE_VRAM_MODEL_BYTES = 3_400_000_000  # Leaves headroom for KV cache + Windows UI on 4 GB VRAM.
+DEFAULT_KEEP_ALIVE = "15m"
+INTENT_ROUTER_NUM_CTX = 2048
+INTENT_ROUTER_NUM_PREDICT = 160
+_VRAM_CACHE_TTL_SECONDS = 60.0
+
+_vram_cache_lock = threading.Lock()
+_vram_cache_value: tuple[float, VramSnapshot] | None = None
 
 RECOMMENDED_MODELS: tuple[dict[str, str], ...] = (
     {
@@ -55,32 +64,42 @@ class RoutingDecision:
     warning: str | None = None
 
 
-def probe_gpu_vram() -> VramSnapshot:
-    """Read GPU total and free VRAM via nvidia-smi if available."""
+def probe_gpu_vram(*, use_cache: bool = True) -> VramSnapshot:
+    """Read GPU total and free VRAM via nvidia-smi if available (cached briefly to avoid per-request subprocess overhead)."""
+    global _vram_cache_value
+    now = time.monotonic()
+    if use_cache:
+        with _vram_cache_lock:
+            if _vram_cache_value is not None and (now - _vram_cache_value[0]) <= _VRAM_CACHE_TTL_SECONDS:
+                return _vram_cache_value[1]
+
+    snapshot = VramSnapshot(detected=False)
     smi = shutil.which("nvidia-smi")
-    if not smi:
-        return VramSnapshot(detected=False)
-    try:
-        completed = subprocess.run(
-            [smi, "--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            timeout=2.0,
-            check=False,
-        )
-        if completed.returncode != 0 or not completed.stdout.strip():
-            return VramSnapshot(detected=False)
-        first_line = completed.stdout.strip().splitlines()[0]
-        parts = [p.strip() for p in first_line.split(",")]
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            return VramSnapshot(
-                detected=True,
-                total_mb=int(parts[0]),
-                free_mb=int(parts[1]),
+    if smi:
+        try:
+            completed = subprocess.run(
+                [smi, "--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
             )
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return VramSnapshot(detected=False)
+            if completed.returncode == 0 and completed.stdout.strip():
+                first_line = completed.stdout.strip().splitlines()[0]
+                parts = [p.strip() for p in first_line.split(",")]
+                if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                    snapshot = VramSnapshot(
+                        detected=True,
+                        total_mb=int(parts[0]),
+                        free_mb=int(parts[1]),
+                    )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    if use_cache:
+        with _vram_cache_lock:
+            _vram_cache_value = (now, snapshot)
+    return snapshot
 
 
 class ModelRouter:
@@ -139,13 +158,27 @@ class ModelRouter:
                     "i działać wolniej na CPU."
                 )
 
-        # Keep context compact for 3B models on 4 GB VRAM; adjust temperature by task kind.
+        # Keep context compact for 3B models on 4 GB VRAM; adjust temperature and token caps by task kind.
         if task_kind == "planning":
-            options = GenerationOptions(temperature=0.15, num_ctx=4096, keep_alive="5m")
+            options = GenerationOptions(
+                temperature=0.15,
+                num_ctx=4096,
+                keep_alive=DEFAULT_KEEP_ALIVE,
+            )
         elif task_kind == "intent":
-            options = GenerationOptions(temperature=0.0, num_ctx=3072, keep_alive="5m")
+            options = GenerationOptions(
+                temperature=0.0,
+                num_ctx=INTENT_ROUTER_NUM_CTX,
+                num_predict=INTENT_ROUTER_NUM_PREDICT,
+                keep_alive=DEFAULT_KEEP_ALIVE,
+                json_mode=True,
+            )
         else:
-            options = GenerationOptions(temperature=0.35, num_ctx=4096, keep_alive="5m")
+            options = GenerationOptions(
+                temperature=0.35,
+                num_ctx=4096,
+                keep_alive=DEFAULT_KEEP_ALIVE,
+            )
 
         return RoutingDecision(
             model=matched.name,

@@ -45,6 +45,7 @@ class LaunchAppArgs(BaseModel):
         min_length=1,
         max_length=64,
         description="Identyfikator zatwierdzonej aplikacji z allowlisty: notepad, calc, explorer, code lub wt.",
+        json_schema_extra={"router_hint": "notepad|calc|explorer|code|wt"},
     )
 
 
@@ -114,6 +115,9 @@ class RunTerminalArgs(BaseModel):
         min_length=1,
         max_length=120,
         description="ID dozwolonego polecenia CLI z allowlisty: git_status, git_log, git_branch, git_diff_stat, python_version, node_version.",
+        json_schema_extra={
+            "router_hint": "git_status|git_log|git_branch|git_diff_stat|python_version|node_version"
+        },
     )
     limit: int = Field(
         default=5,
@@ -824,6 +828,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             description="Odczytuje parametry OS, CPU, RAM, dysku i czasu pracy systemu.",
             short_description="Odczytuje parametry komputera: OS, procesor, wolny RAM, miejsce na dysku i uptime.",
             examples=(
+                "ile mam ramu i jaki procek?",
                 "ile mam wolnego ramu?",
                 "jakie mam parametry komputera?",
                 "ile zostało wolnego miejsca na dysku?",
@@ -845,6 +850,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             description="Uruchamia wyłącznie aplikację z jawnej allowlisty (notepad, calc, explorer, code, wt).",
             short_description="Uruchamia zatwierdzoną aplikację (notepad, calc, explorer, code, wt).",
             examples=(
+                "włącz notatnik",
                 "odpal notatnik",
                 "włącz kalkulator",
                 "otwórz vs code",
@@ -930,6 +936,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             description="Wykonuje wyłącznie dozwolone polecenia CLI z allowlisty bez powłoki shell, z timeoutem i limitem wyjścia.",
             short_description="Uruchamia dozwolone polecenie CLI (git_status, git_log, git_branch, git_diff_stat, python_version, node_version).",
             examples=(
+                "sprawdź status gita w repozytorium",
                 "jakie mam zmiany w gicie?",
                 "na jakiej gałęzi git jestem?",
                 "pokaż ostatnie commity w repozytorium",

@@ -140,10 +140,27 @@ class TaskManager:
         self._pause_events: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
 
+    def plan_command(self, command: str) -> TaskPlan | None:
+        """Return a deterministic TaskPlan when supported, or None otherwise."""
+        cleaned = command.strip()
+        if not cleaned:
+            return None
+        plan = self._planner.plan(cleaned)
+        return plan if plan.supported and plan.steps else None
+
+    def plan_fast_path(self, command: str) -> TaskPlan | None:
+        """Return a fast-path deterministic TaskPlan for unambiguous preset/structured commands."""
+        cleaned = command.strip()
+        if not cleaned:
+            return None
+        fast_fn = getattr(self._planner, "plan_fast_path", None)
+        if callable(fast_fn):
+            return fast_fn(cleaned)
+        return None
+
     def supports_command(self, command: str) -> bool:
         """Return True if the deterministic planner has an executable plan for the command."""
-        cleaned = command.strip()
-        return bool(cleaned) and self._planner.plan(cleaned).supported
+        return self.plan_command(command) is not None
 
     def submit_command(
         self, command: str, *, resolved_plan: TaskPlan | None = None
