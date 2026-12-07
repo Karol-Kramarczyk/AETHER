@@ -58,6 +58,7 @@ def create_app(
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
     deep_windows_adapter: Any | None = None,
+    ui_automation_adapter: Any | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -118,6 +119,7 @@ def create_app(
             mode=mode, prompt=prompt
         ),
         deep_windows_adapter=deep_windows_adapter,
+        ui_automation_adapter=ui_automation_adapter,
     )
     memory_manager = MemoryManager(
         store,

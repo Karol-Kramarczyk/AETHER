@@ -826,7 +826,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="windows.system_info",
             title="Informacje o systemie Windows",
             description="Odczytuje parametry OS, CPU, RAM, dysku i czasu pracy systemu.",
-            short_description="Odczytuje parametry komputera: OS, procesor, wolny RAM, miejsce na dysku i uptime.",
+            short_description="Parametry PC: OS, CPU, RAM, dysk.",
             examples=(
                 "ile mam ramu i jaki procek?",
                 "ile mam wolnego ramu?",
@@ -848,7 +848,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="windows.launch_app",
             title="Uruchomienie zatwierdzonej aplikacji",
             description="Uruchamia wyłącznie aplikację z jawnej allowlisty (notepad, calc, explorer, code, wt).",
-            short_description="Uruchamia zatwierdzoną aplikację (notepad, calc, explorer, code, wt).",
+            short_description="Uruchamia zatwierdzoną aplikację.",
             examples=(
                 "włącz notatnik",
                 "odpal notatnik",
@@ -871,7 +871,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.search",
             title="Wyszukiwanie plików w dozwolonych katalogach",
             description="Wyszukuje pliki po nazwie wyłącznie w katalogu roboczym lub repozytorium projektu.",
-            short_description="Wyszukuje pliki po nazwie w workspace lub w projekcie.",
+            short_description="Wyszukuje pliki w workspace/projekcie.",
             examples=(
                 "znajdź plik README w projekcie",
                 "poszukaj plików z raportem w workspace",
@@ -892,7 +892,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.read",
             title="Odczyt pliku tekstowego",
             description="Odczytuje plik tekstowy z dozwolonych katalogów (z blokadą sekretów i path traversal).",
-            short_description="Odczytuje zawartość pliku tekstowego z dozwolonych katalogów.",
+            short_description="Odczytuje plik tekstowy.",
             examples=(
                 "przeczytaj plik raport.md",
                 "pokaż co jest w pliku notatka.txt",
@@ -913,7 +913,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.write",
             title="Zapis lub modyfikacja pliku w katalogu roboczym",
             description="Tworzy lub modyfikuje plik tekstowy w katalogu roboczym AETHER z kopią zapasową .bak.",
-            short_description="Tworzy, nadpisuje lub dopisuje plik tekstowy w katalogu roboczym workspace.",
+            short_description="Tworzy lub zapisuje plik w workspace.",
             examples=(
                 "zapisz plik raport.txt: podsumowanie dnia",
                 "utwórz plik lista.md z zadaniami",
@@ -934,7 +934,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="terminal.run_allowed",
             title="Kontrolowane polecenie terminala",
             description="Wykonuje wyłącznie dozwolone polecenia CLI z allowlisty bez powłoki shell, z timeoutem i limitem wyjścia.",
-            short_description="Uruchamia dozwolone polecenie CLI (git_status, git_log, git_branch, git_diff_stat, python_version, node_version).",
+            short_description="Uruchamia dozwolone polecenie CLI.",
             examples=(
                 "sprawdź status gita w repozytorium",
                 "jakie mam zmiany w gicie?",

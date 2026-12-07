@@ -20,6 +20,7 @@ from aether.tools.models import (
 from aether.sandbox.tool import build_sandbox_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
+from aether.tools.ui_automation import build_ui_automation_tools
 from aether.tools.windows_control import build_windows_control_tools
 
 _SAFE_NOTE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,64}\.(txt|md)$")
@@ -531,7 +532,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.health_check",
             title="Kontrola stanu backendu",
             description="Sprawdza izolację lokalnego backendu (127.0.0.1) oraz dostępność bazy SQLite.",
-            short_description="Sprawdza czy lokalny backend AETHER i baza SQLite działają poprawnie.",
+            short_description="Stan lokalnego backendu i SQLite.",
             examples=(
                 "sprawdź czy backend działa",
                 "czy baza danych AETHER jest sprawna?",
@@ -552,7 +553,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.collect_diagnostics",
             title="Diagnostyka środowiska lokalnego",
             description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
-            short_description="Zbiera diagnostykę środowiska (Python, Git, Node.js, GPU, Ollama).",
+            short_description="Diagnostyka (Python, Git, GPU, Ollama).",
             examples=(
                 "uruchom diagnostykę systemu",
                 "sprawdź co mam zainstalowane na kompie",
@@ -573,7 +574,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="tools.list_registered",
             title="Lista zarejestrowanych narzędzi",
             description="Zwraca katalog narzędzi w Tool Registry wraz z poziomami ryzyka R0–R4.",
-            short_description="Pokazuje wszystkie dostępne narzędzia AETHER i ich poziomy ryzyka.",
+            short_description="Lista dostępnych narzędzi AETHER.",
             examples=(
                 "jakie masz narzędzia?",
                 "co potrafisz zrobić na komputerze?",
@@ -594,7 +595,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.list",
             title="Lista notatek roboczych AETHER",
             description="Wyświetla listę notatek zapisanych w katalogu roboczym workspace_notes.",
-            short_description="Wylistowuje pliki notatek zapisane w katalogu roboczym AETHER.",
+            short_description="Lista notatek w workspace_notes.",
             examples=(
                 "pokaż moje notatki",
                 "jakie mam zapisane notatki?",
@@ -615,7 +616,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.save",
             title="Zapis notatki roboczej",
             description="Tworzy lub aktualizuje plik notatki (.txt/.md) w katalogu workspace_notes.",
-            short_description="Zapisuje lub nadpisuje plik notatki (.txt/.md) w workspace_notes.",
+            short_description="Zapisuje notatkę (.txt/.md).",
             examples=(
                 "zapisz notatkę zakupy.txt: mleko i chleb",
                 "zanotuj w pliku pomysly.md że trzeba dodać testy",
@@ -636,7 +637,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.delete",
             title="Usunięcie notatki roboczej",
             description="Trwale usuwa wybrany plik notatki (.txt/.md) z katalogu workspace_notes.",
-            short_description="Trwale usuwa notatkę (.txt/.md) z workspace_notes (wymaga zgody R3).",
+            short_description="Usuwa notatkę (.txt/.md) (R3).",
             examples=(
                 "usuń notatkę stara.txt",
                 "skasuj notatkę zakupy.txt",
@@ -677,7 +678,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.search",
             title="Wyszukiwanie w pamięci i historii zadań",
             description="Wyszukuje zapisane preferencje, kontekst projektu/systemu oraz wcześniejsze zadania.",
-            short_description="Przeszukuje lokalną pamięć i historię wcześniejszych zadań.",
+            short_description="Przeszukuje pamięć i historię zadań.",
             examples=(
                 "wróćmy do poprzedniego projektu",
                 "poszukaj w pamięci co robiliśmy z git",
@@ -698,7 +699,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.remember",
             title="Zapis w pamięci użytkownika",
             description="Zapisuje jawną preferencję lub informację użytkownika w lokalnej bazie SQLite (z blokadą sekretów).",
-            short_description="Zapamiętuje jawną preferencję lub fakt użytkownika w lokalnej pamięci.",
+            short_description="Zapisuje preferencję użytkownika.",
             examples=(
                 "zapamiętaj że wolę zwięzłe odpowiedzi",
                 "zapisz w pamięci że mój główny edytor to VS Code",
@@ -719,7 +720,7 @@ def build_default_tool_registry() -> ToolRegistry:
             name="vision.analyze_screen",
             title="Jednorazowa lokalna analiza ekranu (Vision)",
             description="Wykonuje jednorazowy zrzut ekranu na żądanie i lokalny odczyt OCR/obserwacji błędów bez nagrywania w tle i bez wysyłki do chmury.",
-            short_description="Jednorazowo analizuje ekran lokalnie (OCR i wyjaśnianie błędów, bez nagrywania w tle).",
+            short_description="Lokalna analiza ekranu (OCR i błędy).",
             examples=(
                 "sprawdź co jest na ekranie",
                 "wyjaśnij ten błąd na ekranie",
@@ -744,6 +745,8 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(win_spec)
     for deep_win_spec in build_deep_windows_tools():
         registry.register(deep_win_spec)
+    for ui_spec in build_ui_automation_tools():
+        registry.register(ui_spec)
     for sandbox_spec in build_sandbox_tools():
         registry.register(sandbox_spec)
     return registry

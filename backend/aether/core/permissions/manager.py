@@ -322,6 +322,11 @@ class PermissionManager:
         # R2 (without matching trusted session), or R1 (when auto-allow disabled).
         approval_id = str(uuid.uuid4())
         digest = canonical_args_sha256(parsed_args)
+        stored_args = parsed_args.model_dump(mode="json")
+        if spec.name == "windows.ui_automation" and isinstance(stored_args.get("text"), str):
+            from aether.tools.ui_automation import redact_ui_text
+
+            stored_args["text"], _ = redact_ui_text(stored_args["text"])
         approval = self._store.create_approval_request(
             approval_id=approval_id,
             task_id=task_id,
@@ -333,9 +338,11 @@ class PermissionManager:
             risk_level=risk.value,
             reversible=effective_reversible,
             sends_data_externally=effective_sends_data_externally,
-            arguments=parsed_args.model_dump(mode="json"),
+            arguments=stored_args,
             arguments_sha256=digest,
         )
+        if assessment.action_preview is not None:
+            approval["action_preview"] = dict(assessment.action_preview)
         self._store.record_security_event(
             decision="approval_requested",
             reason=f"Wymagana zgoda użytkownika ({risk.value}) dla '{spec.name}'.",

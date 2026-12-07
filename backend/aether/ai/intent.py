@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aether.ai.engine import AIEngine
 from aether.core.tasks.models import PlannedStep, TaskPlan
-from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError
+from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError, max_risk_level
 from aether.tools.registry import ToolRegistry
 
 _logger = logging.getLogger("aether.ai.intent")
@@ -253,6 +253,29 @@ def normalize_llm_tool_args(
                 if alias in args:
                     args["path"] = args.pop(alias)
                     break
+    elif tool_name == "windows.ui_automation":
+        if "window_title" not in args:
+            for alias in ("window", "title"):
+                if alias in args:
+                    args["window_title"] = args.pop(alias)
+                    break
+        if "process_name" not in args:
+            for alias in ("process", "app"):
+                if alias in args:
+                    args["process_name"] = args.pop(alias)
+                    break
+        if "element_name" not in args:
+            for alias in ("element", "button", "target"):
+                if alias in args:
+                    args["element_name"] = args.pop(alias)
+                    break
+        if "element_selector" not in args and "selector" in args:
+            args["element_selector"] = args.pop("selector")
+        if "text" not in args:
+            for alias in ("value", "input"):
+                if alias in args:
+                    args["text"] = args.pop(alias)
+                    break
     return args
 
 
@@ -452,6 +475,16 @@ def evaluate_llm_intent(
                 reason=(
                     scope.denial_reason
                     or f"Argumenty narzędzia '{spec.name}' naruszają dozwolony zakres zasobów."
+                ),
+            )
+        if max_risk_level(spec.risk_level, scope.effective_risk_level) == RiskLevel.R4:
+            return LLMIntentOutcome(
+                status="rejected",
+                rejected_tool=spec.name,
+                reason=(
+                    scope.denial_reason
+                    or scope.expected_effect
+                    or f"Operacja narzędzia '{spec.name}' została zablokowana na poziomie R4."
                 ),
             )
 

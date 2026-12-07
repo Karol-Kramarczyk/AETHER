@@ -77,6 +77,7 @@ class ScopeAssessment:
     reversible_override: bool | None = None
     sends_data_externally_override: bool | None = None
     require_explicit_approval: bool = False
+    action_preview: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +105,7 @@ class ToolExecutionContext:
     memory_remember_provider: Callable[[str, str, str], dict[str, Any]] | None = None
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
     deep_windows_adapter: Any | None = None
+    ui_automation_adapter: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir
