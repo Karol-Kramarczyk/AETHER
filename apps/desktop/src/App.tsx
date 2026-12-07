@@ -26,6 +26,7 @@ import type {
   MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
+  PlaybookListResponse,
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
@@ -282,6 +283,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [memoryData, setMemoryData] = useState<MemoryListResponse | null>(null);
   const [memoryFilter, setMemoryFilter] = useState<{ category?: MemoryCategory; query?: string }>({});
   const [updatingMemory, setUpdatingMemory] = useState<boolean>(false);
+  const [playbooksData, setPlaybooksData] = useState<PlaybookListResponse | null>(null);
+  const [loadingPlaybooks, setLoadingPlaybooks] = useState<boolean>(false);
+  const [updatingPlaybooks, setUpdatingPlaybooks] = useState<boolean>(false);
+  const [deletingPlaybookId, setDeletingPlaybookId] = useState<string | null>(null);
+  const [playbooksError, setPlaybooksError] = useState<string | null>(null);
   const [sessionRecovery, setSessionRecovery] = useState<SessionRecoveryResponse | null>(null);
   const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
@@ -410,6 +416,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [transport]
   );
 
+  const loadPlaybooks = useCallback(async () => {
+    if (typeof transport.getPlaybooks !== "function") {
+      setPlaybooksData({ playbooks: [], total: 0 });
+      setPlaybooksError(null);
+      return;
+    }
+    setLoadingPlaybooks(true);
+    setPlaybooksError(null);
+    try {
+      const data = await transport.getPlaybooks();
+      setPlaybooksData(data);
+    } catch (err) {
+      setPlaybooksError(
+        err instanceof ApiClientError ? err.message : "Nie udało się pobrać listy playbooków."
+      );
+    } finally {
+      setLoadingPlaybooks(false);
+    }
+  }, [transport]);
+
   const loadSettings = useCallback(async () => {
     setSettingsLoading(true);
     setSettingsError(null);
@@ -436,6 +462,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         safeOptional(transport.getVisionStatus()),
         safeOptional(transport.listPlugins()),
         fetchOptionalHeavyBrainStatus(),
+        loadPlaybooks(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -458,7 +485,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [fetchOptionalHeavyBrainStatus, safeOptional, transport, memoryFilter.category, memoryFilter.query]);
+  }, [
+    fetchOptionalHeavyBrainStatus,
+    loadPlaybooks,
+    safeOptional,
+    transport,
+    memoryFilter.category,
+    memoryFilter.query,
+  ]);
 
   useEffect(() => {
     void refreshCore();
@@ -1004,6 +1038,52 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setUpdatingMemory(false);
     }
   };
+
+  const handleDeletePlaybook = useCallback(
+    async (playbookId: string) => {
+      if (typeof transport.deletePlaybook !== "function") {
+        setPlaybooksError("Backend nie obsługuje obecnie usuwania playbooków.");
+        return;
+      }
+      const previous = playbooksData;
+      setUpdatingPlaybooks(true);
+      setDeletingPlaybookId(playbookId);
+      setPlaybooksError(null);
+
+      // Optimistically remove the deleted playbook for immediate UI feedback.
+      setPlaybooksData((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const remaining = prev.playbooks.filter((item) => item.id !== playbookId);
+        return {
+          playbooks: remaining,
+          total: Math.max(0, remaining.length),
+        };
+      });
+
+      try {
+        await transport.deletePlaybook(playbookId);
+        if (typeof transport.getPlaybooks === "function") {
+          try {
+            const refreshed = await transport.getPlaybooks();
+            setPlaybooksData(refreshed);
+          } catch {
+            // Keep optimistic removal when delete succeeded even if follow-up list refresh fails.
+          }
+        }
+      } catch (err) {
+        setPlaybooksData(previous);
+        setPlaybooksError(
+          err instanceof ApiClientError ? err.message : "Nie udało się usunąć playbooka."
+        );
+      } finally {
+        setUpdatingPlaybooks(false);
+        setDeletingPlaybookId(null);
+      }
+    },
+    [playbooksData, transport]
+  );
 
   const handleSaveModel = async (model: string) => {
     setSavingModel(true);
@@ -1994,6 +2074,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
             memoryData={memoryData}
+            playbooksData={playbooksData}
             loading={settingsLoading}
             savingModel={savingModel}
             updatingCloud={updatingCloud}
@@ -2004,6 +2085,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             updatingPlugins={updatingPlugins}
             updatingPermissions={updatingPermissions}
             updatingMemory={updatingMemory}
+            loadingPlaybooks={loadingPlaybooks}
+            updatingPlaybooks={updatingPlaybooks}
+            deletingPlaybookId={deletingPlaybookId}
+            playbooksError={playbooksError}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
@@ -2028,6 +2113,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onDeleteMemory={handleDeleteMemory}
             onClearMemoryCategory={handleClearMemoryCategory}
             onRefreshMemoryProbes={handleRefreshMemoryProbes}
+            onRefreshPlaybooks={loadPlaybooks}
+            onDeletePlaybook={handleDeletePlaybook}
           />
         )}
       </main>

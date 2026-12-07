@@ -18,6 +18,10 @@ import type {
   MemoryEntryRecord,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PlaybookCreatePayload,
+  PlaybookDeleteResponse,
+  PlaybookItem,
+  PlaybookListResponse,
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
@@ -104,6 +108,9 @@ export interface AetherTransport {
   deleteMemory(entryId: string): Promise<void>;
   clearMemoryCategory(category: MemoryCategory): Promise<{ category: string; deleted_count: number }>;
   refreshMemory(): Promise<{ system: MemoryEntryRecord; project: MemoryEntryRecord }>;
+  getPlaybooks?(): Promise<PlaybookListResponse>;
+  createPlaybook?(payload: PlaybookCreatePayload): Promise<PlaybookItem>;
+  deletePlaybook?(playbookId: string): Promise<PlaybookDeleteResponse>;
   getSessionRecovery(): Promise<SessionRecoveryResponse>;
   resumeRecoveredTask(taskId: string): Promise<{ task: TaskRecord; environment_check: EnvironmentResumeCheck }>;
   dismissRecoveredTask(taskId: string): Promise<TaskRecord>;
@@ -191,6 +198,31 @@ function parseSseBlock(block: string): AIChatStreamEvent | null {
   }
   const parsed = JSON.parse(dataLines.join("\n")) as unknown;
   return { event: eventName, data: parsed } as AIChatStreamEvent;
+}
+
+export function getPlaybooks(): Promise<PlaybookListResponse> {
+  return requestJson<PlaybookListResponse>("/api/v1/memory/playbooks", {
+    method: "GET",
+    protectedEndpoint: true,
+  });
+}
+
+export function createPlaybook(payload: PlaybookCreatePayload): Promise<PlaybookItem> {
+  return requestJson<PlaybookItem>("/api/v1/memory/playbooks", {
+    method: "POST",
+    protectedEndpoint: true,
+    body: payload,
+  });
+}
+
+export function deletePlaybook(playbookId: string): Promise<PlaybookDeleteResponse> {
+  return requestJson<PlaybookDeleteResponse>(
+    `/api/v1/memory/playbooks/${encodeURIComponent(playbookId)}`,
+    {
+      method: "DELETE",
+      protectedEndpoint: true,
+    }
+  );
 }
 
 /**
@@ -532,6 +564,10 @@ export const httpTransport: AetherTransport = {
         protectedEndpoint: true,
       }
     ),
+
+  getPlaybooks,
+  createPlaybook,
+  deletePlaybook,
 
   getSessionRecovery: () =>
     requestJson<SessionRecoveryResponse>("/api/v1/memory/recovery", {

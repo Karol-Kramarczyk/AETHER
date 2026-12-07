@@ -13,6 +13,11 @@ from aether.core.memory.manager import (
     MemoryNotFoundError,
     MemoryValidationError,
 )
+from aether.core.memory.playbooks import (
+    PlaybookNotFoundError,
+    PlaybookService,
+    PlaybookValidationError,
+)
 from aether.core.tasks.manager import TaskConflictError, TaskManager, TaskNotFoundError
 
 router = APIRouter(
@@ -40,12 +45,64 @@ class UpdateMemoryRequest(BaseModel):
     confirmed: bool | None = None
 
 
+class CreatePlaybookRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    trigger_pattern: str = Field(..., min_length=2, max_length=240)
+    steps: list[str] = Field(..., min_length=1, max_length=20)
+    avoid_errors: str = Field(default="", max_length=1000)
+
+
 def _get_memory_manager(request: Request) -> MemoryManager:
     return request.app.state.memory_manager
 
 
+def _get_playbook_service(request: Request) -> PlaybookService:
+    return request.app.state.playbook_service
+
+
 def _get_task_manager(request: Request) -> TaskManager:
     return request.app.state.task_manager
+
+
+@router.get("/playbooks")
+def list_playbooks(
+    query: str | None = Query(default=None),
+    playbooks: PlaybookService = Depends(_get_playbook_service),
+) -> dict[str, Any]:
+    """List saved procedural playbooks (optionally filtered by query)."""
+    return playbooks.list_playbooks(query=query)
+
+
+@router.post("/playbooks", status_code=status.HTTP_201_CREATED)
+def create_playbook(
+    payload: CreatePlaybookRequest,
+    playbooks: PlaybookService = Depends(_get_playbook_service),
+) -> dict[str, Any]:
+    """Create or update a procedural playbook with strict secret blocking."""
+    try:
+        return playbooks.save_playbook(
+            trigger_pattern=payload.trigger_pattern,
+            steps=payload.steps,
+            avoid_errors=payload.avoid_errors,
+        )
+    except PlaybookValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete("/playbooks/{playbook_id}")
+def delete_playbook(
+    playbook_id: str,
+    playbooks: PlaybookService = Depends(_get_playbook_service),
+) -> dict[str, Any]:
+    """Delete a saved playbook by ID."""
+    try:
+        return playbooks.delete_playbook(playbook_id)
+    except PlaybookNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.get("")

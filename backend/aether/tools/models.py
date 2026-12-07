@@ -103,6 +103,9 @@ class ToolExecutionContext:
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None
     memory_search_provider: Callable[[str, str], dict[str, Any]] | None = None
     memory_remember_provider: Callable[[str, str, str], dict[str, Any]] | None = None
+    playbook_save_provider: Callable[[str, list[str], str], dict[str, Any]] | None = None
+    playbook_list_provider: Callable[[str | None], dict[str, Any]] | None = None
+    playbook_delete_provider: Callable[[str], dict[str, Any]] | None = None
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
     deep_windows_adapter: Any | None = None
     ui_automation_adapter: Any | None = None

@@ -8,6 +8,7 @@ import type {
   MemoryCategory,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PlaybookListResponse,
   PluginListResponse,
   RegisteredToolInfo,
   StatusResponse,
@@ -16,6 +17,7 @@ import type {
   VoiceStatusResponse,
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
+import { PlaybookSettingsCard } from "./PlaybookSettingsCard";
 import { PluginSettingsCard } from "./PluginSettingsCard";
 
 const DEFAULT_GEMINI_MODELS = [
@@ -50,6 +52,7 @@ interface SettingsViewProps {
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
+  playbooksData?: PlaybookListResponse | null;
   loading: boolean;
   savingModel: boolean;
   updatingCloud?: boolean;
@@ -60,6 +63,10 @@ interface SettingsViewProps {
   updatingPlugins?: boolean;
   updatingPermissions: boolean;
   updatingMemory: boolean;
+  loadingPlaybooks?: boolean;
+  updatingPlaybooks?: boolean;
+  deletingPlaybookId?: string | null;
+  playbooksError?: string | null;
   errorMessage: string | null;
   onRefresh: () => void;
   onSaveModel: (model: string) => Promise<void> | void;
@@ -92,6 +99,8 @@ interface SettingsViewProps {
   onDeleteMemory: (entryId: string) => Promise<void> | void;
   onClearMemoryCategory: (category: MemoryCategory) => Promise<void> | void;
   onRefreshMemoryProbes: () => Promise<void> | void;
+  onRefreshPlaybooks?: () => Promise<void> | void;
+  onDeletePlaybook?: (playbookId: string) => Promise<void> | void;
 }
 
 export function SettingsView({
@@ -104,6 +113,7 @@ export function SettingsView({
   permissionsStatus,
   registeredTools,
   memoryData,
+  playbooksData = null,
   loading,
   savingModel,
   updatingCloud = false,
@@ -114,6 +124,10 @@ export function SettingsView({
   updatingPlugins = false,
   updatingPermissions,
   updatingMemory,
+  loadingPlaybooks = false,
+  updatingPlaybooks = false,
+  deletingPlaybookId = null,
+  playbooksError = null,
   errorMessage,
   onRefresh,
   onSaveModel,
@@ -138,6 +152,8 @@ export function SettingsView({
   onDeleteMemory,
   onClearMemoryCategory,
   onRefreshMemoryProbes,
+  onRefreshPlaybooks,
+  onDeletePlaybook,
 }: SettingsViewProps) {
   const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
   const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
@@ -327,6 +343,18 @@ export function SettingsView({
         onClearCategory={onClearMemoryCategory}
         onRefreshProbes={onRefreshMemoryProbes}
       />
+
+      {onDeletePlaybook && (
+        <PlaybookSettingsCard
+          playbooksData={playbooksData}
+          loading={loadingPlaybooks}
+          busy={updatingPlaybooks}
+          deletingId={deletingPlaybookId}
+          errorMessage={playbooksError}
+          onRefresh={onRefreshPlaybooks}
+          onDelete={onDeletePlaybook}
+        />
+      )}
 
       {onRefreshPlugins &&
         onValidatePlugin &&

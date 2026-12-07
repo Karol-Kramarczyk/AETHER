@@ -281,6 +281,32 @@ export interface MemoryListResponse {
   matching_tasks: TaskRecord[];
 }
 
+export interface PlaybookItem {
+  id: string;
+  trigger_pattern: string;
+  steps: string[];
+  avoid_errors: string;
+  success_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlaybookListResponse {
+  playbooks: PlaybookItem[];
+  total: number;
+}
+
+export interface PlaybookCreatePayload {
+  trigger_pattern: string;
+  steps: string[];
+  avoid_errors?: string;
+}
+
+export interface PlaybookDeleteResponse {
+  deleted: boolean;
+  id: string;
+}
+
 export interface EnvironmentResumeCheck {
   ready_to_resume: boolean;
   workspace_dir: string;

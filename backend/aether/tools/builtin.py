@@ -18,6 +18,7 @@ from aether.tools.models import (
     VerificationOutcome,
 )
 from aether.browser.tool import build_browser_tools
+from aether.core.memory.playbooks import build_playbook_tools
 from aether.sandbox.tool import build_sandbox_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
@@ -535,8 +536,8 @@ def build_default_tool_registry() -> ToolRegistry:
             description="Sprawdza izolację lokalnego backendu (127.0.0.1) oraz dostępność bazy SQLite.",
             short_description="Stan lokalnego backendu i SQLite.",
             examples=(
-                "sprawdź czy backend działa",
-                "czy baza danych AETHER jest sprawna?",
+                "czy backend działa",
+                "stan bazy SQLite",
                 "skontroluj stan serwera lokalnego",
             ),
             risk_level=RiskLevel.R0,
@@ -554,10 +555,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.collect_diagnostics",
             title="Diagnostyka środowiska lokalnego",
             description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
-            short_description="Diagnostyka (Python, Git, GPU, Ollama).",
+            short_description="Diagnostyka środowiska",
             examples=(
-                "uruchom diagnostykę systemu",
-                "sprawdź co mam zainstalowane na kompie",
+                "diagnostyka systemu",
+                "co mam zainstalowane",
                 "zrób przegląd środowiska i narzędzi",
             ),
             risk_level=RiskLevel.R0,
@@ -575,10 +576,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="tools.list_registered",
             title="Lista zarejestrowanych narzędzi",
             description="Zwraca katalog narzędzi w Tool Registry wraz z poziomami ryzyka R0–R4.",
-            short_description="Lista dostępnych narzędzi AETHER.",
+            short_description="Lista narzędzi AETHER",
             examples=(
-                "jakie masz narzędzia?",
-                "co potrafisz zrobić na komputerze?",
+                "jakie masz narzędzia",
+                "co potrafisz",
                 "pokaż listę dostępnych narzędzi",
             ),
             risk_level=RiskLevel.R0,
@@ -596,10 +597,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.list",
             title="Lista notatek roboczych AETHER",
             description="Wyświetla listę notatek zapisanych w katalogu roboczym workspace_notes.",
-            short_description="Lista notatek w workspace_notes.",
+            short_description="Lista notatek",
             examples=(
-                "pokaż moje notatki",
-                "jakie mam zapisane notatki?",
+                "pokaż notatki",
+                "lista notatek",
                 "sprawdź listę notatek",
             ),
             risk_level=RiskLevel.R1,
@@ -617,10 +618,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.save",
             title="Zapis notatki roboczej",
             description="Tworzy lub aktualizuje plik notatki (.txt/.md) w katalogu workspace_notes.",
-            short_description="Zapisuje notatkę (.txt/.md).",
+            short_description="Zapisuje notatkę",
             examples=(
-                "zapisz notatkę zakupy.txt: mleko i chleb",
-                "zanotuj w pliku pomysly.md że trzeba dodać testy",
+                "zapisz notatkę zakupy.txt",
+                "zanotuj w pomysly.md",
                 "utwórz notatkę spotkanie.txt z planem dnia",
             ),
             risk_level=RiskLevel.R2,
@@ -638,10 +639,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.delete",
             title="Usunięcie notatki roboczej",
             description="Trwale usuwa wybrany plik notatki (.txt/.md) z katalogu workspace_notes.",
-            short_description="Usuwa notatkę (.txt/.md) (R3).",
+            short_description="Usuwa notatkę (R3)",
             examples=(
                 "usuń notatkę stara.txt",
-                "skasuj notatkę zakupy.txt",
+                "skasuj notatkę",
                 "wywal notatkę robocza.md",
             ),
             risk_level=RiskLevel.R3,
@@ -679,10 +680,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.search",
             title="Wyszukiwanie w pamięci i historii zadań",
             description="Wyszukuje zapisane preferencje, kontekst projektu/systemu oraz wcześniejsze zadania.",
-            short_description="Przeszukuje pamięć i historię zadań.",
+            short_description="Szuka w pamięci",
             examples=(
-                "wróćmy do poprzedniego projektu",
-                "poszukaj w pamięci co robiliśmy z git",
+                "wróć do projektu",
+                "szukaj w pamięci",
                 "znajdź moje wcześniejsze zadania o raportach",
             ),
             risk_level=RiskLevel.R0,
@@ -700,10 +701,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.remember",
             title="Zapis w pamięci użytkownika",
             description="Zapisuje jawną preferencję lub informację użytkownika w lokalnej bazie SQLite (z blokadą sekretów).",
-            short_description="Zapisuje preferencję użytkownika.",
+            short_description="Zapisuje preferencję",
             examples=(
-                "zapamiętaj że wolę zwięzłe odpowiedzi",
-                "zapisz w pamięci że mój główny edytor to VS Code",
+                "zapamiętaj preferencję",
+                "zapisz w pamięci",
                 "zapamiętaj preferencję jezyk: polski",
             ),
             risk_level=RiskLevel.R1,
@@ -721,10 +722,10 @@ def build_default_tool_registry() -> ToolRegistry:
             name="vision.analyze_screen",
             title="Jednorazowa lokalna analiza ekranu (Vision)",
             description="Wykonuje jednorazowy zrzut ekranu na żądanie i lokalny odczyt OCR/obserwacji błędów bez nagrywania w tle i bez wysyłki do chmury.",
-            short_description="Lokalna analiza ekranu (OCR i błędy).",
+            short_description="Analiza ekranu OCR",
             examples=(
-                "sprawdź co jest na ekranie",
-                "wyjaśnij ten błąd na ekranie",
+                "co jest na ekranie",
+                "wyjaśnij błąd ekranu",
                 "odczytaj tekst z ekranu",
                 "zrób analizę ekranu",
             ),
@@ -742,6 +743,8 @@ def build_default_tool_registry() -> ToolRegistry:
     )
     for spec in specs:
         registry.register(spec)
+    for pb_spec in build_playbook_tools():
+        registry.register(pb_spec)
     for win_spec in build_windows_control_tools():
         registry.register(win_spec)
     for deep_win_spec in build_deep_windows_tools():

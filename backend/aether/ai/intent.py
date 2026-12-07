@@ -8,7 +8,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -158,7 +158,10 @@ class LLMIntentClassification(BaseModel):
 
 
 def build_intent_system_prompt(
-    registry: ToolRegistry, ctx: ToolExecutionContext
+    registry: ToolRegistry,
+    ctx: ToolExecutionContext,
+    *,
+    playbook_hints: str | None = None,
 ) -> str:
     """Build a concise LLM-first routing prompt with few-shot JSON examples and ultra-compact tool catalog."""
     catalog_json = registry.export_router_tool_catalog_json(
@@ -168,25 +171,27 @@ def build_intent_system_prompt(
         max_examples=2,
     )
     lines: list[str] = [
-        "Jesteś routerem poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON bez dodatkowego tekstu.",
-        "Formaty:",
-        '- Narzędzie: {"intent":"tool","tool_name":"<name>","arguments":{...}}',
-        '- Plan (2-6 kroków): {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
-        '- Czat: {"intent":"chat"}',
-        "Zasady:",
-        '- Mapuj potoczne polskie polecenia na pasujące narzędzie z katalogu; używaj wyłącznie nazw z "name" i pól z "args".',
-        '- Wybierz "chat" tylko dla zwykłej rozmowy, powitań, pytań ogólnych lub żądań spoza katalogu.',
-        "- Nie wolno omijać uprawnień R0-R4 ani obniżać poziomu ryzyka.",
-        "",
+        "Router poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON:",
+        '- {"intent":"tool","tool_name":"<name>","arguments":{...}}',
+        '- {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
+        '- {"intent":"chat"}',
+        'Zasady: używaj tylko nazw "name" i pól "args"; "chat" tylko dla zwykłej rozmowy; nie omijaj R0-R4.',
         "Przykłady:",
         '"włącz notatnik" -> {"intent":"tool","tool_name":"windows.launch_app","arguments":{"app_id":"notepad"}}',
         '"ile mam ramu i jaki procek?" -> {"intent":"tool","tool_name":"windows.system_info","arguments":{}}',
         '"sprawdź status gita w repozytorium" -> {"intent":"tool","tool_name":"terminal.run_allowed","arguments":{"command_id":"git_status","cwd_scope":"project"}}',
         '"Cześć, kim jesteś?" -> {"intent":"chat"}',
-        "",
-        "Katalog narzędzi (JSON):",
-        catalog_json,
     ]
+    if playbook_hints and playbook_hints.strip():
+        lines.append("")
+        lines.append(playbook_hints.strip())
+    lines.extend(
+        [
+            "",
+            "Katalog narzędzi (JSON):",
+            catalog_json,
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -292,6 +297,20 @@ def normalize_llm_tool_args(
                 if alias in args and isinstance(args[alias], dict):
                     args["form_fields"] = args.pop(alias)
                     break
+    elif tool_name == "memory.save_playbook":
+        if "trigger_pattern" not in args:
+            for alias in ("trigger", "pattern", "title", "name"):
+                if alias in args:
+                    args["trigger_pattern"] = args.pop(alias)
+                    break
+        if "avoid_errors" not in args:
+            for alias in ("avoid", "errors", "warning"):
+                if alias in args:
+                    args["avoid_errors"] = args.pop(alias)
+                    break
+    elif tool_name == "memory.delete_playbook":
+        if "playbook_id" not in args and "id" in args:
+            args["playbook_id"] = args.pop("id")
     return args
 
 
@@ -563,10 +582,13 @@ class HybridIntentPlanner:
         ai_engine: AIEngine,
         tool_registry: ToolRegistry,
         tool_context: ToolExecutionContext,
+        *,
+        playbook_hints_provider: Callable[[str], str] | None = None,
     ) -> None:
         self._ai_engine = ai_engine
         self._registry = tool_registry
         self._ctx = tool_context
+        self._playbook_hints_provider = playbook_hints_provider
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, TaskPlan]] = {}
 
@@ -606,7 +628,17 @@ class HybridIntentPlanner:
         if not cleaned:
             return LLMIntentOutcome(status="chat", reason="Puste polecenie.")
         started = time.perf_counter()
-        system_prompt = build_intent_system_prompt(self._registry, self._ctx)
+        playbook_hints = ""
+        if self._playbook_hints_provider is not None:
+            try:
+                playbook_hints = self._playbook_hints_provider(cleaned) or ""
+            except Exception:
+                playbook_hints = ""
+        system_prompt = build_intent_system_prompt(
+            self._registry,
+            self._ctx,
+            playbook_hints=playbook_hints,
+        )
         raw_reply = await self._ai_engine.generate_intent_completion(system_prompt, cleaned)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         if raw_reply is None:
