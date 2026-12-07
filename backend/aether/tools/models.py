@@ -106,6 +106,9 @@ class ToolExecutionContext:
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
     deep_windows_adapter: Any | None = None
     ui_automation_adapter: Any | None = None
+    browser_adapter: Any | None = None
+    browser_allowed_private_hosts: frozenset[str] = frozenset()
+    browser_dns_resolver: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

@@ -50,6 +50,10 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "submit_enter",
         "max_depth",
         "max_nodes",
+        "headless",
+        "max_chars",
+        "max_links",
+        "value",
     }
 )
 

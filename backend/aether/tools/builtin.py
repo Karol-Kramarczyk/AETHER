@@ -17,6 +17,7 @@ from aether.tools.models import (
     ToolSpec,
     VerificationOutcome,
 )
+from aether.browser.tool import build_browser_tools
 from aether.sandbox.tool import build_sandbox_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
@@ -747,6 +748,8 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(deep_win_spec)
     for ui_spec in build_ui_automation_tools():
         registry.register(ui_spec)
+    for browser_spec in build_browser_tools():
+        registry.register(browser_spec)
     for sandbox_spec in build_sandbox_tools():
         registry.register(sandbox_spec)
     return registry

@@ -59,6 +59,9 @@ def create_app(
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
     deep_windows_adapter: Any | None = None,
     ui_automation_adapter: Any | None = None,
+    browser_adapter: Any | None = None,
+    browser_allowed_private_hosts: frozenset[str] | tuple[str, ...] = (),
+    browser_dns_resolver: Any | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -120,6 +123,9 @@ def create_app(
         ),
         deep_windows_adapter=deep_windows_adapter,
         ui_automation_adapter=ui_automation_adapter,
+        browser_adapter=browser_adapter,
+        browser_allowed_private_hosts=frozenset(browser_allowed_private_hosts),
+        browser_dns_resolver=browser_dns_resolver,
     )
     memory_manager = MemoryManager(
         store,

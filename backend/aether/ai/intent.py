@@ -276,6 +276,22 @@ def normalize_llm_tool_args(
                 if alias in args:
                     args["text"] = args.pop(alias)
                     break
+    elif tool_name == "browser.agent":
+        if "url" not in args:
+            for alias in ("link", "href", "page", "address"):
+                if alias in args:
+                    args["url"] = args.pop(alias)
+                    break
+        if "query" not in args:
+            for alias in ("q", "search", "keyword"):
+                if alias in args:
+                    args["query"] = args.pop(alias)
+                    break
+        if "form_fields" not in args:
+            for alias in ("fields", "data"):
+                if alias in args and isinstance(args[alias], dict):
+                    args["form_fields"] = args.pop(alias)
+                    break
     return args
 
 

@@ -327,6 +327,10 @@ class PermissionManager:
             from aether.tools.ui_automation import redact_ui_text
 
             stored_args["text"], _ = redact_ui_text(stored_args["text"])
+        elif spec.name == "browser.agent":
+            from aether.browser.tool import redact_browser_args_for_storage
+
+            stored_args = redact_browser_args_for_storage(stored_args)
         approval = self._store.create_approval_request(
             approval_id=approval_id,
             task_id=task_id,
