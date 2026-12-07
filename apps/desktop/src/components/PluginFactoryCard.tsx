@@ -90,7 +90,7 @@ function CandidateItem({
     <article
       data-testid={`plugin-candidate-item-${candidate.candidate_id}`}
       data-candidate-status={candidate.status}
-      className="space-y-3 rounded-xl border border-white/10 bg-[#101114] p-3.5 text-xs"
+      className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3.5 text-xs"
     >
       {/* Header: title, plugin_id, version, manifest version, risk & status */}
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -102,12 +102,12 @@ function CandidateItem({
             >
               {candidate.name}
             </h3>
-            <code className="rounded bg-[#191A20] px-1.5 py-0.5 text-[10px] text-[#C5B4FA]">
+            <code className="rounded-[2px] border border-white/10 bg-[#13151B] px-1.5 py-0.5 font-mono text-[10px] text-[#C5B4FA]">
               {candidate.plugin_id}
             </code>
             <span
               data-testid={`plugin-candidate-manifest-${candidate.candidate_id}`}
-              className="text-[11px] text-[#F2F2F5]/55"
+              className="font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/55"
             >
               v{candidate.version} · Manifest {candidate.manifest_version}
             </span>
@@ -118,13 +118,13 @@ function CandidateItem({
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             data-testid={`plugin-candidate-risk-${candidate.candidate_id}`}
-            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getRiskBadgeStyle(candidate.risk_level)}`}
+            className={`rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${getRiskBadgeStyle(candidate.risk_level)}`}
           >
             {candidate.risk_level}
           </span>
           <span
             data-testid={`plugin-candidate-status-${candidate.candidate_id}`}
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${CANDIDATE_STATUS_STYLE[candidate.status]}`}
+            className={`rounded-[2px] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${CANDIDATE_STATUS_STYLE[candidate.status]}`}
           >
             {CANDIDATE_STATUS_LABEL[candidate.status]}
           </span>
@@ -132,13 +132,13 @@ function CandidateItem({
       </div>
 
       {/* Verification badges: AST, Pytest, Attempts, Heavy Brain */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em]">
         <span
           data-testid={`plugin-candidate-ast-${candidate.candidate_id}`}
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
+          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-semibold ${
             candidate.ast_passed
-              ? "border-[#5AC89A]/35 bg-[#5AC89A]/15 text-[#7FDAB3]"
-              : "border-[#E05A6D]/40 bg-[#E05A6D]/15 text-[#F4A6B0]"
+              ? "border-[#5AC89A]/45 bg-[#5AC89A]/15 text-[#7FDAB3]"
+              : "border-[#E05A6D]/50 bg-[#E05A6D]/15 text-[#F4A6B0]"
           }`}
         >
           <span aria-hidden="true">{candidate.ast_passed ? "✓" : "✕"}</span>
@@ -147,10 +147,10 @@ function CandidateItem({
 
         <span
           data-testid={`plugin-candidate-pytest-${candidate.candidate_id}`}
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
+          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-semibold ${
             candidate.tests_passed
-              ? "border-[#7AA7E8]/40 bg-[#7AA7E8]/15 text-[#A7C7F5]"
-              : "border-[#E05A6D]/40 bg-[#E05A6D]/15 text-[#F4A6B0]"
+              ? "border-[#7AA7E8]/50 bg-[#7AA7E8]/15 text-[#A7C7F5]"
+              : "border-[#E05A6D]/50 bg-[#E05A6D]/15 text-[#F4A6B0]"
           }`}
         >
           <span aria-hidden="true">{candidate.tests_passed ? "✓" : "✕"}</span>
@@ -159,7 +159,7 @@ function CandidateItem({
 
         <span
           data-testid={`plugin-candidate-attempts-${candidate.candidate_id}`}
-          className="rounded-full border border-white/10 bg-[#191A20] px-2 py-0.5 font-mono text-[10px] text-[#F2F2F5]/80"
+          className="rounded-[2px] border border-white/15 bg-[#13151B] px-2 py-0.5 tabular-nums text-[#F2F2F5]/85"
         >
           Próby: {candidate.attempts_used}/{candidate.max_attempts}
         </span>
@@ -167,7 +167,7 @@ function CandidateItem({
         {candidate.used_heavy_brain && (
           <span
             data-testid={`plugin-candidate-heavy-brain-${candidate.candidate_id}`}
-            className="rounded-full border border-[#E5A93C]/35 bg-[#E5A93C]/12 px-2 py-0.5 text-[10px] font-medium text-[#F2C97D]"
+            className="rounded-[2px] border border-[#E5A93C]/45 bg-[#E5A93C]/12 px-2 py-0.5 font-semibold text-[#F2C97D]"
           >
             Heavy Brain (Gemini)
           </span>
@@ -178,9 +178,11 @@ function CandidateItem({
       {!candidate.enabled && (
         <p
           data-testid={`plugin-candidate-disabled-notice-${candidate.candidate_id}`}
-          className="rounded-lg border border-[#9275E8]/25 bg-[#191A20] px-2.5 py-1.5 text-[11px] text-[#F2F2F5]/75"
+          className="rounded-[3px] border border-[#7B3FE4]/35 border-l-2 border-l-[#9275E8] bg-[#13151B] px-2.5 py-1.5 text-[11px] text-[#F2F2F5]/75"
         >
-          <strong className="text-[#C5B4FA]">Domyślnie wyłączony (brak auto-aktywacji):</strong>{" "}
+          <strong className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#C5B4FA]">
+            Domyślnie wyłączony (brak auto-aktywacji):
+          </strong>{" "}
           {candidate.status === "installed"
             ? "Plugin zapisano jako wyłączony. Możesz go ręcznie zweryfikować i włączyć w sekcji Rozszerzenia i pluginy."
             : "Pakiet ma status enabled: false — instalacja zapisuje kod lokalnie bez automatycznego uruchamiania."}
@@ -192,21 +194,21 @@ function CandidateItem({
         <p
           data-testid={`plugin-candidate-error-${candidate.candidate_id}`}
           role="alert"
-          className="rounded-lg border border-[#E05A6D]/35 bg-[#E05A6D]/10 px-3 py-2 text-[11px] text-[#F4A6B0]"
+          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/10 px-3 py-2 text-[11px] text-[#F4A6B0]"
         >
           {candidate.error}
         </p>
       )}
 
       {/* Expandable code / tests / manifest preview */}
-      <div className="overflow-hidden rounded-lg border border-white/10 bg-[#191A20]">
+      <div className="overflow-hidden rounded-[3px] border border-white/15 bg-[#13151B]">
         <button
           type="button"
           data-testid={`plugin-candidate-code-toggle-${candidate.candidate_id}`}
           aria-expanded={codeExpanded}
           aria-controls={codePanelId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-medium text-[#F2F2F5]/85 transition hover:bg-[#9275E8]/10"
+          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:bg-[#7B3FE4]/15"
         >
           <span className="flex items-center gap-1.5">
             <span aria-hidden="true" className="font-mono text-[#9275E8]">
@@ -218,16 +220,16 @@ function CandidateItem({
         </button>
 
         {codeExpanded && (
-          <div id={codePanelId} className="border-t border-white/10 bg-[#101114] p-2.5 space-y-2">
+          <div id={codePanelId} className="space-y-2 border-t border-white/10 bg-[#0A0B0E] p-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 data-testid={`plugin-candidate-tab-code-${candidate.candidate_id}`}
                 onClick={() => setActiveTab("code")}
-                className={`rounded-md px-2 py-0.5 text-[10px] font-mono transition ${
+                className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                   activeTab === "code"
-                    ? "bg-[#9275E8]/25 text-[#D4C7FC] ring-1 ring-[#9275E8]/40"
-                    : "bg-[#191A20] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                    ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                    : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                 }`}
               >
                 plugin.py
@@ -237,10 +239,10 @@ function CandidateItem({
                   type="button"
                   data-testid={`plugin-candidate-tab-tests-${candidate.candidate_id}`}
                   onClick={() => setActiveTab("tests")}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-mono transition ${
+                  className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "tests"
-                      ? "bg-[#9275E8]/25 text-[#D4C7FC] ring-1 ring-[#9275E8]/40"
-                      : "bg-[#191A20] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                      : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                   }`}
                 >
                   test_plugin.py
@@ -251,10 +253,10 @@ function CandidateItem({
                   type="button"
                   data-testid={`plugin-candidate-tab-manifest-${candidate.candidate_id}`}
                   onClick={() => setActiveTab("manifest")}
-                  className={`rounded-md px-2 py-0.5 text-[10px] font-mono transition ${
+                  className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "manifest"
-                      ? "bg-[#9275E8]/25 text-[#D4C7FC] ring-1 ring-[#9275E8]/40"
-                      : "bg-[#191A20] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                      : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                   }`}
                 >
                   manifest.json
@@ -264,7 +266,7 @@ function CandidateItem({
 
             <pre
               data-testid={`plugin-candidate-code-preview-${candidate.candidate_id}`}
-              className="max-h-56 overflow-auto whitespace-pre rounded-lg border border-white/10 bg-[#191A20] p-2.5 font-mono text-[11px] leading-relaxed text-[#F2F2F5]/90"
+              className="max-h-56 overflow-auto whitespace-pre rounded-[2px] border border-white/10 bg-[#13151B] p-2.5 font-mono text-[11px] leading-relaxed text-[#F2F2F5]/90"
             >
               <code>{activePreviewContent}</code>
             </pre>
@@ -280,7 +282,7 @@ function CandidateItem({
             data-testid={`plugin-candidate-attempts-toggle-${candidate.candidate_id}`}
             aria-expanded={attemptsExpanded}
             onClick={() => setAttemptsExpanded((prev) => !prev)}
-            className="text-[11px] text-[#F2F2F5]/60 transition hover:text-[#C5B4FA]"
+            className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/60 transition hover:text-[#C5B4FA]"
           >
             {attemptsExpanded ? "▾ Ukryj" : "▸ Pokaż"} przebieg pętli naprawczej (
             {candidate.attempts.length})
@@ -289,19 +291,19 @@ function CandidateItem({
           {attemptsExpanded && (
             <ul
               data-testid={`plugin-candidate-attempts-list-${candidate.candidate_id}`}
-              className="space-y-1.5 rounded-lg border border-white/10 bg-[#191A20] p-2.5 text-[11px]"
+              className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#13151B] p-2.5 text-[11px]"
             >
               {candidate.attempts.map((attempt) => (
                 <li
                   key={`${candidate.candidate_id}-attempt-${attempt.attempt}`}
-                  className="space-y-1 rounded-md bg-[#101114] p-2"
+                  className="space-y-1 rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#F2F2F5]">
+                    <span className="font-mono text-[11px] font-medium text-[#F2F2F5]">
                       Próba #{attempt.attempt} · AST: {attempt.ast_valid ? "OK" : "Błąd"} · Pytest:{" "}
                       {attempt.tests_passed ? "OK" : "Błąd"}
                     </span>
-                    <span className="font-mono text-[10px] text-[#F2F2F5]/50">
+                    <span className="font-mono text-[10px] tabular-nums text-[#F2F2F5]/50">
                       {Math.round(attempt.duration_ms)} ms
                       {attempt.returncode !== null ? ` · kod ${attempt.returncode}` : ""}
                     </span>
@@ -310,7 +312,7 @@ function CandidateItem({
                     <p className="text-[#F4A6B0]">AST: {attempt.ast_issues.join("; ")}</p>
                   )}
                   {attempt.traceback_excerpt.trim().length > 0 && (
-                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded bg-[#191A20] p-1.5 font-mono text-[10px] text-[#F7DC9E]">
+                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-[2px] bg-[#13151B] p-1.5 font-mono text-[10px] text-[#F7DC9E]">
                       {attempt.traceback_excerpt}
                     </pre>
                   )}
@@ -323,7 +325,7 @@ function CandidateItem({
 
       {/* Actions & timestamp */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-        <span className="text-[10px] text-[#F2F2F5]/45">
+        <span className="font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/45">
           Utworzono: {formatTimestamp(candidate.created_at)}
         </span>
 
@@ -334,7 +336,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-install-btn-${candidate.candidate_id}`}
               disabled={busy || !canInstall}
               onClick={() => void onInstall(candidate.candidate_id)}
-              className="rounded-lg bg-[#9275E8] px-3 py-1.5 text-[11px] font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
+              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
             >
               {isCurrentAction ? "Przetwarzanie..." : "Zainstaluj / Akceptuj"}
             </button>
@@ -344,7 +346,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-reject-btn-${candidate.candidate_id}`}
               disabled={busy}
               onClick={() => void onReject(candidate.candidate_id)}
-              className="rounded-lg border border-[#E05A6D]/45 bg-[#E05A6D]/10 px-3 py-1.5 text-[11px] font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:cursor-not-allowed disabled:opacity-45"
+              className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/12 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:cursor-not-allowed disabled:opacity-45"
             >
               Odrzuć
             </button>
@@ -387,13 +389,13 @@ export function PluginFactoryCard({
       <section
         data-testid="plugin-factory-hud-card"
         aria-label="Kandydat pluginu gotowy do akceptacji"
-        className="w-full space-y-3 rounded-2xl border border-[#9275E8]/45 bg-[#191A20] p-4 text-xs text-[#F2F2F5] shadow-xl"
+        className="aether-tile-enter aether-tactical-panel aether-chamfer w-full space-y-3 border border-[#7B3FE4]/70 bg-[#13151B] p-4 text-xs text-[#F2F2F5]"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#9275E8]/45 bg-[#9275E8]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#D4C7FC]">
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#9275E8]" />
+              <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#7B3FE4]/60 bg-[#7B3FE4]/25 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#D4C7FC]">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rotate-45 bg-[#C5B4FA]" />
                 Fabryka Pluginów · Akceptacja ({pendingCandidates.length})
               </span>
             </div>
@@ -407,7 +409,7 @@ export function PluginFactoryCard({
               type="button"
               data-testid="plugin-factory-hud-open-settings-btn"
               onClick={onOpenSettings}
-              className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-2.5 py-1 text-[11px] text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+              className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/75 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
             >
               Settings
             </button>
@@ -418,7 +420,7 @@ export function PluginFactoryCard({
           <p
             role="alert"
             data-testid="plugin-factory-error-banner"
-            className="rounded-xl border border-[#E05A6D]/35 bg-[#E05A6D]/10 px-3 py-2 text-[11px] text-[#F4A6B0]"
+            className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-[11px] text-[#F4A6B0]"
           >
             {errorMessage}
           </p>
@@ -470,11 +472,11 @@ export function PluginFactoryCard({
   return (
     <div
       data-testid="plugin-factory-settings-card"
-      className="space-y-4 rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs"
+      className="aether-tactical-panel aether-chamfer space-y-4 border border-white/15 bg-[#13151B] p-4 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
             Self-Healing Plugin Factory ({totalCount})
           </h2>
           <p className="mt-1 text-[#F2F2F5]/75">
@@ -490,7 +492,7 @@ export function PluginFactoryCard({
             data-testid="plugin-factory-refresh-btn"
             disabled={loading || generating || actionCandidateId !== null}
             onClick={() => void onRefresh()}
-            className="shrink-0 rounded-lg border border-[#9275E8]/40 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#C5B4FA] transition hover:bg-[#9275E8]/25 disabled:opacity-50"
+            className="aether-cut-sm shrink-0 border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież kandydatów"}
           </button>
@@ -502,7 +504,7 @@ export function PluginFactoryCard({
         <form
           data-testid="plugin-factory-generate-form"
           onSubmit={(e) => void handleGenerateSubmit(e)}
-          className="space-y-2.5 rounded-xl border border-white/10 bg-[#101114] p-3"
+          className="space-y-2.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
         >
           <div className="grid gap-2 sm:grid-cols-[1fr_180px]">
             <input
@@ -513,7 +515,7 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-goal-input"
               disabled={generating}
               placeholder="Opisz cel nowego pluginu (np. narzędzie do podsumowania plików CSV)..."
-              className="w-full rounded-lg border border-white/10 bg-[#191A20] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
             />
             <input
               type="text"
@@ -523,7 +525,7 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-name-input"
               disabled={generating}
               placeholder="Nazwa (opcjonalnie)"
-              className="w-full rounded-lg border border-white/10 bg-[#191A20] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
             />
           </div>
 
@@ -535,11 +537,11 @@ export function PluginFactoryCard({
                 checked={useHeavyBrain}
                 disabled={generating}
                 onChange={(e) => setUseHeavyBrain(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-white/20 bg-[#191A20] accent-[#9275E8]"
+                className="h-3.5 w-3.5 rounded-[2px] border-white/20 bg-[#13151B] accent-[#7B3FE4]"
               />
               <span>
                 Użyj Heavy Brain (Gemini ·{" "}
-                <strong className="text-[#F2C97D]">wymaga zgody R2</strong>
+                <strong className="font-mono text-[#F2C97D]">wymaga zgody R2</strong>
                 {!heavyBrainAvailable ? " · skonfiguruj klucz API" : ""})
               </span>
             </label>
@@ -548,7 +550,7 @@ export function PluginFactoryCard({
               type="submit"
               data-testid="plugin-factory-generate-btn"
               disabled={generating || !goalInput.trim()}
-              className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:cursor-not-allowed disabled:opacity-45"
+              className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {generating ? "Generowanie i testy..." : "Generuj plugin"}
             </button>
@@ -557,7 +559,7 @@ export function PluginFactoryCard({
           {useHeavyBrain && (
             <p
               data-testid="plugin-factory-heavy-brain-note"
-              className="rounded-lg border border-[#E5A93C]/30 bg-[#E5A93C]/10 px-2.5 py-1.5 text-[11px] text-[#F2C97D]"
+              className="rounded-[3px] border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-2.5 py-1.5 text-[11px] text-[#F2C97D]"
             >
               Tryb Heavy Brain wymaga jawnej zgody R2 (wysyłka zsanetyzowanego opisu celu poza
               127.0.0.1). Walidacja AST, testy Pytest i pakowanie odbywają się w 100% lokalnie.
@@ -570,7 +572,7 @@ export function PluginFactoryCard({
         <p
           role="alert"
           data-testid="plugin-factory-error-banner"
-          className="rounded-xl border border-[#E05A6D]/35 bg-[#E05A6D]/10 px-3 py-2 text-[11px] text-[#F4A6B0]"
+          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-[11px] text-[#F4A6B0]"
         >
           {errorMessage}
         </p>
@@ -579,7 +581,7 @@ export function PluginFactoryCard({
       {feedbackMessage && (
         <p
           data-testid="plugin-factory-feedback-banner"
-          className="rounded-xl border border-[#5AC89A]/35 bg-[#5AC89A]/10 px-3 py-2 text-[11px] text-[#BFEFD9]"
+          className="rounded-[3px] border border-[#5AC89A]/45 bg-[#5AC89A]/12 px-3 py-2 text-[11px] text-[#BFEFD9]"
         >
           {feedbackMessage}
         </p>
@@ -588,14 +590,14 @@ export function PluginFactoryCard({
       {isInitialLoading ? (
         <div
           data-testid="plugin-factory-loading-state"
-          className="rounded-xl bg-[#101114] p-3 text-center text-[#F2F2F5]/55"
+          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/55"
         >
           Ładowanie kandydatów pluginów...
         </div>
       ) : orderedCandidates.length === 0 ? (
         <div
           data-testid="plugin-factory-empty-state"
-          className="rounded-xl bg-[#101114] p-3 text-center text-[#F2F2F5]/50"
+          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/50"
         >
           Brak wygenerowanych kandydatów pluginów. Opisz cel powyżej, aby zbudować i przetestować
           nową umiejętność w izolowanym sandboxie.

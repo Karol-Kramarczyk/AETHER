@@ -40,20 +40,23 @@ export function VoiceSessionBar({
       aria-label="Aktywna sesja głosowa"
       data-testid="voice-session-bar"
       data-voice-state={voiceStatus.state}
-      className="aether-tile-enter w-full max-w-xl rounded-2xl border border-[#9275E8]/45 bg-[#191A20] px-4 py-3 text-xs shadow-lg"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-[#7B3FE4]/65 bg-[#13151B] px-4 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             aria-hidden="true"
-            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+            className={`h-2.5 w-2.5 shrink-0 rotate-45 ${
               voiceStatus.speaking
-                ? "bg-[#C5B4FA] shadow-[0_0_10px_#9275E8]"
-                : "bg-[#9275E8] shadow-[0_0_10px_#9275E8]"
+                ? "bg-[#D4C7FC] shadow-[0_0_12px_#9275E8]"
+                : "bg-[#9275E8] shadow-[0_0_12px_#7B3FE4]"
             }`}
           />
           <div className="min-w-0">
-            <p data-testid="voice-session-state-label" className="font-semibold text-[#F2F2F5]">
+            <p
+              data-testid="voice-session-state-label"
+              className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#F2F2F5]"
+            >
               {stateLabel}
             </p>
             <p className="text-[11px] text-[#F2F2F5]/55">
@@ -70,7 +73,7 @@ export function VoiceSessionBar({
             data-testid="voice-interrupt-btn"
             disabled={busy}
             onClick={onInterrupt}
-            className="rounded-lg border border-[#E5A93C]/40 bg-[#E5A93C]/10 px-3 py-1.5 text-xs font-medium text-[#F2C97D] transition hover:bg-[#E5A93C]/20 disabled:opacity-50"
+            className="aether-cut-sm border border-[#E5A93C]/50 bg-[#E5A93C]/12 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D] transition hover:bg-[#E5A93C]/22 disabled:opacity-50"
           >
             Przerwij odpowiedź
           </button>
@@ -79,7 +82,7 @@ export function VoiceSessionBar({
             data-testid="voice-stop-session-btn"
             disabled={busy}
             onClick={onStopSession}
-            className="rounded-lg border border-[#E05A6D]/45 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
+            className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
           >
             Zakończ sesję
           </button>
@@ -89,7 +92,7 @@ export function VoiceSessionBar({
       {noHardwareFallback && (
         <p
           data-testid="voice-fallback-notice"
-          className="mt-2.5 rounded-lg border border-[#E5A93C]/30 bg-[#101114] px-3 py-1.5 text-[11px] text-[#F2C97D]"
+          className="mt-2.5 rounded-[3px] border border-[#E5A93C]/35 bg-[#0A0B0E] px-3 py-1.5 text-[11px] text-[#F2C97D]"
         >
           Brak lokalnego mikrofonu / silnika STT w tym środowisku — sesja działa w trybie
           tekstowo-głosowym (wpisz polecenie poniżej, a odpowiedź zostanie obsłużona w sesji).
@@ -99,9 +102,12 @@ export function VoiceSessionBar({
       {voiceStatus.last_transcript && (
         <p
           data-testid="voice-last-transcript"
-          className="mt-2 truncate rounded-lg bg-[#101114] px-3 py-1.5 text-[11px] text-[#F2F2F5]/75"
+          className="mt-2 truncate rounded-[3px] border border-white/10 bg-[#0A0B0E] px-3 py-1.5 text-[11px] text-[#F2F2F5]/75"
         >
-          Ostatnia wypowiedź: <span className="text-[#C5B4FA]">„{voiceStatus.last_transcript}”</span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
+            Ostatnia wypowiedź:{" "}
+          </span>
+          <span className="text-[#C5B4FA]">„{voiceStatus.last_transcript}”</span>
         </p>
       )}
     </section>

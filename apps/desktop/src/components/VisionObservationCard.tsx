@@ -52,34 +52,34 @@ export function VisionObservationCard({
     <section
       aria-label="Obserwacje Vision — analiza ekranu"
       data-testid="vision-observation-card"
-      className="aether-tile-enter w-full max-w-2xl rounded-2xl border border-white/10 bg-[#191A20] p-5 text-xs shadow-xl"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer w-full max-w-2xl border border-white/15 bg-[#13151B] p-5 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] uppercase tracking-wider text-[#F2F2F5]/45">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
             Vision · Analiza ekranu
           </p>
           <div
             data-testid="vision-privacy-badges"
             className="mt-1.5 flex flex-wrap items-center gap-1.5"
           >
-            <span className="rounded-full bg-[#9275E8]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#C5B4FA]">
+            <span className="rounded-[2px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA]">
               Na żądanie
             </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-[#F2F2F5]/80">
+            <span className="rounded-[2px] border border-white/15 bg-[#0A0B0E] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80">
               Bez nagrywania w tle
             </span>
             {result.used_cloud ? (
               <span
                 data-testid="vision-cloud-badge"
-                className="rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#F2C97D]"
+                className="rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]"
               >
                 Chmura (za zgodą)
               </span>
             ) : (
               <span
                 data-testid="vision-local-badge"
-                className="rounded-full bg-[#5AC89A]/20 px-2.5 py-0.5 text-[11px] font-medium text-[#7FDAB3]"
+                className="rounded-[2px] border border-[#5AC89A]/45 bg-[#5AC89A]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7FDAB3]"
               >
                 Lokalnie
               </span>
@@ -91,7 +91,7 @@ export function VisionObservationCard({
           type="button"
           data-testid="vision-dismiss-btn"
           onClick={onDismiss}
-          className="rounded-lg border border-white/10 bg-[#101114] px-2.5 py-1.5 text-xs font-medium text-[#F2F2F5]/70 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/70 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
         >
           Ukryj
         </button>
@@ -106,10 +106,10 @@ export function VisionObservationCard({
               data-testid={`vision-mode-${m.id}`}
               disabled={busy}
               onClick={() => onAnalyze({ mode: m.id, image_base64: null })}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+              className={`aether-cut-sm border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition disabled:opacity-50 ${
                 result.mode === m.id
-                  ? "border-[#9275E8]/60 bg-[#9275E8]/20 text-[#F2F2F5]"
-                  : "border-white/10 bg-[#101114] text-[#F2F2F5]/70 hover:border-[#9275E8]/45"
+                  ? "border-[#9275E8] bg-[#7B3FE4]/25 text-[#F2F2F5]"
+                  : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/70 hover:border-[#9275E8]/60"
               }`}
             >
               {m.label}
@@ -131,7 +131,7 @@ export function VisionObservationCard({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-lg border border-white/10 bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-[#C5B4FA] transition hover:border-[#9275E8]/50 disabled:opacity-50"
+            className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA] transition hover:border-[#9275E8]/70 disabled:opacity-50"
           >
             {busy ? "Analizowanie..." : "Analizuj obraz PNG/JPG"}
           </button>
@@ -141,7 +141,7 @@ export function VisionObservationCard({
       {(result.warning || uploadError) && (
         <p
           data-testid="vision-warning-banner"
-          className="mt-3 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3 py-2 text-xs text-[#F2C97D]"
+          className="mt-3 rounded-[3px] border border-[#E5A93C]/45 bg-[#E5A93C]/10 px-3 py-2 text-xs text-[#F2C97D]"
         >
           {uploadError ?? result.warning}
         </p>
@@ -154,8 +154,8 @@ export function VisionObservationCard({
       )}
 
       {result.observations.length > 0 && (
-        <div className="mt-3 rounded-xl bg-[#101114] p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+        <div className="mt-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F2F2F5]/55">
             Obserwacje
           </p>
           <ul
@@ -171,18 +171,20 @@ export function VisionObservationCard({
 
       {result.detected_errors.length > 0 && (
         <div data-testid="vision-detected-errors" className="mt-3 space-y-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F4A6B0]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F4A6B0]">
             Wykryte błędy i wyjaśnienie ({result.detected_errors.length})
           </p>
           {result.detected_errors.map((err, idx) => (
             <div
               key={idx}
-              className="space-y-1.5 rounded-xl border border-[#E05A6D]/30 bg-[#101114] p-3"
+              className="space-y-1.5 rounded-[3px] border border-[#E05A6D]/40 border-l-2 border-l-[#E05A6D] bg-[#0A0B0E] p-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[#F4A6B0]">{err.kind}</span>
+                <span className="font-mono text-[11px] font-semibold text-[#F4A6B0]">
+                  {err.kind}
+                </span>
               </div>
-              <pre className="overflow-x-auto rounded-lg bg-[#191A20] px-2.5 py-1.5 font-mono text-[11px] text-[#F2F2F5]/90">
+              <pre className="overflow-x-auto rounded-[2px] border border-white/10 bg-[#13151B] px-2.5 py-1.5 font-mono text-[11px] text-[#F2F2F5]/90">
                 {err.excerpt}
               </pre>
               <p className="text-[#F2F2F5]/80">
@@ -212,18 +214,18 @@ export function VisionObservationCard({
               data-testid="vision-ocr-toggle"
               aria-expanded={showOcr}
               onClick={() => setShowOcr((prev) => !prev)}
-              className="rounded-lg border border-white/10 bg-[#101114] px-3 py-1 text-[11px] font-medium text-[#F2F2F5]/85 transition hover:border-[#9275E8]/50"
+              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70"
             >
               {showOcr ? "Ukryj tekst OCR" : "Pokaż tekst OCR"}
             </button>
-            <span className="text-[11px] text-[#F2F2F5]/45">
+            <span className="font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/45">
               OCR: {result.ocr_engine} · pewność {Math.round(result.ocr_confidence * 100)}%
             </span>
           </div>
           {showOcr && (
             <pre
               data-testid="vision-ocr-preview"
-              className="mt-2 max-h-48 overflow-auto rounded-xl bg-[#101114] p-3 font-mono text-[11px] text-[#F2F2F5]/85"
+              className="mt-2 max-h-48 overflow-auto rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 font-mono text-[11px] text-[#F2F2F5]/85"
             >
               {result.ocr_text}
             </pre>
@@ -233,7 +235,7 @@ export function VisionObservationCard({
 
       <p
         data-testid="vision-disclaimer"
-        className="mt-3 rounded-xl border border-white/10 bg-[#101114] px-3 py-2 text-[11px] text-[#F2F2F5]/60"
+        className="mt-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] px-3 py-2 text-[11px] text-[#F2F2F5]/60"
       >
         {result.disclaimer}
       </p>

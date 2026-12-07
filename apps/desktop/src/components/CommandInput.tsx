@@ -79,14 +79,20 @@ export function CommandInput({
     <div className="w-full max-w-xl space-y-2.5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className={`flex items-center gap-2 rounded-2xl border bg-[#191A20] p-2 shadow-lg transition focus-within:border-[#9275E8]/60 ${
+        className={`aether-tactical-panel aether-chamfer-sm aether-tactical-focus flex items-center gap-2 border bg-[#13151B] p-2 transition focus-within:border-[#9275E8] ${
           voiceSessionActive
-            ? "border-[#9275E8]/70"
+            ? "border-[#9275E8]/85 shadow-[0_0_24px_-8px_rgba(123,63,228,0.75)]"
             : cloudActive
-              ? "border-[#E5A93C]/40"
-              : "border-white/10"
+              ? "border-[#E5A93C]/50"
+              : "border-white/15"
         }`}
       >
+        <span
+          aria-hidden="true"
+          className="pl-2 font-mono text-xs font-bold text-[#9275E8] select-none"
+        >
+          &gt;_
+        </span>
         <input
           type="text"
           value={value}
@@ -106,7 +112,7 @@ export function CommandInput({
                 ? "Wpisz polecenie (aktywny tryb chmury: Google Gemini)..."
                 : "Wpisz polecenie, np. Uruchom diagnostykę systemu"
           }
-          className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
         {onAnalyzeScreen && (
           <button
@@ -116,7 +122,7 @@ export function CommandInput({
             title="Analizuj ekran na żądanie — lokalnie, bez nagrywania w tle"
             disabled={visionDisabled || visionBusy}
             onClick={onAnalyzeScreen}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-[#101114] px-3 py-2 text-xs font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5] disabled:cursor-not-allowed disabled:opacity-45"
+            className="aether-cut-sm inline-flex shrink-0 items-center gap-1.5 border border-white/15 bg-[#0A0B0E] px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <svg
               aria-hidden="true"
@@ -129,7 +135,7 @@ export function CommandInput({
                 y="3.5"
                 width="15"
                 height="10.5"
-                rx="2"
+                rx="1"
                 stroke="currentColor"
                 strokeWidth="1.6"
               />
@@ -137,7 +143,7 @@ export function CommandInput({
                 d="M7 17h6M10 14v3"
                 stroke="currentColor"
                 strokeWidth="1.6"
-                strokeLinecap="round"
+                strokeLinecap="square"
               />
             </svg>
             <span>{visionBusy ? "Skan..." : "Analizuj ekran"}</span>
@@ -162,10 +168,10 @@ export function CommandInput({
             }
             disabled={voiceDisabled || voiceBusy}
             onClick={onToggleVoiceSession}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`aether-cut-sm inline-flex shrink-0 items-center gap-1.5 border px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition disabled:cursor-not-allowed disabled:opacity-45 ${
               voiceSessionActive
-                ? "border-[#9275E8]/70 bg-[#9275E8]/20 text-[#D4C7FC] hover:bg-[#9275E8]/30"
-                : "border-white/10 bg-[#101114] text-[#F2F2F5]/75 hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                ? "border-[#9275E8] bg-[#7B3FE4]/25 text-[#D4C7FC] hover:bg-[#7B3FE4]/35"
+                : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/80 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
             }`}
           >
             <svg
@@ -187,7 +193,7 @@ export function CommandInput({
                 d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5M7.5 17.5h5"
                 stroke="currentColor"
                 strokeWidth="1.6"
-                strokeLinecap="round"
+                strokeLinecap="square"
               />
             </svg>
             <span>{voiceSessionActive ? "Nasłuch" : "Głos"}</span>
@@ -196,7 +202,7 @@ export function CommandInput({
         <button
           type="submit"
           disabled={!canSubmit}
-          className="shrink-0 rounded-xl bg-[#9275E8] px-4 py-2 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
+          className="aether-cut-sm shrink-0 bg-[#7B3FE4] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/35"
         >
           {submitting ? "Wysyłanie..." : "Wykonaj"}
         </button>
@@ -205,10 +211,10 @@ export function CommandInput({
       {cloudActive && (
         <div
           data-testid="command-cloud-indicator"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3 py-1.5 text-[11px] text-[#F2C97D]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#E5A93C]/45 bg-[#E5A93C]/10 px-3 py-1.5 text-[11px] text-[#F2C97D]"
         >
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em]">
+            <span className="h-1.5 w-1.5 rotate-45 bg-[#E5A93C]" />
             Chmura · Google Gemini
           </span>
           <span className="text-[#F2C97D]/85">
@@ -219,7 +225,9 @@ export function CommandInput({
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#F2F2F5]/50">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span>Przykłady:</span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/45">
+            Przykłady:
+          </span>
           {[
             "Przygotuj raport projektu",
             "Znajdź i odczytaj plik: README",
@@ -231,19 +239,23 @@ export function CommandInput({
               type="button"
               disabled={disabled || submitting}
               onClick={() => setValue(suggestion)}
-              className="rounded-md border border-[#9275E8]/35 bg-[#9275E8]/10 px-2 py-0.5 text-[#C5B4FA] transition hover:bg-[#9275E8]/20 disabled:opacity-40"
+              className="rounded-[2px] border border-[#7B3FE4]/40 bg-[#13151B] px-2 py-0.5 text-[11px] text-[#C5B4FA] transition hover:border-[#9275E8] hover:bg-[#7B3FE4]/20 disabled:opacity-40"
             >
               {suggestion}
             </button>
           ))}
         </div>
-        {commandHistory.length > 0 && <span>↑/↓ historia sesji</span>}
+        {commandHistory.length > 0 && (
+          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/45">
+            ↑/↓ historia sesji
+          </span>
+        )}
       </div>
 
       {errorMessage && (
         <p
           role="alert"
-          className="rounded-xl border border-[#E05A6D]/35 bg-[#E05A6D]/10 px-3 py-2 text-xs text-[#F4A6B0]"
+          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-xs text-[#F4A6B0]"
         >
           {errorMessage}
         </p>

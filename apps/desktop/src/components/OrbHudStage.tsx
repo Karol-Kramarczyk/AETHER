@@ -154,6 +154,8 @@ interface HudConnectorSvgProps {
 
 function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
   const pathD = `M ${coords.x1} ${coords.y1} L ${coords.midX} ${coords.y2} L ${coords.x2} ${coords.y2}`;
+  const originDiamond = `${coords.x1},${coords.y1 - 5} ${coords.x1 + 5},${coords.y1} ${coords.x1},${coords.y1 + 5} ${coords.x1 - 5},${coords.y1}`;
+  const targetDiamond = `${coords.x2},${coords.y2 - 5} ${coords.x2 + 5},${coords.y2} ${coords.x2},${coords.y2 + 5} ${coords.x2 - 5},${coords.y2}`;
 
   return (
     <svg
@@ -168,13 +170,55 @@ function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
         fill="none"
         stroke="#9275E8"
         strokeWidth="1.5"
-        strokeOpacity="0.55"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        strokeOpacity="0.72"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
       />
-      <circle cx={coords.x1} cy={coords.y1} r="6" fill="none" stroke="#9275E8" strokeOpacity="0.3" />
-      <circle cx={coords.x1} cy={coords.y1} r="3" fill="#9275E8" />
-      <circle cx={coords.x2} cy={coords.y2} r="3.5" fill="#9275E8" />
+      {/* Origin tactical reticle node */}
+      <polygon
+        points={originDiamond}
+        fill="#0A0B0E"
+        stroke="#7B3FE4"
+        strokeWidth="1.25"
+        strokeOpacity="0.9"
+      />
+      <circle cx={coords.x1} cy={coords.y1} r="2" fill="#9275E8" />
+      {/* Elbow telemetry micro-node */}
+      <rect
+        x={coords.midX - 2.5}
+        y={coords.y2 - 2.5}
+        width="5"
+        height="5"
+        fill="#0A0B0E"
+        stroke="#9275E8"
+        strokeWidth="1.2"
+      />
+      {/* Target lock reticle endpoint */}
+      <polygon
+        points={targetDiamond}
+        fill="#0A0B0E"
+        stroke="#9275E8"
+        strokeWidth="1.35"
+      />
+      <line
+        x1={coords.x2 - 8}
+        y1={coords.y2}
+        x2={coords.x2 - 5}
+        y2={coords.y2}
+        stroke="#7B3FE4"
+        strokeWidth="1"
+        strokeOpacity="0.75"
+      />
+      <line
+        x1={coords.x2 + 5}
+        y1={coords.y2}
+        x2={coords.x2 + 8}
+        y2={coords.y2}
+        stroke="#7B3FE4"
+        strokeWidth="1"
+        strokeOpacity="0.75"
+      />
+      <circle cx={coords.x2} cy={coords.y2} r="2.2" fill="#C5B4FA" />
     </svg>
   );
 }
@@ -390,28 +434,28 @@ export function OrbHudStage({
                 ? `Heavy Brain (${heavyBrainModel ?? "Gemini API"}) — każdorazowo wymaga zgody R2 przed wysłaniem danych`
                 : "Heavy Brain (Gemini API) — wymaga konfiguracji klucza w Settings"
             }
-            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`aether-cut-sm inline-flex items-center gap-2 border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition disabled:cursor-not-allowed disabled:opacity-45 ${
               heavyBrainEnabled
-                ? "border-[#9275E8] bg-[#9275E8]/20 text-[#F2F2F5] shadow-[0_0_20px_-4px_rgba(146,117,232,0.75)] hover:bg-[#9275E8]/30"
-                : "border-white/15 bg-[#191A20] text-[#F2F2F5]/75 hover:border-[#9275E8]/60 hover:text-[#F2F2F5]"
+                ? "border-[#7B3FE4] bg-[#7B3FE4]/25 text-[#F2F2F5] shadow-[0_0_24px_-4px_rgba(123,63,228,0.85)] hover:bg-[#7B3FE4]/35"
+                : "border-white/15 bg-[#13151B] text-[#F2F2F5]/80 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
             }`}
           >
             <span
               aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full transition-colors ${
+              className={`h-1.5 w-1.5 rotate-45 transition-colors ${
                 heavyBrainEnabled
-                  ? "bg-[#9275E8]"
+                  ? "bg-[#C5B4FA]"
                   : heavyBrainAvailable
-                    ? "bg-[#F2F2F5]/45"
-                    : "bg-[#E5A93C]/70"
+                    ? "bg-[#9275E8]/60"
+                    : "bg-[#E5A93C]/80"
               }`}
             />
             <span>Heavy Brain</span>
             <span
-              className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+              className={`rounded-[2px] border px-1.5 py-0.5 text-[9px] tabular-nums ${
                 heavyBrainEnabled
-                  ? "bg-[#9275E8]/30 text-[#D4C7FC]"
-                  : "bg-[#101114] text-[#F2F2F5]/55"
+                  ? "border-[#9275E8]/60 bg-[#7B3FE4]/40 text-[#D4C7FC]"
+                  : "border-white/10 bg-[#0A0B0E] text-[#F2F2F5]/65"
               }`}
             >
               {heavyBrainEnabled ? "ON" : "R2"}

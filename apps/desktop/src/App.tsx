@@ -1938,24 +1938,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#101114] text-[#F2F2F5]">
-      <header className="border-b border-white/10 bg-[#101114]/90 px-4 py-3">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
+    <div className="aether-grid-bg flex min-h-screen flex-col bg-[#0A0B0E] text-[#F2F2F5]">
+      <header className="border-b border-white/10 bg-[#0A0B0E]/95 px-4 py-3 backdrop-blur-sm">
+        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <span
-              className={`h-2 w-2 rounded-full ${
-                backendOnline ? "bg-[#9275E8]" : "bg-[#E05A6D]"
+              className={`h-2 w-2 rotate-45 ${
+                backendOnline
+                  ? "bg-[#9275E8] shadow-[0_0_8px_#7B3FE4]"
+                  : "bg-[#E05A6D] shadow-[0_0_8px_#E05A6D]"
               }`}
             />
-            <span className="text-xs font-semibold tracking-[0.22em] text-[#F2F2F5]/85">
+            <span className="font-mono text-xs font-bold tracking-[0.26em] text-[#F2F2F5]/90">
               AETHER
             </span>
             {isCloudActive && (
               <span
                 data-testid="cloud-active-indicator"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#F2C97D]"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                <span className="h-1.5 w-1.5 rotate-45 bg-[#E5A93C]" />
                 Chmura · Google Gemini
               </span>
             )}
@@ -1974,10 +1976,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 type="button"
                 onClick={() => setView(tab.id)}
                 aria-current={view === tab.id ? "page" : undefined}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`aether-cut-sm px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition ${
                   view === tab.id
-                    ? "bg-[#9275E8]/20 text-[#F2F2F5] ring-1 ring-[#9275E8]/50"
-                    : "text-[#F2F2F5]/60 hover:bg-[#191A20] hover:text-[#F2F2F5]"
+                    ? "border border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#F2F2F5] shadow-[0_0_18px_-6px_rgba(123,63,228,0.85)]"
+                    : "border border-transparent text-[#F2F2F5]/60 hover:border-white/15 hover:bg-[#13151B] hover:text-[#F2F2F5]"
                 }`}
               >
                 {tab.label}
@@ -1990,10 +1992,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       {permissionsStatus?.trusted_session && (
         <div
           data-testid="trusted-session-banner"
-          className="border-b border-[#5AC89A]/30 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
+          className="border-b border-[#5AC89A]/35 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
         >
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
-            <span>
+          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] tabular-nums">
               Sesja zaufana aktywna ({Math.ceil(permissionsStatus.trusted_session.remaining_seconds / 60)} min) · Narzędzia:{" "}
               <strong>{permissionsStatus.trusted_session.allowed_tools.join(", ")}</strong>
             </span>
@@ -2001,7 +2003,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               type="button"
               disabled={updatingPermissions}
               onClick={() => void handleRevokeTrustedSession()}
-              className="rounded-md border border-[#5AC89A]/40 bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-[#F2F2F5] hover:border-[#E05A6D]/60"
+              className="aether-cut-sm border border-[#5AC89A]/50 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-[#E05A6D]/70"
             >
               Zakończ sesję zaufaną
             </button>
@@ -2117,18 +2119,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               <div
                 data-testid="heavy-brain-notice"
                 data-notice-kind={heavyBrainNotice.kind}
-                className={`w-full max-w-xl rounded-2xl border bg-[#191A20] px-4 py-3 text-xs text-[#F2F2F5] shadow-lg ${
+                className={`aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border bg-[#13151B] px-4 py-3 text-xs text-[#F2F2F5] ${
                   heavyBrainNotice.kind === "warning"
-                    ? "border-[#E5A93C]/45"
+                    ? "border-[#E5A93C]/55"
                     : heavyBrainNotice.kind === "error"
-                      ? "border-[#E05A6D]/45"
-                      : "border-[#9275E8]/40"
+                      ? "border-[#E05A6D]/55"
+                      : "border-[#7B3FE4]/60"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
                     <p
-                      className={`font-semibold ${
+                      className={`font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${
                         heavyBrainNotice.kind === "warning"
                           ? "text-[#F7DC9E]"
                           : heavyBrainNotice.kind === "error"
@@ -2144,7 +2146,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     aria-label="Zamknij powiadomienie Heavy Brain"
                     onClick={() => setHeavyBrainNotice(null)}
-                    className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-2 py-1 text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2 py-1 font-mono text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
                   >
                     ✕
                   </button>
@@ -2153,7 +2155,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 {heavyBrainNotice.issues && heavyBrainNotice.issues.length > 0 && (
                   <ul
                     data-testid="heavy-brain-ast-issues"
-                    className="mt-2.5 space-y-1 rounded-xl border border-[#E5A93C]/25 bg-[#101114] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
+                    className="mt-2.5 space-y-1 rounded-[3px] border border-[#E5A93C]/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
                   >
                     {heavyBrainNotice.issues.map((issue, idx) => (
                       <li key={idx}>• {issue}</li>
@@ -2183,7 +2185,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                           });
                         }
                       }}
-                      className="rounded-lg border border-[#9275E8]/40 bg-[#101114] px-3 py-1 text-[11px] font-medium text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
+                      className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
                     >
                       Wykonaj lokalnie
                     </button>
@@ -2195,13 +2197,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             {connectionError && (
               <div
                 role="alert"
-                className="flex w-full max-w-xl items-center justify-between gap-3 rounded-xl border border-[#E05A6D]/30 bg-[#191A20] px-4 py-3 text-xs text-[#F4A6B0]"
+                className="aether-tactical-panel aether-chamfer-sm flex w-full max-w-xl items-center justify-between gap-3 border border-[#E05A6D]/50 bg-[#13151B] px-4 py-3 text-xs text-[#F4A6B0]"
               >
                 <span>{connectionError}</span>
                 <button
                   type="button"
                   onClick={() => void refreshCore()}
-                  className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-3 py-1 text-[#F2F2F5] hover:border-[#9275E8]/50"
+                  className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-[#9275E8]/70"
                 >
                   Połącz ponownie
                 </button>
@@ -2259,7 +2261,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-chat-btn"
                     onClick={handleOpenChatHud}
-                    className="rounded-lg border border-[#9275E8]/35 bg-[#191A20] px-3 py-1 font-medium text-[#C5B4FA] transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm border border-[#7B3FE4]/55 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] tabular-nums text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
                   >
                     Pokaż rozmowę ({messages.length})
                   </button>
@@ -2269,7 +2271,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-task-btn"
                     onClick={() => setAssistantPanelMode("task")}
-                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1 font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm border border-white/15 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
                   >
                     Pokaż ostatnie zadanie
                   </button>
@@ -2278,7 +2280,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             {backendOnline && aiStatus && !aiStatus.ready && !isCloudActive && (
-              <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
+              <p className="w-full max-w-xl px-1 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
                 Lokalne AI: {aiStatus.status_message}
               </p>
             )}

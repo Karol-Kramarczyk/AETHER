@@ -90,22 +90,22 @@ export function AssistantResponseCard({
       aria-label={isCloud ? "Odpowiedź AI w chmurze (Google Gemini)" : "Odpowiedź lokalnego AI"}
       data-testid="ai-conversation-card"
       data-is-cloud={isCloud ? "true" : "false"}
-      className={`aether-tile-enter w-full rounded-2xl border bg-[#191A20] p-5 shadow-xl transition-colors ${
+      className={`aether-tile-enter aether-tactical-panel aether-chamfer w-full border bg-[#13151B] p-5 transition-colors ${
         streaming
-          ? "border-[#9275E8]/45"
+          ? "border-[#9275E8]/70"
           : isCloud
-            ? "border-[#E5A93C]/35"
-            : "border-white/10"
+            ? "border-[#E5A93C]/50"
+            : "border-white/15"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] uppercase tracking-wider text-[#F2F2F5]/45">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
             Rozmowa AI · {providerLabel}
           </p>
           <h2
             data-testid="chat-model-label"
-            className="mt-0.5 truncate text-sm font-semibold text-[#F2F2F5]"
+            className="mt-0.5 truncate font-mono text-sm font-semibold text-[#F2F2F5]"
           >
             {resolvedModel}
           </h2>
@@ -124,17 +124,17 @@ export function AssistantResponseCard({
           {isCloud ? (
             <span
               data-testid="chat-cloud-badge"
-              className="rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-1 text-[11px] font-semibold text-[#F2C97D]"
+              className="rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F2C97D]"
             >
               Chmura · {providerLabel}
             </span>
           ) : (
             <span
               data-testid="chat-status-badge"
-              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+              className={`rounded-[2px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${
                 streaming
-                  ? "bg-[#9275E8]/25 text-[#D4C7FC]"
-                  : "bg-[#9275E8]/15 text-[#C5B4FA]"
+                  ? "border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                  : "border-[#7B3FE4]/40 bg-[#7B3FE4]/15 text-[#C5B4FA]"
               }`}
             >
               {streaming ? "Strumień" : "Lokalnie"}
@@ -144,7 +144,7 @@ export function AssistantResponseCard({
       </div>
 
       {warningText && (
-        <p className="mt-3 rounded-xl border border-[#E5A93C]/30 bg-[#E5A93C]/10 px-3 py-2 text-xs text-[#F2C97D]">
+        <p className="mt-3 rounded-[3px] border border-[#E5A93C]/40 bg-[#E5A93C]/10 px-3 py-2 text-xs text-[#F2C97D]">
           {warningText}
         </p>
       )}
@@ -160,15 +160,15 @@ export function AssistantResponseCard({
               key={msg.id}
               data-message-role={msg.role}
               data-message-cloud={msgIsCloud ? "true" : "false"}
-              className={`rounded-xl px-3.5 py-2.5 ${
+              className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 ${
                 msg.role === "user"
-                  ? "border border-white/5 bg-[#101114] text-[#F2F2F5]/85"
+                  ? "border-white/10 border-l-white/30 bg-[#0A0B0E] text-[#F2F2F5]/85"
                   : msgIsCloud
-                    ? "border border-[#E5A93C]/30 bg-[#9275E8]/10 text-[#F2F2F5]"
-                    : "border border-[#9275E8]/25 bg-[#9275E8]/10 text-[#F2F2F5]"
+                    ? "border-[#E5A93C]/35 border-l-[#E5A93C] bg-[#181A22] text-[#F2F2F5]"
+                    : "border-[#7B3FE4]/35 border-l-[#9275E8] bg-[#181A22] text-[#F2F2F5]"
               }`}
             >
-              <span className="mb-1 block text-[10px] uppercase tracking-wider text-[#F2F2F5]/45">
+              <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#F2F2F5]/50">
                 {msg.role === "user"
                   ? "Ty"
                   : msgIsCloud
@@ -183,13 +183,13 @@ export function AssistantResponseCard({
         {streaming && (
           <div
             data-testid="ai-streaming-bubble"
-            className={`rounded-xl border px-3.5 py-2.5 text-[#F2F2F5] ${
+            className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 text-[#F2F2F5] ${
               isCloud
-                ? "border-[#E5A93C]/40 bg-[#9275E8]/10"
-                : "border-[#9275E8]/40 bg-[#9275E8]/10"
+                ? "border-[#E5A93C]/45 border-l-[#E5A93C] bg-[#181A22]"
+                : "border-[#9275E8]/55 border-l-[#9275E8] bg-[#181A22]"
             }`}
           >
-            <span className="mb-1 block text-[10px] uppercase tracking-wider text-[#C5B4FA]">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#C5B4FA]">
               {isCloud
                 ? `AETHER · Chmura (${resolvedModel} · strumień)`
                 : `AETHER (${resolvedModel} · strumień)`}
@@ -209,14 +209,14 @@ export function AssistantResponseCard({
               data-testid="chat-history-toggle"
               onClick={() => setShowFullHistory((prev) => !prev)}
               aria-expanded={showFullHistory}
-              className="rounded-lg border border-white/10 bg-[#101114] px-3 py-1.5 text-xs font-medium text-[#F2F2F5]/85 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
             >
               {showFullHistory
                 ? "Pokaż ostatnie"
                 : `Pełna historia (${messages.length})`}
             </button>
           ) : (
-            <span className="text-[11px] text-[#F2F2F5]/45">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums text-[#F2F2F5]/45">
               {messages.length > 0 ? `${messages.length} wiad.` : "Aktywna sesja"}
             </span>
           )}
@@ -227,7 +227,7 @@ export function AssistantResponseCard({
             <button
               type="button"
               onClick={onStopStream}
-              className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/25"
+              className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25"
             >
               Zatrzymaj
             </button>
@@ -236,7 +236,7 @@ export function AssistantResponseCard({
               <button
                 type="button"
                 onClick={onClear}
-                className="rounded-lg border border-white/10 bg-[#101114] px-3 py-1.5 text-xs font-medium text-[#F2F2F5]/80 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
               >
                 Wyczyść kontekst
               </button>
@@ -245,7 +245,7 @@ export function AssistantResponseCard({
                   type="button"
                   data-testid="dismiss-chat-btn"
                   onClick={onDismiss}
-                  className="rounded-lg border border-white/10 bg-[#101114] px-2.5 py-1.5 text-xs font-medium text-[#F2F2F5]/65 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                  className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/65 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
                 >
                   Ukryj
                 </button>
