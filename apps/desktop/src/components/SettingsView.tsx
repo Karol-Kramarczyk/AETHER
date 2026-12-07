@@ -1,29 +1,80 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type {
+  AIProviderId,
   AIStatusResponse,
+  CloudAIConfigUpdatePayload,
+  CloudAITestResult,
   DiagnosticsResponse,
   MemoryCategory,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PluginListResponse,
   RegisteredToolInfo,
   StatusResponse,
+  VisionStatusResponse,
+  VoiceSettingsUpdatePayload,
+  VoiceStatusResponse,
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
+import { PluginSettingsCard } from "./PluginSettingsCard";
+
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+];
+
+const DIAGNOSTIC_TOOL_LABELS: Record<string, string> = {
+  python: "Python",
+  git: "Git",
+  node: "Node.js",
+  npm: "npm",
+  gpu: "GPU (NVIDIA)",
+  ollama: "Ollama (lokalne AI)",
+  webview2: "WebView2 Runtime",
+  voice_microphone: "Głos · Mikrofon",
+  voice_stt: "Głos · Rozpoznawanie mowy (STT)",
+  voice_tts: "Głos · Synteza mowy (TTS)",
+  vision_capture: "Vision · Przechwytywanie ekranu",
+  vision_ocr: "Vision · Silnik OCR",
+  plugins: "Pluginy / Rozszerzenia",
+};
 
 interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
+  voiceStatus?: VoiceStatusResponse | null;
+  visionStatus?: VisionStatusResponse | null;
+  pluginsData?: PluginListResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
   loading: boolean;
   savingModel: boolean;
+  updatingCloud?: boolean;
+  testingCloud?: boolean;
+  cloudTestResult?: CloudAITestResult | null;
+  updatingVoice?: boolean;
+  voiceFeedback?: string | null;
+  updatingPlugins?: boolean;
   updatingPermissions: boolean;
   updatingMemory: boolean;
   errorMessage: string | null;
   onRefresh: () => void;
   onSaveModel: (model: string) => Promise<void> | void;
+  onUpdateCloudConfig?: (payload: CloudAIConfigUpdatePayload) => Promise<boolean | void> | void;
+  onTestCloudConnection?: () => Promise<void> | void;
+  onUpdateVoiceSettings?: (payload: VoiceSettingsUpdatePayload) => Promise<void> | void;
+  onTestVoiceSpeak?: () => Promise<void> | void;
+  onInterruptVoice?: () => Promise<void> | void;
+  onRefreshPlugins?: () => Promise<void> | void;
+  onValidatePlugin?: (pluginId: string) => Promise<void> | void;
+  onTestPlugin?: (pluginId: string) => Promise<void> | void;
+  onAcceptPlugin?: (pluginId: string) => Promise<void> | void;
+  onEnablePlugin?: (pluginId: string) => Promise<void> | void;
+  onDisablePlugin?: (pluginId: string) => Promise<void> | void;
+  onRevokePlugin?: (pluginId: string) => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
@@ -47,16 +98,37 @@ export function SettingsView({
   status,
   diagnostics,
   aiStatus,
+  voiceStatus = null,
+  visionStatus = null,
+  pluginsData = null,
   permissionsStatus,
   registeredTools,
   memoryData,
   loading,
   savingModel,
+  updatingCloud = false,
+  testingCloud = false,
+  cloudTestResult = null,
+  updatingVoice = false,
+  voiceFeedback = null,
+  updatingPlugins = false,
   updatingPermissions,
   updatingMemory,
   errorMessage,
   onRefresh,
   onSaveModel,
+  onUpdateCloudConfig,
+  onTestCloudConnection,
+  onUpdateVoiceSettings,
+  onTestVoiceSpeak,
+  onInterruptVoice,
+  onRefreshPlugins,
+  onValidatePlugin,
+  onTestPlugin,
+  onAcceptPlugin,
+  onEnablePlugin,
+  onDisablePlugin,
+  onRevokePlugin,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
@@ -69,12 +141,45 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [modelInput, setModelInput] = useState(aiStatus?.configured_model ?? "qwen2.5:3b");
   const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
+  const [apiKeyInput, setApiKeyInput] = useState("");
 
   useEffect(() => {
     if (aiStatus?.configured_model) {
       setModelInput(aiStatus.configured_model);
     }
   }, [aiStatus?.configured_model]);
+
+  const cloudState = aiStatus?.cloud ?? null;
+  const cloudEnabled = Boolean(cloudState?.enabled ?? aiStatus?.cloud_enabled ?? false);
+  const apiKeyConfigured = Boolean(cloudState?.api_key_configured ?? false);
+  const activeProvider: AIProviderId =
+    aiStatus?.active_provider ?? (aiStatus?.cloud_active ? "gemini" : "ollama");
+  const selectedGeminiModel = cloudState?.selected_model ?? DEFAULT_GEMINI_MODELS[0];
+  const baseGeminiModels =
+    cloudState && cloudState.available_models.length > 0
+      ? cloudState.available_models
+      : DEFAULT_GEMINI_MODELS;
+  const geminiModels = baseGeminiModels.includes(selectedGeminiModel)
+    ? baseGeminiModels
+    : [selectedGeminiModel, ...baseGeminiModels];
+  const canActivateGemini = cloudEnabled && apiKeyConfigured;
+
+  const handleSaveCloudApiKey = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = apiKeyInput.trim();
+    if (!cleaned || !onUpdateCloudConfig) {
+      return;
+    }
+    try {
+      const saved = await onUpdateCloudConfig({ api_key: cleaned });
+      if (saved !== false) {
+        setApiKeyInput("");
+      }
+    } finally {
+      // Never retain plaintext secret input longer than needed.
+      setApiKeyInput("");
+    }
+  };
 
   const handleModelSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -223,6 +328,26 @@ export function SettingsView({
         onRefreshProbes={onRefreshMemoryProbes}
       />
 
+      {onRefreshPlugins &&
+        onValidatePlugin &&
+        onTestPlugin &&
+        onAcceptPlugin &&
+        onEnablePlugin &&
+        onDisablePlugin &&
+        onRevokePlugin && (
+          <PluginSettingsCard
+            pluginsData={pluginsData}
+            busy={updatingPlugins}
+            onRefresh={onRefreshPlugins}
+            onValidate={onValidatePlugin}
+            onTest={onTestPlugin}
+            onAccept={onAcceptPlugin}
+            onEnable={onEnablePlugin}
+            onDisable={onDisablePlugin}
+            onRevoke={onRevokePlugin}
+          />
+        )}
+
       {registeredTools.length > 0 && (
         <div
           data-testid="tool-registry-card"
@@ -346,6 +471,625 @@ export function SettingsView({
         )}
       </div>
 
+      <div
+        data-testid="cloud-ai-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Opcjonalny provider chmurowy (Google AI Studio / Gemini)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Domyślnie AETHER działa w trybie <strong>local-first (Ollama)</strong>. Chmura jest
+              opcjonalna, wyłączona domyślnie i nie jest wymagana do pracy aplikacji.
+            </p>
+          </div>
+
+          <span
+            data-testid="cloud-status-badge"
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              activeProvider === "gemini" && cloudState?.status === "ready"
+                ? "border border-[#E5A93C]/40 bg-[#E5A93C]/15 text-[#F2C97D]"
+                : cloudState?.status === "ready"
+                  ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                  : cloudState?.status === "error"
+                    ? "bg-[#E05A6D]/20 text-[#F4A6B0]"
+                    : cloudEnabled
+                      ? "bg-[#E5A93C]/20 text-[#F2C97D]"
+                      : "bg-white/10 text-[#F2F2F5]/65"
+            }`}
+          >
+            {!cloudEnabled
+              ? "Wyłączony"
+              : cloudState?.status === "ready"
+                ? activeProvider === "gemini"
+                  ? "Aktywny (Chmura)"
+                  : "Gotowy"
+                : cloudState?.status === "error"
+                  ? "Błąd konfiguracji"
+                  : "Brak klucza API"}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#101114] p-3">
+          <div>
+            <p className="font-medium text-[#F2F2F5]">Włącz integrację Google Gemini</p>
+            <p className="mt-0.5 text-[11px] text-[#F2F2F5]/55">
+              Pozwala ręcznie przełączyć rozmowę i routing na Google AI Studio API.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cloudEnabled}
+            aria-label="Włącz opcjonalnego providera Google Gemini"
+            data-testid="cloud-gemini-toggle"
+            disabled={updatingCloud || !onUpdateCloudConfig}
+            onClick={() =>
+              void onUpdateCloudConfig?.({
+                enabled: !cloudEnabled,
+                ...(!cloudEnabled ? {} : { active_provider: "ollama" }),
+              })
+            }
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+              cloudEnabled
+                ? "border-[#9275E8] bg-[#9275E8]/35"
+                : "border-white/15 bg-[#191A20]"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                cloudEnabled
+                  ? "translate-x-5 bg-[#9275E8]"
+                  : "translate-x-1 bg-[#F2F2F5]/55"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="space-y-2 rounded-xl bg-[#101114] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-[#F2F2F5]">Aktywny provider AI</span>
+            <span className="text-[11px] text-[#F2F2F5]/50">
+              Możesz w każdej chwili wrócić do lokalnej Ollamy
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="provider-select-ollama"
+              disabled={updatingCloud || !onUpdateCloudConfig}
+              aria-pressed={activeProvider === "ollama"}
+              onClick={() => void onUpdateCloudConfig?.({ active_provider: "ollama" })}
+              className={`rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${
+                activeProvider === "ollama"
+                  ? "border-[#9275E8]/70 bg-[#9275E8]/15 text-[#F2F2F5]"
+                  : "border-white/10 bg-[#191A20] text-[#F2F2F5]/70 hover:border-white/25"
+              }`}
+            >
+              <span className="block font-semibold">Lokalny (Ollama)</span>
+              <span className="block text-[11px] text-[#F2F2F5]/55">
+                Domyślny · dane pozostają na komputerze
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="provider-select-gemini"
+              disabled={updatingCloud || !onUpdateCloudConfig || !canActivateGemini}
+              aria-pressed={activeProvider === "gemini"}
+              onClick={() => void onUpdateCloudConfig?.({ active_provider: "gemini" })}
+              className={`rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                activeProvider === "gemini"
+                  ? "border-[#E5A93C]/70 bg-[#E5A93C]/15 text-[#F2F2F5]"
+                  : "border-white/10 bg-[#191A20] text-[#F2F2F5]/70 hover:border-[#E5A93C]/45"
+              }`}
+            >
+              <span className="block font-semibold">Chmura (Google Gemini)</span>
+              <span className="block text-[11px] text-[#F2F2F5]/55">
+                {canActivateGemini
+                  ? "Dane zapytań opuszczają komputer"
+                  : "Wymaga włączenia i zapisanego klucza API"}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-xl bg-[#101114] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="cloud-gemini-model" className="font-medium text-[#F2F2F5]">
+              Model Google Gemini
+            </label>
+            <select
+              id="cloud-gemini-model"
+              aria-label="Model Google Gemini"
+              data-testid="cloud-gemini-model-select"
+              value={selectedGeminiModel}
+              disabled={updatingCloud || !onUpdateCloudConfig}
+              onChange={(e) => void onUpdateCloudConfig?.({ model: e.target.value })}
+              className="rounded-lg border border-white/10 bg-[#191A20] px-2.5 py-1.5 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+            >
+              {geminiModels.map((modelName) => (
+                <option key={modelName} value={modelName}>
+                  {modelName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="border-t border-white/10 pt-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-[#F2F2F5]">Klucz API Google AI Studio</span>
+              <span
+                data-testid="cloud-key-status"
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  apiKeyConfigured
+                    ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                    : "bg-white/10 text-[#F2F2F5]/60"
+                }`}
+              >
+                {apiKeyConfigured
+                  ? `Klucz skonfigurowany${cloudState?.storage_backend ? ` (${cloudState.storage_backend})` : ""}`
+                  : "Brak klucza"}
+              </span>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveCloudApiKey(e)}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                aria-label="Klucz API Google AI Studio (Gemini)"
+                data-testid="cloud-api-key-input"
+                placeholder={
+                  apiKeyConfigured
+                    ? "Wklej nowy klucz, aby nadpisać zapisany..."
+                    : "Wklej klucz API Google AI Studio..."
+                }
+                className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-[#191A20] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="cloud-save-key-btn"
+                disabled={updatingCloud || !apiKeyInput.trim() || !onUpdateCloudConfig}
+                className="rounded-lg bg-[#9275E8] px-3.5 py-2 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+              >
+                {updatingCloud ? "Zapisywanie..." : "Zapisz klucz"}
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="cloud-test-connection-btn"
+                disabled={testingCloud || updatingCloud || !apiKeyConfigured || !onTestCloudConnection}
+                onClick={() => void onTestCloudConnection?.()}
+                className="rounded-lg border border-[#9275E8]/40 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#C5B4FA] transition hover:bg-[#9275E8]/25 disabled:opacity-45"
+              >
+                {testingCloud ? "Testowanie..." : "Testuj połączenie"}
+              </button>
+              <button
+                type="button"
+                data-testid="cloud-clear-key-btn"
+                disabled={updatingCloud || !apiKeyConfigured || !onUpdateCloudConfig}
+                onClick={() => void onUpdateCloudConfig?.({ clear_api_key: true })}
+                className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/10 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-45"
+              >
+                Usuń klucz
+              </button>
+              <span className="text-[11px] text-[#F2F2F5]/45">
+                Klucz nigdy nie jest zapisywany w przeglądarce, SQLite ani logach.
+              </span>
+            </div>
+
+            {cloudTestResult && (
+              <p
+                data-testid="cloud-test-result"
+                className={`rounded-lg border px-3 py-2 text-[11px] ${
+                  cloudTestResult.ok
+                    ? "border-[#5AC89A]/35 bg-[#5AC89A]/10 text-[#BFEFD9]"
+                    : "border-[#E05A6D]/35 bg-[#E05A6D]/10 text-[#F4A6B0]"
+                }`}
+              >
+                {cloudTestResult.message}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div
+          data-testid="cloud-privacy-notice"
+          className="rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-3.5 py-2.5 text-[11px] text-[#F2C97D]"
+        >
+          <strong className="font-semibold">Prywatność i transmisja danych:</strong>{" "}
+          {cloudState?.warning ??
+            aiStatus?.cloud_notice ??
+            "Gdy aktywny jest provider Google Gemini, treść poleceń oraz bieżący kontekst rozmowy są przesyłane poza komputer do serwerów Google AI Studio (Gemini API). Podstawowe funkcje lokalne oraz Ollama działają bez chmury."}
+        </div>
+      </div>
+
+      <div
+        data-testid="voice-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              System głosowy (Voice Engine)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Mikrofon jest <strong>domyślnie wyłączony</strong>, bez ciągłego nasłuchiwania (wake
+              word wyłączony). Sesja startuje wyłącznie ręcznie przez Push-to-Talk.
+            </p>
+          </div>
+          <span
+            data-testid="voice-status-badge"
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              voiceStatus?.session_active
+                ? "bg-[#9275E8]/25 text-[#D4C7FC]"
+                : voiceStatus?.settings.voice_enabled
+                  ? "bg-white/10 text-[#F2F2F5]/80"
+                  : "bg-white/5 text-[#F2F2F5]/55"
+            }`}
+          >
+            {voiceStatus?.session_active
+              ? voiceStatus.speaking
+                ? "Sesja aktywna · Mówi"
+                : "Sesja aktywna · Nasłuch"
+              : "Mikrofon wyłączony"}
+          </span>
+        </div>
+
+        {voiceStatus && (
+          <>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div
+                data-testid="voice-diag-audio-input"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">Audio Input (Mikrofon)</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.audio_input_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.audio_input_available ? "Dostępny" : "Brak urządzenia"}
+                </span>
+              </div>
+              <div
+                data-testid="voice-diag-stt"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">STT ({voiceStatus.stt_engine.name})</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.stt_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.stt_engine.available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {voiceStatus.stt_engine.reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {voiceStatus.stt_engine.reason}
+                  </span>
+                )}
+              </div>
+              <div
+                data-testid="voice-diag-tts"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">TTS ({voiceStatus.tts_engine.name})</span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    voiceStatus.tts_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {voiceStatus.tts_engine.available ? "Gotowy" : "Tryb fallback"}
+                </span>
+                {voiceStatus.tts_engine.reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {voiceStatus.tts_engine.reason}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl bg-[#101114] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-medium text-[#F2F2F5]">Tryb głosowy dostępny</p>
+                  <p className="text-[11px] text-[#F2F2F5]/55">
+                    Wyłączenie natychmiast kończy aktywną sesję i zwalnia mikrofon.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={voiceStatus.settings.voice_enabled}
+                  aria-label="Tryb głosowy dostępny"
+                  data-testid="voice-enabled-toggle"
+                  disabled={updatingVoice || !onUpdateVoiceSettings}
+                  onClick={() =>
+                    void onUpdateVoiceSettings?.({
+                      voice_enabled: !voiceStatus.settings.voice_enabled,
+                    })
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+                    voiceStatus.settings.voice_enabled
+                      ? "border-[#9275E8] bg-[#9275E8]/35"
+                      : "border-white/15 bg-[#191A20]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      voiceStatus.settings.voice_enabled
+                        ? "translate-x-5 bg-[#9275E8]"
+                        : "translate-x-1 bg-[#F2F2F5]/55"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                <div>
+                  <p className="font-medium text-[#F2F2F5]">
+                    Conversation Mode (kontynuuj nasłuchiwanie po odpowiedzi)
+                  </p>
+                  <p className="text-[11px] text-[#F2F2F5]/55">
+                    Po odpowiedzi AETHER pozostaje w aktywnej sesji, aż ją ręcznie zakończysz.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={voiceStatus.settings.conversation_mode}
+                  aria-label="Conversation Mode"
+                  data-testid="voice-conversation-mode-toggle"
+                  disabled={updatingVoice || !onUpdateVoiceSettings}
+                  onClick={() =>
+                    void onUpdateVoiceSettings?.({
+                      conversation_mode: !voiceStatus.settings.conversation_mode,
+                    })
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+                    voiceStatus.settings.conversation_mode
+                      ? "border-[#9275E8] bg-[#9275E8]/35"
+                      : "border-white/15 bg-[#191A20]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      voiceStatus.settings.conversation_mode
+                        ? "translate-x-5 bg-[#9275E8]"
+                        : "translate-x-1 bg-[#F2F2F5]/55"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="voice-default-select" className="block font-medium text-[#F2F2F5]">
+                    Wybór głosu domyślnego
+                  </label>
+                  <select
+                    id="voice-default-select"
+                    aria-label="Wybór głosu domyślnego"
+                    data-testid="voice-default-select"
+                    value={voiceStatus.settings.default_voice_id}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({ default_voice_id: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-white/10 bg-[#191A20] px-2.5 py-1.5 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+                  >
+                    {voiceStatus.voices.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.name} ({voice.language})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="block font-medium text-[#F2F2F5]">Skrót Push-to-Talk</span>
+                  <div
+                    data-testid="voice-shortcut-display"
+                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1.5 font-mono text-[11px] text-[#C5B4FA]"
+                  >
+                    {voiceStatus.settings.push_to_talk_shortcut}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="voice-rate-slider" className="font-medium text-[#F2F2F5]">
+                      Szybkość mówienia
+                    </label>
+                    <span data-testid="voice-rate-value" className="font-mono text-[#C5B4FA]">
+                      {voiceStatus.settings.speech_rate.toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    id="voice-rate-slider"
+                    type="range"
+                    aria-label="Szybkość mówienia"
+                    data-testid="voice-rate-slider"
+                    min={0.5}
+                    max={2.0}
+                    step={0.1}
+                    value={voiceStatus.settings.speech_rate}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({ speech_rate: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#9275E8]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="voice-volume-slider" className="font-medium text-[#F2F2F5]">
+                      Głośność
+                    </label>
+                    <span data-testid="voice-volume-value" className="font-mono text-[#C5B4FA]">
+                      {Math.round(voiceStatus.settings.volume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="voice-volume-slider"
+                    type="range"
+                    aria-label="Głośność głosu"
+                    data-testid="voice-volume-slider"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(voiceStatus.settings.volume * 100)}
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onChange={(e) =>
+                      void onUpdateVoiceSettings?.({
+                        volume: Number(e.target.value) / 100,
+                      })
+                    }
+                    className="w-full accent-[#9275E8]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  data-testid="voice-test-speak-btn"
+                  disabled={updatingVoice || !onTestVoiceSpeak}
+                  onClick={() => void onTestVoiceSpeak?.()}
+                  className="rounded-lg border border-[#9275E8]/45 bg-[#9275E8]/15 px-3 py-1.5 text-xs font-medium text-[#C5B4FA] transition hover:bg-[#9275E8]/25 disabled:opacity-50"
+                >
+                  Testuj głos
+                </button>
+                <button
+                  type="button"
+                  data-testid="voice-settings-interrupt-btn"
+                  disabled={updatingVoice || !onInterruptVoice}
+                  onClick={() => void onInterruptVoice?.()}
+                  className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1.5 text-xs font-medium text-[#F2F2F5]/80 transition hover:border-[#E5A93C]/50 hover:text-[#F2C97D] disabled:opacity-50"
+                >
+                  Przerwij
+                </button>
+                <span className="text-[11px] text-[#F2F2F5]/45">
+                  Wake word: wyłączony (Push-to-Talk)
+                </span>
+              </div>
+
+              {voiceFeedback && (
+                <p
+                  data-testid="voice-feedback-banner"
+                  className="rounded-lg border border-[#9275E8]/35 bg-[#9275E8]/10 px-3 py-1.5 text-[11px] text-[#D4C7FC]"
+                >
+                  {voiceFeedback}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div
+        data-testid="vision-settings-card"
+        className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
+              Vision (Analiza ekranu na żądanie)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Analiza ekranu i OCR uruchamiane są wyłącznie na jawne żądanie użytkownika — nigdy w
+              tle i nigdy nie wysyłają zrzutów do chmury domyślnie.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-[#9275E8]/15 px-2.5 py-1 text-[11px] font-medium text-[#C5B4FA]">
+            Na żądanie
+          </span>
+        </div>
+
+        {visionStatus && (
+          <>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div
+                data-testid="vision-diag-capture"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">
+                  Przechwytywanie ekranu ({visionStatus.capture_engine})
+                </span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    visionStatus.capture_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {visionStatus.capture_available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {visionStatus.capture_reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {visionStatus.capture_reason}
+                  </span>
+                )}
+              </div>
+
+              <div
+                data-testid="vision-diag-ocr"
+                className="rounded-xl bg-[#101114] p-2.5 text-[11px]"
+              >
+                <span className="block text-[#F2F2F5]/45">
+                  Silnik OCR ({visionStatus.ocr_engine})
+                </span>
+                <span
+                  className={`mt-0.5 block font-medium ${
+                    visionStatus.ocr_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
+                  }`}
+                >
+                  {visionStatus.ocr_available ? "Gotowy" : "Niedostępny"}
+                </span>
+                {visionStatus.ocr_reason && (
+                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
+                    {visionStatus.ocr_reason}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <dl
+              data-testid="vision-privacy-guarantees"
+              className="space-y-1.5 rounded-xl bg-[#101114] p-3 text-[11px]"
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Nagrywanie w tle</dt>
+                <dd className="font-medium text-[#7FDAB3]">
+                  {visionStatus.background_recording ? "Aktywne" : "Wyłączone (na stałe)"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Domyślna wysyłka zrzutów do chmury</dt>
+                <dd className="font-medium text-[#7FDAB3]">
+                  {visionStatus.cloud_upload_default ? "Włączona" : "Wyłączona"}
+                </dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="text-[#F2F2F5]/55">Zapisywanie zrzutów</dt>
+                <dd className="font-medium text-[#7FDAB3]">Wyłączone domyślnie</dd>
+              </div>
+            </dl>
+          </>
+        )}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">
           <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
@@ -417,38 +1161,54 @@ export function SettingsView({
       </div>
 
       {diagnostics && (
-        <div className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs">
-          <div className="mb-3 flex items-center justify-between">
+        <div
+          data-testid="diagnostics-card"
+          className="rounded-2xl border border-white/10 bg-[#191A20] p-4 text-xs"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#F2F2F5]/50">
               Środowisko i narzędzia ({diagnostics.platform.system} {diagnostics.platform.machine})
             </h2>
-            <span className="text-[11px] text-[#F2F2F5]/45">
-              AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#F2F2F5]/55">
+              <span>
+                AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
+              </span>
+              {diagnostics.plugins && (
+                <span data-testid="diagnostics-plugins-summary">
+                  · Pluginy: {diagnostics.plugins.enabled}/{diagnostics.plugins.discovered} aktywnych
+                </span>
+              )}
+            </div>
           </div>
           <ul className="space-y-1.5">
-            {diagnostics.tools.map((tool) => (
-              <li
-                key={tool.name}
-                className="flex items-center justify-between gap-3 rounded-lg bg-[#101114] px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <span className="font-medium uppercase text-[#F2F2F5]">{tool.name}</span>
-                  <span className="ml-2 truncate text-[#F2F2F5]/60">
-                    {tool.version ?? tool.details ?? "Brak informacji"}
-                  </span>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                    tool.available
-                      ? "bg-[#9275E8]/20 text-[#C5B4FA]"
-                      : "bg-white/5 text-[#F2F2F5]/50"
-                  }`}
+            {diagnostics.tools.map((tool) => {
+              const displayName = DIAGNOSTIC_TOOL_LABELS[tool.name] ?? tool.name;
+              const summaryText =
+                tool.version && tool.details
+                  ? `${tool.version} — ${tool.details}`
+                  : tool.version ?? tool.details ?? "Brak informacji";
+              return (
+                <li
+                  key={tool.name}
+                  data-testid={`diag-tool-${tool.name}`}
+                  className="flex items-center justify-between gap-3 rounded-lg bg-[#101114] px-3 py-2"
                 >
-                  {tool.available ? "Dostępne" : "Brak"}
-                </span>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <span className="font-medium text-[#F2F2F5]">{displayName}</span>
+                    <span className="ml-2 text-[#F2F2F5]/60">{summaryText}</span>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      tool.available
+                        ? "bg-[#9275E8]/20 text-[#C5B4FA]"
+                        : "bg-white/5 text-[#F2F2F5]/50"
+                    }`}
+                  >
+                    {tool.available ? "Dostępne" : "Brak"}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

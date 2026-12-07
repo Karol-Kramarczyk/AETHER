@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "id": "text-utils",
+  "name": "Text & JSON Utilities",
+  "version": "1.0.0",
+  "description": "Bezpieczne narzędzia tekstowe R0: statystyki tekstu oraz walidacja i formatowanie JSON (bez dostępu do plików i sieci).",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_text_processing"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "text_stats",
+      "title": "Statystyki tekstu",
+      "short_description": "Oblicza liczbę znaków, słów, linii oraz szacowany czas czytania podanego tekstu.",
+      "examples": [
+        "policz słowa i znaki w tekście",
+        "sprawdź statystyki tego akapitu"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Tekst wejściowy do analizy statystycznej."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "sample_args": {
+        "text": "AETHER to lokalny asystent komputerowy dla Windows 11."
+      }
+    },
+    {
+      "name": "format_json",
+      "title": "Walidacja i formatowanie JSON",
+      "short_description": "Sprawdza poprawność składni JSON i formatuje go z czytelnym wcięciem.",
+      "examples": [
+        "sformatuj ten JSON",
+        "sprawdź czy ten JSON jest poprawny"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Surowy ciąg JSON do zwalidowania i sformatowania."
+          },
+          "indent": {
+            "type": "integer",
+            "default": 2,
+            "description": "Liczba spacji wcięcia (0-8)."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "sample_args": {
+        "text": "{\"aether\":true,\"stage\":10}",
+        "indent": 2
+      }
+    }
+  ]
+}

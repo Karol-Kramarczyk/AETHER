@@ -1,15 +1,15 @@
-"""FastAPI router for local AI Engine status, configuration, context, and SSE streaming."""
+"""FastAPI router for local-first AI Engine status, optional cloud Gemini config, context, and SSE streaming."""
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from aether.ai.engine import AIEngine
+from aether.ai.engine import AIEngine, CloudConfigError
 from aether.ai.providers.base import (
     AIProviderError,
     ModelNotFoundError,
@@ -30,8 +30,18 @@ class UpdateAIConfigRequest(BaseModel):
     model: str = Field(..., min_length=1, max_length=120)
 
 
+class UpdateCloudAIConfigRequest(BaseModel):
+    """Payload to configure optional Google AI Studio / Gemini cloud settings."""
+
+    enabled: bool | None = None
+    active_provider: Literal["ollama", "gemini"] | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, max_length=512)
+    clear_api_key: bool = False
+
+
 class ChatStreamRequest(BaseModel):
-    """Payload to start a streaming conversation turn with the local AI model."""
+    """Payload to start a conversation turn with the active AI model."""
 
     message: str = Field(..., min_length=1, max_length=8000)
     task_kind: TaskKind = "chat"
@@ -47,7 +57,7 @@ def _format_sse(event_name: str, data: dict[str, Any]) -> str:
 
 @router.get("/status")
 async def get_ai_status(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
-    """Return local AI provider readiness, configured model, and installed models."""
+    """Return active AI provider readiness, local models, and optional cloud Gemini status."""
     return await engine.get_status()
 
 
@@ -67,6 +77,45 @@ async def update_ai_config(
     return await engine.get_status()
 
 
+@router.get("/cloud")
+async def get_cloud_ai_config(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Return non-secret optional cloud provider configuration and readiness (never returns API key)."""
+    return await engine.get_cloud_status(probe_network=False)
+
+
+@router.post("/cloud/config")
+async def update_cloud_ai_config(
+    payload: UpdateCloudAIConfigRequest,
+    engine: AIEngine = Depends(_get_ai_engine),
+) -> dict[str, Any]:
+    """Update optional cloud Gemini preferences and/or API key; never echoes secrets."""
+    try:
+        engine.update_cloud_config(
+            enabled=payload.enabled,
+            active_provider=payload.active_provider,
+            model=payload.model,
+            api_key=payload.api_key,
+            clear_api_key=payload.clear_api_key,
+        )
+    except CloudConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    return await engine.get_status()
+
+
+@router.post("/cloud/test")
+async def test_cloud_ai_connection(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Test connectivity and credentials against Google AI Studio / Gemini API."""
+    return await engine.test_cloud_connection()
+
+
 @router.get("/conversations/current")
 def get_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
     """Return the persisted conversation context from SQLite."""
@@ -79,12 +128,42 @@ def clear_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> di
     return engine.clear_conversation()
 
 
+@router.post("/chat")
+async def chat_once(
+    payload: ChatStreamRequest,
+    engine: AIEngine = Depends(_get_ai_engine),
+) -> dict[str, Any]:
+    """Run a non-streaming AI chat turn with explicit provider and is_cloud metadata."""
+    try:
+        return await engine.chat(payload.message, task_kind=payload.task_kind)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except ProviderUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except ModelNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except AIProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+
 @router.post("/chat/stream")
 async def chat_stream(
     payload: ChatStreamRequest,
     engine: AIEngine = Depends(_get_ai_engine),
 ) -> StreamingResponse:
-    """Stream a local AI assistant reply as Server-Sent Events."""
+    """Stream an AI assistant reply as Server-Sent Events with provider & is_cloud metadata."""
     stream_iter = engine.chat_stream(payload.message, task_kind=payload.task_kind)
     try:
         first_event = await anext(stream_iter)

@@ -53,6 +53,24 @@ def list_registered_tools(request: Request) -> dict[str, Any]:
     return {"tools": registry.list_tools(tool_ctx)}
 
 
+@router.get("/tools/catalog")
+def get_tool_catalog(
+    request: Request,
+    include_r4: bool = Query(default=False),
+    include_unavailable: bool = Query(default=False),
+) -> dict[str, Any]:
+    """Return the structured JSON tool catalog used for LLM-first routing."""
+    registry = request.app.state.tool_registry
+    tool_ctx = request.app.state.tool_context
+    return {
+        "catalog": registry.build_tool_catalog(
+            tool_ctx,
+            include_r4=include_r4,
+            include_unavailable=include_unavailable,
+        )
+    }
+
+
 def _attach_scopes(status_payload: dict[str, Any], request: Request) -> dict[str, Any]:
     tool_ctx = request.app.state.tool_context
     return {

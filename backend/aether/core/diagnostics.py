@@ -124,9 +124,127 @@ def check_webview2() -> ToolCheck:
     return ToolCheck(name="webview2", available=False, details="Runtime directory not found")
 
 
-def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
+def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
+    """Report real microphone, STT, and TTS availability without activating hardware."""
+    if voice_engine is not None:
+        status = voice_engine.get_status()
+        mic_ok = bool(status.get("audio_input_available"))
+        stt = status.get("stt_engine") or {}
+        tts = status.get("tts_engine") or {}
+        return [
+            ToolCheck(
+                name="voice_microphone",
+                available=mic_ok,
+                details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else "Brak wykrytego sterownika/mikrofonu",
+            ),
+            ToolCheck(
+                name="voice_stt",
+                available=bool(stt.get("available")),
+                version=str(stt.get("name")) if stt.get("available") else None,
+                details=stt.get("reason"),
+            ),
+            ToolCheck(
+                name="voice_tts",
+                available=bool(tts.get("available")),
+                version=str(tts.get("name")) if tts.get("available") else None,
+                details=tts.get("reason"),
+            ),
+        ]
+
+    from aether.voice.audio_input import LocalAudioInput
+    from aether.voice.stt import FasterWhisperSTTEngine
+    from aether.voice.tts import LocalTTSEngine
+
+    audio_in = LocalAudioInput()
+    stt_cap = FasterWhisperSTTEngine().capability()
+    tts_cap = LocalTTSEngine().capability()
+    mic_ok = audio_in.device_available
+    return [
+        ToolCheck(
+            name="voice_microphone",
+            available=mic_ok,
+            details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else audio_in.availability_reason(),
+        ),
+        ToolCheck(
+            name="voice_stt",
+            available=stt_cap.available,
+            version=stt_cap.name if stt_cap.available else None,
+            details=stt_cap.reason,
+        ),
+        ToolCheck(
+            name="voice_tts",
+            available=tts_cap.available,
+            version=tts_cap.name if tts_cap.available else None,
+            details=tts_cap.reason,
+        ),
+    ]
+
+
+def check_vision_components(vision_service: Any = None) -> list[ToolCheck]:
+    """Report real on-demand Vision capture & OCR availability without capturing any frame."""
+    if vision_service is not None:
+        st = vision_service.get_status()
+        return [
+            ToolCheck(
+                name="vision_capture",
+                available=bool(st.get("capture_available")),
+                version=str(st.get("capture_engine")) if st.get("capture_available") else None,
+                details=st.get("capture_reason") or "Przechwytywanie na żądanie gotowe (bez nagrywania w tle)",
+            ),
+            ToolCheck(
+                name="vision_ocr",
+                available=bool(st.get("ocr_available")),
+                version=str(st.get("ocr_engine")) if st.get("ocr_available") else None,
+                details=st.get("ocr_reason") or "Lokalny silnik OCR gotowy",
+            ),
+        ]
+
+    from aether.vision.capture import LocalScreenCapture
+    from aether.vision.ocr import LocalOCREngine
+
+    cap = LocalScreenCapture()
+    ocr = LocalOCREngine()
+    cap_ok = cap.is_available()
+    ocr_ok = ocr.is_available()
+    return [
+        ToolCheck(
+            name="vision_capture",
+            available=cap_ok,
+            version=cap.engine_name if cap_ok else None,
+            details=cap.availability_reason() or "Przechwytywanie na żądanie gotowe (bez nagrywania w tle)",
+        ),
+        ToolCheck(
+            name="vision_ocr",
+            available=ocr_ok,
+            version=ocr.engine_name if ocr_ok else None,
+            details=ocr.availability_reason() or "Lokalny silnik OCR gotowy",
+        ),
+    ]
+
+
+def collect_diagnostics(
+    store: SQLiteStore,
+    *,
+    voice_engine: Any = None,
+    vision_service: Any = None,
+    plugin_manager: Any = None,
+) -> dict[str, Any]:
     """Collect real, non-fabricated diagnostics about the local environment."""
     npm_exec = "npm.cmd" if os.name == "nt" else "npm"
+    voice_checks = check_voice_components(voice_engine)
+    vision_checks = check_vision_components(vision_service)
+    discovered_plugins, enabled_plugins = (
+        plugin_manager.get_counts() if plugin_manager is not None else (0, 0)
+    )
+    plugin_check = ToolCheck(
+        name="plugins",
+        available=True,
+        version=f"{enabled_plugins}/{discovered_plugins} aktywnych",
+        details=(
+            f"Wykryte rozszerzenia: {discovered_plugins}, aktywne: {enabled_plugins} "
+            "(wymagają walidacji, testów i jawnej akceptacji)."
+        ),
+    )
     checks = [
         check_python(),
         check_command_tool("git", "git", ["--version"]),
@@ -135,6 +253,9 @@ def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
         check_gpu(),
         check_ollama(),
         check_webview2(),
+        *voice_checks,
+        *vision_checks,
+        plugin_check,
     ]
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -146,6 +267,14 @@ def collect_diagnostics(store: SQLiteStore) -> dict[str, Any]:
         "readiness": {
             "core_backend": True,
             "local_ai": any(c.name == "ollama" and c.available for c in checks),
+            "voice_stt": any(c.name == "voice_stt" and c.available for c in checks),
+            "voice_tts": any(c.name == "voice_tts" and c.available for c in checks),
+            "vision_capture": any(c.name == "vision_capture" and c.available for c in checks),
+            "vision_ocr": any(c.name == "vision_ocr" and c.available for c in checks),
+        },
+        "plugins": {
+            "discovered": discovered_plugins,
+            "enabled": enabled_plugins,
         },
         "database": store.get_stats(),
         "tools": [asdict(c) for c in checks],

@@ -1,0 +1,94 @@
+"""Typed Pydantic models for the Stage 8 Voice Engine."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+VoiceState = Literal["idle", "listening", "processing", "speaking"]
+
+
+class VoiceProfile(BaseModel):
+    """Describes a selectable synthetic voice profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, max_length=80)
+    name: str = Field(..., min_length=1, max_length=120)
+    language: str = Field(..., min_length=2, max_length=20)
+    engine: str = Field(..., min_length=1, max_length=60)
+    available: bool = True
+
+
+class VoiceEngineCapability(BaseModel):
+    """Honest readiness report for an STT or TTS engine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    available: bool
+    reason: str | None = None
+
+
+class VoiceSettingsModel(BaseModel):
+    """User-configurable non-secret Voice Engine preferences."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    voice_enabled: bool = True
+    default_voice_id: str = "pl-PL-aether-neutral"
+    speech_rate: float = Field(default=1.0, ge=0.5, le=2.0)
+    volume: float = Field(default=0.85, ge=0.0, le=1.0)
+    conversation_mode: bool = True
+    push_to_talk_shortcut: str = Field(default="Ctrl+Shift+Space", min_length=1, max_length=64)
+
+
+class STTResult(BaseModel):
+    """Structured Speech-to-Text transcription result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    transcript: str
+    engine: str
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    language: str | None = None
+
+
+class TTSResult(BaseModel):
+    """Structured Text-to-Speech synthesis outcome."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    voice_id: str
+    speech_rate: float = Field(..., ge=0.5, le=2.0)
+    volume: float = Field(..., ge=0.0, le=1.0)
+    engine: str
+    synthesized: bool
+    fallback_to_browser_tts: bool
+    sample_rate: int | None = None
+    audio_bytes: bytes | None = Field(default=None, exclude=True)
+
+
+class VoiceStatusResponse(BaseModel):
+    """Complete runtime status of the Voice Engine (README.md §7 & §16.5)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: VoiceState
+    session_active: bool
+    session_id: str | None = None
+    microphone_active: bool
+    speaking: bool
+    conversation_mode: bool
+    wake_word_enabled: bool = False
+    audio_input_available: bool
+    audio_output_available: bool
+    stt_engine: VoiceEngineCapability
+    tts_engine: VoiceEngineCapability
+    settings: VoiceSettingsModel
+    voices: list[VoiceProfile]
+    last_transcript: str | None = None
+    last_spoken_text: str | None = None
+    last_error: str | None = None

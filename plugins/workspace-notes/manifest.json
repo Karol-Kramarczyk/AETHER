@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "id": "workspace-notes",
+  "name": "Markdown TODO & Checklist Extractor",
+  "version": "1.0.0",
+  "description": "Bezpieczne narzędzie R0 analizujące notatki Markdown i wyciągające otwarte/ukończone zadania z list kontrolnych oraz znaczników TODO/FIXME.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_markdown_analysis"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "extract_todos",
+      "title": "Ekstrakcja zadań TODO i list kontrolnych",
+      "short_description": "Wyciąga punkty checklist (- [ ] / - [x]) oraz wpisy TODO/FIXME z przekazanego tekstu Markdown.",
+      "examples": [
+        "wyciągnij listę TODO z tej notatki",
+        "policz ile zadań zostało do zrobienia w checkliście"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "description": "Treść notatki Markdown do przeanalizowania."
+          }
+        },
+        "required": ["markdown"],
+        "additionalProperties": false
+      },
+      "sample_args": {
+        "markdown": "# Plan\n- [x] Przygotować manifest\n- [ ] Napisać testy izolowane\nTODO: Zweryfikować SHA-256"
+      }
+    }
+  ]
+}

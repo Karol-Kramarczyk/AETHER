@@ -1,5 +1,6 @@
 export type OrbState =
   | "idle"
+  | "listening"
   | "thinking"
   | "planning"
   | "executing"
@@ -94,6 +95,14 @@ export interface DiagnosticsResponse {
   readiness: {
     core_backend: boolean;
     local_ai: boolean;
+    voice_stt?: boolean;
+    voice_tts?: boolean;
+    vision_capture?: boolean;
+    vision_ocr?: boolean;
+  };
+  plugins?: {
+    discovered: number;
+    enabled: number;
   };
   database: DatabaseStats;
   tools: ToolCheck[];
@@ -306,6 +315,37 @@ export interface RecommendedModelInfo {
   notes: string;
 }
 
+export type AIProviderId = "ollama" | "gemini";
+
+export type CloudProviderStatus = "disabled" | "not_configured" | "ready" | "error";
+
+export interface CloudAIConfigState {
+  provider: "gemini";
+  enabled: boolean;
+  api_key_configured: boolean;
+  storage_backend: string;
+  selected_model: string;
+  available_models: string[];
+  status: CloudProviderStatus;
+  warning: string | null;
+}
+
+export interface CloudAIConfigUpdatePayload {
+  enabled?: boolean;
+  active_provider?: AIProviderId;
+  model?: string;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+}
+
+export interface CloudAITestResult {
+  ok: boolean;
+  provider: "gemini";
+  model: string;
+  message: string;
+  models: string[];
+}
+
 export interface AIStatusResponse {
   provider: string;
   provider_available: boolean;
@@ -323,6 +363,10 @@ export interface AIStatusResponse {
   cloud_enabled: boolean;
   installed_models: InstalledModelInfo[];
   recommended_models: RecommendedModelInfo[];
+  active_provider?: AIProviderId;
+  cloud_active?: boolean;
+  cloud_notice?: string | null;
+  cloud?: CloudAIConfigState;
 }
 
 export interface ConversationMessage {
@@ -332,6 +376,8 @@ export interface ConversationMessage {
   content: string;
   model: string | null;
   created_at: string;
+  provider?: string | null;
+  is_cloud?: boolean;
 }
 
 export interface ConversationResponse {
@@ -347,6 +393,11 @@ export interface ConversationResponse {
 export interface CommandRouteResponse {
   route: "task" | "chat";
   reason: string;
+  source?: string;
+  tool_name?: string | null;
+  tool_names?: string[];
+  step_count?: number;
+  rejected_tool?: string | null;
 }
 
 export type AIChatStreamEvent =
@@ -358,6 +409,8 @@ export type AIChatStreamEvent =
         model: string;
         fits_vram: boolean;
         warning: string | null;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {
@@ -365,6 +418,8 @@ export type AIChatStreamEvent =
       data: {
         delta: string;
         model: string;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {
@@ -374,6 +429,8 @@ export type AIChatStreamEvent =
         assistant_message: ConversationMessage;
         model: string;
         eval_count: number | null;
+        provider?: string;
+        is_cloud?: boolean;
       };
     }
   | {
@@ -382,3 +439,223 @@ export type AIChatStreamEvent =
         detail: string;
       };
     };
+
+export type VoiceState = "idle" | "listening" | "processing" | "speaking";
+
+export interface VoiceProfile {
+  id: string;
+  name: string;
+  language: string;
+  engine: string;
+  available: boolean;
+}
+
+export interface VoiceEngineCapability {
+  name: string;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface VoiceSettings {
+  voice_enabled: boolean;
+  default_voice_id: string;
+  speech_rate: number;
+  volume: number;
+  conversation_mode: boolean;
+  push_to_talk_shortcut: string;
+}
+
+export interface VoiceSettingsUpdatePayload {
+  voice_enabled?: boolean;
+  default_voice_id?: string;
+  speech_rate?: number;
+  volume?: number;
+  conversation_mode?: boolean;
+  push_to_talk_shortcut?: string;
+}
+
+export interface VoiceStatusResponse {
+  state: VoiceState;
+  session_active: boolean;
+  session_id: string | null;
+  microphone_active: boolean;
+  speaking: boolean;
+  conversation_mode: boolean;
+  wake_word_enabled: boolean;
+  audio_input_available: boolean;
+  audio_output_available: boolean;
+  stt_engine: VoiceEngineCapability;
+  tts_engine: VoiceEngineCapability;
+  settings: VoiceSettings;
+  voices: VoiceProfile[];
+  last_transcript: string | null;
+  last_spoken_text: string | null;
+  last_error: string | null;
+}
+
+export interface VoiceSpeakPayload {
+  text: string;
+  voice_id?: string;
+  speech_rate?: number;
+  volume?: number;
+}
+
+export interface VoiceSpeakResponse {
+  spoken: boolean;
+  interrupted: boolean;
+  fallback_to_browser_tts: boolean;
+  text: string;
+  voice_id: string;
+  speech_rate: number;
+  volume: number;
+  status: VoiceStatusResponse;
+}
+
+export interface VoiceUtterancePayload {
+  transcript?: string;
+  audio_base64?: string;
+  mime_type?: string;
+}
+
+export interface VoiceUtteranceResponse {
+  transcript: string;
+  engine: string;
+  confidence: number | null;
+  status: VoiceStatusResponse;
+}
+
+export type VisionMode = "general" | "explain_error" | "ocr_only";
+
+export interface VisionStatusResponse {
+  background_recording: boolean;
+  cloud_upload_default: boolean;
+  capture_available: boolean;
+  capture_engine: string;
+  capture_reason: string | null;
+  ocr_available: boolean;
+  ocr_engine: string;
+  ocr_reason: string | null;
+  last_analysis_at: string | null;
+  last_error: string | null;
+}
+
+export interface DetectedErrorObservation {
+  kind: string;
+  excerpt: string;
+  possible_cause: string;
+  suggested_steps: string[];
+}
+
+export interface VisionAnalyzePayload {
+  prompt?: string;
+  mode?: VisionMode;
+  image_base64?: string | null;
+  allow_cloud?: boolean;
+  save_screenshot?: boolean;
+}
+
+export interface VisionAnalysisResponse {
+  analysis_id: string;
+  timestamp: string;
+  mode: VisionMode;
+  source: string;
+  capture_engine: string;
+  ocr_engine: string;
+  ocr_text: string;
+  ocr_confidence: number;
+  observations: string[];
+  detected_errors: DetectedErrorObservation[];
+  summary: string;
+  disclaimer: string;
+  used_cloud: boolean;
+  screenshot_saved: boolean;
+  model_used: string | null;
+  warning: string | null;
+}
+
+export type PluginStatus =
+  | "disabled"
+  | "validated"
+  | "tested"
+  | "accepted"
+  | "enabled"
+  | "rejected"
+  | "tampered";
+
+export interface PluginFilesystemPermissions {
+  read: string[];
+  write: string[];
+}
+
+export interface PluginPermissions {
+  filesystem: PluginFilesystemPermissions;
+  network: boolean;
+  admin: boolean;
+}
+
+export interface PluginToolSummary {
+  name: string;
+  title?: string;
+  description: string;
+  short_description?: string;
+  risk_level?: RiskLevel;
+  registered_name?: string;
+}
+
+export interface PluginValidationIssue {
+  code: string;
+  severity: string;
+  message: string;
+  location?: string | null;
+}
+
+export interface PluginValidationReport {
+  passed: boolean;
+  sha256: string;
+  checked_at?: string;
+  issues: PluginValidationIssue[];
+}
+
+export interface PluginTestCheck {
+  name: string;
+  passed: boolean;
+  details: string;
+  duration_ms?: number;
+}
+
+export interface PluginTestReport {
+  passed: boolean;
+  sha256: string;
+  duration_ms: number;
+  ran_at?: string;
+  checks: PluginTestCheck[];
+}
+
+export interface PluginRecord {
+  id: string;
+  schema_version: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  entrypoint: string;
+  capabilities: string[];
+  permissions: PluginPermissions;
+  risk_level: RiskLevel;
+  tools: PluginToolSummary[];
+  status: PluginStatus;
+  sha256: string;
+  accepted: boolean;
+  enabled: boolean;
+  accepted_sha256?: string | null;
+  accepted_at?: string | null;
+  validation?: PluginValidationReport | null;
+  test_report?: PluginTestReport | null;
+  registered_tools?: string[];
+  last_error?: string | null;
+}
+
+export interface PluginListResponse {
+  plugins: PluginRecord[];
+  isolation_notice: string;
+}

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -30,35 +30,101 @@ class EmptyArgs(BaseModel):
 class SaveNoteArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    filename: str = Field(..., min_length=5, max_length=68)
-    content: str = Field(..., min_length=1, max_length=10000)
+    filename: str = Field(
+        ...,
+        min_length=5,
+        max_length=68,
+        description="Nazwa pliku notatki (.txt lub .md) bez ścieżek, np. 'zakupy.txt'.",
+    )
+    content: str = Field(
+        ...,
+        min_length=1,
+        max_length=10000,
+        description="Treść notatki do zapisania.",
+    )
 
 
 class DeleteNoteArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    filename: str = Field(..., min_length=5, max_length=68)
+    filename: str = Field(
+        ...,
+        min_length=5,
+        max_length=68,
+        description="Nazwa pliku notatki (.txt lub .md) do trwałego usunięcia.",
+    )
 
 
 class ElevatedMaintenanceArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    operation: str = Field(..., min_length=1, max_length=200)
+    operation: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Nazwa krytycznej operacji administracyjnej (blokowana domyślnie).",
+    )
 
 
 class MemorySearchArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    query: str = Field(..., min_length=1, max_length=200)
-    category: str = Field(default="all", pattern=r"^(all|user|project|system|tasks)$")
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Fraza wyszukiwania w pamięci i historii wcześniejszych zadań.",
+    )
+    category: str = Field(
+        default="all",
+        pattern=r"^(all|user|project|system|tasks)$",
+        description="Kategoria pamięci: all, user, project, system lub tasks.",
+    )
 
 
 class MemoryRememberArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    key: str = Field(..., min_length=1, max_length=120)
-    title: str = Field(..., min_length=1, max_length=200)
-    content: str = Field(..., min_length=1, max_length=2000)
+    key: str = Field(
+        ...,
+        min_length=1,
+        max_length=120,
+        description="Krótki identyfikator wpisu pamięci, np. 'user:edytor'.",
+    )
+    title: str = Field(
+        ...,
+        min_length=1,
+        max_length=200,
+        description="Czytelny tytuł zapamiętywanej preferencji lub informacji.",
+    )
+    content: str = Field(
+        ...,
+        min_length=1,
+        max_length=2000,
+        description="Treść preferencji lub faktu użytkownika (bez haseł i tokenów).",
+    )
+
+
+class VisionAnalyzeScreenArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["general", "explain_error", "ocr_only"] = Field(
+        default="general",
+        description="Tryb analizy ekranu: general, explain_error lub ocr_only.",
+    )
+    prompt: str = Field(
+        default="",
+        max_length=1000,
+        description="Opcjonalne pytanie użytkownika dotyczące widocznej treści na ekranie.",
+    )
+    allow_cloud: bool = Field(
+        default=False,
+        description="Musi pozostać false dla lokalnego narzędzia R1 (blokada wysyłki zrzutów do chmury).",
+    )
+    save_screenshot: bool = Field(
+        default=False,
+        description="Musi pozostać false dla lokalnego narzędzia R1 (zapis zrzutów na dysk wymaga odrębnej zgody).",
+    )
 
 
 def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
@@ -395,6 +461,66 @@ def _memory_remember_verifier(
     return VerificationOutcome(False, "Nie potwierdzono zapisu wpisu w pamięci.")
 
 
+# --- R1: vision.analyze_screen (strictly local, on-demand, no cloud, no disk save) ---
+def _vision_analyze_available(ctx: ToolExecutionContext) -> tuple[bool, str | None]:
+    if ctx.vision_analyze_provider is None:
+        return False, "Moduł Vision AETHER nie jest podłączony w tym kontekście."
+    return True, None
+
+
+def _vision_analyze_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+    assert isinstance(args, VisionAnalyzeScreenArgs)
+    if args.allow_cloud:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path="vision:cloud-blocked",
+            target_resources=("screen:cloud",),
+            expected_effect="Zablokowana próba wysłania zrzutu ekranu do chmury przez narzędzie R1.",
+            denial_reason=(
+                "Lokalne narzędzie vision.analyze_screen (R1) blokuje wysyłkę zrzutów ekranu do chmury — "
+                "wysyłka zewnętrzna wymaga osobnej, jawnej zgody użytkownika."
+            ),
+        )
+    if args.save_screenshot:
+        return ScopeAssessment(
+            allowed=False,
+            scope_path="vision:disk-blocked",
+            target_resources=("screen:disk",),
+            expected_effect="Zablokowana próba zapisania zrzutu ekranu na dysku przez narzędzie R1.",
+            denial_reason=(
+                "Lokalne narzędzie vision.analyze_screen (R1) nie zapisuje zrzutów ekranu na dysku "
+                "bez odrębnej zgody użytkownika."
+            ),
+        )
+    return ScopeAssessment(
+        allowed=True,
+        scope_path="vision:local-screen",
+        target_resources=("screen:on-demand",),
+        expected_effect=(
+            f"Jednorazowy, lokalny odczyt i analiza ekranu (tryb: {args.mode}, bez nagrywania w tle i bez chmury)."
+        ),
+    )
+
+
+def _vision_analyze_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
+    assert isinstance(args, VisionAnalyzeScreenArgs)
+    if ctx.vision_analyze_provider is None:
+        raise ToolExecutionError("Moduł Vision nie jest dostępny w tym kontekście.")
+    return ctx.vision_analyze_provider(args.mode, args.prompt)
+
+
+def _vision_analyze_verifier(
+    _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
+) -> VerificationOutcome:
+    if output.get("used_cloud") is not False:
+        return VerificationOutcome(False, "Wykryto niedozwolone użycie chmury w lokalnym narzędziu Vision.")
+    if output.get("screenshot_saved") is not False:
+        return VerificationOutcome(False, "Wykryto niedozwolony zapis zrzutu ekranu w lokalnym narzędziu Vision.")
+    if not isinstance(output.get("disclaimer"), str) or not output["disclaimer"].strip():
+        return VerificationOutcome(False, "Brak wymaganego zastrzeżenia obserwacyjnego w wyniku Vision.")
+    return VerificationOutcome(True, "Jednorazowa lokalna analiza Vision zweryfikowana (bez chmury i zapisu na dysk).")
+
+
 def build_default_tool_registry() -> ToolRegistry:
     """Create and populate the default Stage 4 ToolRegistry."""
     registry = ToolRegistry()
@@ -403,6 +529,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.health_check",
             title="Kontrola stanu backendu",
             description="Sprawdza izolację lokalnego backendu (127.0.0.1) oraz dostępność bazy SQLite.",
+            short_description="Sprawdza czy lokalny backend AETHER i baza SQLite działają poprawnie.",
+            examples=(
+                "sprawdź czy backend działa",
+                "czy baza danych AETHER jest sprawna?",
+                "skontroluj stan serwera lokalnego",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -418,6 +550,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.collect_diagnostics",
             title="Diagnostyka środowiska lokalnego",
             description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
+            short_description="Zbiera diagnostykę środowiska (Python, Git, Node.js, GPU, Ollama).",
+            examples=(
+                "uruchom diagnostykę systemu",
+                "sprawdź co mam zainstalowane na kompie",
+                "zrób przegląd środowiska i narzędzi",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -433,6 +571,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="tools.list_registered",
             title="Lista zarejestrowanych narzędzi",
             description="Zwraca katalog narzędzi w Tool Registry wraz z poziomami ryzyka R0–R4.",
+            short_description="Pokazuje wszystkie dostępne narzędzia AETHER i ich poziomy ryzyka.",
+            examples=(
+                "jakie masz narzędzia?",
+                "co potrafisz zrobić na komputerze?",
+                "pokaż listę dostępnych narzędzi",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_registry"}),
@@ -448,6 +592,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.list",
             title="Lista notatek roboczych AETHER",
             description="Wyświetla listę notatek zapisanych w katalogu roboczym workspace_notes.",
+            short_description="Wylistowuje pliki notatek zapisane w katalogu roboczym AETHER.",
+            examples=(
+                "pokaż moje notatki",
+                "jakie mam zapisane notatki?",
+                "sprawdź listę notatek",
+            ),
             risk_level=RiskLevel.R1,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_workspace_notes"}),
@@ -463,6 +613,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.save",
             title="Zapis notatki roboczej",
             description="Tworzy lub aktualizuje plik notatki (.txt/.md) w katalogu workspace_notes.",
+            short_description="Zapisuje lub nadpisuje plik notatki (.txt/.md) w workspace_notes.",
+            examples=(
+                "zapisz notatkę zakupy.txt: mleko i chleb",
+                "zanotuj w pliku pomysly.md że trzeba dodać testy",
+                "utwórz notatkę spotkanie.txt z planem dnia",
+            ),
             risk_level=RiskLevel.R2,
             args_model=SaveNoteArgs,
             required_capabilities=frozenset({"write_workspace_notes"}),
@@ -478,6 +634,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="notes.delete",
             title="Usunięcie notatki roboczej",
             description="Trwale usuwa wybrany plik notatki (.txt/.md) z katalogu workspace_notes.",
+            short_description="Trwale usuwa notatkę (.txt/.md) z workspace_notes (wymaga zgody R3).",
+            examples=(
+                "usuń notatkę stara.txt",
+                "skasuj notatkę zakupy.txt",
+                "wywal notatkę robocza.md",
+            ),
             risk_level=RiskLevel.R3,
             args_model=DeleteNoteArgs,
             required_capabilities=frozenset({"delete_workspace_notes"}),
@@ -493,6 +655,11 @@ def build_default_tool_registry() -> ToolRegistry:
             name="system.elevated_maintenance",
             title="Operacja administracyjna (R4)",
             description="Operacja krytyczna poziomu R4 — zawsze blokowana w domyślnej konfiguracji.",
+            short_description="Krytyczna operacja administracyjna R4 (zablokowana domyślnie).",
+            examples=(
+                "test blokady R4",
+                "uruchom operację administracyjną R4",
+            ),
             risk_level=RiskLevel.R4,
             args_model=ElevatedMaintenanceArgs,
             required_capabilities=frozenset({"admin_system"}),
@@ -508,6 +675,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.search",
             title="Wyszukiwanie w pamięci i historii zadań",
             description="Wyszukuje zapisane preferencje, kontekst projektu/systemu oraz wcześniejsze zadania.",
+            short_description="Przeszukuje lokalną pamięć i historię wcześniejszych zadań.",
+            examples=(
+                "wróćmy do poprzedniego projektu",
+                "poszukaj w pamięci co robiliśmy z git",
+                "znajdź moje wcześniejsze zadania o raportach",
+            ),
             risk_level=RiskLevel.R0,
             args_model=MemorySearchArgs,
             required_capabilities=frozenset({"read_memory"}),
@@ -523,6 +696,12 @@ def build_default_tool_registry() -> ToolRegistry:
             name="memory.remember",
             title="Zapis w pamięci użytkownika",
             description="Zapisuje jawną preferencję lub informację użytkownika w lokalnej bazie SQLite (z blokadą sekretów).",
+            short_description="Zapamiętuje jawną preferencję lub fakt użytkownika w lokalnej pamięci.",
+            examples=(
+                "zapamiętaj że wolę zwięzłe odpowiedzi",
+                "zapisz w pamięci że mój główny edytor to VS Code",
+                "zapamiętaj preferencję jezyk: polski",
+            ),
             risk_level=RiskLevel.R1,
             args_model=MemoryRememberArgs,
             required_capabilities=frozenset({"write_memory"}),
@@ -533,6 +712,28 @@ def build_default_tool_registry() -> ToolRegistry:
             handler=_memory_remember_handler,
             verifier=_memory_remember_verifier,
             availability_check=_memory_remember_available,
+        ),
+        ToolSpec(
+            name="vision.analyze_screen",
+            title="Jednorazowa lokalna analiza ekranu (Vision)",
+            description="Wykonuje jednorazowy zrzut ekranu na żądanie i lokalny odczyt OCR/obserwacji błędów bez nagrywania w tle i bez wysyłki do chmury.",
+            short_description="Jednorazowo analizuje ekran lokalnie (OCR i wyjaśnianie błędów, bez nagrywania w tle).",
+            examples=(
+                "sprawdź co jest na ekranie",
+                "wyjaśnij ten błąd na ekranie",
+                "odczytaj tekst z ekranu",
+                "zrób analizę ekranu",
+            ),
+            risk_level=RiskLevel.R1,
+            args_model=VisionAnalyzeScreenArgs,
+            required_capabilities=frozenset({"vision_local_read"}),
+            reversible=True,
+            sends_data_externally=False,
+            timeout_seconds=15.0,
+            scope_validator=_vision_analyze_scope,
+            handler=_vision_analyze_handler,
+            verifier=_vision_analyze_verifier,
+            availability_check=_vision_analyze_available,
         ),
     )
     for spec in specs:

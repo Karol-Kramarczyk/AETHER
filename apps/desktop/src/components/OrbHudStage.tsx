@@ -13,17 +13,47 @@ interface ConnectorCoords {
   y2: number;
 }
 
-interface OrbHudStageProps {
+export interface OrbHudStageProps {
   orb: ReactNode;
-  taskTile: ReactNode | null;
-  taskId: string | null;
+  taskTile?: ReactNode | null;
+  taskId?: string | null;
   initialSlot?: HudSlot;
+  chatTile?: ReactNode | null;
+  chatKey?: string | null;
+  initialChatSlot?: HudSlot;
 }
 
-function pickNextSlot(previous: HudSlot | null): HudSlot {
-  const candidates = previous ? HUD_SLOTS.filter((s) => s !== previous) : HUD_SLOTS;
-  const idx = Math.floor(Math.random() * candidates.length);
-  return candidates[idx] ?? "top-right";
+function isLeftHudSlot(slot: HudSlot): boolean {
+  return slot === "top-left" || slot === "bottom-left";
+}
+
+function oppositeSlot(slot: HudSlot): HudSlot {
+  switch (slot) {
+    case "top-left":
+      return "bottom-right";
+    case "bottom-left":
+      return "top-right";
+    case "top-right":
+      return "bottom-left";
+    case "bottom-right":
+      return "top-left";
+  }
+}
+
+function oppositeWingSlots(slot: HudSlot): readonly HudSlot[] {
+  return isLeftHudSlot(slot)
+    ? (["top-right", "bottom-right"] as const)
+    : (["top-left", "bottom-left"] as const);
+}
+
+function pickNextSlot(
+  previous: HudSlot | null,
+  allowedPool: readonly HudSlot[] = HUD_SLOTS
+): HudSlot {
+  const candidates = previous ? allowedPool.filter((s) => s !== previous) : allowedPool;
+  const pool = candidates.length > 0 ? candidates : allowedPool;
+  const idx = Math.floor(Math.random() * pool.length);
+  return pool[idx] ?? allowedPool[0] ?? "top-right";
 }
 
 function fallbackCoordsForSlot(slot: HudSlot): ConnectorCoords {
@@ -40,14 +70,143 @@ function fallbackCoordsForSlot(slot: HudSlot): ConnectorCoords {
   }
 }
 
-export function OrbHudStage({ orb, taskTile, taskId, initialSlot }: OrbHudStageProps) {
-  const [slot, setSlot] = useState<HudSlot>(initialSlot ?? "top-right");
+function computeConnectorCoords(
+  stageEl: HTMLDivElement | null,
+  orbEl: HTMLDivElement | null,
+  tileEl: HTMLDivElement | null,
+  slot: HudSlot
+): ConnectorCoords {
+  if (!stageEl || !orbEl || !tileEl) {
+    return fallbackCoordsForSlot(slot);
+  }
+
+  const stageRect = stageEl.getBoundingClientRect();
+  const orbRect = orbEl.getBoundingClientRect();
+  const tileRect = tileEl.getBoundingClientRect();
+
+  if (stageRect.width < 10 || orbRect.width < 10 || tileRect.width < 10) {
+    return fallbackCoordsForSlot(slot);
+  }
+
+  const orbCenterX = orbRect.left - stageRect.left + orbRect.width / 2;
+  const orbCenterY = orbRect.top - stageRect.top + orbRect.height / 2;
+  const tileCenterX = tileRect.left - stageRect.left + tileRect.width / 2;
+  const tileCenterY = tileRect.top - stageRect.top + tileRect.height / 2;
+
+  const isSideBySide = Math.abs(tileCenterX - orbCenterX) > orbRect.width * 0.65;
+  if (isSideBySide) {
+    const isLeft = tileCenterX < orbCenterX;
+    const x1 = isLeft
+      ? orbRect.left - stageRect.left + 8
+      : orbRect.right - stageRect.left - 8;
+    const y1 = orbCenterY;
+    const x2 = isLeft
+      ? tileRect.right - stageRect.left
+      : tileRect.left - stageRect.left;
+    const y2 = tileCenterY;
+    const midX = x1 + (x2 - x1) * 0.45;
+    return {
+      width: stageRect.width,
+      height: stageRect.height,
+      x1,
+      y1,
+      midX,
+      x2,
+      y2,
+    };
+  }
+
+  // Vertical responsive fallback on narrow windows.
+  const isAbove = tileCenterY < orbCenterY;
+  const x1 = orbCenterX;
+  const y1 = isAbove ? orbRect.top - stageRect.top : orbRect.bottom - stageRect.top;
+  const x2 = tileCenterX;
+  const y2 = isAbove ? tileRect.bottom - stageRect.top : tileRect.top - stageRect.top;
+  return {
+    width: stageRect.width,
+    height: stageRect.height,
+    x1,
+    y1,
+    midX: x1,
+    x2,
+    y2,
+  };
+}
+
+function verticalAlignClassForSlot(slot: HudSlot): string {
+  return slot === "top-left" || slot === "top-right"
+    ? "lg:self-start"
+    : "lg:self-end lg:mt-6";
+}
+
+interface HudConnectorSvgProps {
+  testId: string;
+  slot: HudSlot;
+  coords: ConnectorCoords;
+}
+
+function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
+  const pathD = `M ${coords.x1} ${coords.y1} L ${coords.midX} ${coords.y2} L ${coords.x2} ${coords.y2}`;
+
+  return (
+    <svg
+      data-testid={testId}
+      data-slot={slot}
+      aria-hidden="true"
+      viewBox={`0 0 ${Math.max(1, coords.width)} ${Math.max(1, coords.height)}`}
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible transition-opacity duration-200"
+    >
+      <path
+        d={pathD}
+        fill="none"
+        stroke="#9275E8"
+        strokeWidth="1.5"
+        strokeOpacity="0.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={coords.x1} cy={coords.y1} r="6" fill="none" stroke="#9275E8" strokeOpacity="0.3" />
+      <circle cx={coords.x1} cy={coords.y1} r="3" fill="#9275E8" />
+      <circle cx={coords.x2} cy={coords.y2} r="3.5" fill="#9275E8" />
+    </svg>
+  );
+}
+
+export function OrbHudStage({
+  orb,
+  taskTile = null,
+  taskId = null,
+  initialSlot,
+  chatTile = null,
+  chatKey = null,
+  initialChatSlot,
+}: OrbHudStageProps) {
+  const [taskSlot, setTaskSlot] = useState<HudSlot>(initialSlot ?? "top-right");
+  const [chatSlot, setChatSlot] = useState<HudSlot>(
+    initialChatSlot ?? (initialSlot && isLeftHudSlot(initialSlot) ? "top-right" : "top-left")
+  );
   const lastTaskIdRef = useRef<string | null>(null);
+  const lastChatKeyRef = useRef<string | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const orbRef = useRef<HTMLDivElement | null>(null);
-  const tileRef = useRef<HTMLDivElement | null>(null);
-  const [coords, setCoords] = useState<ConnectorCoords>(() =>
-    fallbackCoordsForSlot(initialSlot ?? "top-right")
+  const taskTileRef = useRef<HTMLDivElement | null>(null);
+  const chatTileRef = useRef<HTMLDivElement | null>(null);
+
+  const hasTask = Boolean(taskTile);
+  const hasChat = Boolean(chatTile);
+
+  // Guarantee non-overlapping wings whenever both task tile and chat bubble are active.
+  const effectiveTaskSlot: HudSlot = taskSlot;
+  const effectiveChatSlot: HudSlot =
+    hasTask && hasChat && isLeftHudSlot(chatSlot) === isLeftHudSlot(effectiveTaskSlot)
+      ? oppositeSlot(effectiveTaskSlot)
+      : chatSlot;
+
+  const [taskCoords, setTaskCoords] = useState<ConnectorCoords>(() =>
+    fallbackCoordsForSlot(effectiveTaskSlot)
+  );
+  const [chatCoords, setChatCoords] = useState<ConnectorCoords>(() =>
+    fallbackCoordsForSlot(effectiveChatSlot)
   );
 
   // Pick a fresh HUD slot whenever a new task starts, keeping it stable during polling updates.
@@ -59,145 +218,141 @@ export function OrbHudStage({ orb, taskTile, taskId, initialSlot }: OrbHudStageP
     if (lastTaskIdRef.current !== taskId) {
       lastTaskIdRef.current = taskId;
       if (initialSlot) {
-        setSlot(initialSlot);
+        setTaskSlot(initialSlot);
       } else {
-        setSlot((prev) => pickNextSlot(prev));
+        setTaskSlot((prev) => pickNextSlot(prev));
       }
     }
   }, [taskId, initialSlot]);
 
+  // Pick a fresh HUD slot whenever a new chat session starts, keeping it stable while streaming.
+  useEffect(() => {
+    const resolvedKey = chatKey ?? (hasChat ? "__active_chat__" : null);
+    if (!resolvedKey) {
+      lastChatKeyRef.current = null;
+      return;
+    }
+    if (lastChatKeyRef.current !== resolvedKey) {
+      lastChatKeyRef.current = resolvedKey;
+      if (initialChatSlot) {
+        setChatSlot(initialChatSlot);
+      } else {
+        const pool = hasTask ? oppositeWingSlots(effectiveTaskSlot) : HUD_SLOTS;
+        setChatSlot((prev) => pickNextSlot(prev, pool));
+      }
+    }
+  }, [chatKey, hasChat, hasTask, initialChatSlot, effectiveTaskSlot]);
+
   useLayoutEffect(() => {
-    if (!taskTile) {
+    if (!hasTask && !hasChat) {
       return;
     }
 
-    const computeConnector = () => {
-      const stageEl = stageRef.current;
-      const orbEl = orbRef.current;
-      const tileEl = tileRef.current;
-      if (!stageEl || !orbEl || !tileEl) {
-        setCoords(fallbackCoordsForSlot(slot));
-        return;
+    const computeConnectors = () => {
+      if (hasTask) {
+        setTaskCoords(
+          computeConnectorCoords(
+            stageRef.current,
+            orbRef.current,
+            taskTileRef.current,
+            effectiveTaskSlot
+          )
+        );
       }
-
-      const stageRect = stageEl.getBoundingClientRect();
-      const orbRect = orbEl.getBoundingClientRect();
-      const tileRect = tileEl.getBoundingClientRect();
-
-      if (stageRect.width < 10 || orbRect.width < 10 || tileRect.width < 10) {
-        setCoords(fallbackCoordsForSlot(slot));
-        return;
-      }
-
-      const orbCenterX = orbRect.left - stageRect.left + orbRect.width / 2;
-      const orbCenterY = orbRect.top - stageRect.top + orbRect.height / 2;
-      const tileCenterX = tileRect.left - stageRect.left + tileRect.width / 2;
-      const tileCenterY = tileRect.top - stageRect.top + tileRect.height / 2;
-
-      const isSideBySide = Math.abs(tileCenterX - orbCenterX) > orbRect.width * 0.65;
-      if (isSideBySide) {
-        const isLeft = tileCenterX < orbCenterX;
-        const x1 = isLeft
-          ? orbRect.left - stageRect.left + 8
-          : orbRect.right - stageRect.left - 8;
-        const y1 = orbCenterY;
-        const x2 = isLeft
-          ? tileRect.right - stageRect.left
-          : tileRect.left - stageRect.left;
-        const y2 = tileCenterY;
-        const midX = x1 + (x2 - x1) * 0.45;
-        setCoords({
-          width: stageRect.width,
-          height: stageRect.height,
-          x1,
-          y1,
-          midX,
-          x2,
-          y2,
-        });
-      } else {
-        // Vertical responsive fallback on narrow windows.
-        const x1 = orbCenterX;
-        const y1 = orbRect.bottom - stageRect.top;
-        const x2 = tileCenterX;
-        const y2 = tileRect.top - stageRect.top;
-        setCoords({
-          width: stageRect.width,
-          height: stageRect.height,
-          x1,
-          y1,
-          midX: x1,
-          x2,
-          y2,
-        });
+      if (hasChat) {
+        setChatCoords(
+          computeConnectorCoords(
+            stageRef.current,
+            orbRef.current,
+            chatTileRef.current,
+            effectiveChatSlot
+          )
+        );
       }
     };
 
-    computeConnector();
+    computeConnectors();
 
     if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(() => computeConnector());
+      const observer = new ResizeObserver(() => computeConnectors());
       if (stageRef.current) observer.observe(stageRef.current);
       if (orbRef.current) observer.observe(orbRef.current);
-      if (tileRef.current) observer.observe(tileRef.current);
-      window.addEventListener("resize", computeConnector);
+      if (taskTileRef.current) observer.observe(taskTileRef.current);
+      if (chatTileRef.current) observer.observe(chatTileRef.current);
+      window.addEventListener("resize", computeConnectors);
       return () => {
         observer.disconnect();
-        window.removeEventListener("resize", computeConnector);
+        window.removeEventListener("resize", computeConnectors);
       };
     }
 
-    window.addEventListener("resize", computeConnector);
-    return () => window.removeEventListener("resize", computeConnector);
-  }, [taskTile, slot]);
+    window.addEventListener("resize", computeConnectors);
+    return () => window.removeEventListener("resize", computeConnectors);
+  }, [hasTask, hasChat, effectiveTaskSlot, effectiveChatSlot, taskTile, chatTile]);
 
-  const isLeftSlot = slot === "top-left" || slot === "bottom-left";
-  const verticalAlignClass =
-    slot === "top-left" || slot === "top-right"
-      ? "lg:self-start lg:-mt-2"
-      : "lg:self-end lg:mt-6";
+  const taskOnLeft = hasTask && isLeftHudSlot(effectiveTaskSlot);
+  const taskOnRight = hasTask && !taskOnLeft;
+  const chatOnLeft = hasChat && isLeftHudSlot(effectiveChatSlot);
+  const chatOnRight = hasChat && !chatOnLeft;
 
-  const pathD = `M ${coords.x1} ${coords.y1} L ${coords.midX} ${coords.y2} L ${coords.x2} ${coords.y2}`;
+  const leftActiveSlot = taskOnLeft ? effectiveTaskSlot : chatOnLeft ? effectiveChatSlot : null;
+  const rightActiveSlot = taskOnRight ? effectiveTaskSlot : chatOnRight ? effectiveChatSlot : null;
+
+  const primaryHudSlot = hasTask
+    ? effectiveTaskSlot
+    : hasChat
+      ? effectiveChatSlot
+      : "idle";
 
   return (
     <div
       ref={stageRef}
       data-testid="orb-hud-stage"
-      data-hud-slot={taskTile ? slot : "idle"}
+      data-hud-slot={primaryHudSlot}
+      data-task-slot={hasTask ? effectiveTaskSlot : "none"}
+      data-chat-slot={hasChat ? effectiveChatSlot : "none"}
       className="relative flex w-full max-w-6xl flex-col items-center gap-6 lg:grid lg:min-h-[300px] lg:grid-cols-[minmax(300px,1fr)_auto_minmax(300px,1fr)] lg:items-center lg:gap-10"
     >
-      {taskTile && (
-        <svg
-          data-testid="orb-task-connector"
-          data-slot={slot}
-          aria-hidden="true"
-          viewBox={`0 0 ${Math.max(1, coords.width)} ${Math.max(1, coords.height)}`}
-          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible transition-opacity duration-200"
-        >
-          <path
-            d={pathD}
-            fill="none"
-            stroke="#9275E8"
-            strokeWidth="1.5"
-            strokeOpacity="0.55"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <circle cx={coords.x1} cy={coords.y1} r="6" fill="none" stroke="#9275E8" strokeOpacity="0.3" />
-          <circle cx={coords.x1} cy={coords.y1} r="3" fill="#9275E8" />
-          <circle cx={coords.x2} cy={coords.y2} r="3.5" fill="#9275E8" />
-        </svg>
+      {hasTask && (
+        <HudConnectorSvg
+          testId="orb-task-connector"
+          slot={effectiveTaskSlot}
+          coords={taskCoords}
+        />
+      )}
+
+      {hasChat && (
+        <HudConnectorSvg
+          testId="orb-chat-connector"
+          slot={effectiveChatSlot}
+          coords={chatCoords}
+        />
       )}
 
       {/* Left HUD wing */}
       <div
-        className={`relative z-10 flex w-full justify-center lg:col-start-1 lg:justify-end ${
-          isLeftSlot ? verticalAlignClass : "hidden lg:flex"
+        className={`relative z-10 order-2 flex w-full justify-center lg:order-none lg:col-start-1 lg:justify-end ${
+          leftActiveSlot ? verticalAlignClassForSlot(leftActiveSlot) : "hidden lg:flex"
         }`}
       >
-        {taskTile && isLeftSlot && (
-          <div ref={tileRef} className="w-full max-w-md">
+        {taskOnLeft && (
+          <div
+            ref={taskTileRef}
+            data-testid="orb-hud-task-slot"
+            data-slot={effectiveTaskSlot}
+            className="w-full max-w-md"
+          >
             {taskTile}
+          </div>
+        )}
+        {chatOnLeft && (
+          <div
+            ref={chatTileRef}
+            data-testid="orb-hud-chat-slot"
+            data-slot={effectiveChatSlot}
+            className="w-full max-w-md"
+          >
+            {chatTile}
           </div>
         )}
       </div>
@@ -205,20 +360,35 @@ export function OrbHudStage({ orb, taskTile, taskId, initialSlot }: OrbHudStageP
       {/* Central AETHER Orb core */}
       <div
         ref={orbRef}
-        className="relative z-10 flex shrink-0 flex-col items-center justify-center lg:col-start-2 lg:px-4"
+        className="relative z-10 order-1 flex shrink-0 flex-col items-center justify-center lg:order-none lg:col-start-2 lg:px-4"
       >
         {orb}
       </div>
 
       {/* Right HUD wing */}
       <div
-        className={`relative z-10 flex w-full justify-center lg:col-start-3 lg:justify-start ${
-          !isLeftSlot ? verticalAlignClass : "hidden lg:flex"
+        className={`relative z-10 order-3 flex w-full justify-center lg:order-none lg:col-start-3 lg:justify-start ${
+          rightActiveSlot ? verticalAlignClassForSlot(rightActiveSlot) : "hidden lg:flex"
         }`}
       >
-        {taskTile && !isLeftSlot && (
-          <div ref={tileRef} className="w-full max-w-md">
+        {taskOnRight && (
+          <div
+            ref={taskTileRef}
+            data-testid="orb-hud-task-slot"
+            data-slot={effectiveTaskSlot}
+            className="w-full max-w-md"
+          >
             {taskTile}
+          </div>
+        )}
+        {chatOnRight && (
+          <div
+            ref={chatTileRef}
+            data-testid="orb-hud-chat-slot"
+            data-slot={effectiveChatSlot}
+            className="w-full max-w-md"
+          >
+            {chatTile}
           </div>
         )}
       </div>

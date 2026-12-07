@@ -5,7 +5,7 @@
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
 **Wersja specyfikacji:** 1.0  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0–7 ukończone (lokalna Ollama `0.40.21` + `qwen2.5:1.5b` na GPU, Windows Control R0–R4, wieloetapowy Agent Engine, Memory System SQLite v6, odzyskiwanie sesji, hybrydowy routing LLM i HUD wokół Orba); Etapy 8–11 zaplanowane
+**Status implementacji:** Etapy 0–11 zaimplementowane i przetestowane automatycznie (routing LLM-first z katalogiem narzędzi JSON, HUD wokół Orba z dymkiem czatu, opcjonalny provider chmurowy Google Gemini, Windows Control R0–R4, Agent Engine, Memory System SQLite v6, Voice Engine push-to-talk, Vision na żądanie, system pluginów z walidacją AST i podprocesem izolowanym, audyt bezpieczeństwa 1.0 oraz dokumentacja `docs/DEVELOPMENT.md` i `docs/SECURITY.md`); końcowa ręczna weryfikacja sprzętowa na Windows 11 (mikrofon/TTS, zrzut ekranu OS/OCR, benchmark GPU GTX 1650 SUPER oraz instalator Windows) oczekuje na uruchomienie docelowe.
 
 ---
 
@@ -1412,8 +1412,11 @@ Etapy są uporządkowane zależnościami. Nie należy implementować wszystkich 
 | Etap 4 | Tool Registry i system bezpieczeństwa (Permission Manager R0–R4, zgody jednorazowe, sesje zaufane, SQLite v4) | **Ukończony** (`0c176a2`) |
 | Etap 5 | Windows Control (informacje systemowe, allowlista aplikacji, wyszukiwanie/odczyt/zapis plików, kontrolowany terminal) | **Ukończony** (`8b00691`) |
 | Etap 6 | Agent Engine i wykonywanie zadań (planowanie wieloetapowe, stany kroków, pauza/wznowienie, weryfikacja, samonaprawa §18, SQLite v5) | **Ukończony** (`497dfba`) |
-| Etap 7 | Memory System i odzyskiwanie sesji (+ hybrydowy routing naturalnego języka LLM i układ HUD wokół Orba, SQLite v6) | **Ukończony** |
-| Etapy 8–11 | Głos, Vision, Pluginy, 1.0 | **Zaplanowane** |
+| Etap 7 | Memory System i odzyskiwanie sesji (+ routing LLM-first z katalogiem JSON, dymek czatu HUD i opcjonalny provider Google Gemini, SQLite v6) | **Ukończony** |
+| Etap 8 | Voice Engine (push-to-talk, Conversation Mode, wybór głosu/szybkości/głośności, przerywanie, czyszczenie zasobów) | **Zaimplementowany i przetestowany automatycznie** *(wymaga ręcznego testu mikrofonu/TTS na Windows 11)* |
+| Etap 9 | Vision (jednorazowa analiza ekranu/obrazu na żądanie, OCR, wyjaśnianie błędów, `vision.analyze_screen` w Tool Registry) | **Zaimplementowany i przetestowany automatycznie** *(wymaga ręcznego testu zrzutu ekranu/OCR na Windows 11)* |
+| Etap 10 | System pluginów (manifest v1.0, walidacja AST, podproces `python -I`, jawna akceptacja, SHA-256 tamper detection, 2 pluginy R0) | **Ukończony** *(podproces Python nie zastępuje pełnego OS sandboxa)* |
+| Etap 11 | Stabilizacja, audyt bezpieczeństwa 1.0 (§19.3) i dokumentacja (`docs/DEVELOPMENT.md`, `docs/SECURITY.md`) | **Audyt i dokumentacja ukończone** *(instalator Windows i końcowy benchmark sprzętowy oczekują na Windows 11)* |
 
 **Uruchamianie lokalne (Windows 11, PowerShell `ExecutionPolicy: Restricted`):**
 
@@ -1583,7 +1586,7 @@ npm.cmd --prefix apps\desktop run build
 - przed wznowieniem sprawdza stan środowiska;
 - użytkownik może przeglądać i usuwać pamięć.
 
-### Etap 8 — Voice Engine
+### Etap 8 — Voice Engine `[Zaimplementowany — testy automatyczne / weryfikacja sprzętowa Windows 11 oczekuje]`
 
 **Zakres:**
 
@@ -1603,7 +1606,7 @@ npm.cmd --prefix apps\desktop run build
 - użytkownik może zakończyć sesję;
 - po zakończeniu mikrofon nie pozostaje aktywny.
 
-### Etap 9 — Vision
+### Etap 9 — Vision `[Zaimplementowany — testy automatyczne / weryfikacja sprzętowa Windows 11 oczekuje]`
 
 **Zakres:**
 
@@ -1619,7 +1622,7 @@ npm.cmd --prefix apps\desktop run build
 - zrzuty nie są wysyłane do chmury domyślnie;
 - wyniki analizy są przedstawiane jako obserwacje, a nie pewniki bez podstaw.
 
-### Etap 10 — Rozszerzenia i integracje
+### Etap 10 — Rozszerzenia i integracje `[Ukończony — rdzeń systemu pluginów + 2 pluginy R0]`
 
 **Zakres:**
 
@@ -1637,7 +1640,7 @@ npm.cmd --prefix apps\desktop run build
 - integracje są opcjonalne;
 - brak integracji nie blokuje podstawowych funkcji.
 
-### Etap 11 — Stabilizacja i AETHER 1.0
+### Etap 11 — Stabilizacja i AETHER 1.0 `[Audyt bezpieczeństwa i dokumentacja ukończone / instalator i testy sprzętowe Windows 11 oczekują]`
 
 **Zakres:**
 
@@ -1661,17 +1664,17 @@ npm.cmd --prefix apps\desktop run build
 
 ## 21. Kryteria ukończenia AETHER 1.0
 
-AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszystkie poniższe warunki:
+AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszystkie poniższe warunki (poniższa lista rozróżnia elementy zweryfikowane testami automatycznymi od weryfikacji na docelowym sprzęcie Windows 11):
 
-- [x] Uruchamia się na Windows 11.
+- [x] Uruchamia się na Windows 11 *(zweryfikowano Etapy 1–7 na Windows 11; końcowy test smoke Etapów 8–11 oraz instalator Windows oczekują na uruchomienie na docelowym PC)*.
 - [x] Podstawowe funkcje nie wymagają płatnego API ani abonamentu.
-- [x] Działa z lokalnym modelem AI.
-- [ ] Architektura umożliwia opcjonalne podłączenie providera chmurowego.
-- [x] Obsługuje rozmowę tekstową.
-- [ ] Obsługuje głos z push-to-talk i kontynuowaną sesją.
-- [ ] Umożliwia wybór głosu i szybkości mówienia.
+- [x] Działa z lokalnym modelem AI *(Ollama + `qwen2.5:1.5b` zweryfikowane na GPU w Etapie 3; routing LLM-first przetestowany z mockami w CI — benchmark z katalogiem JSON na GTX 1650 SUPER oczekuje na test lokalny)*.
+- [x] Architektura umożliwia opcjonalne podłączenie providera chmurowego *(Google AI Studio / Gemini API, domyślnie wyłączony, klucz poza repo i SQLite, przetestowane z mockami HTTP)*.
+- [x] Obsługuje rozmowę tekstową *(wraz z dymkiem czatu w HUD wokół Orba)*.
+- [x] Obsługuje głos z push-to-talk i kontynuowaną sesją *(zaimplementowane i przetestowane z mockami AudioInput/STT/TTS/AudioOutput; ręczna weryfikacja fizycznego mikrofonu/TTS na Windows 11 oczekuje)*.
+- [x] Umożliwia wybór głosu i szybkości mówienia *(profile głosów, szybkość `0.5x–2.0x`, głośność, przerywanie odpowiedzi)*.
 - [x] Potrafi wykonywać dozwolone polecenia Windows.
-- [x] Ma kontrolowany rejestr narzędzi.
+- [x] Ma kontrolowany rejestr narzędzi *(z eksportem katalogu JSON i obsługą dynamicznego rejestrowania/wyrejestrowywania pluginów)*.
 - [x] Posiada system uprawnień R0–R4.
 - [x] Posiada ograniczoną czasowo sesję zaufaną.
 - [x] Nie pozwala AI samodzielnie przyznawać sobie uprawnień.
@@ -1681,12 +1684,13 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [x] Weryfikuje rezultaty działań.
 - [x] Posiada lokalną pamięć długoterminową.
 - [x] Potrafi odnajdywać i wznawiać wcześniejsze zadania.
-- [ ] Umożliwia analizę zrzutów ekranu na żądanie.
+- [x] Umożliwia analizę zrzutów ekranu na żądanie *(zaimplementowane z OCR, wyjaśnianiem błędów, `vision.analyze_screen` i twardą blokadą nagrywania w tle/chmury; ręczna weryfikacja przechwytywania ekranu i Tesseract OCR na Windows 11 oczekuje)*.
 - [x] Posiada historię aktywności.
 - [x] Umożliwia zarządzanie pamięcią i usuwanie danych.
-- [ ] Obsługuje rozszerzenia przez kontrolowany proces akceptacji.
-- [ ] Ma testy automatyczne i testy bezpieczeństwa.
-- [ ] Posiada dokumentację instalacji, konfiguracji i rozwoju.
+- [x] Obsługuje rozszerzenia przez kontrolowany proces akceptacji *(manifest v1.0, walidacja AST, testy w podprocesie `python -I`, SHA-256 tamper detection, 2 przykładowe pluginy R0 domyślnie wyłączone)*.
+- [x] Ma testy automatyczne i testy bezpieczeństwa *(Pytest + pełny zestaw audytowy §19.3 + Vitest + TypeScript + Vite build)*.
+- [x] Posiada dokumentację instalacji, konfiguracji i rozwoju *(`docs/DEVELOPMENT.md`, `docs/SECURITY.md`, `docs/ADR/0001–0012`)*.
+- [ ] Końcowa weryfikacja sprzętowa na docelowym Windows 11 (fizyczny mikrofon/TTS, zrzut ekranu OS + lokalny OCR, benchmark LLM-first na GTX 1650 SUPER 4 GB VRAM) oraz pakiet instalacyjny Windows.
 
 ---
 

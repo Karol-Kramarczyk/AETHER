@@ -40,38 +40,91 @@ class EmptyArgs(BaseModel):
 class LaunchAppArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    app_id: str = Field(..., min_length=1, max_length=64)
+    app_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Identyfikator zatwierdzonej aplikacji z allowlisty: notepad, calc, explorer, code lub wt.",
+    )
 
 
 class SearchFilesArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    query: str = Field(..., min_length=1, max_length=120)
-    scope: Literal["workspace", "project"] = "workspace"
-    max_results: int = Field(default=25, ge=1, le=100)
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=120,
+        description="Fragment nazwy szukanego pliku.",
+    )
+    scope: Literal["workspace", "project"] = Field(
+        default="workspace",
+        description="Zakres wyszukiwania: 'workspace' lub 'project'.",
+    )
+    max_results: int = Field(
+        default=25,
+        ge=1,
+        le=100,
+        description="Maksymalna liczba zwróconych plików (1-100).",
+    )
 
 
 class ReadFileArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(..., min_length=1, max_length=400)
-    max_bytes: int = Field(default=32768, ge=1, le=131072)
+    path: str = Field(
+        ...,
+        min_length=1,
+        max_length=400,
+        description="Ścieżka do pliku tekstowego w dozwolonym katalogu workspace lub project.",
+    )
+    max_bytes: int = Field(
+        default=32768,
+        ge=1,
+        le=131072,
+        description="Maksymalna liczba odczytanych bajtów (1-131072).",
+    )
 
 
 class WriteFileArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(..., min_length=1, max_length=400)
-    content: str = Field(..., max_length=100000)
-    mode: Literal["overwrite", "append"] = "overwrite"
+    path: str = Field(
+        ...,
+        min_length=1,
+        max_length=400,
+        description="Ścieżka docelowa pliku tekstowego w katalogu roboczym workspace.",
+    )
+    content: str = Field(
+        ...,
+        max_length=100000,
+        description="Treść tekstowa do zapisania lub dopisania.",
+    )
+    mode: Literal["overwrite", "append"] = Field(
+        default="overwrite",
+        description="Tryb zapisu: 'overwrite' (nadpisanie z kopią .bak) lub 'append' (dopisanie).",
+    )
 
 
 class RunTerminalArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    command_id: str = Field(..., min_length=1, max_length=120)
-    limit: int = Field(default=5, ge=1, le=20)
-    cwd_scope: Literal["project", "workspace"] = "project"
+    command_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=120,
+        description="ID dozwolonego polecenia CLI z allowlisty: git_status, git_log, git_branch, git_diff_stat, python_version, node_version.",
+    )
+    limit: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description="Liczba wpisów dla git_log (1-20).",
+    )
+    cwd_scope: Literal["project", "workspace"] = Field(
+        default="project",
+        description="Katalog roboczy polecenia: 'project' lub 'workspace'.",
+    )
 
 
 # Explicit allowlist of approved Windows desktop applications (no arbitrary executables).
@@ -133,7 +186,7 @@ def _resolve_approved_app_executable(app_id: str) -> Path | None:
 
 
 def _query_windows_memory() -> dict[str, Any]:
-    """Read physical RAM statistics using Win32 GlobalMemoryStatusEx (no extra deps)."""
+    """Read physical RAM statistics using Win32 GlobalMemoryStatusEx (or /proc/meminfo on Linux)."""
     if os.name == "nt":
         class _MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [
@@ -158,6 +211,31 @@ def _query_windows_memory() -> dict[str, Any]:
                 "available_mb": int(avail_mb),
                 "used_percent": int(mem.dwMemoryLoad),
             }
+    else:
+        meminfo = Path("/proc/meminfo")
+        if meminfo.is_file():
+            try:
+                values_kb: dict[str, int] = {}
+                for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if ":" not in line:
+                        continue
+                    key, rest = line.split(":", 1)
+                    parts = rest.strip().split()
+                    if parts and parts[0].isdigit():
+                        values_kb[key.strip()] = int(parts[0])
+                total_kb = values_kb.get("MemTotal", 0)
+                avail_kb = values_kb.get("MemAvailable", values_kb.get("MemFree", 0))
+                if total_kb > 0:
+                    total_mb = round(total_kb / 1024)
+                    avail_mb = round(avail_kb / 1024)
+                    used_pct = round(((total_kb - avail_kb) / total_kb) * 100)
+                    return {
+                        "total_mb": int(total_mb),
+                        "available_mb": int(avail_mb),
+                        "used_percent": int(max(0, min(100, used_pct))),
+                    }
+            except OSError:
+                pass
     return {"total_mb": 0, "available_mb": 0, "used_percent": 0}
 
 
@@ -166,6 +244,13 @@ def _query_windows_uptime_seconds() -> int:
         try:
             return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
         except Exception:
+            return 0
+    uptime_path = Path("/proc/uptime")
+    if uptime_path.is_file():
+        try:
+            first = uptime_path.read_text(encoding="utf-8", errors="ignore").split()[0]
+            return int(float(first))
+        except (OSError, ValueError, IndexError):
             return 0
     return 0
 
@@ -232,7 +317,17 @@ def _sysinfo_verifier(
 
 
 # --- 2. windows.launch_app (R1) ---
-def _launch_app_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+def _resolve_executable_for_context(app_id: str, ctx: ToolExecutionContext) -> Path | None:
+    """Resolve an allowlisted app binary; allow synthetic candidate only when an explicit test app_launcher is injected."""
+    exe = _resolve_approved_app_executable(app_id)
+    if exe is not None:
+        return exe
+    if ctx.app_launcher is not None and app_id in APPROVED_WINDOWS_APPS:
+        return Path(APPROVED_WINDOWS_APPS[app_id]["candidates"][0])
+    return None
+
+
+def _launch_app_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, LaunchAppArgs)
     app_id = args.app_id.strip().lower()
     if app_id not in APPROVED_WINDOWS_APPS:
@@ -247,7 +342,7 @@ def _launch_app_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAsses
                 f"({allowed_list})."
             ),
         )
-    exe = _resolve_approved_app_executable(app_id)
+    exe = _resolve_executable_for_context(app_id, ctx)
     if exe is None:
         return ScopeAssessment(
             allowed=False,
@@ -268,7 +363,7 @@ def _launch_app_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAsses
 def _launch_app_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
     assert isinstance(args, LaunchAppArgs)
     app_id = args.app_id.strip().lower()
-    exe = _resolve_approved_app_executable(app_id)
+    exe = _resolve_executable_for_context(app_id, ctx)
     if exe is None:
         raise ToolExecutionError(f"Nie odnaleziono pliku wykonywalnego dla '{app_id}'.")
 
@@ -727,6 +822,12 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="windows.system_info",
             title="Informacje o systemie Windows",
             description="Odczytuje parametry OS, CPU, RAM, dysku i czasu pracy systemu.",
+            short_description="Odczytuje parametry komputera: OS, procesor, wolny RAM, miejsce na dysku i uptime.",
+            examples=(
+                "ile mam wolnego ramu?",
+                "jakie mam parametry komputera?",
+                "ile zostało wolnego miejsca na dysku?",
+            ),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -742,6 +843,13 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="windows.launch_app",
             title="Uruchomienie zatwierdzonej aplikacji",
             description="Uruchamia wyłącznie aplikację z jawnej allowlisty (notepad, calc, explorer, code, wt).",
+            short_description="Uruchamia zatwierdzoną aplikację (notepad, calc, explorer, code, wt).",
+            examples=(
+                "odpal notatnik",
+                "włącz kalkulator",
+                "otwórz vs code",
+                "włącz eksplorator plików",
+            ),
             risk_level=RiskLevel.R1,
             args_model=LaunchAppArgs,
             required_capabilities=frozenset({"launch_approved_app"}),
@@ -757,6 +865,12 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.search",
             title="Wyszukiwanie plików w dozwolonych katalogach",
             description="Wyszukuje pliki po nazwie wyłącznie w katalogu roboczym lub repozytorium projektu.",
+            short_description="Wyszukuje pliki po nazwie w workspace lub w projekcie.",
+            examples=(
+                "znajdź plik README w projekcie",
+                "poszukaj plików z raportem w workspace",
+                "gdzie jest plik package.json?",
+            ),
             risk_level=RiskLevel.R0,
             args_model=SearchFilesArgs,
             required_capabilities=frozenset({"read_allowed_files"}),
@@ -772,6 +886,12 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.read",
             title="Odczyt pliku tekstowego",
             description="Odczytuje plik tekstowy z dozwolonych katalogów (z blokadą sekretów i path traversal).",
+            short_description="Odczytuje zawartość pliku tekstowego z dozwolonych katalogów.",
+            examples=(
+                "przeczytaj plik raport.md",
+                "pokaż co jest w pliku notatka.txt",
+                "otwórz i przeczytaj README.md",
+            ),
             risk_level=RiskLevel.R0,
             args_model=ReadFileArgs,
             required_capabilities=frozenset({"read_allowed_files"}),
@@ -787,6 +907,12 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.write",
             title="Zapis lub modyfikacja pliku w katalogu roboczym",
             description="Tworzy lub modyfikuje plik tekstowy w katalogu roboczym AETHER z kopią zapasową .bak.",
+            short_description="Tworzy, nadpisuje lub dopisuje plik tekstowy w katalogu roboczym workspace.",
+            examples=(
+                "zapisz plik raport.txt: podsumowanie dnia",
+                "utwórz plik lista.md z zadaniami",
+                "dopisz do pliku dziennik.txt: krok ukończony",
+            ),
             risk_level=RiskLevel.R2,
             args_model=WriteFileArgs,
             required_capabilities=frozenset({"write_workspace_files"}),
@@ -802,6 +928,13 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="terminal.run_allowed",
             title="Kontrolowane polecenie terminala",
             description="Wykonuje wyłącznie dozwolone polecenia CLI z allowlisty bez powłoki shell, z timeoutem i limitem wyjścia.",
+            short_description="Uruchamia dozwolone polecenie CLI (git_status, git_log, git_branch, git_diff_stat, python_version, node_version).",
+            examples=(
+                "jakie mam zmiany w gicie?",
+                "na jakiej gałęzi git jestem?",
+                "pokaż ostatnie commity w repozytorium",
+                "jaką mam wersję pythona?",
+            ),
             risk_level=RiskLevel.R2,
             args_model=RunTerminalArgs,
             required_capabilities=frozenset({"run_allowed_terminal"}),

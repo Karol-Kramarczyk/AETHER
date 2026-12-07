@@ -14,26 +14,34 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from aether import __version__
-from aether.ai.engine import AIEngine
+from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
+from aether.ai.providers.gemini import GeminiProvider
 from aether.ai.providers.ollama import OllamaProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
+from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.tasks import router as tasks_router
+from aether.api.vision import router as vision_router
+from aether.api.voice import router as voice_router
 from aether.config.logging_setup import configure_logging
-from aether.config.settings import Settings, load_settings
+from aether.config.secrets import SecretStore
+from aether.config.settings import Settings, default_project_root, load_settings
 from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
+from aether.vision.service import VisionService
+from aether.voice.controller import VoiceEngine
 
 
 def create_app(
@@ -41,6 +49,11 @@ def create_app(
     *,
     task_step_delay_seconds: float = 0.15,
     ai_provider: AIProvider | None = None,
+    cloud_provider: AIProvider | None = None,
+    secret_store: SecretStore | None = None,
+    voice_engine: VoiceEngine | None = None,
+    vision_service: VisionService | None = None,
+    plugins_dir: Path | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
 ) -> FastAPI:
@@ -64,15 +77,27 @@ def create_app(
     workspace_dir = resolved_settings.workspace_dir or (resolved_settings.data_dir / "workspace")
     workspace_notes_dir = resolved_settings.data_dir / "workspace_notes"
     project_root = resolved_settings.project_root or Path.cwd()
+    resolved_plugins_dir = Path(plugins_dir) if plugins_dir is not None else (default_project_root() / "plugins")
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     memory_holder: dict[str, MemoryManager] = {}
+    vision_holder: dict[str, VisionService] = {}
+    plugin_holder: dict[str, PluginManager] = {}
+    resolved_voice_engine = voice_engine or VoiceEngine(
+        store,
+        session_id_provider=lambda: app.state.session_id,
+    )
 
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
         port=resolved_settings.port,
-        diagnostics_provider=lambda: collect_diagnostics(store),
+        diagnostics_provider=lambda: collect_diagnostics(
+            store,
+            voice_engine=resolved_voice_engine,
+            vision_service=vision_holder.get("service"),
+            plugin_manager=plugin_holder.get("manager"),
+        ),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
         workspace_dir=workspace_dir,
         allowed_read_roots=(workspace_dir, workspace_notes_dir, project_root),
@@ -86,6 +111,9 @@ def create_app(
             content=content,
             source="user_explicit",
             confirmed=True,
+        ),
+        vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
+            mode=mode, prompt=prompt
         ),
     )
     memory_manager = MemoryManager(
@@ -104,6 +132,13 @@ def create_app(
         resolved_registry,
         session_id_provider=lambda: app.state.session_id,
     )
+    plugin_manager = PluginManager(
+        store,
+        resolved_registry,
+        plugins_dir=resolved_plugins_dir,
+        session_id_provider=lambda: app.state.session_id,
+    )
+    plugin_holder["manager"] = plugin_manager
     task_manager = TaskManager(
         store,
         host=resolved_settings.host,
@@ -115,14 +150,27 @@ def create_app(
         step_delay_seconds=task_step_delay_seconds,
         on_task_finished=memory_manager.record_task_outcome,
     )
+    resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
     resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
+    resolved_cloud_provider = cloud_provider or GeminiProvider(
+        api_key_provider=lambda: resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
+    )
     ai_engine = AIEngine(
         store,
         resolved_provider,
         session_id_provider=lambda: app.state.session_id,
         memory_context_provider=memory_manager.build_prompt_context,
         default_model=resolved_settings.default_ai_model,
+        cloud_provider=resolved_cloud_provider,
+        secret_store=resolved_secret_store,
     )
+    resolved_vision_service = vision_service or VisionService(
+        store,
+        ai_engine=ai_engine,
+        workspace_dir=workspace_dir,
+        session_id_provider=lambda: app.state.session_id,
+    )
+    vision_holder["service"] = resolved_vision_service
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -153,6 +201,10 @@ def create_app(
         application.state.session_id = session_id
         application.state.started_monotonic = time.monotonic()
         try:
+            plugin_manager.refresh()
+        except Exception:
+            pass
+        try:
             memory_manager.refresh_project_memory()
         except Exception:
             pass
@@ -165,6 +217,7 @@ def create_app(
         try:
             yield
         finally:
+            resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
             store.record_event(
@@ -178,13 +231,17 @@ def create_app(
     app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
     app.state.store = store
+    app.state.secret_store = resolved_secret_store
     app.state.tool_registry = resolved_registry
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
+    app.state.plugin_manager = plugin_manager
     app.state.memory_manager = memory_manager
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
+    app.state.voice_engine = resolved_voice_engine
+    app.state.vision_service = resolved_vision_service
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -201,7 +258,10 @@ def create_app(
     app.include_router(ai_router)
     app.include_router(commands_router)
     app.include_router(permissions_router)
+    app.include_router(plugins_router)
     app.include_router(memory_router)
+    app.include_router(voice_router)
+    app.include_router(vision_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -229,9 +289,14 @@ def create_app(
     def get_status(request: Request) -> dict[str, Any]:
         """Return authenticated runtime status and recent persisted events."""
         uptime = round(time.monotonic() - request.app.state.started_monotonic, 2)
+        orb_state = task_manager.derive_orb_state()
+        if orb_state == "idle":
+            voice_state = resolved_voice_engine.get_status()["state"]
+            if voice_state == "listening":
+                orb_state = "listening"
         return {
             "status": "online",
-            "orb_state": task_manager.derive_orb_state(),
+            "orb_state": orb_state,
             "version": __version__,
             "host": resolved_settings.host,
             "port": resolved_settings.port,
@@ -250,6 +315,11 @@ def create_app(
             message="Environment diagnostics collected",
             session_id=app.state.session_id,
         )
-        return collect_diagnostics(store)
+        return collect_diagnostics(
+            store,
+            voice_engine=resolved_voice_engine,
+            vision_service=resolved_vision_service,
+            plugin_manager=plugin_manager,
+        )
 
     return app

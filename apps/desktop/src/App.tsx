@@ -7,23 +7,105 @@ import { OrbHudStage } from "./components/OrbHudStage";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
+import { VisionObservationCard } from "./components/VisionObservationCard";
+import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import type {
   AIStatusResponse,
   AppView,
+  CloudAIConfigUpdatePayload,
+  CloudAITestResult,
   ConversationMessage,
   DiagnosticsResponse,
   MemoryCategory,
   MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
+  PluginListResponse,
+  PluginRecord,
   RegisteredToolInfo,
   SecurityEventRecord,
   SessionRecoveryResponse,
   StatusResponse,
   TaskRecord,
   TaskStatus,
+  VisionAnalysisResponse,
+  VisionMode,
+  VisionStatusResponse,
+  VoiceSettingsUpdatePayload,
+  VoiceStatusResponse,
 } from "./types/system";
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  0?: { transcript?: string };
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<BrowserSpeechRecognitionResult>;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type BrowserSpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getBrowserSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const win = window as unknown as {
+    SpeechRecognition?: BrowserSpeechRecognitionCtor;
+    webkitSpeechRecognition?: BrowserSpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function cancelBrowserSpeech(): void {
+  if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore browser speech synthesis cancellation failures in headless environments.
+    }
+  }
+}
+
+function speakWithBrowserTts(
+  text: string,
+  speechRate: number,
+  volume: number,
+  voiceId?: string
+): void {
+  if (
+    typeof window === "undefined" ||
+    !("speechSynthesis" in window) ||
+    !window.speechSynthesis ||
+    typeof SpeechSynthesisUtterance === "undefined"
+  ) {
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = speechRate;
+    utterance.volume = volume;
+    utterance.lang = voiceId?.toLowerCase().startsWith("en") ? "en-US" : "pl-PL";
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Ignore browser speech synthesis failures when audio output is unavailable.
+  }
+}
 
 interface AppProps {
   transport?: AetherTransport;
@@ -73,13 +155,26 @@ function getOrbLabel(
   orbState: OrbState,
   backendOnline: boolean,
   task: TaskRecord | null,
-  streamingAI: boolean
+  streamingAI: boolean,
+  cloudStreaming: boolean,
+  voiceStatus: VoiceStatusResponse | null
 ): string {
   if (!backendOnline) {
     return "Brak połączenia z backendem";
   }
   if (streamingAI) {
-    return "Lokalny model generuje odpowiedź...";
+    return cloudStreaming
+      ? "Chmura (Gemini) generuje odpowiedź..."
+      : "Lokalny model generuje odpowiedź...";
+  }
+  if (orbState === "listening" && voiceStatus?.session_active) {
+    if (voiceStatus.speaking || voiceStatus.state === "speaking") {
+      return "Mówię...";
+    }
+    if (voiceStatus.state === "processing") {
+      return "Przetwarzanie mowy...";
+    }
+    return voiceStatus.conversation_mode ? "Nasłuchuję · Tryb rozmowy" : "Nasłuchuję...";
   }
   switch (orbState) {
     case "thinking":
@@ -124,6 +219,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [streamingAI, setStreamingAI] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>("");
+  const [streamModel, setStreamModel] = useState<string | null>(null);
+  const [streamProvider, setStreamProvider] = useState<string | null>(null);
+  const [streamIsCloud, setStreamIsCloud] = useState<boolean>(false);
+  const [streamWarning, setStreamWarning] = useState<string | null>(null);
+  const [chatDismissed, setChatDismissed] = useState<boolean>(false);
+  const [chatSessionKey, setChatSessionKey] = useState<string | null>(null);
+  const chatSessionSeqRef = useRef<number>(0);
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const [activityTasks, setActivityTasks] = useState<TaskRecord[]>([]);
@@ -141,21 +243,64 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
   const [savingModel, setSavingModel] = useState<boolean>(false);
+  const [updatingCloud, setUpdatingCloud] = useState<boolean>(false);
+  const [testingCloud, setTestingCloud] = useState<boolean>(false);
+  const [cloudTestResult, setCloudTestResult] = useState<CloudAITestResult | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatusResponse | null>(null);
+  const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
+  const [updatingVoice, setUpdatingVoice] = useState<boolean>(false);
+  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+  const [visionStatus, setVisionStatus] = useState<VisionStatusResponse | null>(null);
+  const [visionResult, setVisionResult] = useState<VisionAnalysisResponse | null>(null);
+  const [visionBusy, setVisionBusy] = useState<boolean>(false);
+  const [pluginsData, setPluginsData] = useState<PluginListResponse | null>(null);
+  const [updatingPlugins, setUpdatingPlugins] = useState<boolean>(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
+  voiceStatusRef.current = voiceStatus;
+  const browserRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const browserSttSupported = getBrowserSpeechRecognitionCtor() !== null;
+
+  const stopBrowserRecognition = useCallback(() => {
+    const recognition = browserRecognitionRef.current;
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore stop errors if recognition already ended.
+      }
+      browserRecognitionRef.current = null;
+    }
+  }, []);
+
+  const safeOptional = useCallback(async <T,>(promise: Promise<T>): Promise<T | null> => {
+    try {
+      return await promise;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const refreshCore = useCallback(async () => {
     setOrbState("thinking");
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv, permStatus, recovery] = await Promise.all([
-        transport.getStatus(),
-        transport.getCurrentTask(),
-        transport.getAIStatus(),
-        transport.getCurrentConversation(),
-        transport.getPermissionsStatus(),
-        transport.getSessionRecovery(),
-      ]);
+      const [status, latestTask, aiState, conv, permStatus, recovery, voice, vision] =
+        await Promise.all([
+          transport.getStatus(),
+          transport.getCurrentTask(),
+          transport.getAIStatus(),
+          transport.getCurrentConversation(),
+          transport.getPermissionsStatus(),
+          transport.getSessionRecovery(),
+          safeOptional(transport.getVoiceStatus()),
+          safeOptional(transport.getVisionStatus()),
+        ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
@@ -163,11 +308,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setPermissionsStatus(permStatus);
       setMessages(conv.messages);
       setSessionRecovery(recovery.recoverable_task ? recovery : null);
+      setVoiceStatus(voice);
+      setVisionStatus(vision);
       if (latestTask && (isTaskActive(latestTask) || latestTask.status === "paused")) {
         setAssistantPanelMode("task");
         setOrbState(mapTaskToOrbState(latestTask, true));
       } else if (conv.messages.length > 0 && !latestTask) {
         setAssistantPanelMode("chat");
+        setChatDismissed(false);
+        setChatSessionKey((prev) => prev ?? `chat-${conv.conversation.id || "restored"}`);
         setOrbState("idle");
       } else {
         setOrbState("idle");
@@ -182,7 +331,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setConnectionError(msg);
       setOrbState("error");
     }
-  }, [transport]);
+  }, [safeOptional, transport]);
 
   const loadActivity = useCallback(
     async (filter: TaskStatus | "all") => {
@@ -210,14 +359,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState, permStatus, tools, mem] = await Promise.all([
-        transport.getStatus(),
-        transport.getDiagnostics(),
-        transport.getAIStatus(),
-        transport.getPermissionsStatus(),
-        transport.listTools(),
-        transport.listMemories(memoryFilter.category, memoryFilter.query),
-      ]);
+      const [status, diagnostics, aiState, permStatus, tools, mem, voice, vision, plugins] =
+        await Promise.all([
+          transport.getStatus(),
+          transport.getDiagnostics(),
+          transport.getAIStatus(),
+          transport.getPermissionsStatus(),
+          transport.listTools(),
+          transport.listMemories(memoryFilter.category, memoryFilter.query),
+          safeOptional(transport.getVoiceStatus()),
+          safeOptional(transport.getVisionStatus()),
+          safeOptional(transport.listPlugins()),
+        ]);
       setBackendOnline(true);
       setStatusData(status);
       setDiagnosticsData(diagnostics);
@@ -225,6 +378,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setPermissionsStatus(permStatus);
       setRegisteredTools(tools);
       setMemoryData(mem);
+      setVoiceStatus(voice);
+      setVisionStatus(vision);
+      setPluginsData(plugins);
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError ? err.message : "Nie udało się pobrać diagnostyki systemu."
@@ -232,14 +388,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [transport, memoryFilter.category, memoryFilter.query]);
+  }, [safeOptional, transport, memoryFilter.category, memoryFilter.query]);
 
   useEffect(() => {
     void refreshCore();
     return () => {
       streamAbortRef.current?.abort();
+      stopBrowserRecognition();
+      cancelBrowserSpeech();
     };
-  }, [refreshCore]);
+  }, [refreshCore, stopBrowserRecognition]);
 
   // Poll only while the current task is active; stop immediately on terminal status.
   const activeTaskId = isTaskActive(currentTask) ? currentTask?.id ?? null : null;
@@ -324,10 +482,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return;
     }
 
-    // Stage 3 local AI conversation streaming path.
+    // Stage 3 / Phase 2 AI conversation streaming path (local Ollama or optional Gemini cloud).
     setStreamingAI(true);
     setStreamingText("");
+    setStreamWarning(null);
+    const activeIsCloud = Boolean(aiStatus?.cloud_active || aiStatus?.active_provider === "gemini");
+    setStreamProvider(activeIsCloud ? "gemini" : aiStatus?.provider ?? "ollama");
+    setStreamIsCloud(activeIsCloud);
+    setChatDismissed(false);
     setAssistantPanelMode("chat");
+    setChatSessionKey((prev) => {
+      if (prev && assistantPanelMode === "chat" && !chatDismissed) {
+        return prev;
+      }
+      chatSessionSeqRef.current += 1;
+      return `chat-session-${chatSessionSeqRef.current}`;
+    });
     setOrbState("executing");
 
     const controller = new AbortController();
@@ -336,6 +506,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     let provisionalUserMsgId: string | null = null;
     let streamCompleted = false;
     let hadStreamError = false;
+    let eventProvider: string | undefined;
+    let eventIsCloud: boolean | undefined;
+    let completedReplyText = "";
 
     try {
       await transport.streamAIChat(
@@ -343,12 +516,45 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         (ev) => {
           if (ev.event === "meta") {
             provisionalUserMsgId = ev.data.user_message.id;
+            setStreamModel(ev.data.model);
+            setStreamWarning(ev.data.warning);
+            if (ev.data.provider !== undefined) {
+              eventProvider = ev.data.provider;
+              setStreamProvider(ev.data.provider);
+            }
+            if (ev.data.is_cloud !== undefined) {
+              eventIsCloud = ev.data.is_cloud;
+              setStreamIsCloud(ev.data.is_cloud);
+            }
             setMessages((prev) => [...prev, ev.data.user_message]);
           } else if (ev.event === "token") {
+            if (ev.data.provider !== undefined) {
+              eventProvider = ev.data.provider;
+              setStreamProvider(ev.data.provider);
+            }
+            if (ev.data.is_cloud !== undefined) {
+              eventIsCloud = ev.data.is_cloud;
+              setStreamIsCloud(ev.data.is_cloud);
+            }
             setStreamingText((prev) => prev + ev.data.delta);
           } else if (ev.event === "done") {
             streamCompleted = true;
-            setMessages((prev) => [...prev, ev.data.assistant_message]);
+            completedReplyText = ev.data.assistant_message.content;
+            setStreamModel(ev.data.model);
+            const resolvedProvider = ev.data.provider ?? eventProvider ?? ev.data.assistant_message.provider;
+            const resolvedIsCloud = ev.data.is_cloud ?? eventIsCloud ?? ev.data.assistant_message.is_cloud;
+            if (resolvedProvider !== undefined) {
+              setStreamProvider(resolvedProvider);
+            }
+            if (resolvedIsCloud !== undefined) {
+              setStreamIsCloud(Boolean(resolvedIsCloud));
+            }
+            const enrichedAssistantMsg: ConversationMessage = {
+              ...ev.data.assistant_message,
+              ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+              ...(resolvedIsCloud !== undefined ? { is_cloud: Boolean(resolvedIsCloud) } : {}),
+            };
+            setMessages((prev) => [...prev, enrichedAssistantMsg]);
             setStreamingText("");
           } else if (ev.event === "error") {
             hadStreamError = true;
@@ -365,6 +571,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           setMessages((prev) => prev.filter((m) => m.id !== rollbackId));
         }
         setStreamingText("");
+      } else if (completedReplyText.trim() && voiceStatusRef.current?.session_active) {
+        try {
+          const speakResp = await transport.speakVoice({ text: completedReplyText });
+          setVoiceStatus(speakResp.status);
+          if (speakResp.fallback_to_browser_tts && !speakResp.interrupted) {
+            speakWithBrowserTts(
+              speakResp.text,
+              speakResp.speech_rate,
+              speakResp.volume,
+              speakResp.voice_id
+            );
+          }
+        } catch {
+          // Keep completed chat response visible even if TTS fails.
+        }
       }
       setOrbState(hadStreamError ? "error" : "idle");
     } catch (err) {
@@ -506,6 +727,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       await transport.clearCurrentConversation();
       setMessages([]);
       setStreamingText("");
+      setStreamModel(null);
+      setStreamProvider(null);
+      setStreamIsCloud(false);
+      setStreamWarning(null);
+      setChatDismissed(false);
+      setChatSessionKey(null);
       setOrbState("idle");
     } catch (err) {
       setCommandError(
@@ -663,7 +890,438 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  const orbLabel = getOrbLabel(orbState, backendOnline, currentTask, streamingAI);
+  const handleUpdateCloudConfig = async (
+    payload: CloudAIConfigUpdatePayload
+  ): Promise<boolean> => {
+    setUpdatingCloud(true);
+    setSettingsError(null);
+    if (payload.api_key !== undefined || payload.clear_api_key || payload.enabled !== undefined) {
+      setCloudTestResult(null);
+    }
+    try {
+      const updated = await transport.updateCloudAiConfig(payload);
+      setAIStatus(updated);
+      return true;
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się zaktualizować konfiguracji providera chmurowego."
+      );
+      return false;
+    } finally {
+      setUpdatingCloud(false);
+    }
+  };
+
+  const handleTestCloudConnection = async () => {
+    setTestingCloud(true);
+    setSettingsError(null);
+    setCloudTestResult(null);
+    try {
+      const result = await transport.testCloudAiConnection();
+      setCloudTestResult(result);
+      try {
+        const refreshed = await transport.getAIStatus();
+        setAIStatus(refreshed);
+      } catch {
+        // Keep test result visible even if secondary status refresh fails.
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się przetestować połączenia z Google Gemini.";
+      setCloudTestResult({
+        ok: false,
+        provider: "gemini",
+        model: aiStatus?.cloud?.selected_model ?? "gemini-2.5-flash",
+        message: msg,
+        models: [],
+      });
+    } finally {
+      setTestingCloud(false);
+    }
+  };
+
+  const submitCommandRef = useRef(handleSubmitCommand);
+  submitCommandRef.current = handleSubmitCommand;
+
+  const startBrowserRecognitionIfAvailable = useCallback(
+    (languageHint: string) => {
+      const Ctor = getBrowserSpeechRecognitionCtor();
+      if (!Ctor) {
+        return;
+      }
+      stopBrowserRecognition();
+      try {
+        const recognition = new Ctor();
+        recognition.lang = languageHint.toLowerCase().startsWith("en") ? "en-US" : "pl-PL";
+        recognition.continuous = true;
+        recognition.interimResults = false;
+        recognition.onresult = (event) => {
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            const transcript = result?.[0]?.transcript?.trim();
+            if (result?.isFinal && transcript) {
+              void (async () => {
+                try {
+                  const res = await transport.submitVoiceUtterance({ transcript });
+                  setVoiceStatus(res.status);
+                } catch {
+                  // Continue routing recognized text even if utterance log call fails.
+                }
+                await submitCommandRef.current(transcript);
+              })();
+            }
+          }
+        };
+        recognition.onerror = () => {
+          // Hardware/permission errors fall back cleanly without crashing the session.
+        };
+        recognition.onend = () => {
+          if (browserRecognitionRef.current === recognition) {
+            browserRecognitionRef.current = null;
+          }
+        };
+        browserRecognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        browserRecognitionRef.current = null;
+      }
+    },
+    [stopBrowserRecognition, transport]
+  );
+
+  const handleStartVoiceSession = useCallback(async () => {
+    setVoiceBusy(true);
+    setCommandError(null);
+    try {
+      const updated = await transport.startVoiceSession();
+      setVoiceStatus(updated);
+      const selectedVoice = updated.voices.find(
+        (v) => v.id === updated.settings.default_voice_id
+      );
+      startBrowserRecognitionIfAvailable(selectedVoice?.language ?? "pl-PL");
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się rozpocząć sesji głosowej."
+      );
+    } finally {
+      setVoiceBusy(false);
+    }
+  }, [startBrowserRecognitionIfAvailable, transport]);
+
+  const handleStopVoiceSession = useCallback(async () => {
+    setVoiceBusy(true);
+    setCommandError(null);
+    stopBrowserRecognition();
+    cancelBrowserSpeech();
+    try {
+      const updated = await transport.stopVoiceSession();
+      setVoiceStatus(updated);
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się zakończyć sesji głosowej."
+      );
+    } finally {
+      setVoiceBusy(false);
+    }
+  }, [stopBrowserRecognition, transport]);
+
+  const handleToggleVoiceSession = useCallback(() => {
+    if (voiceStatusRef.current?.session_active) {
+      void handleStopVoiceSession();
+    } else {
+      void handleStartVoiceSession();
+    }
+  }, [handleStartVoiceSession, handleStopVoiceSession]);
+
+  const handleInterruptVoice = useCallback(async () => {
+    setVoiceBusy(true);
+    cancelBrowserSpeech();
+    try {
+      const updated = await transport.interruptVoice();
+      setVoiceStatus(updated);
+      setVoiceFeedback("Odtwarzanie głosu przerwane.");
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się przerwać odpowiedzi głosowej."
+      );
+    } finally {
+      setVoiceBusy(false);
+    }
+  }, [transport]);
+
+  const handleUpdateVoiceSettings = useCallback(
+    async (payload: VoiceSettingsUpdatePayload) => {
+      setUpdatingVoice(true);
+      setSettingsError(null);
+      setVoiceFeedback(null);
+      if (payload.voice_enabled === false) {
+        stopBrowserRecognition();
+        cancelBrowserSpeech();
+      }
+      try {
+        const updated = await transport.updateVoiceSettings(payload);
+        setVoiceStatus(updated);
+      } catch (err) {
+        setSettingsError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się zapisać ustawień głosu."
+        );
+      } finally {
+        setUpdatingVoice(false);
+      }
+    },
+    [stopBrowserRecognition, transport]
+  );
+
+  const handleTestVoiceSpeak = useCallback(async () => {
+    setUpdatingVoice(true);
+    setSettingsError(null);
+    setVoiceFeedback(null);
+    try {
+      const resp = await transport.speakVoice({
+        text: "Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.",
+      });
+      setVoiceStatus(resp.status);
+      if (resp.fallback_to_browser_tts && !resp.interrupted) {
+        speakWithBrowserTts(resp.text, resp.speech_rate, resp.volume, resp.voice_id);
+      }
+      setVoiceFeedback(
+        resp.fallback_to_browser_tts
+          ? `Przekazano próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x) do syntezy przeglądarkowej.`
+          : `Odtworzono próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x).`
+      );
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się uruchomić testu syntezy mowy."
+      );
+    } finally {
+      setUpdatingVoice(false);
+    }
+  }, [transport]);
+
+  const handleAnalyzeVision = useCallback(
+    async (options?: { mode?: VisionMode; image_base64?: string | null }) => {
+      setVisionBusy(true);
+      setCommandError(null);
+      try {
+        const result = await transport.analyzeVision({
+          mode: options?.mode ?? "general",
+          image_base64: options?.image_base64 ?? null,
+          allow_cloud: false,
+          save_screenshot: false,
+        });
+        setVisionResult(result);
+        try {
+          setVisionStatus(await transport.getVisionStatus());
+        } catch {
+          // Keep Vision observations visible even if status refresh fails.
+        }
+      } catch (err) {
+        setCommandError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się wykonać analizy ekranu Vision."
+        );
+      } finally {
+        setVisionBusy(false);
+      }
+    },
+    [transport]
+  );
+
+  const handleRefreshPlugins = useCallback(async () => {
+    setUpdatingPlugins(true);
+    setSettingsError(null);
+    try {
+      const [plugins, tools] = await Promise.all([
+        transport.refreshPlugins(),
+        transport.listTools(),
+      ]);
+      setPluginsData(plugins);
+      setRegisteredTools(tools);
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się odświeżyć listy rozszerzeń."
+      );
+    } finally {
+      setUpdatingPlugins(false);
+    }
+  }, [transport]);
+
+  const runPluginAction = useCallback(
+    async (
+      action: () => Promise<PluginRecord>,
+      refreshToolsAfter: boolean,
+      fallbackError: string
+    ) => {
+      setUpdatingPlugins(true);
+      setSettingsError(null);
+      try {
+        const updatedRecord = await action();
+        setPluginsData((prev) => {
+          if (!prev) {
+            return { plugins: [updatedRecord], isolation_notice: "" };
+          }
+          const exists = prev.plugins.some((p) => p.id === updatedRecord.id);
+          return {
+            ...prev,
+            plugins: exists
+              ? prev.plugins.map((p) => (p.id === updatedRecord.id ? updatedRecord : p))
+              : [...prev.plugins, updatedRecord],
+          };
+        });
+        if (refreshToolsAfter) {
+          try {
+            setRegisteredTools(await transport.listTools());
+          } catch {
+            // Keep updated plugin record even if secondary tool list refresh fails.
+          }
+        }
+      } catch (err) {
+        setSettingsError(err instanceof ApiClientError ? err.message : fallbackError);
+      } finally {
+        setUpdatingPlugins(false);
+      }
+    },
+    [transport]
+  );
+
+  const handleValidatePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.validatePlugin(pluginId),
+        false,
+        "Nie udało się zwalidować rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleTestPlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.testPlugin(pluginId),
+        false,
+        "Nie udało się uruchomić testów izolowanych rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleAcceptPlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.acceptPlugin(pluginId),
+        false,
+        "Nie udało się zaakceptować rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleEnablePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.enablePlugin(pluginId),
+        true,
+        "Nie udało się włączyć rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleDisablePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.disablePlugin(pluginId),
+        true,
+        "Nie udało się wyłączyć rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleRevokePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        () => transport.revokePlugin(pluginId),
+        true,
+        "Nie udało się cofnąć akceptacji rozszerzenia."
+      ),
+    [runPluginAction, transport]
+  );
+
+  // Global Push-to-Talk shortcut (Ctrl+Shift+Space), ignoring password inputs.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.shiftKey) {
+        return;
+      }
+      if (event.code !== "Space" && event.key !== " ") {
+        return;
+      }
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLInputElement &&
+        activeEl.type.toLowerCase() === "password"
+      ) {
+        return;
+      }
+      if (!backendOnline || voiceBusy) {
+        return;
+      }
+      if (voiceStatusRef.current && !voiceStatusRef.current.settings.voice_enabled) {
+        return;
+      }
+      event.preventDefault();
+      handleToggleVoiceSession();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [backendOnline, voiceBusy, handleToggleVoiceSession]);
+
+  const isCloudActive = Boolean(
+    aiStatus?.cloud_active || aiStatus?.active_provider === "gemini"
+  );
+  const cloudNotice = aiStatus?.cloud_notice ?? aiStatus?.cloud?.warning ?? null;
+  const voiceSessionActive = Boolean(voiceStatus?.session_active);
+  const voiceDisabled =
+    !backendOnline || (voiceStatus !== null && !voiceStatus.settings.voice_enabled);
+  const effectiveOrbState: OrbState =
+    voiceSessionActive && orbState === "idle" && !streamingAI && !isTaskActive(currentTask)
+      ? "listening"
+      : orbState;
+  const orbLabel = getOrbLabel(
+    effectiveOrbState,
+    backendOnline,
+    currentTask,
+    streamingAI,
+    streamIsCloud || isCloudActive,
+    voiceStatus
+  );
+  const hasChatContent = messages.length > 0 || streamingAI;
+  const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
+  const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+
+  const handleOpenChatHud = () => {
+    setChatDismissed(false);
+    setAssistantPanelMode("chat");
+    setChatSessionKey((prev) => {
+      if (prev) {
+        return prev;
+      }
+      chatSessionSeqRef.current += 1;
+      return `chat-session-${chatSessionSeqRef.current}`;
+    });
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#101114] text-[#F2F2F5]">
@@ -678,6 +1336,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             <span className="text-xs font-semibold tracking-[0.22em] text-[#F2F2F5]/85">
               AETHER
             </span>
+            {isCloudActive && (
+              <span
+                data-testid="cloud-active-indicator"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#F2C97D]"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                Chmura · Google Gemini
+              </span>
+            )}
           </div>
 
           <nav aria-label="Główna nawigacja" className="flex items-center gap-1.5">
@@ -742,10 +1409,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             <OrbHudStage
-              orb={<AetherOrb state={orbState} label={orbLabel} />}
-              taskId={assistantPanelMode === "task" && currentTask ? currentTask.id : null}
+              orb={<AetherOrb state={effectiveOrbState} label={orbLabel} />}
+              taskId={showTaskInHud && currentTask ? currentTask.id : null}
               taskTile={
-                assistantPanelMode === "task" && currentTask ? (
+                showTaskInHud && currentTask ? (
                   <TaskTile
                     task={currentTask}
                     pausing={pausing}
@@ -757,6 +1424,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     onCancel={(id) => void handleCancelTask(id)}
                     onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
                     onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+                  />
+                ) : null
+              }
+              chatKey={showChatInHud ? chatSessionKey : null}
+              chatTile={
+                showChatInHud ? (
+                  <AssistantResponseCard
+                    messages={messages}
+                    streamingText={streamingText}
+                    streaming={streamingAI}
+                    aiStatus={aiStatus}
+                    activeModel={streamModel}
+                    activeProvider={streamProvider}
+                    isCloudResponse={streamIsCloud}
+                    streamWarning={streamWarning}
+                    onClear={() => void handleClearConversation()}
+                    onStopStream={() => {
+                      streamAbortRef.current?.abort();
+                    }}
+                    onDismiss={() => setChatDismissed(true)}
                   />
                 ) : null
               }
@@ -778,6 +1465,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               </div>
             )}
 
+            {voiceStatus?.session_active && (
+              <VoiceSessionBar
+                voiceStatus={voiceStatus}
+                busy={voiceBusy}
+                browserSttSupported={browserSttSupported}
+                onInterrupt={() => void handleInterruptVoice()}
+                onStopSession={() => void handleStopVoiceSession()}
+              />
+            )}
+
             <CommandInput
               onSubmit={handleSubmitCommand}
               disabled={
@@ -789,25 +1486,57 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
+              cloudActive={isCloudActive}
+              cloudNotice={cloudNotice}
+              voiceSessionActive={voiceSessionActive}
+              voiceBusy={voiceBusy}
+              voiceDisabled={voiceDisabled}
+              voiceShortcut={voiceStatus?.settings.push_to_talk_shortcut ?? "Ctrl+Shift+Space"}
+              onToggleVoiceSession={handleToggleVoiceSession}
+              visionBusy={visionBusy}
+              visionDisabled={!backendOnline}
+              onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
             />
 
-            {backendOnline && aiStatus && !aiStatus.ready && (
+            {visionResult && (
+              <VisionObservationCard
+                result={visionResult}
+                busy={visionBusy}
+                onAnalyze={(opts) => void handleAnalyzeVision(opts)}
+                onDismiss={() => setVisionResult(null)}
+              />
+            )}
+
+            {((messages.length > 0 && !showChatInHud) ||
+              (currentTask !== null && !showTaskInHud)) && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                {messages.length > 0 && !showChatInHud && (
+                  <button
+                    type="button"
+                    data-testid="reopen-chat-btn"
+                    onClick={handleOpenChatHud}
+                    className="rounded-lg border border-[#9275E8]/35 bg-[#191A20] px-3 py-1 font-medium text-[#C5B4FA] transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                  >
+                    Pokaż rozmowę ({messages.length})
+                  </button>
+                )}
+                {currentTask !== null && !showTaskInHud && (
+                  <button
+                    type="button"
+                    data-testid="reopen-task-btn"
+                    onClick={() => setAssistantPanelMode("task")}
+                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1 font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                  >
+                    Pokaż ostatnie zadanie
+                  </button>
+                )}
+              </div>
+            )}
+
+            {backendOnline && aiStatus && !aiStatus.ready && !isCloudActive && (
               <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
                 Lokalne AI: {aiStatus.status_message}
               </p>
-            )}
-
-            {assistantPanelMode === "chat" && (
-              <AssistantResponseCard
-                messages={messages}
-                streamingText={streamingText}
-                streaming={streamingAI}
-                aiStatus={aiStatus}
-                onClear={() => void handleClearConversation()}
-                onStopStream={() => {
-                  streamAbortRef.current?.abort();
-                }}
-              />
             )}
           </div>
         )}
@@ -829,16 +1558,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             status={statusData}
             diagnostics={diagnosticsData}
             aiStatus={aiStatus}
+            voiceStatus={voiceStatus}
+            visionStatus={visionStatus}
+            pluginsData={pluginsData}
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
             memoryData={memoryData}
             loading={settingsLoading}
             savingModel={savingModel}
+            updatingCloud={updatingCloud}
+            testingCloud={testingCloud}
+            cloudTestResult={cloudTestResult}
+            updatingVoice={updatingVoice}
+            voiceFeedback={voiceFeedback}
+            updatingPlugins={updatingPlugins}
             updatingPermissions={updatingPermissions}
             updatingMemory={updatingMemory}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
+            onUpdateCloudConfig={handleUpdateCloudConfig}
+            onTestCloudConnection={handleTestCloudConnection}
+            onUpdateVoiceSettings={handleUpdateVoiceSettings}
+            onTestVoiceSpeak={handleTestVoiceSpeak}
+            onInterruptVoice={handleInterruptVoice}
+            onRefreshPlugins={handleRefreshPlugins}
+            onValidatePlugin={handleValidatePlugin}
+            onTestPlugin={handleTestPlugin}
+            onAcceptPlugin={handleAcceptPlugin}
+            onEnablePlugin={handleEnablePlugin}
+            onDisablePlugin={handleDisablePlugin}
+            onRevokePlugin={handleRevokePlugin}
             onToggleR1AutoAllow={handleToggleR1AutoAllow}
             onStartTrustedSession={handleStartTrustedSession}
             onRevokeTrustedSession={handleRevokeTrustedSession}
