@@ -23,12 +23,31 @@ from aether.tools.models import (
 )
 
 
+_COMPACT_TYPE_NAMES: dict[str, str] = {
+    "string": "str",
+    "integer": "int",
+    "number": "num",
+    "boolean": "bool",
+    "array": "list",
+    "object": "obj",
+}
+_ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
+    {"allow_cloud", "save_screenshot", "max_results", "max_bytes"}
+)
+
+
 def _build_args_schema(args_model: type[BaseModel]) -> dict[str, Any]:
     """Generate a clean, compact JSON Schema from a tool's Pydantic argument model."""
     raw = args_model.model_json_schema()
+    clean_props: dict[str, Any] = {}
+    for key, val in raw.get("properties", {}).items():
+        if isinstance(val, dict) and "router_hint" in val:
+            clean_props[key] = {k: v for k, v in val.items() if k != "router_hint"}
+        else:
+            clean_props[key] = val
     schema: dict[str, Any] = {
         "type": raw.get("type", "object"),
-        "properties": raw.get("properties", {}),
+        "properties": clean_props,
         "additionalProperties": raw.get("additionalProperties", False),
     }
     if "required" in raw:
@@ -36,6 +55,36 @@ def _build_args_schema(args_model: type[BaseModel]) -> dict[str, Any]:
     if "$defs" in raw:
         schema["$defs"] = raw["$defs"]
     return schema
+
+
+def _build_compact_args(args_model: type[BaseModel]) -> dict[str, str]:
+    """Generate a minimal {arg: type_or_allowed_values} mapping for the LLM router prompt."""
+    raw = args_model.model_json_schema()
+    props = raw.get("properties", {})
+    required = set(raw.get("required", ()))
+    compact: dict[str, str] = {}
+    for field_name, prop in props.items():
+        if field_name not in required and field_name in _ROUTER_HIDDEN_OPTIONAL_FIELDS:
+            continue
+        if not isinstance(prop, dict):
+            continue
+        hint = prop.get("router_hint")
+        if isinstance(hint, str) and hint.strip():
+            val_desc = hint.strip()
+        elif isinstance(prop.get("enum"), list) and prop["enum"]:
+            val_desc = "|".join(str(v) for v in prop["enum"])
+        elif (
+            isinstance(prop.get("pattern"), str)
+            and prop["pattern"].startswith("^(")
+            and prop["pattern"].endswith(")$")
+        ):
+            val_desc = prop["pattern"][2:-2]
+        else:
+            raw_type = str(prop.get("type", "str"))
+            val_desc = _COMPACT_TYPE_NAMES.get(raw_type, raw_type)
+        key = field_name if field_name in required else f"{field_name}?"
+        compact[key] = val_desc
+    return compact
 
 
 class ToolRegistry:
@@ -134,6 +183,55 @@ class ToolRegistry:
             include_unavailable=include_unavailable,
         )
         return json.dumps(catalog, ensure_ascii=False, indent=indent)
+
+    def build_router_tool_catalog(
+        self,
+        ctx: ToolExecutionContext | None = None,
+        *,
+        include_r4: bool = False,
+        include_unavailable: bool = False,
+        max_examples: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Build an ultra-compact tool catalog specifically for small local LLM routers (e.g. 3B on 4 GB VRAM).
+
+        Each entry keeps only ``name``, one-sentence Polish ``desc``, minimal ``args``, and 1–2 colloquial ``examples``.
+        Strictly excludes R4 and unavailable tools by default.
+        """
+        catalog: list[dict[str, Any]] = []
+        limit = max(1, max_examples)
+        for spec in self._tools.values():
+            if not include_r4 and spec.risk_level == RiskLevel.R4:
+                continue
+            if ctx is not None and not include_unavailable:
+                available, _ = spec.availability_check(ctx)
+                if not available:
+                    continue
+            catalog.append(
+                {
+                    "name": spec.name,
+                    "desc": spec.short_description or spec.description,
+                    "args": _build_compact_args(spec.args_model),
+                    "examples": list(spec.examples[:limit]),
+                }
+            )
+        return catalog
+
+    def export_router_tool_catalog_json(
+        self,
+        ctx: ToolExecutionContext | None = None,
+        *,
+        include_r4: bool = False,
+        include_unavailable: bool = False,
+        max_examples: int = 2,
+    ) -> str:
+        """Export the ultra-compact router tool catalog as a minified UTF-8 JSON string."""
+        catalog = self.build_router_tool_catalog(
+            ctx,
+            include_r4=include_r4,
+            include_unavailable=include_unavailable,
+            max_examples=max_examples,
+        )
+        return json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))
 
     def validate_and_assess(
         self,

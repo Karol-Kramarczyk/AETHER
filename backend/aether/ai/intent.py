@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -16,23 +17,83 @@ from aether.core.tasks.models import PlannedStep, TaskPlan
 from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError
 from aether.tools.registry import ToolRegistry
 
+_logger = logging.getLogger("aether.ai.intent")
+
 _APP_SYNONYMS: dict[str, str] = {
     "notatnik": "notepad",
+    "notatnika": "notepad",
+    "notatniku": "notepad",
     "notepad": "notepad",
+    "notepad.exe": "notepad",
     "kalkulator": "calc",
+    "kalkulatora": "calc",
     "calc": "calc",
+    "calc.exe": "calc",
     "calculator": "calc",
     "eksplorator": "explorer",
+    "eksploratora": "explorer",
     "eksplorator plikow": "explorer",
     "eksplorator plików": "explorer",
+    "eksploratora plikow": "explorer",
+    "eksploratora plików": "explorer",
     "explorer": "explorer",
+    "explorer.exe": "explorer",
     "vs code": "code",
     "vscode": "code",
     "visual studio code": "code",
     "code": "code",
     "windows terminal": "wt",
     "terminal": "wt",
+    "terminala": "wt",
     "wt": "wt",
+}
+
+# Strict exact-match mapping from safe CLI phrasing to allowlisted terminal.run_allowed IDs.
+# Never uses substring matching so chained/shell-injection strings remain strictly rejected.
+_TERMINAL_COMMAND_SYNONYMS: dict[str, str] = {
+    "git_status": "git_status",
+    "git status": "git_status",
+    "git status --short": "git_status",
+    "git status --short --branch": "git_status",
+    "status git": "git_status",
+    "status gita": "git_status",
+    "git_log": "git_log",
+    "git log": "git_log",
+    "historia git": "git_log",
+    "git_branch": "git_branch",
+    "git branch": "git_branch",
+    "galaz git": "git_branch",
+    "gałąź git": "git_branch",
+    "git_diff_stat": "git_diff_stat",
+    "git diff": "git_diff_stat",
+    "git diff --stat": "git_diff_stat",
+    "python_version": "python_version",
+    "python --version": "python_version",
+    "python -v": "python_version",
+    "wersja pythona": "python_version",
+    "node_version": "node_version",
+    "node --version": "node_version",
+    "node -v": "node_version",
+    "wersja node": "node_version",
+}
+
+_CWD_SCOPE_SYNONYMS: dict[str, str] = {
+    "project": "project",
+    "projekt": "project",
+    "projekcie": "project",
+    "repo": "project",
+    "repozytorium": "project",
+    "workspace": "workspace",
+    "roboczy": "workspace",
+}
+
+# Safe unambiguous short-name aliases for non-R4 built-in tools (still validated via ToolRegistry + Pydantic + scope).
+_SAFE_TOOL_NAME_ALIASES: dict[str, tuple[str, dict[str, Any]]] = {
+    "launch_app": ("windows.launch_app", {}),
+    "system_info": ("windows.system_info", {}),
+    "run_terminal": ("terminal.run_allowed", {}),
+    "run_allowed": ("terminal.run_allowed", {}),
+    "git_status": ("terminal.run_allowed", {"command_id": "git_status", "cwd_scope": "project"}),
 }
 
 _FORBIDDEN_SECURITY_KEYS = frozenset(
@@ -99,24 +160,29 @@ class LLMIntentClassification(BaseModel):
 def build_intent_system_prompt(
     registry: ToolRegistry, ctx: ToolExecutionContext
 ) -> str:
-    """Build the LLM-first routing prompt embedding the structured JSON tool catalog."""
-    catalog_json = registry.export_tool_catalog_json(
+    """Build a concise LLM-first routing prompt with few-shot JSON examples and ultra-compact tool catalog."""
+    catalog_json = registry.export_router_tool_catalog_json(
         ctx,
         include_r4=False,
         include_unavailable=False,
-        indent=None,
+        max_examples=2,
     )
     lines: list[str] = [
-        "Jesteś routerem poleceń AETHER (LLM-first). Zwróć WYŁĄCZNIE poprawny obiekt JSON bez żadnego dodatkowego tekstu.",
-        "Obsługiwane formaty odpowiedzi JSON:",
-        '1. Pojedyncze narzędzie: {"intent": "tool", "tool_name": "<name>", "arguments": {...}, "title": "<opcjonalny krótki tytuł>"}',
-        '2. Plan wieloetapowy: {"intent": "plan", "title": "<krótki tytuł>", "steps": [{"tool_name": "<name>", "arguments": {...}, "title": "<tytuł kroku>"}]}',
-        '3. Zwykła rozmowa (gdy żadne narzędzie nie pasuje): {"intent": "chat"}',
-        "Zasady krytyczne:",
-        "- Wybierz 'tool' lub 'plan' TYLKO gdy użytkownik prosi o czynność dokładnie odpowiadającą narzędziom z poniższego katalogu JSON.",
-        "- Wybierz 'chat' dla zwykłej rozmowy, pytań ogólnych, wyjaśnień, żartów lub zadań spoza katalogu — nigdy nie wymyślaj nazw narzędzi ani nie wymuszaj narzędzia na siłę.",
-        "- Argumenty w 'arguments' muszą dokładnie pasować do 'args_schema' wybranego narzędzia (bez nieznanych pól).",
-        "- Nie możesz obniżać poziomu ryzyka ani omijać Permission Manager (R0–R4).",
+        "Jesteś routerem poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON bez dodatkowego tekstu.",
+        "Formaty:",
+        '- Narzędzie: {"intent":"tool","tool_name":"<name>","arguments":{...}}',
+        '- Plan (2-6 kroków): {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
+        '- Czat: {"intent":"chat"}',
+        "Zasady:",
+        '- Mapuj potoczne polskie polecenia na pasujące narzędzie z katalogu; używaj wyłącznie nazw z "name" i pól z "args".',
+        '- Wybierz "chat" tylko dla zwykłej rozmowy, powitań, pytań ogólnych lub żądań spoza katalogu.',
+        "- Nie wolno omijać uprawnień R0-R4 ani obniżać poziomu ryzyka.",
+        "",
+        "Przykłady:",
+        '"włącz notatnik" -> {"intent":"tool","tool_name":"windows.launch_app","arguments":{"app_id":"notepad"}}',
+        '"ile mam ramu i jaki procek?" -> {"intent":"tool","tool_name":"windows.system_info","arguments":{}}',
+        '"sprawdź status gita w repozytorium" -> {"intent":"tool","tool_name":"terminal.run_allowed","arguments":{"command_id":"git_status","cwd_scope":"project"}}',
+        '"Cześć, kim jesteś?" -> {"intent":"chat"}',
         "",
         "Katalog narzędzi (JSON):",
         catalog_json,
@@ -124,9 +190,32 @@ def build_intent_system_prompt(
     return "\n".join(lines)
 
 
-def normalize_llm_tool_args(tool_name: str, raw_args: dict[str, Any]) -> dict[str, Any]:
+def _resolve_tool_alias(
+    raw_tool_name: str, raw_args: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """Map unambiguous short tool aliases to canonical ToolRegistry names without weakening validation."""
+    cleaned = raw_tool_name.strip()
+    alias = _SAFE_TOOL_NAME_ALIASES.get(cleaned.lower())
+    if alias is None:
+        return cleaned, dict(raw_args)
+    canonical_name, default_args = alias
+    merged = {**default_args, **raw_args}
+    return canonical_name, merged
+
+
+def normalize_llm_tool_args(
+    tool_name: str,
+    raw_args: dict[str, Any],
+    *,
+    optional_fields: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """Map harmless common LLM parameter synonyms to canonical Pydantic field names."""
     args = dict(raw_args)
+    if optional_fields:
+        for opt_key in list(args.keys()):
+            if opt_key in optional_fields and args[opt_key] is None:
+                args.pop(opt_key, None)
+
     if tool_name == "windows.launch_app":
         if "app_id" not in args:
             for alias in ("app", "application", "name", "program"):
@@ -142,6 +231,16 @@ def normalize_llm_tool_args(tool_name: str, raw_args: dict[str, Any]) -> dict[st
                 if alias in args:
                     args["command_id"] = args.pop(alias)
                     break
+        if isinstance(args.get("command_id"), str):
+            lowered_cmd = " ".join(args["command_id"].strip().lower().split())
+            args["command_id"] = _TERMINAL_COMMAND_SYNONYMS.get(
+                lowered_cmd, args["command_id"].strip()
+            )
+        if isinstance(args.get("cwd_scope"), str):
+            lowered_scope = args["cwd_scope"].strip().lower()
+            args["cwd_scope"] = _CWD_SCOPE_SYNONYMS.get(
+                lowered_scope, args["cwd_scope"].strip()
+            )
     elif tool_name in {"files.search", "memory.search"}:
         if "query" not in args:
             for alias in ("q", "pattern", "text"):
@@ -283,7 +382,9 @@ def evaluate_llm_intent(
                 ),
             )
 
-        tool_name = proposal.tool_name.strip()
+        tool_name, resolved_raw_args = _resolve_tool_alias(
+            proposal.tool_name, proposal.arguments
+        )
         try:
             spec = registry.get(tool_name)
         except UnknownToolError:
@@ -324,7 +425,12 @@ def evaluate_llm_intent(
                 reason=avail_reason or f"Narzędzie '{spec.name}' jest obecnie niedostępne.",
             )
 
-        normalized = normalize_llm_tool_args(spec.name, proposal.arguments)
+        opt_fields = frozenset(
+            name for name, field in spec.args_model.model_fields.items() if not field.is_required()
+        )
+        normalized = normalize_llm_tool_args(
+            spec.name, resolved_raw_args, optional_fields=opt_fields
+        )
         try:
             validated_args = spec.args_model.model_validate(normalized)
         except ValidationError as exc:
@@ -446,14 +552,21 @@ class HybridIntentPlanner:
         return plan if (now - ts) <= _CACHE_TTL_SECONDS else None
 
     async def classify_command_detailed(self, command: str) -> LLMIntentOutcome:
-        """Classify a user command with the LLM + JSON tool catalog and return a detailed outcome."""
+        """Classify a user command with the LLM + compact JSON tool catalog and return a detailed outcome."""
         cleaned = command.strip()
         if not cleaned:
             return LLMIntentOutcome(status="chat", reason="Puste polecenie.")
+        started = time.perf_counter()
         system_prompt = build_intent_system_prompt(self._registry, self._ctx)
         raw_reply = await self._ai_engine.generate_intent_completion(system_prompt, cleaned)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
         if raw_reply is None:
             self.discard_cached_plan(cleaned)
+            _logger.debug(
+                "LLM router completion unavailable in %.1f ms (prompt_chars=%d)",
+                elapsed_ms,
+                len(system_prompt),
+            )
             return LLMIntentOutcome(
                 status="provider_error",
                 reason="Lokalny dostawca AI nie odpowiedział poprawnie podczas routingu polecenia.",
@@ -461,8 +574,17 @@ class HybridIntentPlanner:
         outcome = evaluate_llm_intent(raw_reply, cleaned, self._registry, self._ctx)
         if outcome.status == "tool_plan" and outcome.plan is not None:
             self._cache_plan(cleaned, outcome.plan)
+            primary_tool = outcome.plan.steps[0].tool_name if outcome.plan.steps else None
         else:
             self.discard_cached_plan(cleaned)
+            primary_tool = outcome.rejected_tool
+        _logger.debug(
+            "LLM router evaluated in %.1f ms | status=%s | tool=%s | prompt_chars=%d",
+            elapsed_ms,
+            outcome.status,
+            primary_tool or "none",
+            len(system_prompt),
+        )
         return outcome
 
     async def classify_command(self, command: str) -> TaskPlan | None:

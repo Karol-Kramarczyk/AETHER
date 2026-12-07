@@ -550,3 +550,293 @@ def test_windows_launch_app_still_rejects_missing_binary_without_injected_launch
         done = _wait_for_status(client, resp.json()["task"]["id"], {"failed", "completed"})
         assert done["status"] == "failed"
         assert "nie jest zainstalowana" in (done["error"] or "").lower()
+
+
+def test_router_compact_catalog_and_ollama_latency_parameters(tmp_path: Path) -> None:
+    registry = build_default_tool_registry()
+    ctx = _make_ctx(tmp_path, registry)
+
+    full_json = registry.export_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
+    compact_catalog = registry.build_router_tool_catalog(ctx, include_r4=False, include_unavailable=False)
+    compact_json = registry.export_router_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
+
+    # Ultra-compact catalog dramatically shrinks prompt payload and strictly excludes R4.
+    assert len(compact_json) < len(full_json) * 0.55
+    assert all(set(item.keys()) == {"name", "desc", "args", "examples"} for item in compact_catalog)
+    assert all(1 <= len(item["examples"]) <= 2 for item in compact_catalog)
+    assert all(item["name"] != "system.elevated_maintenance" for item in compact_catalog)
+
+    # System prompt embeds 4 few-shot examples (3 tools + 1 chat) and stays compact for num_ctx=2048.
+    prompt = build_intent_system_prompt(registry, ctx)
+    assert len(prompt) < 5500
+    assert '"włącz notatnik"' in prompt
+    assert '"ile mam ramu i jaki procek?"' in prompt
+    assert '"sprawdź status gita w repozytorium"' in prompt
+    assert '"Cześć, kim jesteś?"' in prompt
+
+    # Track every Ollama HTTP call (/api/tags and /api/chat) to verify exact options & no redundant calls.
+    tags_calls = 0
+    chat_payloads: list[dict[str, Any]] = []
+    installed = [
+        {
+            "name": "qwen2.5:3b",
+            "size": 1_900_000_000,
+            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
+        }
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal tags_calls
+        if request.url.path == "/api/tags":
+            tags_calls += 1
+            return httpx.Response(200, json={"models": installed})
+        if request.url.path == "/api/chat":
+            payload = json.loads(request.content.decode("utf-8"))
+            chat_payloads.append(payload)
+            return httpx.Response(
+                200,
+                json={
+                    "model": "qwen2.5:3b",
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "intent": "tool",
+                                "tool_name": "windows.launch_app",
+                                "arguments": {"app_id": "notepad"},
+                            }
+                        ),
+                    },
+                    "done": True,
+                    "eval_count": 24,
+                },
+            )
+        return httpx.Response(404, json={"error": "not found"})
+
+    provider = OllamaProvider(transport=httpx.MockTransport(handler))
+    with _make_client(
+        tmp_path,
+        ai_provider=provider,
+        app_launcher=lambda _app, _exe: {"pid": 1234, "exit_code": None},
+    ) as client:
+        resp = client.post(
+            "/api/v1/commands/route",
+            json={"command": "włącz notatnik"},
+            headers=AUTH_HEADERS,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["route"] == "task"
+        assert resp.json()["source"] == "llm_intent"
+        assert resp.json()["tool_name"] == "windows.launch_app"
+
+    # Exactly one /api/tags lookup and one /api/chat router call (no redundant double calls).
+    assert tags_calls == 1
+    assert len(chat_payloads) == 1
+
+    sent = chat_payloads[0]
+    assert sent["format"] == "json"
+    assert sent["keep_alive"] == "15m"
+    assert sent["options"]["temperature"] == 0.0
+    assert sent["options"]["num_predict"] == 160
+    assert sent["options"]["num_ctx"] == 2048
+
+
+def test_colloquial_polish_commands_route_to_tools_via_llm_and_safe_fallback_while_chat_stays_chat(
+    tmp_path: Path,
+) -> None:
+    launched: list[tuple[str, str]] = []
+
+    def mock_launcher(app_id: str, exe: Path) -> dict[str, Any]:
+        launched.append((app_id, str(exe)))
+        return {"pid": 4242, "exit_code": None}
+
+    # 1. LLM-first routing path (also exercising safe alias/argument normalization).
+    llm_provider = _make_mock_ollama(
+        reply_map={
+            "włącz notatnik": json.dumps(
+                {"intent": "tool", "tool_name": "launch_app", "arguments": {"app": "notatnika"}}
+            ),
+            "ile mam ramu i jaki procek?": json.dumps(
+                {"intent": "tool", "tool_name": "system_info", "arguments": {}}
+            ),
+            "sprawdź status gita w repozytorium": json.dumps(
+                {
+                    "intent": "tool",
+                    "tool_name": "run_terminal",
+                    "arguments": {"command": "git status", "cwd_scope": "repozytorium"},
+                }
+            ),
+            "Cześć, kim jesteś?": json.dumps({"intent": "chat"}),
+        }
+    )
+
+    with _make_client(tmp_path / "llm", ai_provider=llm_provider, app_launcher=mock_launcher) as client:
+        r_notepad = client.post(
+            "/api/v1/commands/route",
+            json={"command": "włącz notatnik"},
+            headers=AUTH_HEADERS,
+        )
+        assert r_notepad.status_code == 200
+        assert r_notepad.json()["route"] == "task"
+        assert r_notepad.json()["source"] == "llm_intent"
+        assert r_notepad.json()["tool_name"] == "windows.launch_app"
+
+        t_notepad = client.post(
+            "/api/v1/tasks",
+            json={"command": "włącz notatnik"},
+            headers=AUTH_HEADERS,
+        )
+        assert t_notepad.status_code == 201
+        done_notepad = _wait_for_status(client, t_notepad.json()["task"]["id"], {"completed", "failed"})
+        assert done_notepad["status"] == "completed"
+        assert launched and launched[0][0] == "notepad"
+
+        r_hw = client.post(
+            "/api/v1/commands/route",
+            json={"command": "ile mam ramu i jaki procek?"},
+            headers=AUTH_HEADERS,
+        )
+        assert r_hw.status_code == 200
+        assert r_hw.json()["route"] == "task"
+        assert r_hw.json()["source"] == "llm_intent"
+        assert r_hw.json()["tool_name"] == "windows.system_info"
+
+        t_hw = client.post(
+            "/api/v1/tasks",
+            json={"command": "ile mam ramu i jaki procek?"},
+            headers=AUTH_HEADERS,
+        )
+        assert t_hw.status_code == 201
+        done_hw = _wait_for_status(client, t_hw.json()["task"]["id"], {"completed", "failed"})
+        assert done_hw["status"] == "completed"
+        assert done_hw["result"]["memory"]["total_mb"] > 0
+
+        r_git = client.post(
+            "/api/v1/commands/route",
+            json={"command": "sprawdź status gita w repozytorium"},
+            headers=AUTH_HEADERS,
+        )
+        assert r_git.status_code == 200
+        assert r_git.json()["route"] == "task"
+        assert r_git.json()["source"] == "llm_intent"
+        assert r_git.json()["tool_name"] == "terminal.run_allowed"
+
+        # Regular greeting/question stays in chat.
+        r_chat = client.post(
+            "/api/v1/commands/route",
+            json={"command": "Cześć, kim jesteś?"},
+            headers=AUTH_HEADERS,
+        )
+        assert r_chat.status_code == 200
+        assert r_chat.json()["route"] == "chat"
+        assert r_chat.json()["source"] == "chat"
+
+    # 2. Safety net: even if a small local model returns {"intent":"chat"} or broken JSON
+    #    for clear colloquial tool commands, deterministic fallback routes them to the right tool!
+    chat_biased_provider = _make_mock_ollama(
+        reply_map={
+            "włącz notatnik": json.dumps({"intent": "chat"}),
+            "ile mam ramu i jaki procek?": json.dumps({"intent": "chat"}),
+            "sprawdź status gita w repozytorium": "{broken json",
+            "Cześć, kim jesteś?": json.dumps({"intent": "chat"}),
+            "co to jest notatnik w Windows?": json.dumps({"intent": "chat"}),
+            "co to jest git?": json.dumps({"intent": "chat"}),
+            "wyjaśnij czym jest RAM": json.dumps({"intent": "chat"}),
+            "sprawdź status gita && whoami": json.dumps({"intent": "chat"}),
+        }
+    )
+
+    with _make_client(tmp_path / "fallback", ai_provider=chat_biased_provider, app_launcher=mock_launcher) as client:
+        for cmd, expected_tool in (
+            ("włącz notatnik", "windows.launch_app"),
+            ("ile mam ramu i jaki procek?", "windows.system_info"),
+            ("sprawdź status gita w repozytorium", "terminal.run_allowed"),
+        ):
+            resp = client.post("/api/v1/commands/route", json={"command": cmd}, headers=AUTH_HEADERS)
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["route"] == "task", f"Expected task fallback for {cmd!r}, got {body}"
+            assert body["source"] == "deterministic_fallback"
+            assert body["tool_name"] == expected_tool
+
+        # Conversational, definitional, and shell-metacharacter inputs MUST NOT false-trigger fallback.
+        for chat_cmd in (
+            "Cześć, kim jesteś?",
+            "co to jest notatnik w Windows?",
+            "co to jest git?",
+            "wyjaśnij czym jest RAM",
+            "sprawdź status gita && whoami",
+        ):
+            resp = client.post("/api/v1/commands/route", json={"command": chat_cmd}, headers=AUTH_HEADERS)
+            assert resp.status_code == 200
+            assert resp.json()["route"] == "chat", f"Expected chat for {chat_cmd!r}, got {resp.json()}"
+            assert resp.json()["source"] == "chat"
+
+
+def test_fast_path_skips_ollama_for_quick_presets_and_emits_secret_safe_routing_telemetry(
+    tmp_path: Path,
+) -> None:
+    import io
+    import logging
+
+    from aether.config.logging_setup import configure_logging
+
+    captured_chat: list[dict[str, Any]] = []
+    provider = _make_mock_ollama(
+        reply_map={
+            "włącz notatnik": json.dumps(
+                {
+                    "intent": "tool",
+                    "tool_name": "windows.launch_app",
+                    "arguments": {"app_id": "notepad"},
+                }
+            ),
+            "Cześć, kim jesteś?": json.dumps({"intent": "chat"}),
+        },
+        captured_requests=captured_chat,
+    )
+
+    log_stream = io.StringIO()
+    with _make_client(
+        tmp_path,
+        ai_provider=provider,
+        app_launcher=lambda _app, _exe: {"pid": 1234, "exit_code": None},
+    ) as client:
+        configure_logging(level="INFO", extra_secrets=(TEST_TOKEN,), stream=log_stream)
+
+        # Quick example presets must hit fast-path with ZERO Ollama calls.
+        for preset, expected_tool in (
+            ("Sprawdź status Git", "terminal.run_allowed"),
+            ("Pokaż informacje o systemie", "windows.system_info"),
+            ("Przygotuj raport projektu", "windows.system_info"),
+            ("Znajdź i odczytaj plik: README", "files.search"),
+        ):
+            r = client.post("/api/v1/commands/route", json={"command": preset}, headers=AUTH_HEADERS)
+            assert r.status_code == 200
+            assert r.json()["route"] == "task"
+            assert r.json()["source"] == "deterministic_fallback"
+            assert r.json()["tool_name"] == expected_tool
+        assert len(captured_chat) == 0
+
+        # Natural Polish command calls LLM router exactly once.
+        r_llm = client.post("/api/v1/commands/route", json={"command": "włącz notatnik"}, headers=AUTH_HEADERS)
+        assert r_llm.status_code == 200
+        assert r_llm.json()["source"] == "llm_intent"
+        assert len(captured_chat) == 1
+
+        # Conversational query calls LLM router once and routes to chat.
+        r_chat = client.post("/api/v1/commands/route", json={"command": "Cześć, kim jesteś?"}, headers=AUTH_HEADERS)
+        assert r_chat.status_code == 200
+        assert r_chat.json()["route"] == "chat"
+        assert len(captured_chat) == 2
+
+    logs = log_stream.getvalue()
+    assert TEST_TOKEN not in logs
+    assert "ms | path=deterministic_fallback" in logs
+    assert "ms | path=llm_router" in logs
+    assert "ms | path=chat" in logs
+    assert "tool=windows.launch_app" in logs
+    assert "tool=terminal.run_allowed" in logs
+    # Keep logger clean for subsequent tests.
+    logging.getLogger("aether").handlers.clear()
+

@@ -25,3 +25,9 @@ W Etapie 7 (ADR-0006) routing działał w kolejności deterministyczno-hybrydowe
 ## Konsekwencje
 - Pełna wsteczna kompatybilność kontraktu `/api/v1/commands/route` (`route`, `source`, `reason`, `tool_name` + opcjonalne `tool_names`, `step_count`, `rejected_tool`).
 - Brak nowych zależności zewnętrznych; pełna izolacja `127.0.0.1` i brak możliwości obejścia uprawnień przez LLM.
+
+## Aktualizacja optymalizacyjna (4 GB VRAM / `qwen2.5:3b`)
+- Dodano osobny, ultrakompaktowy katalog narzędzi dla promptu routera (`ToolRegistry.build_router_tool_catalog` / `export_router_tool_catalog_json`: wyłącznie `name`, jednozdaniowy opis `desc`, minimalne `args` i 1–2 potoczne przykłady) oraz 4 krótkie przykłady few-shot JSON (3 narzędzia + 1 czat), zmniejszając prompt z ~10,6 KB do ~4,5 KB.
+- Dostrojono wywołanie routera w Ollamie pod GTX 1650 SUPER (4 GB VRAM): `format="json"`, `temperature=0.0`, `num_ctx=2048`, `num_predict=160`, `keep_alive="15m"`, usunięto nadmiarowe odpytywania `/api/tags` oraz dodano 60-sekundowy cache dla sondy `nvidia-smi`.
+- Jednoznaczne gotowe polecenia (przyciski przykładów i jawna składnia) obsługiwane są szybkim fast-pathem bez wywołania LLM, a dla potocznych fraz (np. „włącz notatnik”, „ile mam ramu i jaki procek?”, „sprawdź status gita w repozytorium”) dodano bezpieczną normalizację oraz deterministyczny fallback również wtedy, gdy mały model zwróci `chat` lub błędny JSON — bez osłabiania walidacji Pydantic, `ToolRegistry` i `PermissionManager` (R0–R4).
+- Dodano lokalną telemetrię czasu routingu (ms, ścieżka `llm_router` / `deterministic_fallback` / `chat`, wybrane narzędzie) w logach backendu (`aether.ai.routing`) z automatycznym maskowaniem sekretów.

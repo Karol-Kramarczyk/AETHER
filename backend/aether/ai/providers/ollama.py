@@ -125,16 +125,20 @@ class OllamaProvider:
         options: GenerationOptions | None,
     ) -> dict[str, object]:
         opts = options or GenerationOptions()
+        ollama_options: dict[str, object] = {
+            "temperature": opts.temperature,
+            "num_ctx": opts.num_ctx,
+        }
+        if opts.num_predict is not None:
+            ollama_options["num_predict"] = opts.num_predict
+        ollama_options.update(opts.extra)
+
         payload: dict[str, object] = {
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": stream,
-            "keep_alive": opts.keep_alive,
-            "options": {
-                "temperature": opts.temperature,
-                "num_ctx": opts.num_ctx,
-                **opts.extra,
-            },
+            "keep_alive": opts.keep_alive or "15m",
+            "options": ollama_options,
         }
         if opts.json_mode:
             payload["format"] = "json"

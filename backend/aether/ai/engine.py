@@ -23,7 +23,10 @@ from aether.ai.providers.gemini import (
     normalize_gemini_model_name,
 )
 from aether.ai.routing.router import (
+    DEFAULT_KEEP_ALIVE,
     DEFAULT_LOCAL_MODEL,
+    INTENT_ROUTER_NUM_CTX,
+    INTENT_ROUTER_NUM_PREDICT,
     RECOMMENDED_MODELS,
     ModelRouter,
     TaskKind,
@@ -330,9 +333,9 @@ class AIEngine:
             if self.is_cloud_active() and self._cloud_provider is not None:
                 opts = GenerationOptions(
                     temperature=0.0,
-                    num_ctx=3072,
+                    num_ctx=INTENT_ROUTER_NUM_CTX,
+                    num_predict=256,
                     json_mode=True,
-                    extra={"max_output_tokens": 512},
                 )
                 result = await self._cloud_provider.generate(
                     [
@@ -344,9 +347,8 @@ class AIEngine:
                 )
                 return result.content
 
-            health = await self._provider.health_check()
-            if not health.available:
-                return None
+            # list_models() probes /api/tags directly and raises ProviderUnavailableError if offline,
+            # avoiding a redundant health_check() HTTP round-trip on every routed command.
             available_models = await self._provider.list_models()
             decision = self._router.select_model(
                 task_kind="intent",
@@ -355,10 +357,10 @@ class AIEngine:
             )
             opts = GenerationOptions(
                 temperature=0.0,
-                num_ctx=min(decision.options.num_ctx, 3072),
-                keep_alive=decision.options.keep_alive,
+                num_ctx=min(decision.options.num_ctx, INTENT_ROUTER_NUM_CTX),
+                num_predict=decision.options.num_predict or INTENT_ROUTER_NUM_PREDICT,
+                keep_alive=decision.options.keep_alive or DEFAULT_KEEP_ALIVE,
                 json_mode=True,
-                extra={"num_predict": 380},
             )
             result = await self._provider.generate(
                 [
@@ -582,12 +584,6 @@ class AIEngine:
             )
 
         configured_model = self.get_configured_model()
-        health = await self._provider.health_check()
-        if not health.available:
-            raise ProviderUnavailableError(
-                health.details
-                or "Lokalny dostawca AI (Ollama) jest niedostępny. Zainstaluj i uruchom Ollamę lokalnie."
-            )
         available_models = await self._provider.list_models()
         decision = self._router.select_model(
             task_kind=task_kind,
