@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -94,6 +94,8 @@ class SQLiteStore:
                 self._migrate_to_v5(conn)
             if version < 6:
                 self._migrate_to_v6(conn)
+            if version < 7:
+                self._migrate_to_v7(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -334,6 +336,38 @@ class SQLiteStore:
 
             CREATE INDEX IF NOT EXISTS idx_memory_category
             ON memory_entries(category, updated_at);
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '6', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v7(self, conn: sqlite3.Connection) -> None:
+        """Safely extend v6 schema with procedural memory playbooks table."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS playbooks (
+                id TEXT PRIMARY KEY,
+                trigger_pattern TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                avoid_errors TEXT NOT NULL DEFAULT '',
+                success_count INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_playbooks_updated
+            ON playbooks(updated_at DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_playbooks_success
+            ON playbooks(success_count DESC, updated_at DESC);
             """
         )
         conn.execute(
@@ -1520,6 +1554,171 @@ class SQLiteStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _serialize_playbook_row(row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            raw_steps = json.loads(row["steps_json"])
+            steps = [str(s) for s in raw_steps] if isinstance(raw_steps, list) else []
+        except json.JSONDecodeError:
+            steps = []
+        return {
+            "id": str(row["id"]),
+            "trigger_pattern": str(row["trigger_pattern"]),
+            "steps": steps,
+            "avoid_errors": str(row["avoid_errors"] or ""),
+            "success_count": int(row["success_count"] or 1),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def insert_playbook(
+        self,
+        *,
+        playbook_id: str,
+        trigger_pattern: str,
+        steps: list[str],
+        avoid_errors: str = "",
+        success_count: int = 1,
+    ) -> dict[str, Any]:
+        """Insert a new procedural memory playbook."""
+        now = _utc_now_iso()
+        steps_json = json.dumps(steps, ensure_ascii=False)
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO playbooks (
+                    id, trigger_pattern, steps_json, avoid_errors,
+                    success_count, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    playbook_id,
+                    trigger_pattern,
+                    steps_json,
+                    avoid_errors,
+                    max(1, int(success_count)),
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT id, trigger_pattern, steps_json, avoid_errors,
+                       success_count, created_at, updated_at
+                FROM playbooks
+                WHERE id = ?;
+                """,
+                (playbook_id,),
+            ).fetchone()
+        assert row is not None
+        return self._serialize_playbook_row(row)
+
+    def get_playbook(self, playbook_id: str) -> dict[str, Any] | None:
+        """Fetch a single playbook by ID."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT id, trigger_pattern, steps_json, avoid_errors,
+                       success_count, created_at, updated_at
+                FROM playbooks
+                WHERE id = ?;
+                """,
+                (playbook_id,),
+            ).fetchone()
+        return self._serialize_playbook_row(row) if row else None
+
+    def find_playbook_by_trigger(self, trigger_pattern: str) -> dict[str, Any] | None:
+        """Find a playbook matching ``trigger_pattern`` (case-insensitive exact match)."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT id, trigger_pattern, steps_json, avoid_errors,
+                       success_count, created_at, updated_at
+                FROM playbooks
+                WHERE LOWER(TRIM(trigger_pattern)) = LOWER(TRIM(?))
+                ORDER BY updated_at DESC
+                LIMIT 1;
+                """,
+                (trigger_pattern,),
+            ).fetchone()
+        return self._serialize_playbook_row(row) if row else None
+
+    def list_playbooks(self, limit: int = 100) -> list[dict[str, Any]]:
+        """List stored playbooks ordered by success_count DESC, updated_at DESC."""
+        safe_limit = max(1, min(limit, 250))
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                """
+                SELECT id, trigger_pattern, steps_json, avoid_errors,
+                       success_count, created_at, updated_at
+                FROM playbooks
+                ORDER BY success_count DESC, updated_at DESC, rowid DESC
+                LIMIT ?;
+                """,
+                (safe_limit,),
+            ).fetchall()
+        return [self._serialize_playbook_row(row) for row in rows]
+
+    def update_playbook(
+        self,
+        playbook_id: str,
+        *,
+        trigger_pattern: str | None = None,
+        steps: list[str] | None = None,
+        avoid_errors: str | None = None,
+        increment_success: bool = False,
+    ) -> dict[str, Any] | None:
+        """Update fields of an existing playbook and optionally increment success_count."""
+        existing = self.get_playbook(playbook_id)
+        if existing is None:
+            return None
+        next_trigger = existing["trigger_pattern"] if trigger_pattern is None else trigger_pattern
+        next_steps = existing["steps"] if steps is None else steps
+        next_avoid = existing["avoid_errors"] if avoid_errors is None else avoid_errors
+        next_count = existing["success_count"] + (1 if increment_success else 0)
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                UPDATE playbooks
+                SET trigger_pattern = ?,
+                    steps_json = ?,
+                    avoid_errors = ?,
+                    success_count = ?,
+                    updated_at = ?
+                WHERE id = ?;
+                """,
+                (
+                    next_trigger,
+                    json.dumps(next_steps, ensure_ascii=False),
+                    next_avoid,
+                    next_count,
+                    now,
+                    playbook_id,
+                ),
+            )
+            row = conn.execute(
+                """
+                SELECT id, trigger_pattern, steps_json, avoid_errors,
+                       success_count, created_at, updated_at
+                FROM playbooks
+                WHERE id = ?;
+                """,
+                (playbook_id,),
+            ).fetchone()
+        return self._serialize_playbook_row(row) if row else None
+
+    def increment_playbook_success(self, playbook_id: str) -> dict[str, Any] | None:
+        """Increment success_count and updated_at for an existing playbook."""
+        return self.update_playbook(playbook_id, increment_success=True)
+
+    def delete_playbook(self, playbook_id: str) -> bool:
+        """Delete a playbook by ID; return True if a row was removed."""
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute("DELETE FROM playbooks WHERE id = ?;", (playbook_id,))
+            return cursor.rowcount > 0
+
     def get_stats(self) -> dict[str, Any]:
         """Return basic database statistics."""
         exists = self.db_path.exists()
@@ -1535,6 +1734,7 @@ class SQLiteStore:
                 "message_count": 0,
                 "security_event_count": 0,
                 "memory_count": 0,
+                "playbook_count": 0,
             }
         with closing(self._connect()) as conn:
             session_count = conn.execute("SELECT COUNT(*) FROM sessions;").fetchone()[0]
@@ -1571,6 +1771,14 @@ class SQLiteStore:
                 if mem_table
                 else 0
             )
+            pb_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='playbooks';"
+            ).fetchone()
+            playbook_count = (
+                conn.execute("SELECT COUNT(*) FROM playbooks;").fetchone()[0]
+                if pb_table
+                else 0
+            )
             ver_row = conn.execute(
                 "SELECT value FROM app_metadata WHERE key = 'schema_version';"
             ).fetchone()
@@ -1586,4 +1794,5 @@ class SQLiteStore:
             "message_count": int(message_count),
             "security_event_count": int(security_event_count),
             "memory_count": int(memory_count),
+            "playbook_count": int(playbook_count),
         }

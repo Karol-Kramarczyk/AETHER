@@ -77,6 +77,7 @@ class ScopeAssessment:
     reversible_override: bool | None = None
     sends_data_externally_override: bool | None = None
     require_explicit_approval: bool = False
+    action_preview: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +103,16 @@ class ToolExecutionContext:
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None
     memory_search_provider: Callable[[str, str], dict[str, Any]] | None = None
     memory_remember_provider: Callable[[str, str, str], dict[str, Any]] | None = None
+    playbook_save_provider: Callable[[str, list[str], str], dict[str, Any]] | None = None
+    playbook_list_provider: Callable[[str | None], dict[str, Any]] | None = None
+    playbook_delete_provider: Callable[[str], dict[str, Any]] | None = None
+    plugin_factory_generate_provider: Callable[[str, str | None, bool, str | None], dict[str, Any]] | None = None
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
     deep_windows_adapter: Any | None = None
+    ui_automation_adapter: Any | None = None
+    browser_adapter: Any | None = None
+    browser_allowed_private_hosts: frozenset[str] = frozenset()
+    browser_dns_resolver: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

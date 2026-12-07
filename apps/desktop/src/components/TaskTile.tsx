@@ -163,11 +163,11 @@ export function TaskTile({
     <section
       aria-label="Aktualne zadanie AETHER"
       data-testid="main-task-tile"
-      className="aether-tile-enter w-full max-w-xl rounded-2xl border border-white/10 bg-[#191A20] p-5 shadow-xl"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer w-full max-w-xl border border-white/15 bg-[#13151B] p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] uppercase tracking-wider text-[#F2F2F5]/45">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
             Bieżące zadanie
           </p>
           <h2 className="mt-0.5 text-base font-semibold text-[#F2F2F5]">{task.title}</h2>
@@ -178,16 +178,16 @@ export function TaskTile({
 
         <span
           data-testid="task-status-badge"
-          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${TASK_STATUS_STYLE[task.status]}`}
+          className={`shrink-0 rounded-[2px] border border-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${TASK_STATUS_STYLE[task.status]}`}
         >
           {TASK_STATUS_LABEL[task.status]}
         </span>
       </div>
 
       {task.current_step && (
-        <div className="mt-3 rounded-xl border border-[#9275E8]/25 bg-[#101114] px-3 py-2 text-xs">
+        <div className="mt-3 rounded-[3px] border border-[#7B3FE4]/40 border-l-2 border-l-[#9275E8] bg-[#0A0B0E] px-3 py-2 text-xs">
           <div>
-            <span className="text-[#F2F2F5]/50">
+            <span className="font-mono text-[11px] tabular-nums text-[#F2F2F5]/55">
               {task.status === "paused"
                 ? `Następny krok po wznowieniu (${task.current_step.step_index + 1}/${totalSteps}): `
                 : `Aktualny krok (${task.current_step.step_index + 1}/${totalSteps}): `}
@@ -206,12 +206,12 @@ export function TaskTile({
             {task.steps.map((step) => (
               <li key={step.id} className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5">
-                  <span className={`w-3.5 shrink-0 text-center ${stepTextColor(step.status)}`}>
+                  <span className={`w-3.5 shrink-0 font-mono text-center ${stepTextColor(step.status)}`}>
                     {stepSymbol(step.status)}
                   </span>
                   <span className={stepTextColor(step.status)}>{step.title}</span>
                 </div>
-                <span className="shrink-0 text-[10px] text-[#F2F2F5]/45">
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
                   {step.repair?.attempted && step.status === "completed"
                     ? "naprawiono · zweryfikowany"
                     : STEP_STATUS_LABEL[step.status]}
@@ -221,7 +221,7 @@ export function TaskTile({
           </ul>
 
           <div className="pt-2">
-            <div className="mb-1 flex items-center justify-between text-[11px] text-[#F2F2F5]/60">
+            <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums text-[#F2F2F5]/60">
               <span data-testid="task-progress-text">
                 Postęp: {completedSteps} z {totalSteps} kroków
               </span>
@@ -231,9 +231,9 @@ export function TaskTile({
                   : `Start: ${formatTimestamp(task.started_at ?? task.created_at)}`}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#101114]">
+            <div className="h-1.5 w-full overflow-hidden rounded-[1px] border border-white/10 bg-[#0A0B0E]">
               <div
-                className="h-full rounded-full bg-[#9275E8] transition-all duration-300"
+                className="h-full bg-gradient-to-r from-[#7B3FE4] to-[#9275E8] transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -259,35 +259,41 @@ export function TaskTile({
         ) : (
           <div
             data-testid="approval-prompt"
-            className="mt-4 space-y-2.5 rounded-xl border border-[#E5A93C]/45 bg-[#E5A93C]/10 p-3.5 text-xs"
+            className="mt-4 space-y-2.5 rounded-[3px] border border-[#E5A93C]/55 border-l-2 border-l-[#E5A93C] bg-[#E5A93C]/10 p-3.5 text-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-[#F2C97D]">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]">
                 Wymagana zgoda użytkownika
                 {task.current_step
                   ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}`
                   : ""}
               </span>
-              <span className="rounded-full bg-[#E5A93C]/25 px-2 py-0.5 text-[11px] font-semibold text-[#F7DC9E]">
+              <span className="rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F7DC9E]">
                 Poziom {task.pending_approval.risk_level}
               </span>
             </div>
 
             <dl className="space-y-1 text-[#F2F2F5]/85">
               <div>
-                <dt className="inline text-[#F2F2F5]/55">Operacja: </dt>
+                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+                  Operacja:{" "}
+                </dt>
                 <dd className="inline font-medium">
                   {task.pending_approval.operation_summary} ({task.pending_approval.tool_name})
                 </dd>
               </div>
               <div>
-                <dt className="inline text-[#F2F2F5]/55">Zasoby: </dt>
-                <dd className="inline break-all font-mono text-[11px]">
+                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+                  Zasoby:{" "}
+                </dt>
+                <dd className="inline break-all font-mono text-[11px] text-[#C5B4FA]">
                   {task.pending_approval.target_resources.join(", ")}
                 </dd>
               </div>
               <div>
-                <dt className="inline text-[#F2F2F5]/55">Skutek: </dt>
+                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+                  Skutek:{" "}
+                </dt>
                 <dd className="inline">{task.pending_approval.expected_effect}</dd>
               </div>
               <div className="flex flex-wrap gap-4 pt-0.5 text-[11px] text-[#F2F2F5]/70">
@@ -314,7 +320,7 @@ export function TaskTile({
                 data-testid="approve-button"
                 disabled={decidingApproval}
                 onClick={() => onApprove(task.pending_approval!.id)}
-                className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+                className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
               >
                 {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
               </button>
@@ -323,7 +329,7 @@ export function TaskTile({
                 data-testid="deny-button"
                 disabled={decidingApproval}
                 onClick={() => onDeny(task.pending_approval!.id)}
-                className="rounded-lg border border-[#E05A6D]/45 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/15 disabled:opacity-50"
+                className="aether-cut-sm border border-[#E05A6D]/55 bg-[#0A0B0E] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-50"
               >
                 Odrzuć
               </button>
@@ -334,25 +340,25 @@ export function TaskTile({
       {hasResultDisplay && (
         <div
           data-testid="task-result-summary"
-          className="mt-4 space-y-2 rounded-xl border border-[#5AC89A]/25 bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
+          className="mt-4 space-y-2 rounded-[3px] border border-[#5AC89A]/35 border-l-2 border-l-[#5AC89A] bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
         >
           {resultSummary && <p>{resultSummary}</p>}
           {resultPreview && (
             <pre
               data-testid="task-result-preview"
-              className="max-h-40 overflow-auto rounded-lg bg-[#101114]/90 p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
+              className="max-h-40 overflow-auto rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
             >
               {resultPreview}
             </pre>
           )}
           {resultStderr && (
             <div className="space-y-1">
-              <p className="text-[10px] font-medium uppercase tracking-wider text-[#F4A6B0]">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F4A6B0]">
                 stderr
               </p>
               <pre
                 data-testid="task-result-stderr"
-                className="max-h-32 overflow-auto rounded-lg border border-[#E05A6D]/30 bg-[#101114]/90 p-2.5 font-mono text-[11px] text-[#F4A6B0]"
+                className="max-h-32 overflow-auto rounded-[2px] border border-[#E05A6D]/40 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F4A6B0]"
               >
                 {resultStderr}
               </pre>
@@ -370,7 +376,7 @@ export function TaskTile({
         <div
           role="alert"
           data-testid="task-error-banner"
-          className="mt-4 rounded-xl border border-[#E05A6D]/30 bg-[#E05A6D]/10 px-3 py-2.5 text-xs text-[#F4A6B0]"
+          className="mt-4 rounded-[3px] border border-[#E05A6D]/45 border-l-2 border-l-[#E05A6D] bg-[#E05A6D]/12 px-3 py-2.5 text-xs text-[#F4A6B0]"
         >
           {task.error}
         </div>
@@ -379,13 +385,13 @@ export function TaskTile({
       {task.error_report && (
         <div
           data-testid="task-error-report"
-          className="mt-3 space-y-2 rounded-xl border border-[#E05A6D]/30 bg-[#101114] p-3.5 text-xs text-[#F2F2F5]/85"
+          className="mt-3 space-y-2 rounded-[3px] border border-[#E05A6D]/40 bg-[#0A0B0E] p-3.5 text-xs text-[#F2F2F5]/85"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-[#F4A6B0]">
+            <span className="font-mono text-[11px] font-semibold text-[#F4A6B0]">
               Raport błędu · Krok {task.error_report.step_index + 1}: {task.error_report.step_title}
             </span>
-            <span className="text-[11px] text-[#F2F2F5]/55">
+            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
               Stan systemu zmieniony:{" "}
               <strong className="text-[#F2F2F5]">
                 {task.error_report.system_state_changed ? "Tak" : "Nie"}
@@ -401,7 +407,7 @@ export function TaskTile({
 
           {task.error_report.repair_attempts.length > 0 ? (
             <div>
-              <p className="text-[11px] font-medium text-[#F2C97D]">
+              <p className="font-mono text-[11px] font-medium text-[#F2C97D]">
                 Wykonane próby samonaprawy ({task.error_report.repair_attempts.length}/1):
               </p>
               <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/75">
@@ -440,7 +446,7 @@ export function TaskTile({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="rounded-lg border border-white/10 bg-[#101114] px-3 py-1.5 text-xs font-medium text-[#F2F2F5]/85 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
         >
           {expanded ? "Zwiń szczegóły" : "Szczegóły"}
         </button>
@@ -452,7 +458,7 @@ export function TaskTile({
               data-testid="pause-task-btn"
               disabled={pausing || cancelling}
               onClick={() => onPause(task.id)}
-              className="rounded-lg border border-[#7AA7E8]/45 bg-[#7AA7E8]/15 px-3 py-1.5 text-xs font-medium text-[#A7C7F5] transition hover:bg-[#7AA7E8]/25 disabled:opacity-50"
+              className="aether-cut-sm border border-[#7AA7E8]/55 bg-[#7AA7E8]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#A7C7F5] transition hover:bg-[#7AA7E8]/25 disabled:opacity-50"
             >
               {pausing ? "Wstrzymywanie..." : "Pauza"}
             </button>
@@ -464,7 +470,7 @@ export function TaskTile({
               data-testid="resume-task-btn"
               disabled={resuming || cancelling}
               onClick={() => onResume(task.id)}
-              className="rounded-lg bg-[#9275E8] px-3 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
             >
               {resuming ? "Wznawianie..." : "Wznów"}
             </button>
@@ -476,7 +482,7 @@ export function TaskTile({
               data-testid="cancel-task-btn"
               disabled={cancelling || pausing || resuming}
               onClick={() => onCancel(task.id)}
-              className="rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/15 px-3 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
+              className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
             >
               {cancelling ? "Zatrzymywanie..." : "Zatrzymaj"}
             </button>
@@ -486,24 +492,35 @@ export function TaskTile({
 
       {expanded && (
         <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3 text-xs">
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#101114] p-3 text-[#F2F2F5]/75">
+          <div className="grid grid-cols-2 gap-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-[#F2F2F5]/75">
             <div>
-              <span className="block text-[#F2F2F5]/45">ID zadania</span>
-              <code className="text-[11px] text-[#F2F2F5]">{task.id}</code>
+              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/45">
+                ID zadania
+              </span>
+              <code className="font-mono text-[11px] text-[#F2F2F5]">{task.id}</code>
             </div>
             <div>
-              <span className="block text-[#F2F2F5]/45">Zakończono</span>
-              <span className="text-[#F2F2F5]">{formatTimestamp(task.completed_at)}</span>
+              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/45">
+                Zakończono
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-[#F2F2F5]">
+                {formatTimestamp(task.completed_at)}
+              </span>
             </div>
           </div>
 
           {task.steps.map((step) => (
-            <div key={step.id} className="space-y-1.5 rounded-xl bg-[#101114] p-3">
+            <div
+              key={step.id}
+              className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-[#F2F2F5]">
                   {step.step_index + 1}. {step.title}
                 </span>
-                <span className="text-[11px] uppercase text-[#F2F2F5]/50">{step.status}</span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/50">
+                  {step.status}
+                </span>
               </div>
               <p className="text-[#F2F2F5]/65">
                 <strong className="text-[#F2F2F5]/80">Zamiar:</strong> {step.intent || step.description}
@@ -535,7 +552,7 @@ export function TaskTile({
                 </p>
               )}
               {step.result && (
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-[#191A20] p-2 text-[11px] text-[#C5B4FA]">
+                <pre className="mt-1 overflow-x-auto rounded-[2px] border border-white/10 bg-[#13151B] p-2 font-mono text-[11px] text-[#C5B4FA]">
                   {JSON.stringify(step.result, null, 2)}
                 </pre>
               )}

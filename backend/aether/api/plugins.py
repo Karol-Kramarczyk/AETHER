@@ -7,6 +7,15 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from aether.api.security import require_session_token
+from aether.plugins.factory import (
+    PluginFactoryConflictError,
+    PluginFactoryConsentRequiredError,
+    PluginFactoryError,
+    PluginFactoryGenerateRequest,
+    PluginFactoryNotFoundError,
+    PluginFactoryService,
+    PluginFactoryValidationError,
+)
 from aether.plugins.manager import PluginManager, PluginNotFoundError, PluginPolicyError
 
 router = APIRouter(
@@ -17,6 +26,70 @@ router = APIRouter(
 
 def _get_plugin_manager(request: Request) -> PluginManager:
     return request.app.state.plugin_manager
+
+
+def _get_plugin_factory(request: Request) -> PluginFactoryService:
+    return request.app.state.plugin_factory
+
+
+@router.get("/factory/candidates")
+def list_factory_candidates(
+    factory: PluginFactoryService = Depends(_get_plugin_factory),
+) -> dict[str, Any]:
+    """List staged and historical Plugin Factory candidates."""
+    return factory.list_candidates()
+
+
+@router.post("/factory/generate")
+async def generate_plugin_candidate(
+    payload: PluginFactoryGenerateRequest,
+    factory: PluginFactoryService = Depends(_get_plugin_factory),
+) -> dict[str, Any]:
+    """Generate, AST-validate, and test a plugin candidate in isolated python -I subprocesses (max 3 attempts)."""
+    try:
+        candidate = await factory.generate_plugin(
+            goal=payload.goal,
+            plugin_name=payload.plugin_name,
+            use_heavy_brain=payload.use_heavy_brain,
+            heavy_brain_consent_id=payload.heavy_brain_consent_id,
+        )
+        return candidate.model_dump()
+    except PluginFactoryConsentRequiredError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except PluginFactoryValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except PluginFactoryError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/factory/candidates/{candidate_id}/install")
+def install_factory_candidate(
+    candidate_id: str,
+    factory: PluginFactoryService = Depends(_get_plugin_factory),
+) -> dict[str, Any]:
+    """Manually approve & install a verified candidate into PluginManager (re-verifies AST & SHA-256)."""
+    try:
+        return factory.install_candidate(candidate_id)
+    except PluginFactoryNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except PluginFactoryConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except PluginFactoryValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
+@router.post("/factory/candidates/{candidate_id}/reject")
+def reject_factory_candidate(
+    candidate_id: str,
+    factory: PluginFactoryService = Depends(_get_plugin_factory),
+) -> dict[str, Any]:
+    """Reject a staged plugin candidate and clean up temporary staging files."""
+    try:
+        return factory.reject_candidate(candidate_id)
+    except PluginFactoryNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except PluginFactoryConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.get("")

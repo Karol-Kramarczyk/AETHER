@@ -118,18 +118,18 @@ export function SandboxScriptApproval({
     <div
       data-testid="approval-prompt"
       data-approval-kind="sandbox-script"
-      className="mt-4 space-y-3 rounded-xl border border-[#9275E8]/40 bg-[#191A20] p-3.5 text-xs text-[#F2F2F5] shadow-inner"
+      className="mt-4 space-y-3 rounded-[3px] border border-[#7B3FE4]/60 border-l-2 border-l-[#9275E8] bg-[#181A22] p-3.5 text-xs text-[#F2F2F5]"
     >
       {/* Header & security badges */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-semibold text-[#F2F2F5]">
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]">
             Wymagana zgoda · Skrypt Python
             {stepContextLabel ? ` · ${stepContextLabel}` : ""}
           </span>
           <span
             data-testid="sandbox-risk-badge"
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${riskBadge.className}`}
+            className={`rounded-[2px] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${riskBadge.className}`}
           >
             {riskBadge.label}
           </span>
@@ -138,16 +138,16 @@ export function SandboxScriptApproval({
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             data-testid="sandbox-isolation-badge"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#9275E8]/35 bg-[#9275E8]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#C5B4FA]"
+            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#7B3FE4]/55 bg-[#7B3FE4]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC]"
           >
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-[#9275E8]"
+              className="h-1.5 w-1.5 rotate-45 bg-[#9275E8]"
             />
             Python -I Sandbox · brak sieci
           </span>
           {timeoutSeconds !== null && (
-            <span className="rounded-full border border-white/10 bg-[#101114] px-2 py-0.5 text-[11px] text-[#F2F2F5]/70">
+            <span className="rounded-[2px] border border-white/15 bg-[#0A0B0E] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/75">
               Limit: {timeoutSeconds} s
             </span>
           )}
@@ -155,8 +155,8 @@ export function SandboxScriptApproval({
       </div>
 
       {/* Mandatory 2-line summary */}
-      <div className="rounded-lg border border-[#9275E8]/25 bg-[#101114] px-3 py-2">
-        <p className="text-[10px] font-medium uppercase tracking-wider text-[#9275E8]">
+      <div className="rounded-[3px] border border-[#7B3FE4]/35 bg-[#0A0B0E] px-3 py-2">
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
           Podsumowanie działania
         </p>
         <div
@@ -172,14 +172,14 @@ export function SandboxScriptApproval({
       </div>
 
       {/* Collapsible full code preview */}
-      <div className="overflow-hidden rounded-lg border border-[#9275E8]/30 bg-[#101114]">
+      <div className="overflow-hidden rounded-[3px] border border-[#7B3FE4]/40 bg-[#0A0B0E]">
         <button
           type="button"
           data-testid="sandbox-code-toggle"
           aria-expanded={codeExpanded}
           aria-controls={previewId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 bg-[#191A20]/80 px-3 py-2 text-left text-[11px] font-medium text-[#F2F2F5]/90 transition hover:bg-[#9275E8]/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9275E8]"
+          className="flex w-full items-center justify-between gap-2 bg-[#13151B] px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/90 transition hover:bg-[#7B3FE4]/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9275E8]"
         >
           <span className="flex items-center gap-2">
             <span className="font-mono text-[#9275E8]" aria-hidden="true">
@@ -187,12 +187,12 @@ export function SandboxScriptApproval({
             </span>
             <span>
               Podgląd kodu Python{" "}
-              <span className="text-[#F2F2F5]/55">
+              <span className="tabular-nums text-[#F2F2F5]/55">
                 ({formatPolishLineCount(codeLines.length)})
               </span>
             </span>
           </span>
-          <span className="text-[11px] text-[#C5B4FA]">
+          <span className="text-[#C5B4FA]">
             {codeExpanded ? "Zwiń kod" : "Rozwiń kod"}
           </span>
         </button>
@@ -201,7 +201,7 @@ export function SandboxScriptApproval({
           <pre
             id={previewId}
             data-testid="sandbox-code-preview"
-            className="max-h-60 overflow-auto whitespace-normal border-t border-[#9275E8]/25 bg-[#101114] p-2.5 font-mono text-[11px] leading-5 text-[#F2F2F5]"
+            className="max-h-60 overflow-auto whitespace-normal border-t border-[#7B3FE4]/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] leading-5 text-[#F2F2F5]"
           >
             {codeLines.length > 0 ? (
               <code className="block min-w-max">
@@ -213,7 +213,7 @@ export function SandboxScriptApproval({
                   >
                     <span
                       aria-hidden="true"
-                      className="w-7 shrink-0 select-none text-right text-[#9275E8]/60"
+                      className="w-7 shrink-0 select-none text-right tabular-nums text-[#9275E8]/65"
                     >
                       {index + 1}
                     </span>
@@ -233,7 +233,9 @@ export function SandboxScriptApproval({
       {/* Target directory / resources & safety metadata */}
       <dl className="space-y-1 text-[11px] text-[#F2F2F5]/80">
         <div>
-          <dt className="inline text-[#F2F2F5]/55">Katalog roboczy / zasoby: </dt>
+          <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+            Katalog roboczy / zasoby:{" "}
+          </dt>
           <dd
             data-testid="sandbox-target-resources"
             className="inline break-all font-mono text-[#C5B4FA]"
@@ -243,7 +245,9 @@ export function SandboxScriptApproval({
         </div>
         {workingSubdir && !resourcesDisplay.includes(workingSubdir) && (
           <div>
-            <dt className="inline text-[#F2F2F5]/55">Podkatalog: </dt>
+            <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+              Podkatalog:{" "}
+            </dt>
             <dd className="inline break-all font-mono text-[#F2F2F5]/90">{workingSubdir}</dd>
           </div>
         )}
@@ -270,7 +274,7 @@ export function SandboxScriptApproval({
           data-testid="approve-button"
           disabled={decidingApproval}
           onClick={() => onApprove(approval.id)}
-          className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+          className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
         >
           {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
         </button>
@@ -279,7 +283,7 @@ export function SandboxScriptApproval({
           data-testid="deny-button"
           disabled={decidingApproval}
           onClick={() => onDeny(approval.id)}
-          className="rounded-lg border border-[#E05A6D]/45 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/15 disabled:opacity-50"
+          className="aether-cut-sm border border-[#E05A6D]/55 bg-[#0A0B0E] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-50"
         >
           Odrzuć
         </button>

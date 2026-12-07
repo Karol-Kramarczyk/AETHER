@@ -34,9 +34,11 @@ from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
 from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
+from aether.core.memory.playbooks import PlaybookService
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
@@ -55,9 +57,14 @@ def create_app(
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
     plugins_dir: Path | None = None,
+    plugin_code_generator: PluginCodeGenerator | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
     deep_windows_adapter: Any | None = None,
+    ui_automation_adapter: Any | None = None,
+    browser_adapter: Any | None = None,
+    browser_allowed_private_hosts: frozenset[str] | tuple[str, ...] = (),
+    browser_dns_resolver: Any | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -83,8 +90,10 @@ def create_app(
     workspace_dir.mkdir(parents=True, exist_ok=True)
 
     memory_holder: dict[str, MemoryManager] = {}
+    playbook_holder: dict[str, PlaybookService] = {}
     vision_holder: dict[str, VisionService] = {}
     plugin_holder: dict[str, PluginManager] = {}
+    plugin_factory_holder: dict[str, PluginFactoryService] = {}
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
         session_id_provider=lambda: app.state.session_id,
@@ -114,10 +123,29 @@ def create_app(
             source="user_explicit",
             confirmed=True,
         ),
+        playbook_save_provider=lambda trigger, steps, avoid: playbook_holder["service"].save_playbook(
+            trigger_pattern=trigger,
+            steps=steps,
+            avoid_errors=avoid,
+        ),
+        playbook_list_provider=lambda q: playbook_holder["service"].list_playbooks(query=q),
+        playbook_delete_provider=lambda pb_id: playbook_holder["service"].delete_playbook(pb_id),
+        plugin_factory_generate_provider=lambda goal, name, use_hb, cid: plugin_factory_holder[
+            "service"
+        ].generate_plugin_sync(
+            goal=goal,
+            plugin_name=name,
+            use_heavy_brain=use_hb,
+            heavy_brain_consent_id=cid,
+        ).model_dump(),
         vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
             mode=mode, prompt=prompt
         ),
         deep_windows_adapter=deep_windows_adapter,
+        ui_automation_adapter=ui_automation_adapter,
+        browser_adapter=browser_adapter,
+        browser_allowed_private_hosts=frozenset(browser_allowed_private_hosts),
+        browser_dns_resolver=browser_dns_resolver,
     )
     memory_manager = MemoryManager(
         store,
@@ -129,6 +157,16 @@ def create_app(
         extra_secrets=(resolved_settings.session_token,),
     )
     memory_holder["manager"] = memory_manager
+    playbook_service = PlaybookService(
+        store,
+        session_id_provider=lambda: app.state.session_id,
+        extra_secrets=(resolved_settings.session_token,),
+    )
+    playbook_holder["service"] = playbook_service
+
+    def _on_task_finished(task: dict[str, Any]) -> None:
+        memory_manager.record_task_outcome(task)
+        playbook_service.learn_from_completed_task(task)
 
     permission_manager = PermissionManager(
         store,
@@ -151,7 +189,7 @@ def create_app(
         permission_manager=permission_manager,
         tool_context=tool_context,
         step_delay_seconds=task_step_delay_seconds,
-        on_task_finished=memory_manager.record_task_outcome,
+        on_task_finished=_on_task_finished,
     )
     resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
     resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
@@ -178,6 +216,7 @@ def create_app(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
         tool_context=tool_context,
+        playbook_hints_provider=playbook_service.build_router_hint_block,
     )
 
     def _collect_heavy_brain_extra_secrets() -> tuple[str, ...]:
@@ -196,6 +235,17 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
         extra_secrets_provider=_collect_heavy_brain_extra_secrets,
     )
+    plugin_factory = PluginFactoryService(
+        store,
+        plugin_manager,
+        staging_dir=resolved_settings.data_dir / "plugin_factory_staging",
+        ai_engine=ai_engine,
+        heavy_brain=heavy_brain,
+        code_generator=plugin_code_generator,
+        session_id_provider=lambda: app.state.session_id,
+        extra_secrets_provider=_collect_heavy_brain_extra_secrets,
+    )
+    plugin_factory_holder["service"] = plugin_factory
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -222,6 +272,10 @@ def create_app(
         application.state.started_monotonic = time.monotonic()
         try:
             plugin_manager.refresh()
+        except Exception:
+            pass
+        try:
+            plugin_factory.reload_candidates()
         except Exception:
             pass
         try:
@@ -256,7 +310,9 @@ def create_app(
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
     app.state.plugin_manager = plugin_manager
+    app.state.plugin_factory = plugin_factory
     app.state.memory_manager = memory_manager
+    app.state.playbook_service = playbook_service
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner

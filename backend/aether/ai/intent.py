@@ -8,13 +8,13 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aether.ai.engine import AIEngine
 from aether.core.tasks.models import PlannedStep, TaskPlan
-from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError
+from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError, max_risk_level
 from aether.tools.registry import ToolRegistry
 
 _logger = logging.getLogger("aether.ai.intent")
@@ -158,7 +158,10 @@ class LLMIntentClassification(BaseModel):
 
 
 def build_intent_system_prompt(
-    registry: ToolRegistry, ctx: ToolExecutionContext
+    registry: ToolRegistry,
+    ctx: ToolExecutionContext,
+    *,
+    playbook_hints: str | None = None,
 ) -> str:
     """Build a concise LLM-first routing prompt with few-shot JSON examples and ultra-compact tool catalog."""
     catalog_json = registry.export_router_tool_catalog_json(
@@ -168,25 +171,27 @@ def build_intent_system_prompt(
         max_examples=2,
     )
     lines: list[str] = [
-        "Jesteś routerem poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON bez dodatkowego tekstu.",
-        "Formaty:",
-        '- Narzędzie: {"intent":"tool","tool_name":"<name>","arguments":{...}}',
-        '- Plan (2-6 kroków): {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
-        '- Czat: {"intent":"chat"}',
-        "Zasady:",
-        '- Mapuj potoczne polskie polecenia na pasujące narzędzie z katalogu; używaj wyłącznie nazw z "name" i pól z "args".',
-        '- Wybierz "chat" tylko dla zwykłej rozmowy, powitań, pytań ogólnych lub żądań spoza katalogu.',
-        "- Nie wolno omijać uprawnień R0-R4 ani obniżać poziomu ryzyka.",
-        "",
+        "Router poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON:",
+        '- {"intent":"tool","tool_name":"<name>","arguments":{...}}',
+        '- {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
+        '- {"intent":"chat"}',
+        'Zasady: używaj tylko nazw "name" i pól "args"; "chat" tylko dla zwykłej rozmowy; nie omijaj R0-R4.',
         "Przykłady:",
         '"włącz notatnik" -> {"intent":"tool","tool_name":"windows.launch_app","arguments":{"app_id":"notepad"}}',
         '"ile mam ramu i jaki procek?" -> {"intent":"tool","tool_name":"windows.system_info","arguments":{}}',
         '"sprawdź status gita w repozytorium" -> {"intent":"tool","tool_name":"terminal.run_allowed","arguments":{"command_id":"git_status","cwd_scope":"project"}}',
         '"Cześć, kim jesteś?" -> {"intent":"chat"}',
-        "",
-        "Katalog narzędzi (JSON):",
-        catalog_json,
     ]
+    if playbook_hints and playbook_hints.strip():
+        lines.append("")
+        lines.append(playbook_hints.strip())
+    lines.extend(
+        [
+            "",
+            "Katalog narzędzi (JSON):",
+            catalog_json,
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -253,6 +258,74 @@ def normalize_llm_tool_args(
                 if alias in args:
                     args["path"] = args.pop(alias)
                     break
+    elif tool_name == "windows.ui_automation":
+        if "window_title" not in args:
+            for alias in ("window", "title"):
+                if alias in args:
+                    args["window_title"] = args.pop(alias)
+                    break
+        if "process_name" not in args:
+            for alias in ("process", "app"):
+                if alias in args:
+                    args["process_name"] = args.pop(alias)
+                    break
+        if "element_name" not in args:
+            for alias in ("element", "button", "target"):
+                if alias in args:
+                    args["element_name"] = args.pop(alias)
+                    break
+        if "element_selector" not in args and "selector" in args:
+            args["element_selector"] = args.pop("selector")
+        if "text" not in args:
+            for alias in ("value", "input"):
+                if alias in args:
+                    args["text"] = args.pop(alias)
+                    break
+    elif tool_name == "browser.agent":
+        if "url" not in args:
+            for alias in ("link", "href", "page", "address"):
+                if alias in args:
+                    args["url"] = args.pop(alias)
+                    break
+        if "query" not in args:
+            for alias in ("q", "search", "keyword"):
+                if alias in args:
+                    args["query"] = args.pop(alias)
+                    break
+        if "form_fields" not in args:
+            for alias in ("fields", "data"):
+                if alias in args and isinstance(args[alias], dict):
+                    args["form_fields"] = args.pop(alias)
+                    break
+    elif tool_name == "memory.save_playbook":
+        if "trigger_pattern" not in args:
+            for alias in ("trigger", "pattern", "title", "name"):
+                if alias in args:
+                    args["trigger_pattern"] = args.pop(alias)
+                    break
+        if "avoid_errors" not in args:
+            for alias in ("avoid", "errors", "warning"):
+                if alias in args:
+                    args["avoid_errors"] = args.pop(alias)
+                    break
+    elif tool_name == "memory.delete_playbook":
+        if "playbook_id" not in args and "id" in args:
+            args["playbook_id"] = args.pop("id")
+    elif tool_name == "plugins.create_skill":
+        if "goal" not in args:
+            for alias in ("description", "prompt", "task", "request"):
+                if alias in args:
+                    args["goal"] = args.pop(alias)
+                    break
+        if "plugin_name" not in args:
+            for alias in ("name", "skill_name", "id"):
+                if alias in args:
+                    args["plugin_name"] = args.pop(alias)
+                    break
+        if "use_heavy_brain" not in args and "heavy_brain" in args:
+            args["use_heavy_brain"] = args.pop("heavy_brain")
+        if "heavy_brain_consent_id" not in args and "consent_id" in args:
+            args["heavy_brain_consent_id"] = args.pop("consent_id")
     return args
 
 
@@ -454,6 +527,16 @@ def evaluate_llm_intent(
                     or f"Argumenty narzędzia '{spec.name}' naruszają dozwolony zakres zasobów."
                 ),
             )
+        if max_risk_level(spec.risk_level, scope.effective_risk_level) == RiskLevel.R4:
+            return LLMIntentOutcome(
+                status="rejected",
+                rejected_tool=spec.name,
+                reason=(
+                    scope.denial_reason
+                    or scope.expected_effect
+                    or f"Operacja narzędzia '{spec.name}' została zablokowana na poziomie R4."
+                ),
+            )
 
         step_title = (proposal.title or spec.title).strip()[:140]
         planned_steps.append(
@@ -514,10 +597,13 @@ class HybridIntentPlanner:
         ai_engine: AIEngine,
         tool_registry: ToolRegistry,
         tool_context: ToolExecutionContext,
+        *,
+        playbook_hints_provider: Callable[[str], str] | None = None,
     ) -> None:
         self._ai_engine = ai_engine
         self._registry = tool_registry
         self._ctx = tool_context
+        self._playbook_hints_provider = playbook_hints_provider
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, TaskPlan]] = {}
 
@@ -557,7 +643,17 @@ class HybridIntentPlanner:
         if not cleaned:
             return LLMIntentOutcome(status="chat", reason="Puste polecenie.")
         started = time.perf_counter()
-        system_prompt = build_intent_system_prompt(self._registry, self._ctx)
+        playbook_hints = ""
+        if self._playbook_hints_provider is not None:
+            try:
+                playbook_hints = self._playbook_hints_provider(cleaned) or ""
+            except Exception:
+                playbook_hints = ""
+        system_prompt = build_intent_system_prompt(
+            self._registry,
+            self._ctx,
+            playbook_hints=playbook_hints,
+        )
         raw_reply = await self._ai_engine.generate_intent_completion(system_prompt, cleaned)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         if raw_reply is None:

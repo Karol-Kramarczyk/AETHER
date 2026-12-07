@@ -5,6 +5,7 @@ import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { CommandInput } from "./components/CommandInput";
 import { HeavyBrainConsentCard } from "./components/HeavyBrainConsentCard";
 import { OrbHudStage } from "./components/OrbHudStage";
+import { PluginFactoryCard } from "./components/PluginFactoryCard";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
@@ -26,6 +27,9 @@ import type {
   MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
+  PlaybookListResponse,
+  PluginCandidateListResponse,
+  PluginFactoryGeneratePayload,
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
@@ -282,6 +286,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [memoryData, setMemoryData] = useState<MemoryListResponse | null>(null);
   const [memoryFilter, setMemoryFilter] = useState<{ category?: MemoryCategory; query?: string }>({});
   const [updatingMemory, setUpdatingMemory] = useState<boolean>(false);
+  const [playbooksData, setPlaybooksData] = useState<PlaybookListResponse | null>(null);
+  const [loadingPlaybooks, setLoadingPlaybooks] = useState<boolean>(false);
+  const [updatingPlaybooks, setUpdatingPlaybooks] = useState<boolean>(false);
+  const [deletingPlaybookId, setDeletingPlaybookId] = useState<string | null>(null);
+  const [playbooksError, setPlaybooksError] = useState<string | null>(null);
   const [sessionRecovery, setSessionRecovery] = useState<SessionRecoveryResponse | null>(null);
   const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
@@ -298,6 +307,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [visionBusy, setVisionBusy] = useState<boolean>(false);
   const [pluginsData, setPluginsData] = useState<PluginListResponse | null>(null);
   const [updatingPlugins, setUpdatingPlugins] = useState<boolean>(false);
+  const [pluginCandidatesData, setPluginCandidatesData] =
+    useState<PluginCandidateListResponse | null>(null);
+  const [loadingPluginCandidates, setLoadingPluginCandidates] = useState<boolean>(false);
+  const [generatingPlugin, setGeneratingPlugin] = useState<boolean>(false);
+  const [pluginFactoryActionId, setPluginFactoryActionId] = useState<string | null>(null);
+  const [pluginFactoryError, setPluginFactoryError] = useState<string | null>(null);
+  const [pluginFactoryFeedback, setPluginFactoryFeedback] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
@@ -335,23 +351,42 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     return safeOptional(transport.getHeavyBrainStatus());
   }, [safeOptional, transport]);
 
+  const fetchOptionalPluginCandidates =
+    useCallback(async (): Promise<PluginCandidateListResponse | null> => {
+      if (typeof transport.getPluginCandidates !== "function") {
+        return null;
+      }
+      return safeOptional(transport.getPluginCandidates());
+    }, [safeOptional, transport]);
+
   const refreshCore = useCallback(async () => {
     setOrbState("thinking");
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv, permStatus, recovery, voice, vision, heavyBrain] =
-        await Promise.all([
-          transport.getStatus(),
-          transport.getCurrentTask(),
-          transport.getAIStatus(),
-          transport.getCurrentConversation(),
-          transport.getPermissionsStatus(),
-          transport.getSessionRecovery(),
-          safeOptional(transport.getVoiceStatus()),
-          safeOptional(transport.getVisionStatus()),
-          fetchOptionalHeavyBrainStatus(),
-        ]);
+      const [
+        status,
+        latestTask,
+        aiState,
+        conv,
+        permStatus,
+        recovery,
+        voice,
+        vision,
+        heavyBrain,
+        pluginCandidates,
+      ] = await Promise.all([
+        transport.getStatus(),
+        transport.getCurrentTask(),
+        transport.getAIStatus(),
+        transport.getCurrentConversation(),
+        transport.getPermissionsStatus(),
+        transport.getSessionRecovery(),
+        safeOptional(transport.getVoiceStatus()),
+        safeOptional(transport.getVisionStatus()),
+        fetchOptionalHeavyBrainStatus(),
+        fetchOptionalPluginCandidates(),
+      ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
@@ -365,6 +400,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setSessionRecovery(recovery.recoverable_task ? recovery : null);
       setVoiceStatus(voice);
       setVisionStatus(vision);
+      if (pluginCandidates) {
+        setPluginCandidatesData(pluginCandidates);
+      }
       if (latestTask && (isTaskActive(latestTask) || latestTask.status === "paused")) {
         setAssistantPanelMode("task");
         setOrbState(mapTaskToOrbState(latestTask, true));
@@ -386,7 +424,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setConnectionError(msg);
       setOrbState("error");
     }
-  }, [fetchOptionalHeavyBrainStatus, safeOptional, transport]);
+  }, [fetchOptionalHeavyBrainStatus, fetchOptionalPluginCandidates, safeOptional, transport]);
 
   const loadActivity = useCallback(
     async (filter: TaskStatus | "all") => {
@@ -409,6 +447,48 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     },
     [transport]
   );
+
+  const loadPlaybooks = useCallback(async () => {
+    if (typeof transport.getPlaybooks !== "function") {
+      setPlaybooksData({ playbooks: [], total: 0 });
+      setPlaybooksError(null);
+      return;
+    }
+    setLoadingPlaybooks(true);
+    setPlaybooksError(null);
+    try {
+      const data = await transport.getPlaybooks();
+      setPlaybooksData(data);
+    } catch (err) {
+      setPlaybooksError(
+        err instanceof ApiClientError ? err.message : "Nie udało się pobrać listy playbooków."
+      );
+    } finally {
+      setLoadingPlaybooks(false);
+    }
+  }, [transport]);
+
+  const loadPluginCandidates = useCallback(async () => {
+    if (typeof transport.getPluginCandidates !== "function") {
+      setPluginCandidatesData({ candidates: [], total: 0 });
+      setPluginFactoryError(null);
+      return;
+    }
+    setLoadingPluginCandidates(true);
+    setPluginFactoryError(null);
+    try {
+      const data = await transport.getPluginCandidates();
+      setPluginCandidatesData(data);
+    } catch (err) {
+      setPluginFactoryError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Nie udało się pobrać listy kandydatów fabryki pluginów."
+      );
+    } finally {
+      setLoadingPluginCandidates(false);
+    }
+  }, [transport]);
 
   const loadSettings = useCallback(async () => {
     setSettingsLoading(true);
@@ -436,6 +516,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         safeOptional(transport.getVisionStatus()),
         safeOptional(transport.listPlugins()),
         fetchOptionalHeavyBrainStatus(),
+        loadPlaybooks(),
+        loadPluginCandidates(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -458,7 +540,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [fetchOptionalHeavyBrainStatus, safeOptional, transport, memoryFilter.category, memoryFilter.query]);
+  }, [
+    fetchOptionalHeavyBrainStatus,
+    loadPlaybooks,
+    loadPluginCandidates,
+    safeOptional,
+    transport,
+    memoryFilter.category,
+    memoryFilter.query,
+  ]);
 
   useEffect(() => {
     void refreshCore();
@@ -487,6 +577,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setOrbState(mapTaskToOrbState(updated, true));
         if (!isTaskActive(updated)) {
           window.clearInterval(timer);
+          void fetchOptionalPluginCandidates().then((candidates) => {
+            if (!cancelled && candidates) {
+              setPluginCandidatesData(candidates);
+            }
+          });
         }
       } catch (err) {
         if (!cancelled) {
@@ -505,7 +600,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeTaskId, pollIntervalMs, transport]);
+  }, [activeTaskId, fetchOptionalPluginCandidates, pollIntervalMs, transport]);
 
   useEffect(() => {
     if (view === "activity") {
@@ -1004,6 +1099,52 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setUpdatingMemory(false);
     }
   };
+
+  const handleDeletePlaybook = useCallback(
+    async (playbookId: string) => {
+      if (typeof transport.deletePlaybook !== "function") {
+        setPlaybooksError("Backend nie obsługuje obecnie usuwania playbooków.");
+        return;
+      }
+      const previous = playbooksData;
+      setUpdatingPlaybooks(true);
+      setDeletingPlaybookId(playbookId);
+      setPlaybooksError(null);
+
+      // Optimistically remove the deleted playbook for immediate UI feedback.
+      setPlaybooksData((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const remaining = prev.playbooks.filter((item) => item.id !== playbookId);
+        return {
+          playbooks: remaining,
+          total: Math.max(0, remaining.length),
+        };
+      });
+
+      try {
+        await transport.deletePlaybook(playbookId);
+        if (typeof transport.getPlaybooks === "function") {
+          try {
+            const refreshed = await transport.getPlaybooks();
+            setPlaybooksData(refreshed);
+          } catch {
+            // Keep optimistic removal when delete succeeded even if follow-up list refresh fails.
+          }
+        }
+      } catch (err) {
+        setPlaybooksData(previous);
+        setPlaybooksError(
+          err instanceof ApiClientError ? err.message : "Nie udało się usunąć playbooka."
+        );
+      } finally {
+        setUpdatingPlaybooks(false);
+        setDeletingPlaybookId(null);
+      }
+    },
+    [playbooksData, transport]
+  );
 
   const handleSaveModel = async (model: string) => {
     setSavingModel(true);
@@ -1574,6 +1715,161 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [runPluginAction, transport]
   );
 
+  const handleGeneratePluginCandidate = useCallback(
+    async (payload: PluginFactoryGeneratePayload): Promise<boolean> => {
+      if (typeof transport.generatePluginCandidate !== "function") {
+        setPluginFactoryError("Backend nie obsługuje obecnie fabryki pluginów.");
+        return false;
+      }
+      setGeneratingPlugin(true);
+      setPluginFactoryError(null);
+      setPluginFactoryFeedback(null);
+      try {
+        const created = await transport.generatePluginCandidate(payload);
+        setPluginCandidatesData((prev) => {
+          const existing = prev?.candidates ?? [];
+          const nextCandidates = [
+            created,
+            ...existing.filter((item) => item.candidate_id !== created.candidate_id),
+          ];
+          return {
+            candidates: nextCandidates,
+            total: nextCandidates.length,
+          };
+        });
+        if (typeof transport.getPluginCandidates === "function") {
+          try {
+            setPluginCandidatesData(await transport.getPluginCandidates());
+          } catch {
+            // Keep newly generated candidate visible even if follow-up list refresh fails.
+          }
+        }
+        if (created.status === "ready_for_approval") {
+          setPluginFactoryFeedback(
+            `Kandydat "${created.name}" przeszedł walidację AST i testy Pytest (próby: ${created.attempts_used}/${created.max_attempts}) — gotowy do akceptacji.`
+          );
+        } else if (created.error) {
+          setPluginFactoryError(created.error);
+        }
+        return true;
+      } catch (err) {
+        setPluginFactoryError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się wygenerować kandydata pluginu."
+        );
+        return false;
+      } finally {
+        setGeneratingPlugin(false);
+      }
+    },
+    [transport]
+  );
+
+  const handleInstallPluginCandidate = useCallback(
+    async (candidateId: string) => {
+      if (typeof transport.installPluginCandidate !== "function") {
+        setPluginFactoryError("Backend nie obsługuje obecnie instalacji kandydatów pluginów.");
+        return;
+      }
+      setPluginFactoryActionId(candidateId);
+      setPluginFactoryError(null);
+      setPluginFactoryFeedback(null);
+      try {
+        const result = await transport.installPluginCandidate(candidateId);
+        setPluginCandidatesData((prev) => {
+          const existing = prev?.candidates ?? [];
+          const hasMatch = existing.some((item) => item.candidate_id === candidateId);
+          const nextCandidates = hasMatch
+            ? existing.map((item) =>
+                item.candidate_id === candidateId ? result.candidate : item
+              )
+            : [result.candidate, ...existing];
+          return {
+            candidates: nextCandidates,
+            total: nextCandidates.length,
+          };
+        });
+
+        // Refresh candidates and installed plugins registry so the new disabled plugin appears immediately.
+        const [refreshedCandidates, refreshedPlugins, refreshedTools] = await Promise.all([
+          typeof transport.getPluginCandidates === "function"
+            ? safeOptional(transport.getPluginCandidates())
+            : Promise.resolve(null),
+          safeOptional(
+            typeof transport.refreshPlugins === "function"
+              ? transport.refreshPlugins()
+              : transport.listPlugins()
+          ),
+          safeOptional(transport.listTools()),
+        ]);
+        if (refreshedCandidates) {
+          setPluginCandidatesData(refreshedCandidates);
+        }
+        if (refreshedPlugins) {
+          setPluginsData(refreshedPlugins);
+        }
+        if (refreshedTools) {
+          setRegisteredTools(refreshedTools);
+        }
+
+        setPluginFactoryFeedback(
+          `Zainstalowano plugin "${result.plugin_id}" jako domyślnie wyłączony (enabled: false).`
+        );
+      } catch (err) {
+        setPluginFactoryError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się zainstalować kandydata pluginu."
+        );
+      } finally {
+        setPluginFactoryActionId(null);
+      }
+    },
+    [safeOptional, transport]
+  );
+
+  const handleRejectPluginCandidate = useCallback(
+    async (candidateId: string) => {
+      if (typeof transport.rejectPluginCandidate !== "function") {
+        setPluginFactoryError("Backend nie obsługuje obecnie odrzucania kandydatów pluginów.");
+        return;
+      }
+      setPluginFactoryActionId(candidateId);
+      setPluginFactoryError(null);
+      setPluginFactoryFeedback(null);
+      try {
+        await transport.rejectPluginCandidate(candidateId);
+        setPluginCandidatesData((prev) => {
+          if (!prev) {
+            return prev;
+          }
+          const nextCandidates = prev.candidates.map((item) =>
+            item.candidate_id === candidateId ? { ...item, status: "rejected" as const } : item
+          );
+          return {
+            candidates: nextCandidates,
+            total: nextCandidates.length,
+          };
+        });
+        if (typeof transport.getPluginCandidates === "function") {
+          const refreshed = await safeOptional(transport.getPluginCandidates());
+          if (refreshed) {
+            setPluginCandidatesData(refreshed);
+          }
+        }
+        setPluginFactoryFeedback("Odrzucono kandydata pluginu.");
+      } catch (err) {
+        setPluginFactoryError(
+          err instanceof ApiClientError ? err.message : "Nie udało się odrzucić kandydata pluginu."
+        );
+      } finally {
+        setPluginFactoryActionId(null);
+      }
+    },
+    [safeOptional, transport]
+  );
+
   // Global Push-to-Talk shortcut (Ctrl+Shift+Space), ignoring password inputs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1625,6 +1921,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const hasChatContent = messages.length > 0 || streamingAI;
   const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
   const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+  const pendingPluginCandidates = (pluginCandidatesData?.candidates ?? []).filter(
+    (candidate) => candidate.status === "ready_for_approval"
+  );
 
   const handleOpenChatHud = () => {
     setChatDismissed(false);
@@ -1639,24 +1938,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#101114] text-[#F2F2F5]">
-      <header className="border-b border-white/10 bg-[#101114]/90 px-4 py-3">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
+    <div className="aether-grid-bg flex min-h-screen flex-col bg-[#0A0B0E] text-[#F2F2F5]">
+      <header className="border-b border-white/10 bg-[#0A0B0E]/95 px-4 py-3 backdrop-blur-sm">
+        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <span
-              className={`h-2 w-2 rounded-full ${
-                backendOnline ? "bg-[#9275E8]" : "bg-[#E05A6D]"
+              className={`h-2 w-2 rotate-45 ${
+                backendOnline
+                  ? "bg-[#9275E8] shadow-[0_0_8px_#7B3FE4]"
+                  : "bg-[#E05A6D] shadow-[0_0_8px_#E05A6D]"
               }`}
             />
-            <span className="text-xs font-semibold tracking-[0.22em] text-[#F2F2F5]/85">
+            <span className="font-mono text-xs font-bold tracking-[0.26em] text-[#F2F2F5]/90">
               AETHER
             </span>
             {isCloudActive && (
               <span
                 data-testid="cloud-active-indicator"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5A93C]/40 bg-[#E5A93C]/15 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#F2C97D]"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#E5A93C]" />
+                <span className="h-1.5 w-1.5 rotate-45 bg-[#E5A93C]" />
                 Chmura · Google Gemini
               </span>
             )}
@@ -1675,10 +1976,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 type="button"
                 onClick={() => setView(tab.id)}
                 aria-current={view === tab.id ? "page" : undefined}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`aether-cut-sm px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition ${
                   view === tab.id
-                    ? "bg-[#9275E8]/20 text-[#F2F2F5] ring-1 ring-[#9275E8]/50"
-                    : "text-[#F2F2F5]/60 hover:bg-[#191A20] hover:text-[#F2F2F5]"
+                    ? "border border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#F2F2F5] shadow-[0_0_18px_-6px_rgba(123,63,228,0.85)]"
+                    : "border border-transparent text-[#F2F2F5]/60 hover:border-white/15 hover:bg-[#13151B] hover:text-[#F2F2F5]"
                 }`}
               >
                 {tab.label}
@@ -1691,10 +1992,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       {permissionsStatus?.trusted_session && (
         <div
           data-testid="trusted-session-banner"
-          className="border-b border-[#5AC89A]/30 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
+          className="border-b border-[#5AC89A]/35 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
         >
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
-            <span>
+          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] tabular-nums">
               Sesja zaufana aktywna ({Math.ceil(permissionsStatus.trusted_session.remaining_seconds / 60)} min) · Narzędzia:{" "}
               <strong>{permissionsStatus.trusted_session.allowed_tools.join(", ")}</strong>
             </span>
@@ -1702,7 +2003,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               type="button"
               disabled={updatingPermissions}
               onClick={() => void handleRevokeTrustedSession()}
-              className="rounded-md border border-[#5AC89A]/40 bg-[#101114] px-2.5 py-1 text-[11px] font-medium text-[#F2F2F5] hover:border-[#E05A6D]/60"
+              className="aether-cut-sm border border-[#5AC89A]/50 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-[#E05A6D]/70"
             >
               Zakończ sesję zaufaną
             </button>
@@ -1760,6 +2061,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                   />
                 ) : null
               }
+              pluginFactoryTile={
+                pendingPluginCandidates.length > 0 ? (
+                  <PluginFactoryCard
+                    variant="hud"
+                    candidatesData={pluginCandidatesData}
+                    generating={generatingPlugin}
+                    actionCandidateId={pluginFactoryActionId}
+                    heavyBrainAvailable={isHeavyBrainKeyConfigured}
+                    errorMessage={pluginFactoryError}
+                    onInstall={handleInstallPluginCandidate}
+                    onReject={handleRejectPluginCandidate}
+                    onOpenSettings={() => setView("settings")}
+                  />
+                ) : null
+              }
               taskId={showTaskInHud && currentTask ? currentTask.id : null}
               taskTile={
                 showTaskInHud && currentTask ? (
@@ -1803,18 +2119,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               <div
                 data-testid="heavy-brain-notice"
                 data-notice-kind={heavyBrainNotice.kind}
-                className={`w-full max-w-xl rounded-2xl border bg-[#191A20] px-4 py-3 text-xs text-[#F2F2F5] shadow-lg ${
+                className={`aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border bg-[#13151B] px-4 py-3 text-xs text-[#F2F2F5] ${
                   heavyBrainNotice.kind === "warning"
-                    ? "border-[#E5A93C]/45"
+                    ? "border-[#E5A93C]/55"
                     : heavyBrainNotice.kind === "error"
-                      ? "border-[#E05A6D]/45"
-                      : "border-[#9275E8]/40"
+                      ? "border-[#E05A6D]/55"
+                      : "border-[#7B3FE4]/60"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
                     <p
-                      className={`font-semibold ${
+                      className={`font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${
                         heavyBrainNotice.kind === "warning"
                           ? "text-[#F7DC9E]"
                           : heavyBrainNotice.kind === "error"
@@ -1830,7 +2146,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     aria-label="Zamknij powiadomienie Heavy Brain"
                     onClick={() => setHeavyBrainNotice(null)}
-                    className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-2 py-1 text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2 py-1 font-mono text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
                   >
                     ✕
                   </button>
@@ -1839,7 +2155,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 {heavyBrainNotice.issues && heavyBrainNotice.issues.length > 0 && (
                   <ul
                     data-testid="heavy-brain-ast-issues"
-                    className="mt-2.5 space-y-1 rounded-xl border border-[#E5A93C]/25 bg-[#101114] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
+                    className="mt-2.5 space-y-1 rounded-[3px] border border-[#E5A93C]/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
                   >
                     {heavyBrainNotice.issues.map((issue, idx) => (
                       <li key={idx}>• {issue}</li>
@@ -1869,7 +2185,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                           });
                         }
                       }}
-                      className="rounded-lg border border-[#9275E8]/40 bg-[#101114] px-3 py-1 text-[11px] font-medium text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
+                      className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
                     >
                       Wykonaj lokalnie
                     </button>
@@ -1881,13 +2197,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             {connectionError && (
               <div
                 role="alert"
-                className="flex w-full max-w-xl items-center justify-between gap-3 rounded-xl border border-[#E05A6D]/30 bg-[#191A20] px-4 py-3 text-xs text-[#F4A6B0]"
+                className="aether-tactical-panel aether-chamfer-sm flex w-full max-w-xl items-center justify-between gap-3 border border-[#E05A6D]/50 bg-[#13151B] px-4 py-3 text-xs text-[#F4A6B0]"
               >
                 <span>{connectionError}</span>
                 <button
                   type="button"
                   onClick={() => void refreshCore()}
-                  className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-3 py-1 text-[#F2F2F5] hover:border-[#9275E8]/50"
+                  className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-[#9275E8]/70"
                 >
                   Połącz ponownie
                 </button>
@@ -1945,7 +2261,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-chat-btn"
                     onClick={handleOpenChatHud}
-                    className="rounded-lg border border-[#9275E8]/35 bg-[#191A20] px-3 py-1 font-medium text-[#C5B4FA] transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm border border-[#7B3FE4]/55 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] tabular-nums text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
                   >
                     Pokaż rozmowę ({messages.length})
                   </button>
@@ -1955,7 +2271,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-task-btn"
                     onClick={() => setAssistantPanelMode("task")}
-                    className="rounded-lg border border-white/10 bg-[#191A20] px-3 py-1 font-medium text-[#F2F2F5]/75 transition hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                    className="aether-cut-sm border border-white/15 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
                   >
                     Pokaż ostatnie zadanie
                   </button>
@@ -1964,7 +2280,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             {backendOnline && aiStatus && !aiStatus.ready && !isCloudActive && (
-              <p className="w-full max-w-xl px-1 text-center text-[11px] text-[#F2F2F5]/50">
+              <p className="w-full max-w-xl px-1 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
                 Lokalne AI: {aiStatus.status_message}
               </p>
             )}
@@ -1991,9 +2307,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             voiceStatus={voiceStatus}
             visionStatus={visionStatus}
             pluginsData={pluginsData}
+            pluginCandidatesData={pluginCandidatesData}
             permissionsStatus={permissionsStatus}
             registeredTools={registeredTools}
             memoryData={memoryData}
+            playbooksData={playbooksData}
             loading={settingsLoading}
             savingModel={savingModel}
             updatingCloud={updatingCloud}
@@ -2002,8 +2320,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             updatingVoice={updatingVoice}
             voiceFeedback={voiceFeedback}
             updatingPlugins={updatingPlugins}
+            loadingPluginCandidates={loadingPluginCandidates}
+            generatingPlugin={generatingPlugin}
+            pluginFactoryActionId={pluginFactoryActionId}
+            pluginFactoryError={pluginFactoryError}
+            pluginFactoryFeedback={pluginFactoryFeedback}
             updatingPermissions={updatingPermissions}
             updatingMemory={updatingMemory}
+            loadingPlaybooks={loadingPlaybooks}
+            updatingPlaybooks={updatingPlaybooks}
+            deletingPlaybookId={deletingPlaybookId}
+            playbooksError={playbooksError}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
             onSaveModel={handleSaveModel}
@@ -2019,6 +2346,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onEnablePlugin={handleEnablePlugin}
             onDisablePlugin={handleDisablePlugin}
             onRevokePlugin={handleRevokePlugin}
+            onRefreshPluginCandidates={loadPluginCandidates}
+            onGeneratePluginCandidate={handleGeneratePluginCandidate}
+            onInstallPluginCandidate={handleInstallPluginCandidate}
+            onRejectPluginCandidate={handleRejectPluginCandidate}
             onToggleR1AutoAllow={handleToggleR1AutoAllow}
             onStartTrustedSession={handleStartTrustedSession}
             onRevokeTrustedSession={handleRevokeTrustedSession}
@@ -2028,6 +2359,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onDeleteMemory={handleDeleteMemory}
             onClearMemoryCategory={handleClearMemoryCategory}
             onRefreshMemoryProbes={handleRefreshMemoryProbes}
+            onRefreshPlaybooks={loadPlaybooks}
+            onDeletePlaybook={handleDeletePlaybook}
           />
         )}
       </main>

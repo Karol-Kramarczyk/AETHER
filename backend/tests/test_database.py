@@ -82,8 +82,9 @@ def test_sqlite_migrates_v1_through_v3_without_losing_existing_data(tmp_path: Pa
 
     stats = store.get_stats()
     assert stats["schema_version"] == CURRENT_SCHEMA_VERSION
-    assert stats["schema_version"] == 6
+    assert stats["schema_version"] == 7
     assert stats["memory_count"] == 0
+    assert stats["playbook_count"] == 0
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["task_count"] == 0

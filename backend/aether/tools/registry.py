@@ -44,6 +44,18 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "pid",
         "sort_by",
         "limit",
+        "element_selector",
+        "automation_id",
+        "control_type",
+        "submit_enter",
+        "max_depth",
+        "max_nodes",
+        "headless",
+        "max_chars",
+        "max_links",
+        "value",
+        "use_heavy_brain",
+        "heavy_brain_consent_id",
     }
 )
 

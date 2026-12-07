@@ -281,6 +281,32 @@ export interface MemoryListResponse {
   matching_tasks: TaskRecord[];
 }
 
+export interface PlaybookItem {
+  id: string;
+  trigger_pattern: string;
+  steps: string[];
+  avoid_errors: string;
+  success_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlaybookListResponse {
+  playbooks: PlaybookItem[];
+  total: number;
+}
+
+export interface PlaybookCreatePayload {
+  trigger_pattern: string;
+  steps: string[];
+  avoid_errors?: string;
+}
+
+export interface PlaybookDeleteResponse {
+  deleted: boolean;
+  id: string;
+}
+
 export interface EnvironmentResumeCheck {
   ready_to_resume: boolean;
   workspace_dir: string;
@@ -715,3 +741,66 @@ export interface PluginListResponse {
   plugins: PluginRecord[];
   isolation_notice: string;
 }
+
+export type PluginCandidateStatus =
+  | "ready_for_approval"
+  | "installed"
+  | "rejected"
+  | "failed";
+
+export interface PluginRepairAttempt {
+  attempt: number;
+  ast_valid: boolean;
+  ast_issues: string[];
+  tests_passed: boolean;
+  returncode: number | null;
+  traceback_excerpt: string;
+  duration_ms: number;
+}
+
+export interface PluginCandidate {
+  candidate_id: string;
+  plugin_id: string;
+  name: string;
+  version: string;
+  manifest_version: string;
+  description: string;
+  risk_level: string;
+  status: PluginCandidateStatus;
+  enabled: boolean;
+  ast_passed: boolean;
+  tests_passed: boolean;
+  attempts_used: number;
+  max_attempts: number;
+  used_heavy_brain: boolean;
+  code_preview: string;
+  test_code_preview: string;
+  manifest: Record<string, unknown>;
+  attempts: PluginRepairAttempt[];
+  created_at: string;
+  error?: string | null;
+}
+
+export interface PluginCandidateListResponse {
+  candidates: PluginCandidate[];
+  total: number;
+}
+
+export interface PluginFactoryGeneratePayload {
+  goal: string;
+  plugin_name?: string;
+  use_heavy_brain?: boolean;
+  heavy_brain_consent_id?: string;
+}
+
+export interface PluginCandidateInstallResponse {
+  candidate: PluginCandidate;
+  installed: boolean;
+  plugin_id: string;
+}
+
+export interface PluginCandidateRejectResponse {
+  candidate_id: string;
+  status: "rejected";
+}
+

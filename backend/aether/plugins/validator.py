@@ -16,6 +16,8 @@ from aether.plugins.models import (
     ValidationIssue,
 )
 
+import re
+
 FORBIDDEN_IMPORTS = frozenset(
     {
         "subprocess",
@@ -31,6 +33,21 @@ FORBIDDEN_IMPORTS = frozenset(
         "runpy",
         "code",
         "pdb",
+        "builtins",
+        "inspect",
+        "gc",
+        "posix",
+        "nt",
+        "_posixsubprocess",
+        "_winapi",
+        "cffi",
+        "sysconfig",
+        "signal",
+        "resource",
+        "atexit",
+        "site",
+        "zipimport",
+        "pkgutil",
     }
 )
 
@@ -38,6 +55,7 @@ NETWORK_IMPORTS = frozenset(
     {
         "socket",
         "urllib",
+        "urllib3",
         "http",
         "httpx",
         "requests",
@@ -47,6 +65,20 @@ NETWORK_IMPORTS = frozenset(
         "smtplib",
         "telnetlib",
         "xmlrpc",
+        "websockets",
+        "paramiko",
+        "fabric",
+        "scapy",
+        "imaplib",
+        "poplib",
+        "nntplib",
+        "dns",
+        "grpc",
+        "zmq",
+        "pika",
+        "pycurl",
+        "tornado",
+        "twisted",
     }
 )
 
@@ -59,7 +91,71 @@ FORBIDDEN_AETHER_PREFIXES = (
     "aether",
 )
 
-FORBIDDEN_BUILTINS = frozenset({"eval", "exec", "compile", "__import__", "breakpoint"})
+FORBIDDEN_BUILTINS = frozenset(
+    {
+        "eval",
+        "exec",
+        "compile",
+        "__import__",
+        "breakpoint",
+        "getattr",
+        "setattr",
+        "delattr",
+        "globals",
+        "locals",
+        "vars",
+    }
+)
+
+FORBIDDEN_DUNDER_ATTRS = frozenset(
+    {
+        "__subclasses__",
+        "__bases__",
+        "__base__",
+        "__mro__",
+        "__class__",
+        "__globals__",
+        "__code__",
+        "__builtins__",
+        "__loader__",
+        "__spec__",
+        "__dict__",
+        "__closure__",
+        "__func__",
+        "__self__",
+        "__import__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__getattribute__",
+        "__setattr__",
+        "__delattr__",
+        "__init_subclass__",
+        "__wrapped__",
+        "gi_frame",
+        "gi_code",
+        "cr_frame",
+        "cr_code",
+        "ag_frame",
+        "ag_code",
+        "f_globals",
+        "f_locals",
+        "f_builtins",
+        "f_back",
+        "f_code",
+        "tb_frame",
+    }
+)
+
+_SECRET_LITERAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bsk-(?:proj-|ant-[A-Za-z0-9_-]+-)?[A-Za-z0-9_-]{16,}\b"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-~+/=]{12,}"),
+)
 
 FORBIDDEN_ATTR_CALLS: dict[str, frozenset[str]] = {
     "os": frozenset(
@@ -80,8 +176,14 @@ FORBIDDEN_ATTR_CALLS: dict[str, frozenset[str]] = {
             "execv",
             "execve",
             "execvp",
+            "execvpe",
+            "execlpe",
             "fork",
+            "forkpty",
+            "posix_spawn",
+            "posix_spawnp",
             "kill",
+            "killpg",
             "remove",
             "unlink",
             "rmdir",
@@ -96,6 +198,7 @@ _FORBIDDEN_IMPORTS = FORBIDDEN_IMPORTS
 _NETWORK_IMPORTS = NETWORK_IMPORTS
 _FORBIDDEN_AETHER_PREFIXES = FORBIDDEN_AETHER_PREFIXES
 _FORBIDDEN_BUILTINS = FORBIDDEN_BUILTINS
+_FORBIDDEN_DUNDER_ATTRS = FORBIDDEN_DUNDER_ATTRS
 _FORBIDDEN_ATTR_CALLS = FORBIDDEN_ATTR_CALLS
 
 
@@ -135,18 +238,24 @@ def _resolve_safe_entrypoint(plugin_dir: Path, entrypoint: str) -> Path | None:
     return candidate
 
 
-def _inspect_python_ast(
-    py_path: Path,
+def _contains_secret_literal(value: str) -> bool:
+    if len(value) < 12:
+        return False
+    return any(pat.search(value) for pat in _SECRET_LITERAL_PATTERNS)
+
+
+def inspect_python_source_ast(
+    source: str,
     rel_name: str,
     *,
-    allow_network: bool,
-    require_run_tool: bool,
+    allow_network: bool = False,
+    require_run_tool: bool = True,
 ) -> list[ValidationIssue]:
+    """Statically inspect Python source code AST for forbidden imports, reflection, shell=True, and secrets."""
     issues: list[ValidationIssue] = []
     try:
-        source = py_path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=rel_name)
-    except (OSError, UnicodeDecodeError, SyntaxError) as exc:
+    except SyntaxError as exc:
         issues.append(
             ValidationIssue(
                 severity="error",
@@ -173,12 +282,10 @@ def _inspect_python_ast(
             )
         )
 
-    # Track imported module aliases (e.g. `import os as _os`) to detect obfuscated calls.
+    # Pass 1: collect imported module aliases & check imports.
     alias_to_root: dict[str, str] = {}
-
     for node in ast.walk(tree):
         line_loc = f"{rel_name}:{getattr(node, 'lineno', '?')}"
-
         if isinstance(node, ast.Import):
             for alias in node.names:
                 mod = alias.name
@@ -186,13 +293,22 @@ def _inspect_python_ast(
                 local_name = alias.asname or root_mod
                 alias_to_root[local_name] = root_mod
                 _check_module_import(mod, root_mod, allow_network, line_loc, issues)
-
         elif isinstance(node, ast.ImportFrom):
             mod = node.module or ""
             root_mod = mod.split(".")[0] if mod else ""
             if mod:
                 _check_module_import(mod, root_mod, allow_network, line_loc, issues)
             for alias in node.names:
+                if alias.name == "*":
+                    issues.append(
+                        ValidationIssue(
+                            severity="error",
+                            code="FORBIDDEN_WILDCARD_IMPORT",
+                            message=f"Import wieloznaczny 'from {mod} import *' jest zablokowany w pluginie.",
+                            location=line_loc,
+                        )
+                    )
+                    continue
                 if root_mod in _FORBIDDEN_ATTR_CALLS and alias.name in _FORBIDDEN_ATTR_CALLS[root_mod]:
                     issues.append(
                         ValidationIssue(
@@ -203,32 +319,101 @@ def _inspect_python_ast(
                         )
                     )
 
-        elif isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name) and func.id in _FORBIDDEN_BUILTINS:
+    # Pass 2: check builtins (including aliasing), dunder escapes, forbidden calls, shell=True, secret literals.
+    for node in ast.walk(tree):
+        line_loc = f"{rel_name}:{getattr(node, 'lineno', '?')}"
+
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id in _FORBIDDEN_BUILTINS or node.id in {"__builtins__", "__loader__", "__spec__"}:
                 issues.append(
                     ValidationIssue(
                         severity="error",
                         code="FORBIDDEN_BUILTIN",
-                        message=f"Niedozwolone wywołanie wbudowane '{func.id}()'.",
+                        message=f"Niedozwolony symbol wbudowany lub refleksyjny '{node.id}'.",
                         location=line_loc,
                     )
                 )
-            elif isinstance(func, ast.Attribute):
-                if isinstance(func.value, ast.Name):
-                    target_mod = alias_to_root.get(func.value.id, func.value.id)
-                    banned = _FORBIDDEN_ATTR_CALLS.get(target_mod)
-                    if banned and func.attr in banned:
-                        issues.append(
-                            ValidationIssue(
-                                severity="error",
-                                code="FORBIDDEN_CALL",
-                                message=f"Niedozwolone wywołanie '{target_mod}.{func.attr}()'.",
-                                location=line_loc,
-                            )
-                        )
 
-    return issues
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _FORBIDDEN_DUNDER_ATTRS:
+                issues.append(
+                    ValidationIssue(
+                        severity="error",
+                        code="FORBIDDEN_DUNDER_ACCESS",
+                        message=f"Niedozwolony dostęp do atrybutu refleksyjnego '{node.attr}'.",
+                        location=line_loc,
+                    )
+                )
+            elif isinstance(node.value, ast.Name):
+                target_mod = alias_to_root.get(node.value.id, node.value.id)
+                banned = _FORBIDDEN_ATTR_CALLS.get(target_mod)
+                if banned and node.attr in banned:
+                    issues.append(
+                        ValidationIssue(
+                            severity="error",
+                            code="FORBIDDEN_CALL",
+                            message=f"Niedozwolone odwołanie '{target_mod}.{node.attr}'.",
+                            location=line_loc,
+                        )
+                    )
+
+        elif isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                    issues.append(
+                        ValidationIssue(
+                            severity="error",
+                            code="FORBIDDEN_SHELL_TRUE",
+                            message="Argument 'shell=True' jest bezwzględnie zablokowany w kodzie pluginu.",
+                            location=line_loc,
+                        )
+                    )
+
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if _contains_secret_literal(node.value):
+                issues.append(
+                    ValidationIssue(
+                        severity="error",
+                        code="FORBIDDEN_SECRET_LITERAL",
+                        message="Wykryto zakodowany sekret / klucz API / token w kodzie pluginu.",
+                        location=line_loc,
+                    )
+                )
+
+    deduped: list[ValidationIssue] = []
+    seen: set[tuple[str, str | None, str]] = set()
+    for item in issues:
+        key = (item.code, item.location, item.message)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(item)
+    return deduped
+
+
+def _inspect_python_ast(
+    py_path: Path,
+    rel_name: str,
+    *,
+    allow_network: bool,
+    require_run_tool: bool,
+) -> list[ValidationIssue]:
+    try:
+        source = py_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [
+            ValidationIssue(
+                severity="error",
+                code="SYNTAX_ERROR",
+                message=f"Błąd odczytu pliku '{rel_name}': {exc}",
+                location=rel_name,
+            )
+        ]
+    return inspect_python_source_ast(
+        source,
+        rel_name,
+        allow_network=allow_network,
+        require_run_tool=require_run_tool,
+    )
 
 
 def _check_module_import(

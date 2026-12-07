@@ -18,6 +18,15 @@ import type {
   MemoryEntryRecord,
   MemoryListResponse,
   PermissionsStatusResponse,
+  PlaybookCreatePayload,
+  PlaybookDeleteResponse,
+  PlaybookItem,
+  PlaybookListResponse,
+  PluginCandidate,
+  PluginCandidateInstallResponse,
+  PluginCandidateListResponse,
+  PluginCandidateRejectResponse,
+  PluginFactoryGeneratePayload,
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
@@ -104,6 +113,9 @@ export interface AetherTransport {
   deleteMemory(entryId: string): Promise<void>;
   clearMemoryCategory(category: MemoryCategory): Promise<{ category: string; deleted_count: number }>;
   refreshMemory(): Promise<{ system: MemoryEntryRecord; project: MemoryEntryRecord }>;
+  getPlaybooks?(): Promise<PlaybookListResponse>;
+  createPlaybook?(payload: PlaybookCreatePayload): Promise<PlaybookItem>;
+  deletePlaybook?(playbookId: string): Promise<PlaybookDeleteResponse>;
   getSessionRecovery(): Promise<SessionRecoveryResponse>;
   resumeRecoveredTask(taskId: string): Promise<{ task: TaskRecord; environment_check: EnvironmentResumeCheck }>;
   dismissRecoveredTask(taskId: string): Promise<TaskRecord>;
@@ -124,6 +136,10 @@ export interface AetherTransport {
   enablePlugin(pluginId: string): Promise<PluginRecord>;
   disablePlugin(pluginId: string): Promise<PluginRecord>;
   revokePlugin(pluginId: string): Promise<PluginRecord>;
+  getPluginCandidates?(): Promise<PluginCandidateListResponse>;
+  generatePluginCandidate?(payload: PluginFactoryGeneratePayload): Promise<PluginCandidate>;
+  installPluginCandidate?(candidateId: string): Promise<PluginCandidateInstallResponse>;
+  rejectPluginCandidate?(candidateId: string): Promise<PluginCandidateRejectResponse>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -191,6 +207,72 @@ function parseSseBlock(block: string): AIChatStreamEvent | null {
   }
   const parsed = JSON.parse(dataLines.join("\n")) as unknown;
   return { event: eventName, data: parsed } as AIChatStreamEvent;
+}
+
+export function getPlaybooks(): Promise<PlaybookListResponse> {
+  return requestJson<PlaybookListResponse>("/api/v1/memory/playbooks", {
+    method: "GET",
+    protectedEndpoint: true,
+  });
+}
+
+export function createPlaybook(payload: PlaybookCreatePayload): Promise<PlaybookItem> {
+  return requestJson<PlaybookItem>("/api/v1/memory/playbooks", {
+    method: "POST",
+    protectedEndpoint: true,
+    body: payload,
+  });
+}
+
+export function deletePlaybook(playbookId: string): Promise<PlaybookDeleteResponse> {
+  return requestJson<PlaybookDeleteResponse>(
+    `/api/v1/memory/playbooks/${encodeURIComponent(playbookId)}`,
+    {
+      method: "DELETE",
+      protectedEndpoint: true,
+    }
+  );
+}
+
+export function getPluginCandidates(): Promise<PluginCandidateListResponse> {
+  return requestJson<PluginCandidateListResponse>("/api/v1/plugins/factory/candidates", {
+    method: "GET",
+    protectedEndpoint: true,
+  });
+}
+
+export function generatePluginCandidate(
+  payload: PluginFactoryGeneratePayload
+): Promise<PluginCandidate> {
+  return requestJson<PluginCandidate>("/api/v1/plugins/factory/generate", {
+    method: "POST",
+    protectedEndpoint: true,
+    body: payload,
+  });
+}
+
+export function installPluginCandidate(
+  candidateId: string
+): Promise<PluginCandidateInstallResponse> {
+  return requestJson<PluginCandidateInstallResponse>(
+    `/api/v1/plugins/factory/candidates/${encodeURIComponent(candidateId)}/install`,
+    {
+      method: "POST",
+      protectedEndpoint: true,
+    }
+  );
+}
+
+export function rejectPluginCandidate(
+  candidateId: string
+): Promise<PluginCandidateRejectResponse> {
+  return requestJson<PluginCandidateRejectResponse>(
+    `/api/v1/plugins/factory/candidates/${encodeURIComponent(candidateId)}/reject`,
+    {
+      method: "POST",
+      protectedEndpoint: true,
+    }
+  );
 }
 
 /**
@@ -533,6 +615,10 @@ export const httpTransport: AetherTransport = {
       }
     ),
 
+  getPlaybooks,
+  createPlaybook,
+  deletePlaybook,
+
   getSessionRecovery: () =>
     requestJson<SessionRecoveryResponse>("/api/v1/memory/recovery", {
       method: "GET",
@@ -664,4 +750,9 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
     }),
+
+  getPluginCandidates,
+  generatePluginCandidate,
+  installPluginCandidate,
+  rejectPluginCandidate,
 };

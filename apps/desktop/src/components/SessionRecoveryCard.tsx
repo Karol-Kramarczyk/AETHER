@@ -19,33 +19,35 @@ export function SessionRecoveryCard({
     <section
       aria-label="Odzyskiwanie poprzedniej sesji"
       data-testid="session-recovery-prompt"
-      className="aether-tile-enter w-full max-w-xl rounded-2xl border border-[#9275E8]/40 bg-[#191A20] p-4 text-xs shadow-lg"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-[#7B3FE4]/60 bg-[#13151B] p-4 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C5B4FA]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
             Poprzednia sesja · Wznowienie zadania
           </p>
           <h2 className="mt-1 text-sm font-semibold text-[#F2F2F5]">
             Czy chcesz wznowić ostatnie przerwane zadanie „{task.title}”?
           </h2>
           <p className="mt-0.5 text-[#F2F2F5]/65">
-            Postęp: {task.progress.completed_steps} z {task.progress.total_steps} kroków · Polecenie: „
-            {task.command}”
+            <span className="font-mono tabular-nums">
+              Postęp: {task.progress.completed_steps} z {task.progress.total_steps} kroków
+            </span>{" "}
+            · Polecenie: „{task.command}”
           </p>
         </div>
       </div>
 
       {environmentCheck && (
-        <div className="mt-3 space-y-1 rounded-xl bg-[#101114] p-3 text-[11px] text-[#F2F2F5]/75">
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <div className="mt-3 space-y-1 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-[11px] text-[#F2F2F5]/75">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.08em]">
             <span>
               Gałąź Git:{" "}
-              <strong className="text-[#F2F2F5]">
+              <strong className="text-[#C5B4FA]">
                 {environmentCheck.git_branch ?? "brak repozytorium"}
               </strong>
             </span>
-            <span>
+            <span className="tabular-nums">
               Niezatwierdzone pliki:{" "}
               <strong className="text-[#F2F2F5]">{environmentCheck.git_dirty_files_count}</strong>
             </span>
@@ -76,7 +78,7 @@ export function SessionRecoveryCard({
           data-testid="recovery-resume-btn"
           disabled={busy || (environmentCheck !== null && !environmentCheck.ready_to_resume)}
           onClick={() => onResume(task.id)}
-          className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+          className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
         >
           {busy ? "Weryfikacja..." : "Wznów zadanie"}
         </button>
@@ -85,7 +87,7 @@ export function SessionRecoveryCard({
           data-testid="recovery-dismiss-btn"
           disabled={busy}
           onClick={() => onDismiss(task.id)}
-          className="rounded-lg border border-white/10 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F2F2F5]/80 transition hover:border-[#E05A6D]/50 hover:text-[#F4A6B0] disabled:opacity-50"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#E05A6D]/60 hover:text-[#F4A6B0] disabled:opacity-50"
         >
           Nie wznawiaj
         </button>

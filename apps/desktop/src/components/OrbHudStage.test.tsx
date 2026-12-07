@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AetherOrb } from "./AetherOrb";
 import { OrbHudStage } from "./OrbHudStage";
 
 describe("OrbHudStage", () => {
@@ -13,9 +14,10 @@ describe("OrbHudStage", () => {
     expect(within(stage).getByTestId("mock-orb")).toBeInTheDocument();
     expect(screen.queryByTestId("orb-task-connector")).not.toBeInTheDocument();
     expect(screen.queryByTestId("orb-chat-connector")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("orb-hud-plugin-factory-slot")).not.toBeInTheDocument();
   });
 
-  it("renders chat bubble inside a HUD slot around the Orb with a single #9275E8 SVG connector", () => {
+  it("renders chat bubble inside a HUD slot around the Orb with a single #9275E8 tactical SVG connector and reticle nodes", () => {
     render(
       <OrbHudStage
         orb={<div data-testid="mock-orb">Orb</div>}
@@ -39,6 +41,9 @@ describe("OrbHudStage", () => {
     const paths = connector.querySelectorAll("path");
     expect(paths).toHaveLength(1);
     expect(paths[0]).toHaveAttribute("stroke", "#9275E8");
+    // Tactical reticle endpoints (origin + target diamonds) and elbow node
+    expect(connector.querySelectorAll("polygon").length).toBeGreaterThanOrEqual(2);
+    expect(connector.querySelectorAll("rect").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByTestId("orb-task-connector")).not.toBeInTheDocument();
   });
 
@@ -95,4 +100,68 @@ describe("OrbHudStage", () => {
     expect(screen.getByTestId("orb-hud-stage").getAttribute("data-chat-slot")).toBe(initialSlot);
     expect(screen.getByTestId("mock-chat-bubble")).toHaveTextContent("Token 1 Token 2");
   });
+
+  it("renders chamfered tactical Heavy Brain toggle and docks pluginFactoryTile only when provided", () => {
+    const onToggle = vi.fn();
+    render(
+      <OrbHudStage
+        orb={<div data-testid="mock-orb">Orb</div>}
+        heavyBrainEnabled={true}
+        heavyBrainAvailable={true}
+        onToggleHeavyBrain={onToggle}
+        pluginFactoryTile={<div data-testid="mock-factory-card">Pending Plugin</div>}
+      />
+    );
+
+    const toggle = screen.getByTestId("heavy-brain-toggle");
+    expect(toggle.className).toContain("aether-cut-sm");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveTextContent("ON");
+
+    const factorySlot = screen.getByTestId("orb-hud-plugin-factory-slot");
+    expect(within(factorySlot).getByTestId("mock-factory-card")).toBeInTheDocument();
+  });
 });
+
+describe("AetherOrb tactical scanner choreography", () => {
+  it("renders tactical SVG scanner rings, reticle ticks, and state-reactive telemetry across idle, listening, thinking, Heavy Brain, and error states", () => {
+    const { container, rerender } = render(<AetherOrb state="idle" label="Gotowy" />);
+
+    expect(container.querySelector("[data-orb-state='idle']")).toBeInTheDocument();
+    expect(container.querySelector("[data-heavy-brain='inactive']")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-tactical-svg")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-reticle-ticks")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-scanner-slow");
+    expect(screen.getByTestId("orb-radar-arc")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("STANDBY");
+    expect(screen.queryByTestId("orb-heavy-brain-halo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("orb-error-reticle")).not.toBeInTheDocument();
+
+    // Listening state activates kinetic scanner ring + counter radar arc
+    rerender(<AetherOrb state="listening" label="Nasłuchuję..." />);
+    expect(container.querySelector("[data-orb-state='listening']")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-thinking-ring");
+    expect(screen.getByTestId("orb-radar-arc")).toHaveClass("aether-orb-counter-ring");
+    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("AUDIO LOCK");
+
+    // Thinking state
+    rerender(<AetherOrb state="thinking" label="Analizowanie..." />);
+    expect(container.querySelector("[data-orb-state='thinking']")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-thinking-ring");
+    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("ANALYZING");
+
+    // Heavy Brain overdrive armed on idle
+    rerender(<AetherOrb state="idle" label="Gotowy" heavyBrainActive={true} />);
+    expect(container.querySelector("[data-heavy-brain='active']")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-heavy-brain-halo")).toHaveClass("aether-orb-overdrive");
+    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-thinking-ring");
+    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("OVERDRIVE");
+
+    // Error state renders sharp crimson tactical alert reticle
+    rerender(<AetherOrb state="error" label="Błąd systemu" />);
+    expect(container.querySelector("[data-orb-state='error']")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-error-reticle")).toHaveAttribute("stroke", "#E05A6D");
+    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("ALERT");
+  });
+});
+
