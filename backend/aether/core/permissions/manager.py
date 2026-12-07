@@ -27,6 +27,7 @@ from aether.tools.models import (
     ToolUnavailableError,
     ToolValidationError,
     UnknownToolError,
+    max_risk_level,
 )
 from aether.tools.registry import ToolRegistry
 
@@ -229,7 +230,18 @@ class PermissionManager:
             )
             raise
 
-        risk = spec.risk_level
+        # Strictly monotonic risk escalation: assessment may raise risk (e.g. R2 -> R3), never lower it.
+        risk = max_risk_level(spec.risk_level, assessment.effective_risk_level)
+        effective_reversible = (
+            spec.reversible
+            if assessment.reversible_override is None
+            else assessment.reversible_override
+        )
+        effective_sends_data_externally = (
+            spec.sends_data_externally
+            if assessment.sends_data_externally_override is None
+            else assessment.sends_data_externally_override
+        )
 
         # R4: unconditionally blocked in base version (README.md §10.1).
         if risk == RiskLevel.R4:
@@ -248,64 +260,66 @@ class PermissionManager:
             )
             raise PermissionDeniedError(reason)
 
-        # R0: automatic read-only within validated scope.
-        if risk == RiskLevel.R0:
-            self._store.record_security_event(
-                decision="allowed",
-                reason=f"Automatycznie dozwolone (R0 — odczyt) dla '{spec.name}'.",
-                session_id=session_id,
-                task_id=task_id,
-                step_id=step_id,
-                tool_name=spec.name,
-                risk_level=risk.value,
-            )
-            return AuthorizationResult(
-                decision=PermissionDecisionKind.ALLOW,
-                spec=spec,
-                parsed_args=parsed_args,
-                assessment=assessment,
-                auth_token=self._issue_token(spec.name, parsed_args),
-            )
+        if not assessment.require_explicit_approval:
+            # R0: automatic read-only within validated scope.
+            if risk == RiskLevel.R0:
+                self._store.record_security_event(
+                    decision="allowed",
+                    reason=f"Automatycznie dozwolone (R0 — odczyt) dla '{spec.name}'.",
+                    session_id=session_id,
+                    task_id=task_id,
+                    step_id=step_id,
+                    tool_name=spec.name,
+                    risk_level=risk.value,
+                )
+                return AuthorizationResult(
+                    decision=PermissionDecisionKind.ALLOW,
+                    spec=spec,
+                    parsed_args=parsed_args,
+                    assessment=assessment,
+                    auth_token=self._issue_token(spec.name, parsed_args),
+                )
 
-        # R1: automatic only if user setting r1_auto_allow is enabled.
-        if risk == RiskLevel.R1 and self.get_r1_auto_allow():
-            self._store.record_security_event(
-                decision="allowed",
-                reason=f"Automatycznie dozwolone zgodnie z ustawieniem R1 dla '{spec.name}'.",
-                session_id=session_id,
-                task_id=task_id,
-                step_id=step_id,
-                tool_name=spec.name,
-                risk_level=risk.value,
-            )
-            return AuthorizationResult(
-                decision=PermissionDecisionKind.ALLOW,
-                spec=spec,
-                parsed_args=parsed_args,
-                assessment=assessment,
-                auth_token=self._issue_token(spec.name, parsed_args),
-            )
+            # R1: automatic only if user setting r1_auto_allow is enabled.
+            if risk == RiskLevel.R1 and self.get_r1_auto_allow():
+                self._store.record_security_event(
+                    decision="allowed",
+                    reason=f"Automatycznie dozwolone zgodnie z ustawieniem R1 dla '{spec.name}'.",
+                    session_id=session_id,
+                    task_id=task_id,
+                    step_id=step_id,
+                    tool_name=spec.name,
+                    risk_level=risk.value,
+                )
+                return AuthorizationResult(
+                    decision=PermissionDecisionKind.ALLOW,
+                    spec=spec,
+                    parsed_args=parsed_args,
+                    assessment=assessment,
+                    auth_token=self._issue_token(spec.name, parsed_args),
+                )
 
-        # R2: allowed without prompt ONLY if an active TrustedSession explicitly covers tool & scope.
-        if risk == RiskLevel.R2 and self._matches_active_trusted_session(spec.name, assessment.scope_path):
-            self._store.record_security_event(
-                decision="allowed_trusted_session",
-                reason=f"Dozwolone w ramach aktywnej sesji zaufanej (R2) dla '{spec.name}'.",
-                session_id=session_id,
-                task_id=task_id,
-                step_id=step_id,
-                tool_name=spec.name,
-                risk_level=risk.value,
-            )
-            return AuthorizationResult(
-                decision=PermissionDecisionKind.ALLOW,
-                spec=spec,
-                parsed_args=parsed_args,
-                assessment=assessment,
-                auth_token=self._issue_token(spec.name, parsed_args),
-            )
+            # R2: allowed without prompt ONLY if an active TrustedSession explicitly covers tool & scope.
+            if risk == RiskLevel.R2 and self._matches_active_trusted_session(spec.name, assessment.scope_path):
+                self._store.record_security_event(
+                    decision="allowed_trusted_session",
+                    reason=f"Dozwolone w ramach aktywnej sesji zaufanej (R2) dla '{spec.name}'.",
+                    session_id=session_id,
+                    task_id=task_id,
+                    step_id=step_id,
+                    tool_name=spec.name,
+                    risk_level=risk.value,
+                )
+                return AuthorizationResult(
+                    decision=PermissionDecisionKind.ALLOW,
+                    spec=spec,
+                    parsed_args=parsed_args,
+                    assessment=assessment,
+                    auth_token=self._issue_token(spec.name, parsed_args),
+                )
 
-        # R3 (always), R2 (without matching trusted session), or R1 (when auto-allow disabled): require approval.
+        # Explicit approval required: R3 (always), require_explicit_approval=True (always),
+        # R2 (without matching trusted session), or R1 (when auto-allow disabled).
         approval_id = str(uuid.uuid4())
         digest = canonical_args_sha256(parsed_args)
         approval = self._store.create_approval_request(
@@ -317,8 +331,8 @@ class PermissionManager:
             target_resources=list(assessment.target_resources),
             expected_effect=assessment.expected_effect,
             risk_level=risk.value,
-            reversible=spec.reversible,
-            sends_data_externally=spec.sends_data_externally,
+            reversible=effective_reversible,
+            sends_data_externally=effective_sends_data_externally,
             arguments=parsed_args.model_dump(mode="json"),
             arguments_sha256=digest,
         )
@@ -428,6 +442,21 @@ class PermissionManager:
             raise ApprovalReplayError(
                 "Zgoda jest nieaktywna, odrzucona lub została już wykorzystana."
             )
+
+        if consumed.get("risk_level") == RiskLevel.R4.value:
+            self._store.record_security_event(
+                decision="blocked_r4",
+                reason=(
+                    f"Odrzucono próbę realizacji zgody '{approval_id}' o poziomie R4 "
+                    f"dla narzędzia '{spec.name}'."
+                ),
+                session_id=self._current_session_id(),
+                task_id=task_id,
+                step_id=step_id,
+                tool_name=spec.name,
+                risk_level=RiskLevel.R4.value,
+            )
+            raise PermissionDeniedError("Operacje R4 są zablokowane i nie mogą zostać zatwierdzone.")
 
         expected_digest = canonical_args_sha256(parsed_args)
         matches = (

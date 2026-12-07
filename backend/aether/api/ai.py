@@ -7,9 +7,16 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIEngine, CloudConfigError
+from aether.ai.heavy_brain import (
+    HeavyBrainConsentExpiredError,
+    HeavyBrainConsentNotFoundError,
+    HeavyBrainConsentReplayError,
+    HeavyBrainCoordinator,
+    HeavyBrainUnavailableError,
+)
 from aether.ai.providers.base import (
     AIProviderError,
     ModelNotFoundError,
@@ -47,8 +54,21 @@ class ChatStreamRequest(BaseModel):
     task_kind: TaskKind = "chat"
 
 
+class ExecuteHeavyBrainRequest(BaseModel):
+    """Payload to approve or deny a pending Heavy Brain R2 consent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    consent_id: str = Field(..., min_length=1, max_length=128)
+    approved: bool
+
+
 def _get_ai_engine(request: Request) -> AIEngine:
     return request.app.state.ai_engine
+
+
+def _get_heavy_brain(request: Request) -> HeavyBrainCoordinator:
+    return request.app.state.heavy_brain
 
 
 def _format_sse(event_name: str, data: dict[str, Any]) -> str:
@@ -114,6 +134,40 @@ async def update_cloud_ai_config(
 async def test_cloud_ai_connection(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
     """Test connectivity and credentials against Google AI Studio / Gemini API."""
     return await engine.test_cloud_connection()
+
+
+@router.get("/heavy-brain/status")
+def get_heavy_brain_status(
+    heavy_brain: HeavyBrainCoordinator = Depends(_get_heavy_brain),
+) -> dict[str, Any]:
+    """Return non-secret Heavy Brain readiness, Gemini model, and local model metadata."""
+    return heavy_brain.get_status()
+
+
+@router.post("/heavy-brain/execute")
+async def execute_heavy_brain(
+    payload: ExecuteHeavyBrainRequest,
+    heavy_brain: HeavyBrainCoordinator = Depends(_get_heavy_brain),
+) -> dict[str, Any]:
+    """Approve or deny a pending R2 Heavy Brain consent and execute 100% locally validated output."""
+    try:
+        if not payload.approved:
+            return heavy_brain.deny_consent(payload.consent_id)
+        return await heavy_brain.execute_with_consent(payload.consent_id)
+    except HeavyBrainConsentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (
+        HeavyBrainConsentReplayError,
+        HeavyBrainConsentExpiredError,
+        HeavyBrainUnavailableError,
+    ) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("/conversations/current")

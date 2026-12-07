@@ -20,6 +20,22 @@ class RiskLevel(StrEnum):
     R4 = "R4"  # Critical/admin; blocked by default
 
 
+RISK_LEVEL_ORDER: dict[RiskLevel, int] = {
+    RiskLevel.R0: 0,
+    RiskLevel.R1: 1,
+    RiskLevel.R2: 2,
+    RiskLevel.R3: 3,
+    RiskLevel.R4: 4,
+}
+
+
+def max_risk_level(base: RiskLevel, override: RiskLevel | None) -> RiskLevel:
+    """Return the monotonically higher risk level (never allows downgrading base risk)."""
+    if override is None:
+        return base
+    return override if RISK_LEVEL_ORDER[override] > RISK_LEVEL_ORDER[base] else base
+
+
 class ToolError(Exception):
     """Base error for Tool Registry operations."""
 
@@ -57,6 +73,10 @@ class ScopeAssessment:
     target_resources: tuple[str, ...]
     expected_effect: str
     denial_reason: str | None = None
+    effective_risk_level: RiskLevel | None = None
+    reversible_override: bool | None = None
+    sends_data_externally_override: bool | None = None
+    require_explicit_approval: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +103,7 @@ class ToolExecutionContext:
     memory_search_provider: Callable[[str, str], dict[str, Any]] | None = None
     memory_remember_provider: Callable[[str, str, str], dict[str, Any]] | None = None
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
+    deep_windows_adapter: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

@@ -17,6 +17,8 @@ from aether.tools.models import (
     ToolSpec,
     VerificationOutcome,
 )
+from aether.sandbox.tool import build_sandbox_tools
+from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
 from aether.tools.windows_control import build_windows_control_tools
 
@@ -740,4 +742,8 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(spec)
     for win_spec in build_windows_control_tools():
         registry.register(win_spec)
+    for deep_win_spec in build_deep_windows_tools():
+        registry.register(deep_win_spec)
+    for sandbox_spec in build_sandbox_tools():
+        registry.register(sandbox_spec)
     return registry

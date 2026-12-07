@@ -3,9 +3,9 @@
 > **Osobisty asystent komputerowy dla Windows 11 — lokalny z założenia, hybrydowy w architekturze, autonomiczny w granicach uprawnień.**
 
 **Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji  
-**Wersja specyfikacji:** 1.0  
+**Wersja specyfikacji:** 1.1  
 **Data przygotowania:** 6 grudnia 2026 r.  
-**Status implementacji:** Etapy 0–11 zaimplementowane i przetestowane automatycznie (routing LLM-first z katalogiem narzędzi JSON, HUD wokół Orba z dymkiem czatu, opcjonalny provider chmurowy Google Gemini, Windows Control R0–R4, Agent Engine, Memory System SQLite v6, Voice Engine push-to-talk, Vision na żądanie, system pluginów z walidacją AST i podprocesem izolowanym, audyt bezpieczeństwa 1.0 oraz dokumentacja `docs/DEVELOPMENT.md` i `docs/SECURITY.md`); końcowa ręczna weryfikacja sprzętowa na Windows 11 (mikrofon/TTS, zrzut ekranu OS/OCR, benchmark GPU GTX 1650 SUPER oraz instalator Windows) oczekuje na uruchomienie docelowe.
+**Status implementacji:** Rdzeń AETHER 1.0 (Etapy 0–11) oraz **AETHER 1.1 — Fundamenty („Uniwersalne Ręce”)** (Ephemeral Python Sandbox z walidacją AST i podprocesem `python -I`, Deep Windows Control z twardą blokadą R4 procesów krytycznych oraz Heavy Brain — Smart Escalation do Google Gemini z obowiązkową zgodą R2, maskowaniem sekretów i w 100% lokalną walidacją/wykonaniem) zostały zaimplementowane i zweryfikowane testami automatycznymi (Pytest + Vitest + TypeScript + Vite build); końcowa ręczna weryfikacja sprzętowa na Windows 11 (mikrofon/TTS, zrzut ekranu OS/OCR, Win32/pycaw, benchmark GPU GTX 1650 SUPER oraz instalator Windows) oczekuje na uruchomienie docelowe.
 
 ---
 
@@ -32,6 +32,7 @@
 - [19. Testowanie i jakość](#19-testowanie-i-jakość)
 - [20. Plan realizacji](#20-plan-realizacji)
 - [21. Kryteria ukończenia AETHER 1.0](#21-kryteria-ukończenia-aether-10)
+- [Roadmapa AETHER (1.1 / 1.2 / 2.0)](#roadmapa-aether-11--12--20)
 - [22. Ryzyka i kwestie do rozstrzygnięcia](#22-ryzyka-i-kwestie-do-rozstrzygnięcia)
 - [23. Instrukcja dla Antigravity](#23-instrukcja-dla-antigravity)
 - [24. Przykładowy przepływ działania](#24-przykładowy-przepływ-działania)
@@ -1691,6 +1692,18 @@ AETHER 1.0 można uznać za gotowy do codziennego używania, kiedy spełnia wszy
 - [x] Ma testy automatyczne i testy bezpieczeństwa *(Pytest + pełny zestaw audytowy §19.3 + Vitest + TypeScript + Vite build)*.
 - [x] Posiada dokumentację instalacji, konfiguracji i rozwoju *(`docs/DEVELOPMENT.md`, `docs/SECURITY.md`, `docs/ADR/0001–0012`)*.
 - [ ] Końcowa weryfikacja sprzętowa na docelowym Windows 11 (fizyczny mikrofon/TTS, zrzut ekranu OS + lokalny OCR, benchmark LLM-first na GTX 1650 SUPER 4 GB VRAM) oraz pakiet instalacyjny Windows.
+
+---
+
+## Roadmapa AETHER (1.1 / 1.2 / 2.0)
+
+Rozwój po rdzeniu AETHER 1.0 jest podzielony na trzy etapy rozszerzające sprawczość agenta bez naruszania zasady *local-first* i modelu bezpieczeństwa R0–R4:
+
+| Wersja | Nazwa / motyw przewodni | Status | Zakres |
+|---|---|---|---|
+| **AETHER 1.1** | **Fundamenty („Uniwersalne Ręce”)** | **Ukończone** *(zweryfikowane testami automatycznymi; weryfikacja sprzętowa Windows 11 oczekuje)* | **1. Ephemeral Python Sandbox (`sandbox.run_ephemeral_script`)**: statyczna walidacja AST (blokada sieci, `subprocess`, refleksji/dunder, ucieczek ze ścieżek), izolowany podproces `python -I` z okrojonym środowiskiem i limitem czasu/wyjścia, monotoniczna eskalacja R2 (odczyt) → R3 (zapis), obowiązkowa zgoda i podgląd kodu + 2-liniowe podsumowanie w HUD.<br>**2. Deep Windows Control**: okienka i snap (`windows.windows`, R1), głośność główna i per-aplikacja (`windows.audio`, R1), procesy Top CPU/RAM i zamykanie z twardą blokadą R4 dla procesów krytycznych (`windows.processes`, R1/R2/R4), schowek z maskowaniem sekretów (`windows.clipboard`, R1/R2) oraz diagnostyka sieci i GPU (`windows.net_gpu_diag`, R1).<br>**3. Heavy Brain — Smart Escalation (Google Gemini API)**: wykrywanie złożonych zadań (skrypty sandbox, plany wieloetapowe) i przełącznik Heavy Brain przy Orbie, obowiązkowe maskowanie sekretów przed wysłaniem, jednorazowa zgoda R2 (zero automatycznego wysyłania poza `127.0.0.1`), uczciwa obsługa braku klucza API z przejściem do Settings oraz **w 100% lokalna walidacja AST / Tool Registry / R0–R4 i wykonanie**. |
+| **AETHER 1.2** | **Głęboka Automatyzacja i Kontekst** | Planowane | Kontrolowane integracje przeglądarkowe (Playwright/CDP na wyraźne żądanie z polityką domen), rozszerzone UI Automation dla wybranych aplikacji Windows, semantyczne wyszukiwanie pamięci projektowej (lokalne embeddingi / FTS5+) oraz zaawansowane profile sesji zaufanych. |
+| **AETHER 2.0** | **Autonomiczny Operator i Ekosystem** | Planowane | Półautonomiczne długotrwałe przepływy pracy (multi-step workflows z punktami kontrolnymi i bezpiecznym wznawianiem), kontrolowane generowanie i testowanie własnych pluginów przez AETHER (z obowiązkową akceptacją użytkownika), opcjonalne integracje zewnętrzne (GitHub, kalendarz, Spotify) oraz dopracowany instalator Windows 11 z auto-diagnostyką sprzętu. |
 
 ---
 

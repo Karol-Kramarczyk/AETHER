@@ -1,5 +1,9 @@
 import { useState } from "react";
 import type { StepStatus, TaskRecord, TaskStatus } from "../types/system";
+import {
+  SANDBOX_EPHEMERAL_SCRIPT_TOOL,
+  SandboxScriptApproval,
+} from "./SandboxScriptApproval";
 
 interface TaskTileProps {
   task: TaskRecord;
@@ -131,13 +135,29 @@ export function TaskTile({
   const progressPercent = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
 
   const resultSummary =
-    task.result && typeof task.result.summary === "string" ? task.result.summary : null;
-  const resultPreview =
+    task.result && typeof task.result.summary === "string" && task.result.summary.trim().length > 0
+      ? task.result.summary
+      : null;
+  const resultStdout =
     task.result && typeof task.result.stdout === "string" && task.result.stdout.trim().length > 0
       ? task.result.stdout
-      : task.result && typeof task.result.content === "string" && task.result.content.trim().length > 0
-        ? task.result.content
-        : null;
+      : null;
+  const resultStderr =
+    task.result && typeof task.result.stderr === "string" && task.result.stderr.trim().length > 0
+      ? task.result.stderr
+      : null;
+  const resultContent =
+    task.result && typeof task.result.content === "string" && task.result.content.trim().length > 0
+      ? task.result.content
+      : null;
+  const resultPreview = resultStdout ?? resultContent;
+  const resultTruncated = Boolean(
+    task.result &&
+      (task.result.truncated === true ||
+        task.result.stdout_truncated === true ||
+        task.result.stderr_truncated === true)
+  );
+  const hasResultDisplay = Boolean(resultSummary || resultPreview || resultStderr);
 
   return (
     <section
@@ -221,83 +241,102 @@ export function TaskTile({
         </div>
       )}
 
-      {task.status === "waiting_for_approval" && task.pending_approval && (
-        <div
-          data-testid="approval-prompt"
-          className="mt-4 space-y-2.5 rounded-xl border border-[#E5A93C]/45 bg-[#E5A93C]/10 p-3.5 text-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-[#F2C97D]">
-              Wymagana zgoda użytkownika
-              {task.current_step ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}` : ""}
-            </span>
-            <span className="rounded-full bg-[#E5A93C]/25 px-2 py-0.5 text-[11px] font-semibold text-[#F7DC9E]">
-              Poziom {task.pending_approval.risk_level}
-            </span>
-          </div>
-
-          <dl className="space-y-1 text-[#F2F2F5]/85">
-            <div>
-              <dt className="inline text-[#F2F2F5]/55">Operacja: </dt>
-              <dd className="inline font-medium">
-                {task.pending_approval.operation_summary} ({task.pending_approval.tool_name})
-              </dd>
-            </div>
-            <div>
-              <dt className="inline text-[#F2F2F5]/55">Zasoby: </dt>
-              <dd className="inline break-all font-mono text-[11px]">
-                {task.pending_approval.target_resources.join(", ")}
-              </dd>
-            </div>
-            <div>
-              <dt className="inline text-[#F2F2F5]/55">Skutek: </dt>
-              <dd className="inline">{task.pending_approval.expected_effect}</dd>
-            </div>
-            <div className="flex flex-wrap gap-4 pt-0.5 text-[11px] text-[#F2F2F5]/70">
-              <span>
-                Odwracalność:{" "}
-                <strong className="text-[#F2F2F5]">
-                  {task.pending_approval.reversible ? "Odwracalne" : "Nieodwracalne"}
-                </strong>
+      {task.status === "waiting_for_approval" &&
+        task.pending_approval &&
+        (task.pending_approval.tool_name === SANDBOX_EPHEMERAL_SCRIPT_TOOL ? (
+          <SandboxScriptApproval
+            key={task.pending_approval.id}
+            approval={task.pending_approval}
+            stepContextLabel={
+              task.current_step
+                ? `Krok ${task.current_step.step_index + 1} z ${totalSteps}`
+                : null
+            }
+            decidingApproval={decidingApproval}
+            onApprove={onApprove}
+            onDeny={onDeny}
+          />
+        ) : (
+          <div
+            data-testid="approval-prompt"
+            className="mt-4 space-y-2.5 rounded-xl border border-[#E5A93C]/45 bg-[#E5A93C]/10 p-3.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#F2C97D]">
+                Wymagana zgoda użytkownika
+                {task.current_step
+                  ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}`
+                  : ""}
               </span>
-              <span>
-                Dane zewnętrzne:{" "}
-                <strong className="text-[#F2F2F5]">
-                  {task.pending_approval.sends_data_externally
-                    ? "Wysyła poza komputer"
-                    : "Wyłącznie lokalnie"}
-                </strong>
+              <span className="rounded-full bg-[#E5A93C]/25 px-2 py-0.5 text-[11px] font-semibold text-[#F7DC9E]">
+                Poziom {task.pending_approval.risk_level}
               </span>
             </div>
-          </dl>
 
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              disabled={decidingApproval}
-              onClick={() => onApprove(task.pending_approval!.id)}
-              className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
-            >
-              {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
-            </button>
-            <button
-              type="button"
-              disabled={decidingApproval}
-              onClick={() => onDeny(task.pending_approval!.id)}
-              className="rounded-lg border border-[#E05A6D]/45 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/15 disabled:opacity-50"
-            >
-              Odrzuć
-            </button>
+            <dl className="space-y-1 text-[#F2F2F5]/85">
+              <div>
+                <dt className="inline text-[#F2F2F5]/55">Operacja: </dt>
+                <dd className="inline font-medium">
+                  {task.pending_approval.operation_summary} ({task.pending_approval.tool_name})
+                </dd>
+              </div>
+              <div>
+                <dt className="inline text-[#F2F2F5]/55">Zasoby: </dt>
+                <dd className="inline break-all font-mono text-[11px]">
+                  {task.pending_approval.target_resources.join(", ")}
+                </dd>
+              </div>
+              <div>
+                <dt className="inline text-[#F2F2F5]/55">Skutek: </dt>
+                <dd className="inline">{task.pending_approval.expected_effect}</dd>
+              </div>
+              <div className="flex flex-wrap gap-4 pt-0.5 text-[11px] text-[#F2F2F5]/70">
+                <span>
+                  Odwracalność:{" "}
+                  <strong className="text-[#F2F2F5]">
+                    {task.pending_approval.reversible ? "Odwracalne" : "Nieodwracalne"}
+                  </strong>
+                </span>
+                <span>
+                  Dane zewnętrzne:{" "}
+                  <strong className="text-[#F2F2F5]">
+                    {task.pending_approval.sends_data_externally
+                      ? "Wysyła poza komputer"
+                      : "Wyłącznie lokalnie"}
+                  </strong>
+                </span>
+              </div>
+            </dl>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="approve-button"
+                disabled={decidingApproval}
+                onClick={() => onApprove(task.pending_approval!.id)}
+                className="rounded-lg bg-[#9275E8] px-3.5 py-1.5 text-xs font-semibold text-[#101114] transition hover:bg-[#A68EF0] disabled:opacity-50"
+              >
+                {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
+              </button>
+              <button
+                type="button"
+                data-testid="deny-button"
+                disabled={decidingApproval}
+                onClick={() => onDeny(task.pending_approval!.id)}
+                className="rounded-lg border border-[#E05A6D]/45 bg-[#101114] px-3.5 py-1.5 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/15 disabled:opacity-50"
+              >
+                Odrzuć
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        ))}
 
-      {resultSummary && (
+      {hasResultDisplay && (
         <div
           data-testid="task-result-summary"
           className="mt-4 space-y-2 rounded-xl border border-[#5AC89A]/25 bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
         >
-          <p>{resultSummary}</p>
+          {resultSummary && <p>{resultSummary}</p>}
           {resultPreview && (
             <pre
               data-testid="task-result-preview"
@@ -305,6 +344,24 @@ export function TaskTile({
             >
               {resultPreview}
             </pre>
+          )}
+          {resultStderr && (
+            <div className="space-y-1">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[#F4A6B0]">
+                stderr
+              </p>
+              <pre
+                data-testid="task-result-stderr"
+                className="max-h-32 overflow-auto rounded-lg border border-[#E05A6D]/30 bg-[#101114]/90 p-2.5 font-mono text-[11px] text-[#F4A6B0]"
+              >
+                {resultStderr}
+              </pre>
+            </div>
+          )}
+          {resultTruncated && (
+            <p className="text-[11px] text-[#F2C97D]">
+              Wyjście skryptu zostało przycięte do limitu bufora sandboxa.
+            </p>
           )}
         </div>
       )}

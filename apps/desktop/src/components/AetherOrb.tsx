@@ -3,6 +3,7 @@ import type { OrbState } from "../types/system";
 interface AetherOrbProps {
   state: OrbState;
   label: string;
+  heavyBrainActive?: boolean;
 }
 
 const STATE_STYLES: Record<
@@ -74,15 +75,29 @@ const STATE_STYLES: Record<
   },
 };
 
-export function AetherOrb({ state, label }: AetherOrbProps) {
+export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbProps) {
   const palette = STATE_STYLES[state];
 
   return (
-    <div className="flex flex-col items-center gap-4" data-orb-state={state}>
+    <div
+      className="flex flex-col items-center gap-4"
+      data-orb-state={state}
+      data-heavy-brain={heavyBrainActive ? "active" : "inactive"}
+    >
       <div className="relative flex h-40 w-40 items-center justify-center sm:h-48 sm:w-48">
+        {heavyBrainActive && (
+          <div
+            aria-hidden="true"
+            data-testid="orb-heavy-brain-halo"
+            className="absolute inset-0 rounded-full border border-dashed border-[#9275E8]/70 shadow-[0_0_38px_-6px_rgba(146,117,232,0.65)] transition-all duration-500"
+          />
+        )}
+
         <div
           aria-hidden="true"
-          className={`absolute inset-2 rounded-full border transition-colors duration-500 ${palette.ring}`}
+          className={`absolute inset-2 rounded-full border transition-colors duration-500 ${
+            heavyBrainActive && state === "idle" ? "border-[#9275E8]/85" : palette.ring
+          }`}
         />
 
         {palette.showOrbit && (
@@ -95,7 +110,11 @@ export function AetherOrb({ state, label }: AetherOrbProps) {
         <div
           role="img"
           aria-label={`Kula AETHER — stan: ${label}`}
-          className={`aether-orb-idle relative flex h-28 w-28 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br transition-all duration-500 sm:h-32 sm:w-32 ${palette.core} ${palette.glow}`}
+          className={`aether-orb-idle relative flex h-28 w-28 items-center justify-center rounded-full border border-white/10 bg-gradient-to-br transition-all duration-500 sm:h-32 sm:w-32 ${palette.core} ${
+            heavyBrainActive && state === "idle"
+              ? "shadow-[0_0_68px_-4px_rgba(146,117,232,0.75)]"
+              : palette.glow
+          }`}
         >
           <div className="h-12 w-12 rounded-full bg-white/10 blur-md" />
         </div>
