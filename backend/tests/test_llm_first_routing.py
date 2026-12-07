@@ -253,7 +253,7 @@ def test_llm_first_routing_calls_llm_before_deterministic_and_embeds_json_catalo
         assert "Katalog narzędzi (JSON):" in system_msg
         catalog_str = system_msg.split("Katalog narzędzi (JSON):\n", 1)[1]
         embedded_catalog = json.loads(catalog_str)
-        assert isinstance(embedded_catalog, list) and len(embedded_catalog) >= 10
+        assert isinstance(embedded_catalog, list) and 1 <= len(embedded_catalog) <= 6
         assert any(
             item["name"] == "windows.launch_app" and "odpal notatnik" in item["examples"]
             for item in embedded_catalog

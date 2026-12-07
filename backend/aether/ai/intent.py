@@ -13,6 +13,12 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aether.ai.engine import AIEngine
+from aether.ai.tool_retriever import (
+    DEFAULT_ROUTER_TOP_K,
+    MAX_ROUTER_TOP_K,
+    retrieve_top_k_tools,
+)
+from aether.config.logging_setup import redact_text
 from aether.core.tasks.models import PlannedStep, TaskPlan
 from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError, max_risk_level
 from aether.tools.registry import ToolRegistry
@@ -110,7 +116,9 @@ _FORBIDDEN_SECURITY_KEYS = frozenset(
     }
 )
 
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+_LEADING_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
+_TRAILING_FENCE_RE = re.compile(r"\s*```$")
 _CACHE_TTL_SECONDS = 60.0
 _CACHE_MAX_ENTRIES = 32
 _MAX_LLM_PLAN_STEPS = 6
@@ -133,6 +141,10 @@ class LLMIntentOutcome:
     reason: str | None = None
     rejected_tool: str | None = None
     error_detail: str | None = None
+    provider: str | None = None
+    tools_considered: int = 0
+    total_tools: int = 0
+    selected_tools: tuple[str, ...] = ()
 
 
 class LLMStepProposal(BaseModel):
@@ -161,14 +173,31 @@ def build_intent_system_prompt(
     registry: ToolRegistry,
     ctx: ToolExecutionContext,
     *,
+    user_command: str | None = None,
+    top_k: int = DEFAULT_ROUTER_TOP_K,
+    allowed_tool_names: tuple[str, ...] | list[str] | None = None,
     playbook_hints: str | None = None,
 ) -> str:
-    """Build a concise LLM-first routing prompt with few-shot JSON examples and ultra-compact tool catalog."""
+    """Build a concise LLM-first routing prompt with few-shot JSON examples and Top-K compact tool catalog."""
+    selected_names: tuple[str, ...] | list[str] | None = allowed_tool_names
+    if selected_names is None and user_command is not None and user_command.strip():
+        clamped_k = max(1, min(top_k, MAX_ROUTER_TOP_K))
+        retrieval = retrieve_top_k_tools(
+            user_command,
+            registry,
+            ctx,
+            top_k=clamped_k,
+            include_r4=False,
+            include_unavailable=False,
+        )
+        selected_names = retrieval.selected_names
+
     catalog_json = registry.export_router_tool_catalog_json(
         ctx,
         include_r4=False,
         include_unavailable=False,
         max_examples=2,
+        allowed_names=selected_names,
     )
     lines: list[str] = [
         "Router poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON:",
@@ -336,6 +365,9 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
     fenced = _JSON_FENCE_RE.search(cleaned)
     if fenced:
         cleaned = fenced.group(1).strip()
+    else:
+        cleaned = _LEADING_FENCE_RE.sub("", cleaned)
+        cleaned = _TRAILING_FENCE_RE.sub("", cleaned).strip()
     try:
         parsed = json.loads(cleaned)
         return parsed if isinstance(parsed, dict) else None
@@ -590,7 +622,7 @@ def parse_and_validate_llm_intent(
 
 
 class HybridIntentPlanner:
-    """Asks the local LLM first (with JSON tool catalog) and caches validated plans briefly."""
+    """Asks the active LLM provider first (with Top-K JSON tool catalog) and caches validated plans briefly."""
 
     def __init__(
         self,
@@ -599,13 +631,19 @@ class HybridIntentPlanner:
         tool_context: ToolExecutionContext,
         *,
         playbook_hints_provider: Callable[[str], str] | None = None,
+        top_k: int = DEFAULT_ROUTER_TOP_K,
     ) -> None:
         self._ai_engine = ai_engine
         self._registry = tool_registry
         self._ctx = tool_context
         self._playbook_hints_provider = playbook_hints_provider
+        self._top_k = max(1, min(top_k, MAX_ROUTER_TOP_K))
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, TaskPlan]] = {}
+
+    def get_active_provider_name(self) -> str:
+        """Return the currently active AI provider name ('ollama' or 'gemini')."""
+        return self._ai_engine.get_active_provider_name()
 
     def _cache_plan(self, command: str, plan: TaskPlan) -> None:
         now = time.monotonic()
@@ -627,7 +665,7 @@ class HybridIntentPlanner:
             self._cache.pop(cleaned, None)
 
     def pop_cached_plan(self, command: str) -> TaskPlan | None:
-        """Consume a recently validated LLM plan for ``command`` so Ollama isn't queried twice."""
+        """Consume a recently validated LLM plan for ``command`` so the LLM isn't queried twice."""
         cleaned = command.strip()
         now = time.monotonic()
         with self._lock:
@@ -638,10 +676,15 @@ class HybridIntentPlanner:
         return plan if (now - ts) <= _CACHE_TTL_SECONDS else None
 
     async def classify_command_detailed(self, command: str) -> LLMIntentOutcome:
-        """Classify a user command with the LLM + compact JSON tool catalog and return a detailed outcome."""
+        """Classify a user command with the active LLM + Top-K compact JSON tool catalog."""
         cleaned = command.strip()
+        active_provider = self._ai_engine.get_active_provider_name()
         if not cleaned:
-            return LLMIntentOutcome(status="chat", reason="Puste polecenie.")
+            return LLMIntentOutcome(
+                status="chat",
+                reason="Puste polecenie.",
+                provider=active_provider,
+            )
         started = time.perf_counter()
         playbook_hints = ""
         if self._playbook_hints_provider is not None:
@@ -649,25 +692,61 @@ class HybridIntentPlanner:
                 playbook_hints = self._playbook_hints_provider(cleaned) or ""
             except Exception:
                 playbook_hints = ""
+
+        retrieval = retrieve_top_k_tools(
+            cleaned,
+            self._registry,
+            self._ctx,
+            top_k=self._top_k,
+            include_r4=False,
+            include_unavailable=False,
+        )
         system_prompt = build_intent_system_prompt(
             self._registry,
             self._ctx,
+            allowed_tool_names=retrieval.selected_names,
             playbook_hints=playbook_hints,
         )
-        raw_reply = await self._ai_engine.generate_intent_completion(system_prompt, cleaned)
+        completion = await self._ai_engine.generate_intent_completion_detailed(system_prompt, cleaned)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        if raw_reply is None:
+        provider_used = completion.provider
+        tools_considered = len(retrieval.selected_names)
+
+        if completion.content is None:
             self.discard_cached_plan(cleaned)
+            safe_err = redact_text(completion.error or "provider_unavailable")
             _logger.debug(
-                "LLM router completion unavailable in %.1f ms (prompt_chars=%d)",
+                "LLM router completion unavailable in %.1f ms | provider=%s | top_k=%d/%d | prompt_chars=%d | error=%s",
                 elapsed_ms,
+                provider_used,
+                tools_considered,
+                retrieval.total_eligible,
                 len(system_prompt),
+                safe_err,
             )
+            provider_label = "Google Gemini" if provider_used == "gemini" else "Lokalny dostawca AI"
             return LLMIntentOutcome(
                 status="provider_error",
-                reason="Lokalny dostawca AI nie odpowiedział poprawnie podczas routingu polecenia.",
+                reason=f"{provider_label} nie odpowiedział poprawnie podczas routingu polecenia.",
+                error_detail=safe_err,
+                provider=provider_used,
+                tools_considered=tools_considered,
+                total_tools=retrieval.total_eligible,
+                selected_tools=retrieval.selected_names,
             )
-        outcome = evaluate_llm_intent(raw_reply, cleaned, self._registry, self._ctx)
+
+        evaluated = evaluate_llm_intent(completion.content, cleaned, self._registry, self._ctx)
+        outcome = LLMIntentOutcome(
+            status=evaluated.status,
+            plan=evaluated.plan,
+            reason=evaluated.reason,
+            rejected_tool=evaluated.rejected_tool,
+            error_detail=evaluated.error_detail,
+            provider=provider_used,
+            tools_considered=tools_considered,
+            total_tools=retrieval.total_eligible,
+            selected_tools=retrieval.selected_names,
+        )
         if outcome.status == "tool_plan" and outcome.plan is not None:
             self._cache_plan(cleaned, outcome.plan)
             primary_tool = outcome.plan.steps[0].tool_name if outcome.plan.steps else None
@@ -675,8 +754,11 @@ class HybridIntentPlanner:
             self.discard_cached_plan(cleaned)
             primary_tool = outcome.rejected_tool
         _logger.debug(
-            "LLM router evaluated in %.1f ms | status=%s | tool=%s | prompt_chars=%d",
+            "LLM router evaluated in %.1f ms | provider=%s | top_k=%d/%d | status=%s | tool=%s | prompt_chars=%d",
             elapsed_ms,
+            provider_used,
+            tools_considered,
+            retrieval.total_eligible,
             outcome.status,
             primary_tool or "none",
             len(system_prompt),

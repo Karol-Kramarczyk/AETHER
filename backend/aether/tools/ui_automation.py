@@ -1691,13 +1691,15 @@ def build_ui_automation_tools() -> tuple[ToolSpec, ...]:
                 "oraz klika lub wpisuje tekst w elementach UI po jawnej zgodzie R3 z podglądem; "
                 "twardo blokuje wrażliwe okna (menedżery haseł, banki, incognito, UAC) na poziomie R4."
             ),
-            short_description="UI okien: drzewo, tekst, klik",
+            short_description="UI okien: tekst, drzewo, klik",
             examples=(
-                "odczytaj błąd z terminala",
+                "odczytaj tekst z okna",
                 "kliknij przycisk w oknie",
-                "sprawdź drzewo UI aktywnego okna",
+                "odczytaj tekst z otwartego okna Notatnika",
+                "odczytaj błąd z terminala",
                 "wpisz tekst w oknie notatnika",
             ),
+            tags=("ui", "okno", "okna", "otwarte okno", "odczytaj tekst", "tekst", "notatnik", "przycisk", "kliknij", "wpisz", "drzewo ui"),
             risk_level=RiskLevel.R2,
             args_model=UIAutomationArgs,
             required_capabilities=frozenset({"windows_ui_automation"}),

@@ -824,15 +824,16 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
     return (
         ToolSpec(
             name="windows.system_info",
-            title="Informacje o systemie Windows",
-            description="Odczytuje parametry OS, CPU, RAM, dysku i czasu pracy systemu.",
-            short_description="Parametry PC: OS, CPU, RAM, dysk.",
+            title="Informacje o sprzęcie i systemie Windows",
+            description="Odczytuje parametry sprzętu i OS: procesor (CPU), pamięć RAM, dysk oraz czas pracy Windows.",
+            short_description="Sprzęt PC: procesor CPU, RAM, dysk.",
             examples=(
+                "jaki procesor mam?",
                 "ile mam ramu i jaki procek?",
-                "ile mam wolnego ramu?",
                 "jakie mam parametry komputera?",
                 "ile zostało wolnego miejsca na dysku?",
             ),
+            tags=("procesor", "procek", "cpu", "ram", "pamiec", "dysk", "sprzet", "komputer", "parametry", "windows"),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -856,6 +857,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
                 "otwórz vs code",
                 "włącz eksplorator plików",
             ),
+            tags=("uruchom", "wlacz", "odpal", "otworz", "aplikacja", "program", "notatnik", "notepad", "kalkulator", "calc", "eksplorator", "vscode", "terminal"),
             risk_level=RiskLevel.R1,
             args_model=LaunchAppArgs,
             required_capabilities=frozenset({"launch_approved_app"}),

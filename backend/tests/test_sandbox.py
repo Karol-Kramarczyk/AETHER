@@ -253,7 +253,12 @@ def test_runtime_confinement_blocks_computed_path_and_symlink_escapes(tmp_path: 
 
     # Symlink escape inside workspace pointing to file outside workspace.
     link_path = workspace / "escape_link.txt"
-    os.symlink(outside, link_path)
+    try:
+        os.symlink(outside, link_path)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows wymaga Trybu dewelopera lub uprawnień administratora do tworzenia symlinków")
+        raise
 
     res_sym_open = execute_ephemeral_script(
         "print(open('escape_link.txt').read())",

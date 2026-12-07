@@ -16,6 +16,7 @@ from aether.ai.heavy_brain import (
 )
 from aether.ai.intent import HybridIntentPlanner
 from aether.api.security import require_session_token
+from aether.config.logging_setup import redact_text
 from aether.core.tasks.manager import TaskManager
 from aether.core.tasks.models import TaskPlan
 
@@ -54,28 +55,35 @@ def _log_routing_telemetry(
     path: RoutingPath,
     route: CommandRoute,
     source: str,
+    provider: str = "ollama",
+    top_k_count: int = 0,
     tool_name: str | None = None,
     step_count: int = 0,
     detail: str | None = None,
 ) -> float:
     elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 1)
     tool_label = tool_name or "none"
-    if detail:
+    safe_detail = redact_text(detail) if detail else None
+    if safe_detail:
         _logger.info(
-            "Command routing completed in %.1f ms | path=%s | route=%s | source=%s | tool=%s | steps=%d | detail=%s",
+            "Command routing completed in %.1f ms | path=%s | provider=%s | top_k=%d | route=%s | source=%s | tool=%s | steps=%d | detail=%s",
             elapsed_ms,
             path,
+            provider,
+            top_k_count,
             route,
             source,
             tool_label,
             step_count,
-            detail,
+            safe_detail,
         )
     else:
         _logger.info(
-            "Command routing completed in %.1f ms | path=%s | route=%s | source=%s | tool=%s | steps=%d",
+            "Command routing completed in %.1f ms | path=%s | provider=%s | top_k=%d | route=%s | source=%s | tool=%s | steps=%d",
             elapsed_ms,
             path,
+            provider,
+            top_k_count,
             route,
             source,
             tool_label,
@@ -87,29 +95,12 @@ def _log_routing_telemetry(
 @router.post("/route")
 async def route_command(payload: RouteCommandRequest, request: Request) -> dict[str, Any]:
     """Route a user command with Heavy Brain smart escalation gate, preset fast-path,
-    single-call LLM-first router, and safe fallback.
-
-    Routing order:
-    0. Heavy Brain Smart Escalation check (unless ``force_local=True``):
-       NEVER calls Gemini automatically! Always masks secrets first and returns either
-       ``heavy_brain_unavailable`` (missing Gemini key) or ``heavy_brain_consent_required``
-       (pending single-use R2 consent).
-    1. Fast-path for unambiguous preset / quick-example / explicit structured commands
-       (zero LLM calls, sub-millisecond latency).
-    2. Single-call LLM-first router with ultra-compact JSON tool catalog (`format="json"`,
-       `temperature=0.0`, `num_ctx=2048`, `num_predict=160`, `keep_alive="15m"`):
-       - ``task`` (``llm_intent``): validated single-tool or multi-step plan checked against
-         Pydantic, ``ToolRegistry``, and scope rules (``PermissionManager`` R0–R4 still enforced).
-       - ``chat`` (``llm_rejected``): security/validation rejection (unknown tool, R4, invalid args,
-         scope violation, risk-level override) — never falls back to tool execution.
-       - ``chat``: if the command clearly matches a safe catalog tool via deterministic fallback,
-         promotes safely to ``deterministic_fallback``; otherwise routes to regular chat.
-       - ``invalid_output`` / ``provider_error``: safe fallback to ``RuleBasedTaskPlanner``
-         if supported, otherwise regular chat (for invalid output) or ``offline_fallback``.
+    single-call LLM-first router with dynamic Top-K pre-filtering, and safe fallback.
     """
     started = time.perf_counter()
     task_manager: TaskManager = request.app.state.task_manager
     intent_planner: HybridIntentPlanner = request.app.state.intent_planner
+    active_provider = intent_planner.get_active_provider_name()
 
     cleaned = payload.command.strip()
     if not cleaned:
@@ -136,6 +127,8 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
                     path="heavy_brain",
                     route="heavy_brain",
                     source="heavy_brain",
+                    provider=active_provider,
+                    top_k_count=0,
                     detail="missing_api_key",
                 )
                 return {
@@ -171,6 +164,8 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
                 path="heavy_brain",
                 route="heavy_brain",
                 source="heavy_brain",
+                provider=active_provider,
+                top_k_count=0,
                 detail=assessment.category,
             )
             return {
@@ -214,6 +209,8 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             path="deterministic_fallback",
             route="task",
             source="deterministic_fallback",
+            provider=active_provider,
+            top_k_count=0,
             tool_name=primary_tool,
             step_count=step_count,
             detail="fast_path",
@@ -230,25 +227,30 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             ),
         }
 
-    # 2. Single-call compact LLM-first router (no redundant pre-flight /api/tags check).
+    # 2. Single-call Top-K LLM-first router using the active provider (Gemini or Ollama).
     outcome = await intent_planner.classify_command_detailed(cleaned)
+    provider_used = outcome.provider or active_provider
+    top_k_count = outcome.tools_considered
 
     if outcome.status == "tool_plan" and outcome.plan is not None and outcome.plan.steps:
         primary_tool, tool_names, step_count = _extract_plan_tools(outcome.plan)
+        provider_label = "Google Gemini" if provider_used == "gemini" else "Lokalny model AI"
         if len(tool_names) > 1:
             reason = (
-                f"Lokalny model AI zaplanował zadanie wieloetapowe ({len(tool_names)} kroków: "
+                f"{provider_label} zaplanował zadanie wieloetapowe ({len(tool_names)} kroków: "
                 f"{', '.join(tool_names)})."
             )
         else:
             reason = (
-                f"Lokalny model AI rozpoznał intencję wywołania narzędzia '{primary_tool}'."
+                f"{provider_label} rozpoznał intencję wywołania narzędzia '{primary_tool}'."
             )
         _log_routing_telemetry(
             started,
             path="llm_router",
             route="task",
             source="llm_intent",
+            provider=provider_used,
+            top_k_count=top_k_count,
             tool_name=primary_tool,
             step_count=step_count,
         )
@@ -267,8 +269,10 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             path="chat",
             route="chat",
             source="llm_rejected",
+            provider=provider_used,
+            top_k_count=top_k_count,
             tool_name=outcome.rejected_tool,
-            detail="security_rejected",
+            detail=f"security_rejected:{outcome.error_detail or outcome.reason or 'validation_failed'}",
         )
         return {
             "route": "chat",
@@ -288,6 +292,8 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
                 path="deterministic_fallback",
                 route="task",
                 source="deterministic_fallback",
+                provider=provider_used,
+                top_k_count=top_k_count,
                 tool_name=primary_tool,
                 step_count=step_count,
                 detail="fallback_after_llm_chat",
@@ -308,14 +314,21 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             path="chat",
             route="chat",
             source="chat",
+            provider=provider_used,
+            top_k_count=top_k_count,
         )
         return {
             "route": "chat",
             "source": "chat",
-            "reason": outcome.reason or "Polecenie zostanie przekazane do lokalnego modelu AI.",
+            "reason": outcome.reason or "Polecenie zostanie przekazane do modelu AI.",
         }
 
     # Safe fallback to deterministic planner when LLM returns malformed JSON or provider errors/offline.
+    fallback_detail = (
+        f"fallback_after_{outcome.status}:{outcome.error_detail}"
+        if outcome.error_detail
+        else f"fallback_after_{outcome.status}"
+    )
     fallback_plan = task_manager.plan_command(cleaned)
     if fallback_plan is not None:
         primary_tool, tool_names, step_count = _extract_plan_tools(fallback_plan)
@@ -324,9 +337,11 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             path="deterministic_fallback",
             route="task",
             source="deterministic_fallback",
+            provider=provider_used,
+            top_k_count=top_k_count,
             tool_name=primary_tool,
             step_count=step_count,
-            detail=f"fallback_after_{outcome.status}",
+            detail=fallback_detail,
         )
         return {
             "route": "task",
@@ -346,12 +361,14 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
             path="chat",
             route="chat",
             source="chat",
-            detail="invalid_output_to_chat",
+            provider=provider_used,
+            top_k_count=top_k_count,
+            detail=f"invalid_output_to_chat:{outcome.error_detail or 'unparseable_json'}",
         )
         return {
             "route": "chat",
             "source": "chat",
-            "reason": "Polecenie zostanie przekazane do lokalnego modelu AI.",
+            "reason": "Polecenie zostanie przekazane do modelu AI.",
         }
 
     _log_routing_telemetry(
@@ -359,13 +376,16 @@ async def route_command(payload: RouteCommandRequest, request: Request) -> dict[
         path="deterministic_fallback",
         route="task",
         source="offline_fallback",
-        detail="provider_unavailable",
+        provider=provider_used,
+        top_k_count=top_k_count,
+        detail=f"provider_unavailable:{outcome.error_detail or 'no_response'}",
     )
+    provider_label = "Google Gemini" if provider_used == "gemini" else "Lokalny dostawca AI"
     return {
         "route": "task",
         "source": "offline_fallback",
         "reason": (
-            "Lokalny dostawca AI nie odpowiedział poprawnie lub jest niedostępny; "
-            "polecenie trafi do planera zadań."
+            f"{provider_label} nie odpowiedział poprawnie lub jest niedostępny; "
+            "polecenie trafi do awaryjnego planera zadań."
         ),
     }
