@@ -3,6 +3,7 @@ import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { CommandInput } from "./components/CommandInput";
+import { HeavyBrainConsentCard } from "./components/HeavyBrainConsentCard";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import { SettingsView } from "./components/SettingsView";
@@ -15,8 +16,12 @@ import type {
   AppView,
   CloudAIConfigUpdatePayload,
   CloudAITestResult,
+  CommandRouteOptions,
+  CommandRouteResponse,
   ConversationMessage,
   DiagnosticsResponse,
+  HeavyBrainPromptInfo,
+  HeavyBrainStatus,
   MemoryCategory,
   MemoryListResponse,
   OrbState,
@@ -196,6 +201,38 @@ function getOrbLabel(
   }
 }
 
+function extractAstIssues(astValidation: Record<string, unknown> | null): string[] {
+  if (!astValidation || !Array.isArray(astValidation.issues)) {
+    return [];
+  }
+  return astValidation.issues
+    .map((item) => {
+      if (typeof item === "string") {
+        return item;
+      }
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        const msg = typeof rec.message === "string" ? rec.message : "";
+        const code = typeof rec.code === "string" ? rec.code : "";
+        if (code && msg) {
+          return `[${code}] ${msg}`;
+        }
+        return msg || code;
+      }
+      return "";
+    })
+    .filter((line) => line.length > 0);
+}
+
+interface HeavyBrainHudNotice {
+  kind: "info" | "warning" | "error";
+  title: string;
+  message: string;
+  issues?: string[];
+  localSecurityNotice?: string;
+  retryCommand?: string | null;
+}
+
 export default function App({ transport = httpTransport, pollIntervalMs = 250 }: AppProps) {
   const [view, setView] = useState<AppView>("assistant");
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
@@ -213,6 +250,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
 
   const [aiStatus, setAIStatus] = useState<AIStatusResponse | null>(null);
+  const [heavyBrainStatus, setHeavyBrainStatus] = useState<HeavyBrainStatus | null>(null);
+  const [heavyBrainEnabled, setHeavyBrainEnabled] = useState<boolean>(false);
+  const [heavyBrainPrompt, setHeavyBrainPrompt] = useState<HeavyBrainPromptInfo | null>(null);
+  const [heavyBrainPendingCommand, setHeavyBrainPendingCommand] = useState<string | null>(null);
+  const [heavyBrainBusy, setHeavyBrainBusy] = useState<boolean>(false);
+  const [heavyBrainNotice, setHeavyBrainNotice] = useState<HeavyBrainHudNotice | null>(null);
   const [permissionsStatus, setPermissionsStatus] = useState<PermissionsStatusResponse | null>(null);
   const [registeredTools, setRegisteredTools] = useState<RegisteredToolInfo[]>([]);
   const [updatingPermissions, setUpdatingPermissions] = useState<boolean>(false);
@@ -285,12 +328,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, []);
 
+  const fetchOptionalHeavyBrainStatus = useCallback(async (): Promise<HeavyBrainStatus | null> => {
+    if (typeof transport.getHeavyBrainStatus !== "function") {
+      return null;
+    }
+    return safeOptional(transport.getHeavyBrainStatus());
+  }, [safeOptional, transport]);
+
   const refreshCore = useCallback(async () => {
     setOrbState("thinking");
     setConnectionError(null);
     try {
       await transport.getHealth();
-      const [status, latestTask, aiState, conv, permStatus, recovery, voice, vision] =
+      const [status, latestTask, aiState, conv, permStatus, recovery, voice, vision, heavyBrain] =
         await Promise.all([
           transport.getStatus(),
           transport.getCurrentTask(),
@@ -300,11 +350,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           transport.getSessionRecovery(),
           safeOptional(transport.getVoiceStatus()),
           safeOptional(transport.getVisionStatus()),
+          fetchOptionalHeavyBrainStatus(),
         ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
       setAIStatus(aiState);
+      setHeavyBrainStatus(heavyBrain);
+      if (heavyBrain && !heavyBrain.api_key_configured) {
+        setHeavyBrainEnabled(false);
+      }
       setPermissionsStatus(permStatus);
       setMessages(conv.messages);
       setSessionRecovery(recovery.recoverable_task ? recovery : null);
@@ -331,7 +386,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setConnectionError(msg);
       setOrbState("error");
     }
-  }, [safeOptional, transport]);
+  }, [fetchOptionalHeavyBrainStatus, safeOptional, transport]);
 
   const loadActivity = useCallback(
     async (filter: TaskStatus | "all") => {
@@ -359,22 +414,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsLoading(true);
     setSettingsError(null);
     try {
-      const [status, diagnostics, aiState, permStatus, tools, mem, voice, vision, plugins] =
-        await Promise.all([
-          transport.getStatus(),
-          transport.getDiagnostics(),
-          transport.getAIStatus(),
-          transport.getPermissionsStatus(),
-          transport.listTools(),
-          transport.listMemories(memoryFilter.category, memoryFilter.query),
-          safeOptional(transport.getVoiceStatus()),
-          safeOptional(transport.getVisionStatus()),
-          safeOptional(transport.listPlugins()),
-        ]);
+      const [
+        status,
+        diagnostics,
+        aiState,
+        permStatus,
+        tools,
+        mem,
+        voice,
+        vision,
+        plugins,
+        heavyBrain,
+      ] = await Promise.all([
+        transport.getStatus(),
+        transport.getDiagnostics(),
+        transport.getAIStatus(),
+        transport.getPermissionsStatus(),
+        transport.listTools(),
+        transport.listMemories(memoryFilter.category, memoryFilter.query),
+        safeOptional(transport.getVoiceStatus()),
+        safeOptional(transport.getVisionStatus()),
+        safeOptional(transport.listPlugins()),
+        fetchOptionalHeavyBrainStatus(),
+      ]);
       setBackendOnline(true);
       setStatusData(status);
       setDiagnosticsData(diagnostics);
       setAIStatus(aiState);
+      setHeavyBrainStatus(heavyBrain);
+      if (heavyBrain && !heavyBrain.api_key_configured) {
+        setHeavyBrainEnabled(false);
+      }
       setPermissionsStatus(permStatus);
       setRegisteredTools(tools);
       setMemoryData(mem);
@@ -388,7 +458,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setSettingsLoading(false);
     }
-  }, [safeOptional, transport, memoryFilter.category, memoryFilter.query]);
+  }, [fetchOptionalHeavyBrainStatus, safeOptional, transport, memoryFilter.category, memoryFilter.query]);
 
   useEffect(() => {
     void refreshCore();
@@ -445,15 +515,32 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [view, activityFilter, loadActivity, loadSettings]);
 
-  const handleSubmitCommand = async (command: string) => {
+  const isHeavyBrainKeyConfigured = Boolean(
+    heavyBrainStatus ? heavyBrainStatus.api_key_configured : aiStatus?.cloud?.api_key_configured
+  );
+
+  const handleSubmitCommand = async (command: string, routeOptions?: CommandRouteOptions) => {
     setCommandError(null);
+    setHeavyBrainNotice(null);
+    setHeavyBrainPrompt(null);
+    setHeavyBrainPendingCommand(null);
     setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
 
     // Routing is decided by the backend planner/AI Engine (single source of truth).
     setSubmitting(true);
-    let route: "task" | "chat";
+    const useHeavyBrain = routeOptions?.heavyBrainRequested ?? heavyBrainEnabled;
+    const useForceLocal = routeOptions?.forceLocal ?? false;
+
+    let routeResponse: CommandRouteResponse;
     try {
-      route = (await transport.routeCommand(command)).route;
+      if (useHeavyBrain || useForceLocal) {
+        routeResponse = await transport.routeCommand(command, {
+          ...(useHeavyBrain ? { heavyBrainRequested: true } : {}),
+          ...(useForceLocal ? { forceLocal: true } : {}),
+        });
+      } else {
+        routeResponse = await transport.routeCommand(command);
+      }
     } catch (err) {
       setCommandError(
         err instanceof ApiClientError ? err.message : "Nie udało się przetworzyć polecenia."
@@ -462,6 +549,49 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setSubmitting(false);
       return;
     }
+
+    if (
+      routeResponse.action === "heavy_brain_consent_required" ||
+      routeResponse.action === "heavy_brain_unavailable" ||
+      routeResponse.heavy_brain
+    ) {
+      const fallbackStatus =
+        routeResponse.action === "heavy_brain_unavailable"
+          ? "missing_api_key"
+          : "consent_required";
+      const promptInfo: HeavyBrainPromptInfo = routeResponse.heavy_brain ?? {
+        status: fallbackStatus,
+        risk_level: heavyBrainStatus?.risk_level ?? "R2",
+        sends_data_externally: true,
+        api_key_configured: fallbackStatus === "consent_required",
+        cloud_enabled: Boolean(heavyBrainStatus?.cloud_enabled ?? aiStatus?.cloud?.enabled),
+        target_provider: heavyBrainStatus?.target_provider ?? "gemini",
+        target_model:
+          heavyBrainStatus?.target_model ??
+          aiStatus?.cloud?.selected_model ??
+          "gemini-2.5-flash",
+        reason:
+          routeResponse.message ??
+          routeResponse.reason ??
+          "Zadanie wymaga decyzji użytkownika przed użyciem Heavy Brain.",
+        category: useHeavyBrain ? "user_requested" : "multi_step_plan",
+        sanitized_preview: "",
+        redacted: false,
+        secrets_redacted_count: 0,
+        data_summary: "Zsanetyzowane polecenie użytkownika.",
+        settings_hint:
+          fallbackStatus === "missing_api_key"
+            ? "Przejdź do Settings → Cloud AI (Gemini), aby dodać klucz API."
+            : undefined,
+      };
+      setHeavyBrainPrompt(promptInfo);
+      setHeavyBrainPendingCommand(command);
+      setOrbState(promptInfo.status === "consent_required" ? "awaiting_approval" : "idle");
+      setSubmitting(false);
+      return;
+    }
+
+    const route = routeResponse.route ?? "chat";
 
     if (route === "task") {
       // Deterministic task path (also gives honest unsupported feedback if AI is unavailable).
@@ -901,6 +1031,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     try {
       const updated = await transport.updateCloudAiConfig(payload);
       setAIStatus(updated);
+      const refreshedHeavyBrain = await fetchOptionalHeavyBrainStatus();
+      if (refreshedHeavyBrain) {
+        setHeavyBrainStatus(refreshedHeavyBrain);
+        if (!refreshedHeavyBrain.api_key_configured) {
+          setHeavyBrainEnabled(false);
+        }
+      } else if (updated.cloud && !updated.cloud.api_key_configured) {
+        setHeavyBrainEnabled(false);
+      }
       return true;
     } catch (err) {
       setSettingsError(
@@ -922,8 +1061,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       const result = await transport.testCloudAiConnection();
       setCloudTestResult(result);
       try {
-        const refreshed = await transport.getAIStatus();
+        const [refreshed, refreshedHeavyBrain] = await Promise.all([
+          transport.getAIStatus(),
+          fetchOptionalHeavyBrainStatus(),
+        ]);
         setAIStatus(refreshed);
+        if (refreshedHeavyBrain) {
+          setHeavyBrainStatus(refreshedHeavyBrain);
+        }
       } catch {
         // Keep test result visible even if secondary status refresh fails.
       }
@@ -941,6 +1086,176 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       });
     } finally {
       setTestingCloud(false);
+    }
+  };
+
+  const handleToggleHeavyBrain = () => {
+    setHeavyBrainNotice(null);
+    if (heavyBrainEnabled) {
+      setHeavyBrainEnabled(false);
+      if (heavyBrainPrompt?.status === "missing_api_key" && !heavyBrainPendingCommand) {
+        setHeavyBrainPrompt(null);
+      }
+      return;
+    }
+
+    if (!isHeavyBrainKeyConfigured) {
+      setHeavyBrainPendingCommand(null);
+      setHeavyBrainPrompt({
+        status: "missing_api_key",
+        risk_level: heavyBrainStatus?.risk_level ?? "R2",
+        sends_data_externally: true,
+        api_key_configured: false,
+        cloud_enabled: Boolean(heavyBrainStatus?.cloud_enabled ?? aiStatus?.cloud?.enabled),
+        target_provider: heavyBrainStatus?.target_provider ?? "gemini",
+        target_model:
+          heavyBrainStatus?.target_model ??
+          aiStatus?.cloud?.selected_model ??
+          "gemini-2.5-flash",
+        reason: "Tryb Heavy Brain wymaga skonfigurowanego klucza Google Gemini API.",
+        category: "user_requested",
+        sanitized_preview: "",
+        redacted: false,
+        secrets_redacted_count: 0,
+        data_summary: "Brak danych do wysłania — skonfiguruj klucz Gemini API w Settings.",
+        settings_hint:
+          "Przejdź do Settings → Cloud AI (Gemini), aby dodać klucz API i włączyć eskalację Heavy Brain.",
+      });
+      return;
+    }
+
+    if (heavyBrainPrompt?.status === "missing_api_key" && !heavyBrainPendingCommand) {
+      setHeavyBrainPrompt(null);
+    }
+    setHeavyBrainEnabled(true);
+  };
+
+  const handleApproveHeavyBrain = async (consentId: string) => {
+    if (!consentId || typeof transport.executeHeavyBrain !== "function") {
+      setHeavyBrainPrompt(null);
+      setHeavyBrainPendingCommand(null);
+      setHeavyBrainNotice({
+        kind: "error",
+        title: "Heavy Brain niedostępny",
+        message: "Backend nie udostępnia obecnie punktu wykonania Heavy Brain.",
+      });
+      setOrbState("idle");
+      return;
+    }
+
+    setHeavyBrainBusy(true);
+    setHeavyBrainNotice(null);
+    setCommandError(null);
+    setOrbState("planning");
+    try {
+      const result = await transport.executeHeavyBrain(consentId, true);
+      setHeavyBrainPrompt(null);
+      setHeavyBrainPendingCommand(null);
+
+      if (result.status === "completed" && result.task) {
+        setAssistantPanelMode("task");
+        setCurrentTask(result.task);
+        setOrbState(mapTaskToOrbState(result.task, true));
+      } else if (result.status === "ast_rejected") {
+        setHeavyBrainNotice({
+          kind: "warning",
+          title: "Kod z Gemini odrzucony przez lokalny walidator AST",
+          message: result.message,
+          issues: extractAstIssues(result.ast_validation),
+          localSecurityNotice: result.local_security_notice,
+        });
+        setOrbState("idle");
+      } else if (result.status === "denied") {
+        setHeavyBrainNotice({
+          kind: "info",
+          title: "Wysłanie do Gemini anulowane",
+          message: result.message,
+          localSecurityNotice: result.local_security_notice,
+        });
+        setOrbState("idle");
+      } else {
+        setHeavyBrainNotice({
+          kind: "error",
+          title: "Heavy Brain nie mógł przygotować zadania",
+          message: result.message,
+          localSecurityNotice: result.local_security_notice,
+        });
+        setOrbState("idle");
+      }
+    } catch (err) {
+      setHeavyBrainPrompt(null);
+      setHeavyBrainPendingCommand(null);
+      setHeavyBrainNotice({
+        kind: "error",
+        title: "Błąd eskalacji Heavy Brain",
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się wykonać żądania Heavy Brain.",
+      });
+      setOrbState(backendOnline ? "idle" : "error");
+    } finally {
+      setHeavyBrainBusy(false);
+    }
+  };
+
+  const handleDenyHeavyBrain = async (consentId: string) => {
+    const pendingCmd = heavyBrainPendingCommand;
+    setHeavyBrainBusy(true);
+    setHeavyBrainNotice(null);
+    setCommandError(null);
+    try {
+      let message = "Anulowano wysłanie do Gemini API. Dane pozostały lokalnie.";
+      let localSecurityNotice = "Żadne dane nie zostały wysłane poza 127.0.0.1.";
+      if (consentId && typeof transport.executeHeavyBrain === "function") {
+        const res = await transport.executeHeavyBrain(consentId, false);
+        message = res.message || message;
+        localSecurityNotice = res.local_security_notice || localSecurityNotice;
+      }
+      setHeavyBrainPrompt(null);
+      setHeavyBrainPendingCommand(null);
+      setHeavyBrainNotice({
+        kind: "info",
+        title: "Pozostano w trybie lokalnym",
+        message,
+        localSecurityNotice,
+        retryCommand: pendingCmd,
+      });
+      setOrbState("idle");
+    } catch (err) {
+      setHeavyBrainPrompt(null);
+      setHeavyBrainPendingCommand(null);
+      setHeavyBrainNotice({
+        kind: "warning",
+        title: "Anulowano lokalnie",
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się zarejestrować odmowy, ale żadne dane nie zostały wysłane.",
+        retryCommand: pendingCmd,
+      });
+      setOrbState("idle");
+    } finally {
+      setHeavyBrainBusy(false);
+    }
+  };
+
+  const handleOpenHeavyBrainSettings = () => {
+    setHeavyBrainPrompt(null);
+    setHeavyBrainNotice(null);
+    setView("settings");
+  };
+
+  const handleContinueLocalFromHeavyBrain = () => {
+    const pendingCmd = heavyBrainPendingCommand;
+    setHeavyBrainPrompt(null);
+    setHeavyBrainPendingCommand(null);
+    setHeavyBrainNotice(null);
+    setHeavyBrainEnabled(false);
+    if (pendingCmd) {
+      void handleSubmitCommand(pendingCmd, { heavyBrainRequested: false, forceLocal: true });
+    } else {
+      setOrbState("idle");
     }
   };
 
@@ -1409,7 +1724,42 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             <OrbHudStage
-              orb={<AetherOrb state={effectiveOrbState} label={orbLabel} />}
+              orb={
+                <AetherOrb
+                  state={effectiveOrbState}
+                  label={orbLabel}
+                  heavyBrainActive={
+                    heavyBrainEnabled || heavyBrainPrompt?.status === "consent_required"
+                  }
+                />
+              }
+              heavyBrainEnabled={heavyBrainEnabled}
+              heavyBrainAvailable={isHeavyBrainKeyConfigured}
+              heavyBrainModel={
+                heavyBrainStatus?.target_model ??
+                aiStatus?.cloud?.selected_model ??
+                "gemini-2.5-flash"
+              }
+              heavyBrainDisabled={!backendOnline || heavyBrainBusy}
+              onToggleHeavyBrain={handleToggleHeavyBrain}
+              heavyBrainTile={
+                heavyBrainPrompt ? (
+                  <HeavyBrainConsentCard
+                    prompt={heavyBrainPrompt}
+                    busy={heavyBrainBusy}
+                    hasPendingCommand={Boolean(heavyBrainPendingCommand)}
+                    onApprove={(consentId) => void handleApproveHeavyBrain(consentId)}
+                    onDeny={(consentId) => void handleDenyHeavyBrain(consentId)}
+                    onOpenSettings={handleOpenHeavyBrainSettings}
+                    onContinueLocal={handleContinueLocalFromHeavyBrain}
+                    onDismiss={() => {
+                      setHeavyBrainPrompt(null);
+                      setHeavyBrainPendingCommand(null);
+                      setOrbState("idle");
+                    }}
+                  />
+                ) : null
+              }
               taskId={showTaskInHud && currentTask ? currentTask.id : null}
               taskTile={
                 showTaskInHud && currentTask ? (
@@ -1449,6 +1799,85 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               }
             />
 
+            {heavyBrainNotice && (
+              <div
+                data-testid="heavy-brain-notice"
+                data-notice-kind={heavyBrainNotice.kind}
+                className={`w-full max-w-xl rounded-2xl border bg-[#191A20] px-4 py-3 text-xs text-[#F2F2F5] shadow-lg ${
+                  heavyBrainNotice.kind === "warning"
+                    ? "border-[#E5A93C]/45"
+                    : heavyBrainNotice.kind === "error"
+                      ? "border-[#E05A6D]/45"
+                      : "border-[#9275E8]/40"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p
+                      className={`font-semibold ${
+                        heavyBrainNotice.kind === "warning"
+                          ? "text-[#F7DC9E]"
+                          : heavyBrainNotice.kind === "error"
+                            ? "text-[#F4A6B0]"
+                            : "text-[#C5B4FA]"
+                      }`}
+                    >
+                      {heavyBrainNotice.title}
+                    </p>
+                    <p className="leading-relaxed text-[#F2F2F5]/85">{heavyBrainNotice.message}</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Zamknij powiadomienie Heavy Brain"
+                    onClick={() => setHeavyBrainNotice(null)}
+                    className="shrink-0 rounded-lg border border-white/10 bg-[#101114] px-2 py-1 text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/50 hover:text-[#F2F2F5]"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {heavyBrainNotice.issues && heavyBrainNotice.issues.length > 0 && (
+                  <ul
+                    data-testid="heavy-brain-ast-issues"
+                    className="mt-2.5 space-y-1 rounded-xl border border-[#E5A93C]/25 bg-[#101114] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
+                  >
+                    {heavyBrainNotice.issues.map((issue, idx) => (
+                      <li key={idx}>• {issue}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {heavyBrainNotice.localSecurityNotice && (
+                  <p className="mt-2 text-[11px] text-[#F2F2F5]/60">
+                    {heavyBrainNotice.localSecurityNotice}
+                  </p>
+                )}
+
+                {heavyBrainNotice.retryCommand && (
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="heavy-brain-run-local-after-deny-button"
+                      onClick={() => {
+                        const cmd = heavyBrainNotice.retryCommand;
+                        setHeavyBrainNotice(null);
+                        setHeavyBrainEnabled(false);
+                        if (cmd) {
+                          void handleSubmitCommand(cmd, {
+                            heavyBrainRequested: false,
+                            forceLocal: true,
+                          });
+                        }
+                      }}
+                      className="rounded-lg border border-[#9275E8]/40 bg-[#101114] px-3 py-1 text-[11px] font-medium text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
+                    >
+                      Wykonaj lokalnie
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {connectionError && (
               <div
                 role="alert"
@@ -1481,7 +1910,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 !backendOnline ||
                 isTaskActive(currentTask) ||
                 currentTask?.status === "paused" ||
-                streamingAI
+                streamingAI ||
+                heavyBrainBusy
               }
               submitting={submitting}
               commandHistory={commandHistory}

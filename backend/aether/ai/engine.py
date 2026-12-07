@@ -100,6 +100,11 @@ class AIEngine:
         )
         return cleaned
 
+    @property
+    def cloud_provider(self) -> AIProvider | None:
+        """Return the configured optional cloud AI provider adapter, if present."""
+        return self._cloud_provider
+
     def is_cloud_enabled(self) -> bool:
         """Return True only when the user has explicitly enabled the optional Gemini cloud provider."""
         return (self._store.get_setting(SETTING_CLOUD_GEMINI_ENABLED, "false") or "false").lower() == "true"

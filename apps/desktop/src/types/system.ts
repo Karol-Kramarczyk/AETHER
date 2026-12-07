@@ -390,14 +390,70 @@ export interface ConversationResponse {
   messages: ConversationMessage[];
 }
 
-export interface CommandRouteResponse {
-  route: "task" | "chat";
+export interface HeavyBrainStatus {
+  available: boolean;
+  api_key_configured: boolean;
+  cloud_enabled: boolean;
+  target_provider: string;
+  target_model: string;
+  local_model: string;
+  risk_level: string;
+}
+
+export interface HeavyBrainPromptInfo {
+  status: "consent_required" | "missing_api_key";
+  consent_id?: string;
+  risk_level: string;
+  sends_data_externally: boolean;
+  api_key_configured: boolean;
+  cloud_enabled: boolean;
+  target_provider: string;
+  target_model: string;
   reason: string;
+  category: string;
+  sanitized_preview: string;
+  redacted: boolean;
+  secrets_redacted_count: number;
+  data_summary: string;
+  local_execution_notice?: string;
+  settings_hint?: string;
+}
+
+export interface HeavyBrainExecuteResponse {
+  status: "completed" | "denied" | "ast_rejected" | "error";
+  mode: "sandbox_script" | "plan" | null;
+  provider: string;
+  model: string | null;
+  task: TaskRecord | null;
+  plan_summary: string | null;
+  generated_code: string | null;
+  ast_validation: Record<string, unknown> | null;
+  local_security_notice: string;
+  message: string;
+}
+
+export interface CommandRouteRequest {
+  command: string;
+  heavy_brain_requested?: boolean;
+  force_local?: boolean;
+}
+
+export interface CommandRouteOptions {
+  heavyBrainRequested?: boolean;
+  forceLocal?: boolean;
+}
+
+export interface CommandRouteResponse {
+  route?: "task" | "chat" | "heavy_brain";
+  action?: "heavy_brain_consent_required" | "heavy_brain_unavailable";
+  message?: string;
+  reason?: string;
   source?: string;
   tool_name?: string | null;
   tool_names?: string[];
   step_count?: number;
   rejected_tool?: string | null;
+  heavy_brain?: HeavyBrainPromptInfo | null;
 }
 
 export type AIChatStreamEvent =

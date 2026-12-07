@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from aether import __version__
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
+from aether.ai.heavy_brain import HeavyBrainCoordinator
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
 from aether.ai.providers.gemini import GeminiProvider
@@ -179,6 +180,23 @@ def create_app(
         tool_context=tool_context,
     )
 
+    def _collect_heavy_brain_extra_secrets() -> tuple[str, ...]:
+        secrets: list[str] = [resolved_settings.session_token]
+        gemini_key = resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
+        if gemini_key:
+            secrets.append(gemini_key)
+        return tuple(secrets)
+
+    heavy_brain = HeavyBrainCoordinator(
+        store,
+        ai_engine=ai_engine,
+        task_manager=task_manager,
+        tool_registry=resolved_registry,
+        tool_context=tool_context,
+        session_id_provider=lambda: app.state.session_id,
+        extra_secrets_provider=_collect_heavy_brain_extra_secrets,
+    )
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         store.initialize()
@@ -242,6 +260,7 @@ def create_app(
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
+    app.state.heavy_brain = heavy_brain
     app.state.voice_engine = resolved_voice_engine
     app.state.vision_service = resolved_vision_service
     app.state.session_id = "uninitialized"
