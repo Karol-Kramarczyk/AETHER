@@ -208,21 +208,15 @@ class ToolRegistry:
         )
         return json.dumps(catalog, ensure_ascii=False, indent=indent)
 
-    def build_router_tool_catalog(
+    def get_eligible_specs(
         self,
         ctx: ToolExecutionContext | None = None,
         *,
         include_r4: bool = False,
         include_unavailable: bool = False,
-        max_examples: int = 2,
-    ) -> list[dict[str, Any]]:
-        """Build an ultra-compact tool catalog specifically for small local LLM routers (e.g. 3B on 4 GB VRAM).
-
-        Each entry keeps only ``name``, one-sentence Polish ``desc``, minimal ``args``, and 1–2 colloquial ``examples``.
-        Strictly excludes R4 and unavailable tools by default.
-        """
-        catalog: list[dict[str, Any]] = []
-        limit = max(1, max_examples)
+    ) -> list[ToolSpec]:
+        """Return currently registered ToolSpecs filtered by R4 and availability rules."""
+        eligible: list[ToolSpec] = []
         for spec in self._tools.values():
             if not include_r4 and spec.risk_level == RiskLevel.R4:
                 continue
@@ -230,6 +224,42 @@ class ToolRegistry:
                 available, _ = spec.availability_check(ctx)
                 if not available:
                     continue
+            eligible.append(spec)
+        return eligible
+
+    def build_router_tool_catalog(
+        self,
+        ctx: ToolExecutionContext | None = None,
+        *,
+        include_r4: bool = False,
+        include_unavailable: bool = False,
+        max_examples: int = 2,
+        allowed_names: list[str] | tuple[str, ...] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Build an ultra-compact tool catalog specifically for small local LLM routers (e.g. 3B on 4 GB VRAM).
+
+        Each entry keeps only ``name``, one-sentence Polish ``desc``, minimal ``args``, and 1–2 colloquial ``examples``.
+        Strictly excludes R4 and unavailable tools by default.
+        When ``allowed_names`` is provided, preserves its ranking order and includes only those eligible tools.
+        """
+        eligible = self.get_eligible_specs(
+            ctx,
+            include_r4=include_r4,
+            include_unavailable=include_unavailable,
+        )
+        if allowed_names is not None:
+            eligible_by_name = {spec.name: spec for spec in eligible}
+            ordered_specs = [
+                eligible_by_name[name]
+                for name in allowed_names
+                if name in eligible_by_name
+            ]
+        else:
+            ordered_specs = eligible
+
+        catalog: list[dict[str, Any]] = []
+        limit = max(1, max_examples)
+        for spec in ordered_specs:
             catalog.append(
                 {
                     "name": spec.name,
@@ -247,6 +277,7 @@ class ToolRegistry:
         include_r4: bool = False,
         include_unavailable: bool = False,
         max_examples: int = 2,
+        allowed_names: list[str] | tuple[str, ...] | None = None,
     ) -> str:
         """Export the ultra-compact router tool catalog as a minified UTF-8 JSON string."""
         catalog = self.build_router_tool_catalog(
@@ -254,6 +285,7 @@ class ToolRegistry:
             include_r4=include_r4,
             include_unavailable=include_unavailable,
             max_examples=max_examples,
+            allowed_names=allowed_names,
         )
         return json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))
 

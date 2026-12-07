@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Callable, Literal
 
@@ -31,11 +32,15 @@ from aether.ai.routing.router import (
     ModelRouter,
     TaskKind,
 )
+from aether.config.logging_setup import redact_text
 from aether.config.secrets import SecretStore
 from aether.database.sqlite_store import SQLiteStore
 
+_logger = logging.getLogger("aether.ai.engine")
+
 DEFAULT_CONVERSATION_ID = "default"
 MAX_CONTEXT_MESSAGES = 16
+GEMINI_INTENT_MAX_OUTPUT_TOKENS = 1024
 
 GEMINI_API_KEY_SECRET = "gemini_api_key"
 SETTING_ACTIVE_PROVIDER = "ai.active_provider"
@@ -47,6 +52,16 @@ CLOUD_TRANSMISSION_NOTICE = (
 )
 
 ActiveAIProviderName = Literal["ollama", "gemini"]
+
+
+@dataclass(frozen=True, slots=True)
+class IntentCompletionResult:
+    """Structured result of an intent-router LLM completion including active provider and redacted error."""
+
+    content: str | None
+    provider: ActiveAIProviderName
+    model: str | None = None
+    error: str | None = None
 
 
 class CloudConfigError(ValueError):
@@ -330,16 +345,18 @@ class AIEngine:
             return (await self._cloud_provider.health_check()).available
         return (await self._provider.health_check()).available
 
-    async def generate_intent_completion(
+    async def generate_intent_completion_detailed(
         self, system_prompt: str, user_command: str
-    ) -> str | None:
-        """Run a low-temperature JSON-mode completion for LLM-first intent classification."""
+    ) -> IntentCompletionResult:
+        """Run a low-temperature JSON-mode completion against the active provider (Gemini or Ollama)."""
+        active_provider = self.get_active_provider_name()
         try:
-            if self.is_cloud_active() and self._cloud_provider is not None:
+            if active_provider == "gemini" and self._cloud_provider is not None:
+                cloud_model = self.get_cloud_model()
                 opts = GenerationOptions(
                     temperature=0.0,
                     num_ctx=INTENT_ROUTER_NUM_CTX,
-                    num_predict=256,
+                    num_predict=GEMINI_INTENT_MAX_OUTPUT_TOKENS,
                     json_mode=True,
                 )
                 result = await self._cloud_provider.generate(
@@ -347,10 +364,22 @@ class AIEngine:
                         ChatMessage(role="system", content=system_prompt),
                         ChatMessage(role="user", content=user_command),
                     ],
-                    model=self.get_cloud_model(),
+                    model=cloud_model,
                     options=opts,
                 )
-                return result.content
+                content = result.content.strip() if isinstance(result.content, str) else ""
+                if not content:
+                    return IntentCompletionResult(
+                        content=None,
+                        provider="gemini",
+                        model=cloud_model,
+                        error="empty_response",
+                    )
+                return IntentCompletionResult(
+                    content=content,
+                    provider="gemini",
+                    model=cloud_model,
+                )
 
             # list_models() probes /api/tags directly and raises ProviderUnavailableError if offline,
             # avoiding a redundant health_check() HTTP round-trip on every routed command.
@@ -375,9 +404,39 @@ class AIEngine:
                 model=decision.model,
                 options=opts,
             )
-            return result.content
-        except (AIProviderError, TimeoutError, ValueError, RuntimeError):
-            return None
+            content = result.content.strip() if isinstance(result.content, str) else ""
+            if not content:
+                return IntentCompletionResult(
+                    content=None,
+                    provider="ollama",
+                    model=decision.model,
+                    error="empty_response",
+                )
+            return IntentCompletionResult(
+                content=content,
+                provider="ollama",
+                model=decision.model,
+            )
+        except (AIProviderError, TimeoutError, ValueError, RuntimeError) as exc:
+            safe_err = redact_text(str(exc)) or type(exc).__name__
+            _logger.warning(
+                "Intent completion failed for provider=%s: %s",
+                active_provider,
+                safe_err,
+            )
+            return IntentCompletionResult(
+                content=None,
+                provider=active_provider,
+                model=self.get_cloud_model() if active_provider == "gemini" else self.get_configured_model(),
+                error=safe_err,
+            )
+
+    async def generate_intent_completion(
+        self, system_prompt: str, user_command: str
+    ) -> str | None:
+        """Run a low-temperature JSON-mode completion for LLM-first intent classification."""
+        detailed = await self.generate_intent_completion_detailed(system_prompt, user_command)
+        return detailed.content
 
     async def generate_vision_explanation(
         self,

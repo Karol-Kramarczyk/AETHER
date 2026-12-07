@@ -153,4 +153,5 @@ class ToolSpec:
     availability_check: Callable[[ToolExecutionContext], tuple[bool, str | None]]
     short_description: str = ""
     examples: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
 

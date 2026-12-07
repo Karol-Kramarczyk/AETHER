@@ -297,7 +297,7 @@ async def test_gemini_provider_generate_stream_list_models_and_error_paths() -> 
         gen_req = next(r for r in captured if r.url.path.endswith(":generateContent"))
         assert gen_req.headers["x-goog-api-key"] == FAKE_GEMINI_KEY
         gen_body = json.loads(gen_req.content.decode("utf-8"))
-        assert gen_body["generationConfig"]["responseMimeType"] == "application/json"
+        assert gen_body["generationConfig"]["response_mime_type"] == "application/json"
         assert "systemInstruction" in gen_body
 
         chunks = [

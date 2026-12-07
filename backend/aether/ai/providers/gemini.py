@@ -54,6 +54,8 @@ def _extract_gemini_text(payload: dict[str, Any]) -> tuple[str, bool, int | None
         parts = content.get("parts") if isinstance(content.get("parts"), list) else []
         for part in parts:
             if isinstance(part, dict) and isinstance(part.get("text"), str):
+                if part.get("thought") is True:
+                    continue
                 text_parts.append(part["text"])
         finish_reason = first.get("finishReason")
         if isinstance(finish_reason, str) and finish_reason not in {"", "FINISH_REASON_UNSPECIFIED"}:
@@ -152,7 +154,7 @@ class GeminiProvider:
             "temperature": opts.temperature,
         }
         if opts.json_mode:
-            generation_config["responseMimeType"] = "application/json"
+            generation_config["response_mime_type"] = "application/json"
 
         max_tokens = (
             opts.num_predict

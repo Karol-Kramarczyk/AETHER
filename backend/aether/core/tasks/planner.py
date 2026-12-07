@@ -1023,10 +1023,11 @@ class RuleBasedTaskPlanner:
             supported=False,
             steps=(),
             unsupported_reason=(
-                "Polecenie nie jest jeszcze obsługiwane w Etapie 6. Dostępne przykłady: "
-                "„Przygotuj raport projektu”, „Znajdź i odczytaj plik: README”, "
-                "„Pełny przegląd Git”, „Uruchom diagnostykę systemu”, "
-                "„Pokaż informacje o systemie”, „Zapisz plik raport.txt: treść” "
-                "lub łączenie kroków operatorem „ -> ”."
+                "Polecenie nie jest jeszcze obsługiwane przez awaryjny planer deterministyczny "
+                "(aktywny model AI był niedostępny lub nie zwrócił poprawnego planu). "
+                "Dostępne szybkie przykłady: „Przygotuj raport projektu”, "
+                "„Znajdź i odczytaj plik: README”, „Pełny przegląd Git”, "
+                "„Uruchom diagnostykę systemu”, „Pokaż informacje o systemie”, "
+                "„Zapisz plik raport.txt: treść” lub łączenie kroków operatorem „ -> ”."
             ),
         )

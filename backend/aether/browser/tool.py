@@ -523,6 +523,7 @@ def build_browser_tools() -> tuple[ToolSpec, ...]:
                 "wyciągnij linki ze strony WWW",
                 "wypełnij formularz na stronie",
             ),
+            tags=("przegladarka", "www", "web", "strona", "url", "http", "https", "linki", "formularz", "dokumentacja", "docs", "browser"),
             risk_level=RiskLevel.R2,
             args_model=BrowserAgentArgs,
             required_capabilities=frozenset({"browser_isolated_agent"}),
