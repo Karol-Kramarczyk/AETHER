@@ -56,6 +56,7 @@ def create_app(
     plugins_dir: Path | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
+    deep_windows_adapter: Any | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -115,6 +116,7 @@ def create_app(
         vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
             mode=mode, prompt=prompt
         ),
+        deep_windows_adapter=deep_windows_adapter,
     )
     memory_manager = MemoryManager(
         store,

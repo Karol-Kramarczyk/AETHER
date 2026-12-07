@@ -40,6 +40,10 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "timeout_seconds",
         "working_subdir",
         "modifies_files",
+        "snap_position",
+        "pid",
+        "sort_by",
+        "limit",
     }
 )
 
