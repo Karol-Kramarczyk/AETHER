@@ -32,7 +32,15 @@ _COMPACT_TYPE_NAMES: dict[str, str] = {
     "object": "obj",
 }
 _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
-    {"allow_cloud", "save_screenshot", "max_results", "max_bytes"}
+    {
+        "allow_cloud",
+        "save_screenshot",
+        "max_results",
+        "max_bytes",
+        "timeout_seconds",
+        "working_subdir",
+        "modifies_files",
+    }
 )
 
 

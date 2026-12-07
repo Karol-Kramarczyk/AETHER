@@ -16,7 +16,7 @@ from aether.plugins.models import (
     ValidationIssue,
 )
 
-_FORBIDDEN_IMPORTS = frozenset(
+FORBIDDEN_IMPORTS = frozenset(
     {
         "subprocess",
         "ctypes",
@@ -34,7 +34,7 @@ _FORBIDDEN_IMPORTS = frozenset(
     }
 )
 
-_NETWORK_IMPORTS = frozenset(
+NETWORK_IMPORTS = frozenset(
     {
         "socket",
         "urllib",
@@ -50,7 +50,7 @@ _NETWORK_IMPORTS = frozenset(
     }
 )
 
-_FORBIDDEN_AETHER_PREFIXES = (
+FORBIDDEN_AETHER_PREFIXES = (
     "aether.core.permissions",
     "aether.database",
     "aether.config.secrets",
@@ -59,9 +59,9 @@ _FORBIDDEN_AETHER_PREFIXES = (
     "aether",
 )
 
-_FORBIDDEN_BUILTINS = frozenset({"eval", "exec", "compile", "__import__", "breakpoint"})
+FORBIDDEN_BUILTINS = frozenset({"eval", "exec", "compile", "__import__", "breakpoint"})
 
-_FORBIDDEN_ATTR_CALLS: dict[str, frozenset[str]] = {
+FORBIDDEN_ATTR_CALLS: dict[str, frozenset[str]] = {
     "os": frozenset(
         {
             "system",
@@ -90,6 +90,13 @@ _FORBIDDEN_ATTR_CALLS: dict[str, frozenset[str]] = {
     "shutil": frozenset({"rmtree"}),
     "subprocess": frozenset({"run", "Popen", "call", "check_call", "check_output"}),
 }
+
+# Backward-compatible private aliases used within plugin validation and tests.
+_FORBIDDEN_IMPORTS = FORBIDDEN_IMPORTS
+_NETWORK_IMPORTS = NETWORK_IMPORTS
+_FORBIDDEN_AETHER_PREFIXES = FORBIDDEN_AETHER_PREFIXES
+_FORBIDDEN_BUILTINS = FORBIDDEN_BUILTINS
+_FORBIDDEN_ATTR_CALLS = FORBIDDEN_ATTR_CALLS
 
 
 def compute_plugin_sha256(plugin_dir: Path) -> str:
