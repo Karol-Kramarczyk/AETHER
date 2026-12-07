@@ -19,6 +19,7 @@ from aether.tools.models import (
 )
 from aether.browser.tool import build_browser_tools
 from aether.core.memory.playbooks import build_playbook_tools
+from aether.plugins.factory import build_plugin_factory_tools
 from aether.sandbox.tool import build_sandbox_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
@@ -755,4 +756,6 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(browser_spec)
     for sandbox_spec in build_sandbox_tools():
         registry.register(sandbox_spec)
+    for factory_spec in build_plugin_factory_tools():
+        registry.register(factory_spec)
     return registry

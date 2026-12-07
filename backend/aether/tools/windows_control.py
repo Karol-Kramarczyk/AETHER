@@ -871,7 +871,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.search",
             title="Wyszukiwanie plików w dozwolonych katalogach",
             description="Wyszukuje pliki po nazwie wyłącznie w katalogu roboczym lub repozytorium projektu.",
-            short_description="Wyszukuje pliki w workspace/projekcie.",
+            short_description="Szuka plików w projekcie",
             examples=(
                 "znajdź plik README",
                 "poszukaj plików",
@@ -913,7 +913,7 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
             name="files.write",
             title="Zapis lub modyfikacja pliku w katalogu roboczym",
             description="Tworzy lub modyfikuje plik tekstowy w katalogu roboczym AETHER z kopią zapasową .bak.",
-            short_description="Tworzy lub zapisuje plik w workspace.",
+            short_description="Zapisuje plik w workspace",
             examples=(
                 "zapisz plik raport.txt",
                 "utwórz plik lista.md",

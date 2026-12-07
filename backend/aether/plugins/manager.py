@@ -113,6 +113,11 @@ class PluginManager:
         self._records: dict[str, PluginRecord] = {}
         self._registered_tools: dict[str, list[str]] = {}
 
+    @property
+    def plugins_dir(self) -> Path:
+        """Return the root directory where accepted plugins are installed."""
+        return self._plugins_dir
+
     def _record_security_event(
         self,
         *,

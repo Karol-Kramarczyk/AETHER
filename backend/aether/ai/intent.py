@@ -311,6 +311,21 @@ def normalize_llm_tool_args(
     elif tool_name == "memory.delete_playbook":
         if "playbook_id" not in args and "id" in args:
             args["playbook_id"] = args.pop("id")
+    elif tool_name == "plugins.create_skill":
+        if "goal" not in args:
+            for alias in ("description", "prompt", "task", "request"):
+                if alias in args:
+                    args["goal"] = args.pop(alias)
+                    break
+        if "plugin_name" not in args:
+            for alias in ("name", "skill_name", "id"):
+                if alias in args:
+                    args["plugin_name"] = args.pop(alias)
+                    break
+        if "use_heavy_brain" not in args and "heavy_brain" in args:
+            args["use_heavy_brain"] = args.pop("heavy_brain")
+        if "heavy_brain_consent_id" not in args and "consent_id" in args:
+            args["heavy_brain_consent_id"] = args.pop("consent_id")
     return args
 
 

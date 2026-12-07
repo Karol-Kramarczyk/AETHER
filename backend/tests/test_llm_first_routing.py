@@ -134,6 +134,16 @@ def _make_ctx(tmp_path: Path, registry, *, with_memory: bool = True) -> ToolExec
         playbook_save_provider=(lambda t, s, a: {"id": "pb-1", "trigger_pattern": t, "steps": s, "avoid_errors": a, "success_count": 1}) if with_memory else None,
         playbook_list_provider=(lambda q: {"playbooks": [], "total": 0}) if with_memory else None,
         playbook_delete_provider=(lambda pid: {"deleted": True, "id": pid}) if with_memory else None,
+        plugin_factory_generate_provider=(
+            lambda goal, name, use_hb, cid: {
+                "candidate_id": "cand-test",
+                "plugin_id": name or "test-skill",
+                "status": "ready_for_approval",
+                "enabled": False,
+                "attempts_used": 1,
+                "max_attempts": 3,
+            }
+        ),
         vision_analyze_provider=lambda mode, prompt: {
             "used_cloud": False,
             "screenshot_saved": False,

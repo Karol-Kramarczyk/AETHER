@@ -9,6 +9,8 @@ import type {
   MemoryListResponse,
   PermissionsStatusResponse,
   PlaybookListResponse,
+  PluginCandidateListResponse,
+  PluginFactoryGeneratePayload,
   PluginListResponse,
   RegisteredToolInfo,
   StatusResponse,
@@ -18,6 +20,7 @@ import type {
 } from "../types/system";
 import { MemorySettingsCard } from "./MemorySettingsCard";
 import { PlaybookSettingsCard } from "./PlaybookSettingsCard";
+import { PluginFactoryCard } from "./PluginFactoryCard";
 import { PluginSettingsCard } from "./PluginSettingsCard";
 
 const DEFAULT_GEMINI_MODELS = [
@@ -49,6 +52,7 @@ interface SettingsViewProps {
   voiceStatus?: VoiceStatusResponse | null;
   visionStatus?: VisionStatusResponse | null;
   pluginsData?: PluginListResponse | null;
+  pluginCandidatesData?: PluginCandidateListResponse | null;
   permissionsStatus: PermissionsStatusResponse | null;
   registeredTools: RegisteredToolInfo[];
   memoryData: MemoryListResponse | null;
@@ -61,6 +65,11 @@ interface SettingsViewProps {
   updatingVoice?: boolean;
   voiceFeedback?: string | null;
   updatingPlugins?: boolean;
+  loadingPluginCandidates?: boolean;
+  generatingPlugin?: boolean;
+  pluginFactoryActionId?: string | null;
+  pluginFactoryError?: string | null;
+  pluginFactoryFeedback?: string | null;
   updatingPermissions: boolean;
   updatingMemory: boolean;
   loadingPlaybooks?: boolean;
@@ -82,6 +91,12 @@ interface SettingsViewProps {
   onEnablePlugin?: (pluginId: string) => Promise<void> | void;
   onDisablePlugin?: (pluginId: string) => Promise<void> | void;
   onRevokePlugin?: (pluginId: string) => Promise<void> | void;
+  onRefreshPluginCandidates?: () => Promise<void> | void;
+  onGeneratePluginCandidate?: (
+    payload: PluginFactoryGeneratePayload
+  ) => Promise<boolean | void> | void;
+  onInstallPluginCandidate?: (candidateId: string) => Promise<void> | void;
+  onRejectPluginCandidate?: (candidateId: string) => Promise<void> | void;
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
@@ -110,6 +125,7 @@ export function SettingsView({
   voiceStatus = null,
   visionStatus = null,
   pluginsData = null,
+  pluginCandidatesData = null,
   permissionsStatus,
   registeredTools,
   memoryData,
@@ -122,6 +138,11 @@ export function SettingsView({
   updatingVoice = false,
   voiceFeedback = null,
   updatingPlugins = false,
+  loadingPluginCandidates = false,
+  generatingPlugin = false,
+  pluginFactoryActionId = null,
+  pluginFactoryError = null,
+  pluginFactoryFeedback = null,
   updatingPermissions,
   updatingMemory,
   loadingPlaybooks = false,
@@ -143,6 +164,10 @@ export function SettingsView({
   onEnablePlugin,
   onDisablePlugin,
   onRevokePlugin,
+  onRefreshPluginCandidates,
+  onGeneratePluginCandidate,
+  onInstallPluginCandidate,
+  onRejectPluginCandidate,
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
@@ -353,6 +378,23 @@ export function SettingsView({
           errorMessage={playbooksError}
           onRefresh={onRefreshPlaybooks}
           onDelete={onDeletePlaybook}
+        />
+      )}
+
+      {onInstallPluginCandidate && onRejectPluginCandidate && (
+        <PluginFactoryCard
+          variant="settings"
+          candidatesData={pluginCandidatesData}
+          loading={loadingPluginCandidates}
+          generating={generatingPlugin}
+          actionCandidateId={pluginFactoryActionId}
+          heavyBrainAvailable={apiKeyConfigured}
+          errorMessage={pluginFactoryError}
+          feedbackMessage={pluginFactoryFeedback}
+          onRefresh={onRefreshPluginCandidates}
+          onGenerate={onGeneratePluginCandidate}
+          onInstall={onInstallPluginCandidate}
+          onReject={onRejectPluginCandidate}
         />
       )}
 

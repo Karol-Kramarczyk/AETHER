@@ -38,6 +38,7 @@ from aether.core.memory.playbooks import PlaybookService
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import ToolExecutionContext
@@ -56,6 +57,7 @@ def create_app(
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
     plugins_dir: Path | None = None,
+    plugin_code_generator: PluginCodeGenerator | None = None,
     tool_registry: ToolRegistry | None = None,
     app_launcher: Callable[[str, Path], dict[str, Any]] | None = None,
     deep_windows_adapter: Any | None = None,
@@ -91,6 +93,7 @@ def create_app(
     playbook_holder: dict[str, PlaybookService] = {}
     vision_holder: dict[str, VisionService] = {}
     plugin_holder: dict[str, PluginManager] = {}
+    plugin_factory_holder: dict[str, PluginFactoryService] = {}
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
         session_id_provider=lambda: app.state.session_id,
@@ -127,6 +130,14 @@ def create_app(
         ),
         playbook_list_provider=lambda q: playbook_holder["service"].list_playbooks(query=q),
         playbook_delete_provider=lambda pb_id: playbook_holder["service"].delete_playbook(pb_id),
+        plugin_factory_generate_provider=lambda goal, name, use_hb, cid: plugin_factory_holder[
+            "service"
+        ].generate_plugin_sync(
+            goal=goal,
+            plugin_name=name,
+            use_heavy_brain=use_hb,
+            heavy_brain_consent_id=cid,
+        ).model_dump(),
         vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
             mode=mode, prompt=prompt
         ),
@@ -224,6 +235,17 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
         extra_secrets_provider=_collect_heavy_brain_extra_secrets,
     )
+    plugin_factory = PluginFactoryService(
+        store,
+        plugin_manager,
+        staging_dir=resolved_settings.data_dir / "plugin_factory_staging",
+        ai_engine=ai_engine,
+        heavy_brain=heavy_brain,
+        code_generator=plugin_code_generator,
+        session_id_provider=lambda: app.state.session_id,
+        extra_secrets_provider=_collect_heavy_brain_extra_secrets,
+    )
+    plugin_factory_holder["service"] = plugin_factory
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -250,6 +272,10 @@ def create_app(
         application.state.started_monotonic = time.monotonic()
         try:
             plugin_manager.refresh()
+        except Exception:
+            pass
+        try:
+            plugin_factory.reload_candidates()
         except Exception:
             pass
         try:
@@ -284,6 +310,7 @@ def create_app(
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
     app.state.plugin_manager = plugin_manager
+    app.state.plugin_factory = plugin_factory
     app.state.memory_manager = memory_manager
     app.state.playbook_service = playbook_service
     app.state.task_manager = task_manager

@@ -598,6 +598,25 @@ class HeavyBrainCoordinator:
             record.status = "consumed"
             return record
 
+    def consume_verified_consent(
+        self,
+        consent_id: str,
+        *,
+        purpose: str = "plugin_factory",
+    ) -> HeavyBrainConsentRecord:
+        """Atomically verify and consume a pending single-use R2 consent for cloud escalation."""
+        record = self._consume_pending_consent(consent_id)
+        self._store.record_event(
+            event_type="heavy_brain_consent_consumed",
+            source="aether.ai.heavy_brain",
+            message=(
+                f"Zatwierdzono jednorazową zgodę R2 Heavy Brain ({consent_id[:8]}) "
+                f"dla celu={purpose}, model={record.target_model}."
+            ),
+            session_id=self._resolve_session_id(),
+        )
+        return record
+
     def _wait_briefly_for_task_transition(
         self,
         task_id: str,

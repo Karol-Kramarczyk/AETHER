@@ -27,6 +27,7 @@ export interface OrbHudStageProps {
   heavyBrainDisabled?: boolean;
   onToggleHeavyBrain?: () => void;
   heavyBrainTile?: ReactNode | null;
+  pluginFactoryTile?: ReactNode | null;
 }
 
 function isLeftHudSlot(slot: HudSlot): boolean {
@@ -192,6 +193,7 @@ export function OrbHudStage({
   heavyBrainDisabled = false,
   onToggleHeavyBrain,
   heavyBrainTile = null,
+  pluginFactoryTile = null,
 }: OrbHudStageProps) {
   const [taskSlot, setTaskSlot] = useState<HudSlot>(initialSlot ?? "top-right");
   const [chatSlot, setChatSlot] = useState<HudSlot>(
@@ -453,6 +455,16 @@ export function OrbHudStage({
           className="relative z-20 order-4 flex w-full justify-center lg:col-span-3"
         >
           <div className="w-full max-w-xl">{heavyBrainTile}</div>
+        </div>
+      )}
+
+      {/* Contextual Self-Healing Plugin Factory approval card docked when candidates await approval */}
+      {pluginFactoryTile && (
+        <div
+          data-testid="orb-hud-plugin-factory-slot"
+          className="relative z-20 order-5 flex w-full justify-center lg:col-span-3"
+        >
+          <div className="w-full max-w-xl">{pluginFactoryTile}</div>
         </div>
       )}
     </div>
