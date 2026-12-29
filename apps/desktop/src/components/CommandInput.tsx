@@ -1,5 +1,8 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import type { AetherTransport } from "../services/apiClient";
+import { useSlashCompletion } from "../services/useSlashCompletion";
 import { PaperclipIcon } from "./icons";
+import { SlashSuggestions } from "./SlashSuggestions";
 
 interface CommandInputProps {
   onSubmit: (command: string) => Promise<void> | void;
@@ -7,6 +10,7 @@ interface CommandInputProps {
   submitting: boolean;
   commandHistory: string[];
   errorMessage: string | null;
+  noticeMessage?: string | null;
   geminiReady?: boolean;
   geminiModel?: string | null;
   voiceSessionActive?: boolean;
@@ -18,6 +22,8 @@ interface CommandInputProps {
   visionDisabled?: boolean;
   onAnalyzeScreen?: () => void;
   onAttachFile?: () => void;
+  /** Used to complete scene and plugin names in "/" commands. */
+  transport?: AetherTransport;
 }
 
 export function CommandInput({
@@ -26,6 +32,7 @@ export function CommandInput({
   submitting,
   commandHistory,
   errorMessage,
+  noticeMessage = null,
   geminiReady = false,
   geminiModel = null,
   voiceSessionActive = false,
@@ -37,6 +44,7 @@ export function CommandInput({
   visionDisabled = false,
   onAnalyzeScreen,
   onAttachFile,
+  transport,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
@@ -44,18 +52,25 @@ export function CommandInput({
   const trimmed = value.trim();
   const canSubmit = !disabled && !submitting && trimmed.length > 0;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit) {
-      return;
-    }
-    const nextCommand = trimmed;
+  const send = async (nextCommand: string) => {
     setValue("");
     setHistoryIndex(-1);
     await onSubmit(nextCommand);
   };
+  const slash = useSlashCompletion(value, setValue, (command) => void send(command), transport);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (canSubmit) {
+      await send(trimmed);
+    }
+  };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Browsing the history must not jump into the list of commands.
+    if (historyIndex === -1 && slash.onKeyDown(e)) {
+      return;
+    }
     if (commandHistory.length === 0) {
       return;
     }
@@ -221,6 +236,9 @@ export function CommandInput({
           {submitting ? "Wysyłanie..." : "Wykonaj"}
         </button>
       </form>
+      {historyIndex === -1 && (
+        <SlashSuggestions suggestions={slash.suggestions} selected={slash.selected} onChoose={slash.choose} />
+      )}
 
       <div
         data-testid="command-gemini-status-bar"
@@ -265,10 +283,16 @@ export function CommandInput({
         </div>
         {commandHistory.length > 0 && (
           <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/45">
-            ↑/↓ historia sesji
+            ↑/↓ historia sesji · Ctrl+K paleta · / komendy
           </span>
         )}
       </div>
+
+      {noticeMessage && !errorMessage && (
+        <p role="status" data-testid="command-notice" className="px-1 text-xs break-all text-[#7FDAB3]">
+          {noticeMessage}
+        </p>
+      )}
 
       {errorMessage && (
         <p

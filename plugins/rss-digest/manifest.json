@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "id": "rss-digest",
+  "name": "Przegląd RSS",
+  "version": "1.0.0",
+  "description": "Najnowsze wpisy z dodanych kanałów RSS i Atom, pobierane na żądanie. Streszczenie przez Google Gemini zawsze wymaga zgody (R2).",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "network_read"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "rss.fetch",
+      "rss.summary"
+    ]
+  },
+  "risk_level": "R1",
+  "tools": [
+    {
+      "name": "latest",
+      "title": "Najnowsze wpisy",
+      "short_description": "Pobiera najnowsze wpisy z kanałów zapisanych w ustawieniach.",
+      "examples": [
+        "co nowego w RSS",
+        "pokaż wiadomości z kanałów"
+      ],
+      "tags": [
+        "rss",
+        "wiadomości",
+        "kanały",
+        "atom",
+        "news"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "summarize",
+      "title": "Streść wpisy (Gemini)",
+      "short_description": "Po zgodzie wysyła tytuły i skróty wpisów do Google Gemini i zwraca streszczenie.",
+      "examples": [
+        "streść moje kanały RSS"
+      ],
+      "tags": [
+        "rss",
+        "streszczenie",
+        "podsumowanie",
+        "gemini"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R2"
+    }
+  ],
+  "category": "network",
+  "icon": "rss"
+}

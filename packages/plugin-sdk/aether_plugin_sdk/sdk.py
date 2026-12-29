@@ -67,6 +67,11 @@ class Param:
         return value
 
 
+def host_request(service: str, **params: Any) -> dict[str, Any]:
+    """Ask the backend to run a host service declared in the manifest (built-in plugins only)."""
+    return {"host_request": {"service": service, "params": params}}
+
+
 @dataclass(slots=True)
 class ToolDefinition:
     """Registered tool handler and metadata inside an AetherPlugin."""
@@ -79,6 +84,7 @@ class ToolDefinition:
     tags: list[str] = field(default_factory=list)
     params: dict[str, Param] = field(default_factory=dict)
     sample_args: dict[str, Any] = field(default_factory=dict)
+    risk_level: RiskLevelLiteral | None = None
 
     def to_manifest_dict(self) -> dict[str, Any]:
         properties = {k: p.to_json_schema() for k, p in self.params.items()}
@@ -99,6 +105,8 @@ class ToolDefinition:
             "args_schema": schema,
             "sample_args": dict(self.sample_args),
         }
+        if self.risk_level is not None:
+            out["risk_level"] = self.risk_level
         return out
 
 
@@ -146,6 +154,9 @@ class AetherPlugin:
         read_paths: tuple[str, ...] | list[str] = (),
         write_paths: tuple[str, ...] | list[str] = (),
         network: bool = False,
+        category: str | None = None,
+        icon: str | None = None,
+        host_services: tuple[str, ...] | list[str] = (),
     ) -> None:
         if risk_level not in {"R0", "R1", "R2", "R3"}:
             raise ValueError("Poziom ryzyka pluginu musi należeć do R0..R3 (R4 jest zabronione).")
@@ -160,6 +171,9 @@ class AetherPlugin:
         self.read_paths = list(read_paths)
         self.write_paths = list(write_paths)
         self.network = bool(network)
+        self.category = category
+        self.icon = icon
+        self.host_services = list(host_services)
         self._tools: dict[str, ToolDefinition] = {}
 
     def tool(
@@ -172,8 +186,9 @@ class AetherPlugin:
         tags: list[str] | tuple[str, ...] = (),
         params: dict[str, Param] | None = None,
         sample_args: dict[str, Any] | None = None,
+        risk_level: RiskLevelLiteral | None = None,
     ) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., dict[str, Any]]]:
-        """Register a typed tool handler on this plugin."""
+        """Register a typed tool handler. ``risk_level`` may only raise the plugin's own level."""
 
         def _decorator(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
             self._tools[name] = ToolDefinition(
@@ -185,6 +200,7 @@ class AetherPlugin:
                 tags=list(tags),
                 params=dict(params or {}),
                 sample_args=dict(sample_args or {}),
+                risk_level=risk_level,
             )
             return fn
 
@@ -215,7 +231,7 @@ class AetherPlugin:
 
     def build_manifest(self) -> dict[str, Any]:
         """Generate a valid AETHER manifest.json (schema_version 1.0) dictionary."""
-        return {
+        manifest: dict[str, Any] = {
             "schema_version": "1.0",
             "id": self.id,
             "name": self.name,
@@ -235,6 +251,14 @@ class AetherPlugin:
             "risk_level": self.risk_level,
             "tools": [t.to_manifest_dict() for t in self._tools.values()],
         }
+        # Optional fields are left out so that manifests of existing plugins keep their SHA-256.
+        if self.category:
+            manifest["category"] = self.category
+        if self.icon:
+            manifest["icon"] = self.icon
+        if self.host_services:
+            manifest["permissions"]["host_services"] = list(self.host_services)
+        return manifest
 
     def write_manifest(self, directory: Path) -> Path:
         """Write manifest.json (UTF-8, schema 1.0) into ``directory``."""
@@ -242,5 +266,6 @@ class AetherPlugin:
         target.write_text(
             json.dumps(self.build_manifest(), ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
+            newline="\n",  # the file is part of the plugin's SHA-256
         )
         return target

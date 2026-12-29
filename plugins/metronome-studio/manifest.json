@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "id": "metronome-studio",
+  "name": "Metronom",
+  "version": "1.0.0",
+  "description": "Metronom z dźwiękiem i światłem: 30–240 BPM, metrum 2/4, 3/4, 4/4 i 6/8, akcent pierwszej miary oraz Tap Tempo. Bez plików audio.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "beat_plan",
+      "title": "Rytm metronomu",
+      "short_description": "Liczy odstęp między uderzeniami i akcenty dla tempa oraz metrum.",
+      "examples": [
+        "metronom 120"
+      ],
+      "tags": [
+        "metronom",
+        "bpm",
+        "tempo",
+        "rytm",
+        "metrum"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "bpm": {
+            "type": "integer",
+            "description": "Tempo (30–240)",
+            "default": 100,
+            "minimum": 30,
+            "maximum": 240
+          },
+          "meter": {
+            "type": "string",
+            "description": "Metrum",
+            "default": "4/4",
+            "enum": [
+              "2/4",
+              "3/4",
+              "4/4",
+              "6/8"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "hobby",
+  "icon": "music"
+}

@@ -1,0 +1,229 @@
+{
+  "schema_version": "1.0",
+  "id": "text-dev-toolkit",
+  "name": "Narzędzia tekstowe",
+  "version": "1.0.0",
+  "description": "JSON, Base64, URL, SHA-256, tester wyrażeń regularnych, czas Unix i licznik tekstu. Wszystko działa lokalnie, bez sieci.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "format_json",
+      "title": "Formatuj JSON",
+      "short_description": "Sprawdza JSON i układa go w czytelne wiersze albo zwija do jednego.",
+      "examples": [
+        "sformatuj ten JSON"
+      ],
+      "tags": [
+        "json",
+        "formatuj",
+        "walidacja"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Tekst"
+          },
+          "minify": {
+            "type": "boolean",
+            "description": "Zwiń do jednego wiersza",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "{\"a\": 1}"
+      }
+    },
+    {
+      "name": "convert",
+      "title": "Base64 i URL",
+      "short_description": "Koduje i dekoduje Base64 oraz adresy URL.",
+      "examples": [
+        "zakoduj w base64"
+      ],
+      "tags": [
+        "base64",
+        "url",
+        "koduj",
+        "dekoduj",
+        "encode",
+        "decode"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Tekst"
+          },
+          "operation": {
+            "type": "string",
+            "description": "Operacja",
+            "enum": [
+              "base64_encode",
+              "base64_decode",
+              "url_encode",
+              "url_decode"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "operation"
+        ]
+      },
+      "sample_args": {
+        "text": "zażółć",
+        "operation": "base64_encode"
+      }
+    },
+    {
+      "name": "sha256",
+      "title": "Skrót SHA-256",
+      "short_description": "Liczy skrót SHA-256 tekstu (UTF-8).",
+      "examples": [
+        "policz sha256"
+      ],
+      "tags": [
+        "sha256",
+        "hash",
+        "skrót"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Tekst"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "abc"
+      }
+    },
+    {
+      "name": "test_regex",
+      "title": "Tester regex",
+      "short_description": "Sprawdza wyrażenie regularne Pythona na tekście i pokazuje dopasowania. Zbyt wolne wyrażenie jest przerywane.",
+      "examples": [
+        "przetestuj regex"
+      ],
+      "tags": [
+        "regex",
+        "wyrażenie regularne",
+        "dopasowanie"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Wyrażenie regularne"
+          },
+          "text": {
+            "type": "string",
+            "description": "Tekst"
+          },
+          "ignore_case": {
+            "type": "boolean",
+            "description": "Nie rozróżniaj wielkości liter",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "pattern",
+          "text"
+        ]
+      },
+      "sample_args": {
+        "pattern": "\\d+",
+        "text": "a1 b22"
+      }
+    },
+    {
+      "name": "timestamp",
+      "title": "Czas Unix i data",
+      "short_description": "Zamienia czas Unix na datę i datę na czas Unix.",
+      "examples": [
+        "zamień timestamp 1700000000"
+      ],
+      "tags": [
+        "timestamp",
+        "unix",
+        "czas",
+        "data",
+        "epoch"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "Czas Unix (s lub ms) albo data, np. 2026-01-31 12:00; puste = teraz",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "count_text",
+      "title": "Licznik tekstu",
+      "short_description": "Liczy znaki, słowa i wiersze.",
+      "examples": [
+        "policz znaki"
+      ],
+      "tags": [
+        "licznik",
+        "znaki",
+        "słowa",
+        "linie"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Tekst"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "Ala ma kota"
+      }
+    }
+  ],
+  "category": "dev",
+  "icon": "braces"
+}

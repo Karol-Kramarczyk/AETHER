@@ -7,6 +7,7 @@ import type {
   AIStatusResponse,
   ApprovalRequestRecord,
   ClipboardActionType,
+  ClipboardHistoryResponse,
   ClipboardMonitorResponse,
   ComputerSettings,
   ConversationListResponse,
@@ -35,13 +36,17 @@ import type {
   PluginCandidateInstallResponse,
   PluginCandidateListResponse,
   PluginCandidateRejectResponse,
+  PluginConfig,
   PluginFactoryGeneratePayload,
   PluginListResponse,
   PluginRecord,
+  PluginRunResponse,
+  RegionAnalysisResponse,
   RegisteredToolInfo,
   RemindersResponse,
   Scene,
   SceneStep,
+  ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
   StandbyTestResult,
@@ -54,17 +59,20 @@ import type {
   TrustedSessionRecord,
   VisionAnalysisResponse,
   VisionAnalyzePayload,
+  VisionMode,
   VisionStatusResponse,
   AIUsageResponse,
   DocumentAction,
   DocumentAnswer,
   ExtractedDocument,
+  VoiceLevel,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
   VoiceSpeakResponse,
   VoiceStatusResponse,
   VoiceUtterancePayload,
   VoiceUtteranceResponse,
+  Workspace,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -174,7 +182,37 @@ export interface AetherTransport {
   updateDesktopSettings?(payload: DesktopSettingsUpdatePayload): Promise<DesktopSettings>;
   monitorClipboard?(): Promise<ClipboardMonitorResponse>;
   /** Starts a task; the text leaves the computer only after consent on the TaskTile. */
-  startClipboardAction?(action: ClipboardActionType, text?: string): Promise<TaskRecord>;
+  startClipboardAction?(
+    action: ClipboardActionType,
+    text?: string,
+    historyId?: string
+  ): Promise<TaskRecord>;
+  /** Kept only in backend memory; texts that look like secrets never get there. */
+  getClipboardHistory?(): Promise<ClipboardHistoryResponse>;
+  clearClipboardHistory?(): Promise<ClipboardHistoryResponse>;
+  copyFromClipboardHistory?(id: string): Promise<unknown>;
+  /** Shows the marking overlay and waits for the user; `null` means they cancelled. */
+  pickScreenRegion?(): Promise<ScreenRegion | null>;
+  /** `ocr_only` stays on this computer; other modes start a task that asks for R2 consent. */
+  analyzeScreenRegion?(ref: string, mode: VisionMode): Promise<RegionAnalysisResponse>;
+  /** Loudness of speech or the microphone, about 16 times a second; ends when both are quiet. */
+  streamVoiceLevel?(onLevel: (level: VoiceLevel) => void, signal: AbortSignal): Promise<void>;
+  runPluginTool?(
+    pluginId: string,
+    tool: string,
+    args?: Record<string, unknown>
+  ): Promise<PluginRunResponse>;
+  getPluginConfig?(pluginId: string): Promise<PluginConfig>;
+  savePluginConfig?(pluginId: string, values: Record<string, unknown>): Promise<PluginConfig>;
+  dismissAlert?(id: string): Promise<RemindersResponse>;
+  getWorkspaces?(): Promise<Workspace[]>;
+  /** Saves the windows that are open right now; with an id it replaces that layout. */
+  saveWorkspace?(
+    payload: { name: string; volume: boolean; preferences: boolean },
+    id?: string
+  ): Promise<Workspace[]>;
+  deleteWorkspace?(id: string): Promise<Workspace[]>;
+  runWorkspace?(id: string): Promise<TaskRecord>;
   /** `null` flips the current state. */
   setStandby?(enabled: boolean | null): Promise<VoiceStatusResponse>;
   testStandby?(): Promise<StandbyTestResult>;
@@ -398,6 +436,48 @@ export function rejectPluginCandidate(
       protectedEndpoint: true,
     }
   );
+}
+
+/** Server-sent JSON objects of one kind, without event names. */
+async function streamJson<T>(
+  path: string,
+  body: unknown,
+  onItem: (item: T) => void,
+  signal: AbortSignal
+): Promise<void> {
+  let buffer = "";
+  const push = (text: string) => {
+    buffer += text;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.startsWith("data:")) {
+        onItem(JSON.parse(line.slice(5)) as T);
+      }
+    }
+  };
+  if (isTauriRuntime()) {
+    return tauriApiStream(path, body, push, signal);
+  }
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      "X-Aether-UI": "1",
+    },
+    body: JSON.stringify(body),
+    credentials: "omit",
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiClientError(await parseErrorDetail(response), response.status);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    push(decoder.decode(part.value, { stream: true }));
+  }
 }
 
 /**
@@ -914,14 +994,55 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  startClipboardAction: async (action, text) =>
+  startClipboardAction: async (action, text, historyId) =>
     (
       await send<{ task: TaskRecord }>(
         "POST",
         "/api/v1/system/clipboard/quick-action",
-        text !== undefined ? { action, text } : { action }
+        { action, text, history_id: historyId }
       )
     ).task,
+
+  getClipboardHistory: () => send("GET", "/api/v1/system/clipboard/history"),
+  clearClipboardHistory: () => send("DELETE", "/api/v1/system/clipboard/history"),
+  copyFromClipboardHistory: (id) =>
+    send("POST", `/api/v1/system/clipboard/history/${encodeURIComponent(id)}/copy`),
+
+  pickScreenRegion: async () =>
+    (await send<{ region: ScreenRegion | null }>("POST", "/api/v1/vision/region")).region,
+  analyzeScreenRegion: (ref, mode) => send("POST", "/api/v1/vision/region/analyze", { ref, mode }),
+
+  streamVoiceLevel: (onLevel, signal) => streamJson("/api/v1/voice/level/stream", {}, onLevel, signal),
+
+  runPluginTool: (pluginId, tool, args = {}) =>
+    send("POST", `/api/v1/plugins/${encodeURIComponent(pluginId)}/run`, { tool, args }),
+  getPluginConfig: (pluginId) =>
+    send("GET", `/api/v1/plugins/${encodeURIComponent(pluginId)}/config`),
+  savePluginConfig: (pluginId, values) =>
+    send("PUT", `/api/v1/plugins/${encodeURIComponent(pluginId)}/config`, values),
+
+  dismissAlert: (id) => send("DELETE", `/api/v1/alerts/${encodeURIComponent(id)}`),
+
+  getWorkspaces: async () =>
+    (await send<{ workspaces: Workspace[] }>("GET", "/api/v1/workspaces")).workspaces,
+  saveWorkspace: async (payload, id) =>
+    (
+      await send<{ workspaces: Workspace[] }>(
+        id ? "PUT" : "POST",
+        id ? `/api/v1/workspaces/${encodeURIComponent(id)}` : "/api/v1/workspaces",
+        payload
+      )
+    ).workspaces,
+  deleteWorkspace: async (id) =>
+    (
+      await send<{ workspaces: Workspace[] }>(
+        "DELETE",
+        `/api/v1/workspaces/${encodeURIComponent(id)}`
+      )
+    ).workspaces,
+  runWorkspace: async (id) =>
+    (await send<{ task: TaskRecord }>("POST", `/api/v1/workspaces/${encodeURIComponent(id)}/run`))
+      .task,
 
   setStandby: (enabled) => send("POST", "/api/v1/voice/standby", { enabled }),
   testStandby: () => send("POST", "/api/v1/voice/standby/test"),

@@ -54,6 +54,9 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "max_chars",
         "max_links",
         "value",
+        "region_ref",
+        "inflected",
+        "note_id",
     }
 )
 

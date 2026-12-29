@@ -56,6 +56,7 @@ interface VisionTabProps {
   onUpdateSteering?: (payload: HandSteeringSettingsUpdate) => Promise<void> | void;
   onToggleSteering?: (enabled: boolean) => Promise<void> | void;
   onOpenSpace?: () => void;
+  onCaptureRegion?: () => void;
 }
 
 function labelOf<T extends string>(items: Array<{ id: T; label: string }>, id: T): string {
@@ -193,6 +194,7 @@ export function VisionTab({
   onUpdateSteering,
   onToggleSteering,
   onOpenSpace,
+  onCaptureRegion,
 }: VisionTabProps) {
   const settings = space?.settings;
   const locked = updating || !settings || !onUpdateSpace;
@@ -204,6 +206,21 @@ export function VisionTab({
         description="Działa tylko na Twoje polecenie. Wysłanie zrzutu do Gemini wymaga zgody R2, a okna wrażliwe (bank, menedżer haseł, tryb prywatny) są zawsze blokowane na poziomie R4."
         badge={<Badge health="off">Na żądanie</Badge>}
       >
+        {onCaptureRegion && (
+          <Row
+            label="Wycinek ekranu"
+            description="Zaznaczasz prostokąt, a potem wybierasz: lokalny odczyt tekstu albo Gemini po zgodzie R2."
+          >
+            <button
+              type="button"
+              data-testid="vision-region-btn"
+              onClick={onCaptureRegion}
+              className={PRIMARY_BUTTON}
+            >
+              Zaznacz obszar ekranu
+            </button>
+          </Row>
+        )}
         {visionStatus ? (
           <>
             <div className="grid gap-2 sm:grid-cols-2">

@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+PluginCategory = Literal["dev", "system", "productivity", "hobby", "network"]
+
 PluginStatus = Literal[
     "disabled",
     "validated",
@@ -41,6 +43,7 @@ class PluginPermissions(BaseModel):
     filesystem: PluginFilesystemPermissions = Field(default_factory=PluginFilesystemPermissions)
     network: bool = False
     admin: bool = False
+    host_services: list[str] = Field(default_factory=list)
 
 
 class PluginToolManifest(BaseModel):
@@ -61,6 +64,8 @@ class PluginToolManifest(BaseModel):
         }
     )
     sample_args: dict[str, Any] = Field(default_factory=dict)
+    # May only raise the plugin's own level; a lower value has no effect.
+    risk_level: Literal["R0", "R1", "R2", "R3"] | None = None
 
 
 class PluginManifest(BaseModel):
@@ -75,6 +80,8 @@ class PluginManifest(BaseModel):
     description: str = Field(..., min_length=4, max_length=600)
     author: str = Field(default="AETHER", min_length=1, max_length=120)
     entrypoint: str = Field(..., min_length=4, max_length=120)
+    category: PluginCategory | None = None
+    icon: str | None = Field(default=None, pattern=r"^[a-z]{2,24}$")
     capabilities: list[str] = Field(default_factory=list)
     permissions: PluginPermissions = Field(default_factory=PluginPermissions)
     risk_level: Literal["R0", "R1", "R2", "R3", "R4"] = "R0"
@@ -91,6 +98,8 @@ class PluginToolSummary(BaseModel):
     title: str
     short_description: str
     examples: list[str] = Field(default_factory=list)
+    risk_level: str = "R0"
+    args_schema: dict[str, Any] = Field(default_factory=dict)
 
 
 class ValidationIssue(BaseModel):
@@ -149,6 +158,9 @@ class PluginRecord(BaseModel):
     author: str
     description: str
     entrypoint: str
+    category: PluginCategory | None = None
+    icon: str | None = None
+    has_config: bool = False
     risk_level: str
     capabilities: list[str]
     permissions: PluginPermissions

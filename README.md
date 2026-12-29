@@ -19,6 +19,11 @@
 - **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu). Każdy silnik ma w Settings oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
 - **Obsługa komputera (Computer Control):** okna, strony, multimedia (R1) oraz mysz, pisanie, skróty i pliki w wybranym katalogu (R2). Plan wieloetapowy widać na kafelku zadania; można go wstrzymać, przerwać (`Ctrl+Alt+F9` lub mysz w róg ekranu) albo tylko obejrzeć w trybie **Dry Run**. Okna wrażliwe (R4) są sprawdzane przed każdym zdarzeniem myszy i klawiatury.
 - **Timery, sceny i historia rozmów:** przypomnienia z powiadomieniem Orba i głosem, sceny z bezpiecznych kroków R0/R1 (*Settings → Automatyzacje*) oraz przeszukiwalna historia rozmów z eksportem do `.md`. Wszystko w lokalnym SQLite.
+- **Paleta `Ctrl+K` i komendy `/`:** jedno pole do widoków, ustawień, wtyczek, scen oraz wyszukiwania w rozmowach, pamięci, notatkach i playbookach. Komendy `/` działają też w pasku Orba.
+- **Efekty głosu i pierścień Orba:** *Naturalny*, *Asystent AI*, *Lekki robot* lub *Radio / Taktyczny* (przetwarzanie w `numpy` na CPU, *Settings → Głos i Audio*). Pierścień wokół Orba pokazuje rzeczywistą głośność mowy, a łuk — czas do końca timera.
+- **Historia schowka (domyślnie wyłączona):** 20 ostatnich tekstów, tylko w pamięci RAM, bez haseł, kluczy i tekstów z okien wrażliwych.
+- **Wycinek ekranu, szybki raport i układy okien:** zaznaczony obszar odczytuje lokalny OCR albo Gemini (R2); `/brief` podsumowuje dzień z lokalnych danych; *Automatyzacje → Układy okien* zapisują i przywracają otwarte programy.
+- **Katalog 12 wbudowanych wtyczek:** domyślnie wyłączonych, włączanych w *Settings → Wtyczki* po sprawdzeniu i akceptacji uprawnień ([lista](#wbudowane-wtyczki)).
 - **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
 - **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument, Kalkulator, Zadania, Podgląd 3D), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
 - **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
@@ -140,6 +145,18 @@ backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
 | **Fabryka Pluginów** | *„Stwórz nowy plugin do konwersji jednostek”* | `plugins.create_skill` | **R2** | Generacja kodu + AST + testy `python -I` (domyślnie wyłączony) |
 | **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i kamery |
 
+### Komendy `/`
+
+| Komenda | Działanie |
+|---|---|
+| `/timer <czas> [opis]` | Timer, np. `/timer 10m`; z opisem tworzy przypomnienie (`/timer 10m herbata`) |
+| `/clip` · `/brief` | Historia schowka · szybki raport dnia |
+| `/space` · `/new` · `/export` | AetherSpace · nowa rozmowa · zapis rozmowy do `.md` |
+| `/voice <tryb>` | Efekt głosu |
+| `/style <krotki\|normalny\|szczegolowy>` | Długość odpowiedzi |
+| `/run <scena>` | Uruchomienie sceny |
+| `/plugin <id> [akcja]` | Otwarcie włączonej wtyczki |
+
 ---
 
 ## 5. Kamera: AetherSpace i Hand Steering (CPU, 0 MB VRAM)
@@ -236,10 +253,29 @@ def run_tool(tool_name: str, args: dict) -> dict:
     return plugin.run(tool_name, args)
 ```
 
-2. Wygeneruj `manifest.json` (`plugin.write_manifest(Path("plugins/moja-wtyczka"))`), otwórz **Settings → Pluginy**, kliknij **Odśwież → Waliduj → Testuj → Akceptuj → Włącz**.
+2. Wygeneruj `manifest.json` (`plugin.write_manifest(Path("plugins/moja-wtyczka"))`), otwórz **Settings → Wtyczki**, kliknij **Odśwież → Waliduj → Testuj → Akceptuj → Włącz**.
 3. Narzędzie `plugin.moja-wtyczka.hello` zostanie automatycznie zarejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) bez żadnej edycji kodu rdzenia!
 
 Zobacz pełny przewodnik w [docs/PLUGINS.md](docs/PLUGINS.md) oraz wzorcową wtyczkę [plugins/pomodoro-timer/plugin.py](plugins/pomodoro-timer/plugin.py).
+
+### Wbudowane wtyczki
+
+Wszystkie są domyślnie wyłączone. *Settings → Wtyczki → Sprawdź i włącz…* uruchamia walidację i testy, pokazuje uprawnienia i czeka na akceptację. Włączona wtyczka działa z `Ctrl+K`, przez `/plugin` i w rozmowie.
+
+| ID | Kategoria | Co robi | Ryzyko |
+|---|---|---|---|
+| `git-pulse` | Deweloperskie | Gałąź, zmiany i ostatnie commity wskazanych repozytoriów | R0 |
+| `dev-ports` | Deweloperskie | Zajęte porty TCP i zamykanie procesu | R0, zamykanie R2 |
+| `text-dev-toolkit` | Deweloperskie | JSON, Base64, URL, SHA-256, regex, czas Unix, licznik tekstu | R0 |
+| `unit-color-calc` | Deweloperskie | Jednostki, kolory, bezpieczny kalkulator | R0 |
+| `weather-openmeteo` | Sieć | Pogoda i prognoza z Open-Meteo, bez klucza | R1, sieć |
+| `system-sentinel` | System | Obciążenie komputera i rzadkie ostrzeżenia przy Orbie | R0 |
+| `notes-quickpad` | Produktywność | Notatki z tagami, koszem i eksportem `.md` | R0, zapis R1 |
+| `focus-tracker` | Produktywność | Sesje skupienia i statystyki | R0, start i stop R1 |
+| `metronome-studio` | Hobby i Studio | Metronom z Tap Tempo | R0 |
+| `klipper-monitor` | Hobby i Studio | Stan drukarki 3D z Moonrakera, wyłącznie odczyt | R1, sieć domowa |
+| `speed-scramble` | Hobby i Studio | Mieszania i timer speedcubingu, Ao5 i Ao12 | R0, zapis R1 |
+| `rss-digest` | Sieć | Nagłówki z wybranych kanałów i streszczenie | R1, Gemini R2 |
 
 ---
 

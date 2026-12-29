@@ -1,0 +1,207 @@
+import type { ResponseStyle, VoiceEffect } from "../types/system";
+import { fold } from "./text";
+
+export type SlashAction =
+  /** Sent through the ordinary command router. */
+  | { type: "command"; command: string }
+  | { type: "clip" | "space" | "new" | "export" }
+  | { type: "voice"; effect: VoiceEffect }
+  | { type: "style"; style: ResponseStyle }
+  | { type: "run"; name: string }
+  | { type: "plugin"; id: string; tool?: string }
+  | { type: "error"; message: string };
+
+export interface SlashContext {
+  /** Names of scenes and saved window layouts. */
+  scenes: string[];
+  /** Enabled plugins only. */
+  plugins: Array<{ id: string; name: string; tools: Array<{ name: string; title?: string }> }>;
+}
+
+export interface SlashSuggestion {
+  value: string;
+  hint: string;
+  /** Ready to run without further arguments. */
+  complete: boolean;
+}
+
+const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
+  { name: "timer", args: "<czas> [opis]", hint: "Timer, np. /timer 10m herbata" },
+  { name: "clip", hint: "Historia schowka" },
+  { name: "brief", hint: "Szybki raport dnia" },
+  { name: "space", hint: "Otwórz AetherSpace" },
+  { name: "new", hint: "Nowa rozmowa" },
+  { name: "export", hint: "Zapisz bieżącą rozmowę jako .md" },
+  { name: "voice", args: "<tryb>", hint: "Efekt głosu" },
+  { name: "style", args: "<styl>", hint: "Długość odpowiedzi" },
+  { name: "run", args: "<scena>", hint: "Uruchom scenę lub układ okien" },
+  { name: "plugin", args: "<id> [akcja]", hint: "Otwórz wtyczkę" },
+];
+
+export const VOICE_EFFECTS: Array<{ id: VoiceEffect; slash: string; label: string; description: string }> = [
+  { id: "natural", slash: "naturalny", label: "Naturalny", description: "Bez zmian, tak jak mówi silnik." },
+  { id: "assistant", slash: "asystent", label: "Asystent AI", description: "Lekko cyfrowy, czysty głos z krótkim echem." },
+  { id: "robot", slash: "robot", label: "Lekki robot", description: "Metaliczna barwa, słowa pozostają zrozumiałe." },
+  { id: "radio", slash: "radio", label: "Radio / Taktyczny", description: "Wąskie pasmo jak z krótkofalówki." },
+];
+
+const STYLES: Array<{ id: ResponseStyle; slash: string; label: string }> = [
+  { id: "short", slash: "krotki", label: "Krótkie odpowiedzi" },
+  { id: "normal", slash: "normalny", label: "Zwykłe odpowiedzi" },
+  { id: "detailed", slash: "szczegolowy", label: "Szczegółowe odpowiedzi" },
+];
+
+const UNIT_SECONDS: Record<string, number> = { h: 3600, g: 3600, m: 60, s: 1 };
+const DURATION_PART = /^(\d{1,4}(?:[.,]\d+)?)\s*(godz\w*|h|min\w*|m|sek\w*|s)(?=[\s\d]|$)\s*/i;
+const MAX_TIMER_SECONDS = 24 * 3600;
+
+/** "10m herbata", "1h30m", "5:00 jajka" or a bare number of minutes. */
+export function parseTimer(text: string): { seconds: number; label: string } | null {
+  let rest = text.trim();
+  let seconds = 0;
+  const clock = /^(\d{1,3}):([0-5]\d)(?=\s|$)\s*/.exec(rest);
+  if (clock) {
+    seconds = Number(clock[1]) * 60 + Number(clock[2]);
+    rest = rest.slice(clock[0].length);
+  } else {
+    for (let part = DURATION_PART.exec(rest); part; part = DURATION_PART.exec(rest)) {
+      seconds += Number(part[1].replace(",", ".")) * UNIT_SECONDS[part[2][0].toLowerCase()];
+      rest = rest.slice(part[0].length);
+    }
+    const minutes = seconds === 0 ? /^(\d{1,4})(?=\s|$)\s*/.exec(rest) : null;
+    if (minutes) {
+      seconds = Number(minutes[1]) * 60;
+      rest = rest.slice(minutes[0].length);
+    }
+  }
+  seconds = Math.round(seconds);
+  return seconds >= 1 && seconds <= MAX_TIMER_SECONDS ? { seconds, label: rest.trim() } : null;
+}
+
+function spokenDuration(seconds: number): string {
+  const parts: Array<[number, string]> = [
+    [Math.floor(seconds / 3600), "godz"],
+    [Math.floor((seconds % 3600) / 60), "min"],
+    [seconds % 60, "sek"],
+  ];
+  return parts
+    .filter(([amount]) => amount > 0)
+    .map(([amount, unit]) => `${amount} ${unit}`)
+    .join(" ");
+}
+
+function error(message: string): SlashAction {
+  return { type: "error", message };
+}
+
+/** `null` when the text is not a slash command at all. */
+export function parseSlash(input: string): SlashAction | null {
+  const match = /^\/(\S*)\s*([\s\S]*)$/.exec(input.trim());
+  if (!match) {
+    return null;
+  }
+  const name = fold(match[1]);
+  const args = match[2].trim();
+  switch (name) {
+    case "timer": {
+      const timer = parseTimer(args);
+      if (!timer) {
+        return error("Podaj czas od 1 sekundy do 24 godzin, np. /timer 10m herbata.");
+      }
+      const span = spokenDuration(timer.seconds);
+      return {
+        type: "command",
+        command: timer.label ? `przypomnij mi za ${span}: ${timer.label}` : `ustaw timer na ${span}`,
+      };
+    }
+    case "brief":
+      return { type: "command", command: "szybki raport" };
+    case "clip":
+    case "space":
+    case "new":
+    case "export":
+      return { type: name };
+    case "voice": {
+      const effect = args && VOICE_EFFECTS.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));
+      return effect
+        ? { type: "voice", effect: effect.id }
+        : error("Wybierz efekt: naturalny, asystent, robot albo radio.");
+    }
+    case "style": {
+      const style = args && STYLES.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));
+      return style
+        ? { type: "style", style: style.id }
+        : error("Wybierz styl: krotki, normalny albo szczegolowy.");
+    }
+    case "run":
+      return args ? { type: "run", name: args } : error("Podaj nazwę sceny, np. /run nauka.");
+    case "plugin": {
+      const [id, tool] = args.split(/\s+/);
+      return id
+        ? { type: "plugin", id: id.toLowerCase(), ...(tool ? { tool: tool.toLowerCase() } : {}) }
+        : error("Podaj wtyczkę, np. /plugin git-pulse.");
+    }
+    default:
+      return error(`Nie znam komendy /${match[1]}. Wpisz /, aby zobaczyć listę.`);
+  }
+}
+
+/** Exact name first, then names starting with the text, then names containing it. */
+export function findByName<T extends { name: string }>(items: T[], name: string): T | undefined {
+  const wanted = fold(name);
+  return (
+    items.find((item) => fold(item.name) === wanted) ??
+    items.find((item) => fold(item.name).startsWith(wanted)) ??
+    items.find((item) => fold(item.name).includes(wanted))
+  );
+}
+
+function matching(options: Array<[text: string, hint: string]>, typed: string, prefix: string): SlashSuggestion[] {
+  const wanted = fold(typed);
+  const rank = (text: string) => {
+    const value = fold(text);
+    return value === wanted ? 0 : value.startsWith(wanted) ? 1 : 2;
+  };
+  return options
+    .filter(([text, hint]) => fold(`${text} ${hint}`).includes(wanted))
+    .sort((a, b) => rank(a[0]) - rank(b[0]))
+    .map(([text, hint]) => ({ value: `${prefix}${text}`, hint, complete: true }));
+}
+
+export function suggestSlash(input: string, context: SlashContext): SlashSuggestion[] {
+  const match = /^\/(\S*)(\s+)?([\s\S]*)$/.exec(input);
+  if (!match) {
+    return [];
+  }
+  const [, typedName, space, args] = match;
+  const name = fold(typedName);
+  if (!space) {
+    return COMMANDS.filter((item) => item.name.startsWith(name)).map((item) => ({
+      value: `/${item.name}`,
+      hint: item.args ? `${item.args} — ${item.hint}` : item.hint,
+      complete: !item.args,
+    }));
+  }
+  if (name === "voice") {
+    return matching(VOICE_EFFECTS.map((item) => [item.slash, item.label]), args, "/voice ");
+  }
+  if (name === "style") {
+    return matching(STYLES.map((item) => [item.slash, item.label]), args, "/style ");
+  }
+  if (name === "run") {
+    return matching(context.scenes.map((scene) => [scene, ""]), args, "/run ");
+  }
+  if (name === "plugin") {
+    const withTool = /^(\S+)\s+(\S*)$/.exec(args);
+    if (withTool) {
+      const plugin = context.plugins.find((item) => item.id === withTool[1].toLowerCase());
+      return matching(
+        (plugin?.tools ?? []).map((tool) => [tool.name, tool.title ?? ""]),
+        withTool[2],
+        `/plugin ${withTool[1]} `
+      );
+    }
+    return matching(context.plugins.map((item) => [item.id, item.name]), args, "/plugin ");
+  }
+  return [];
+}

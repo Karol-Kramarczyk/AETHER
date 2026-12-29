@@ -1,6 +1,6 @@
 # AETHER 1.0 — Przewodnik Plugin SDK (`PLUGINS.md`)
 
-Dzięki lekkiemu, bez-zależnościowemu pakietowi **`aether_plugin_sdk`** (`packages/plugin-sdk/`) możesz w 5 minut dopisać własną wtyczkę do AETHER 1.0. Po walidacji AST i ręcznym włączeniu w **Settings → Pluginy** jej narzędzia są automatycznie rejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) **bez edycji żadnego pliku rdzenia**.
+Dzięki lekkiemu, bez-zależnościowemu pakietowi **`aether_plugin_sdk`** (`packages/plugin-sdk/`) możesz w 5 minut dopisać własną wtyczkę do AETHER 1.0. Po walidacji AST i ręcznym włączeniu w **Settings → Wtyczki** jej narzędzia są automatycznie rejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) **bez edycji żadnego pliku rdzenia**.
 
 ---
 
@@ -85,7 +85,7 @@ SDK automatycznie generuje poprawny plik `manifest.json` z:
 
 ### Krok 3: Aktywacja w AETHER
 
-1. Otwórz zakładkę **Settings → Pluginy** i kliknij **Odśwież listę**.
+1. Otwórz zakładkę **Settings → Wtyczki** i kliknij **Odśwież listę**.
 2. Wykonaj bezpieczny cykl akceptacji: **Waliduj → Testuj → Akceptuj → Włącz**.
 3. Narzędzie jest od razu dostępne jako `plugin.moja-wtyczka.convert_temp` i trafia do Top-K routera Gemini!
 
@@ -105,3 +105,5 @@ SDK automatycznie generuje poprawny plik `manifest.json` z:
 ## 4. Wzorcowa wtyczka w repozytorium
 
 Zobacz gotowy przykład [plugins/pomodoro-timer/plugin.py](../plugins/pomodoro-timer/plugin.py) oraz [plugins/pomodoro-timer/manifest.json](../plugins/pomodoro-timer/manifest.json), oferujący narzędzia `plan_session` i `estimate_cycles` poziomu **R0**.
+
+Pozostałe wbudowane wtyczki opisuje [README.md](../README.md#wbudowane-wtyczki). Te, które korzystają z systemu, bazy lub sieci, używają usług hosta zadeklarowanych w `permissions.host_services`; ich lista jest zamknięta i niedostępna dla własnych wtyczek.

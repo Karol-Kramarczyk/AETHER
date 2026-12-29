@@ -1,0 +1,189 @@
+{
+  "schema_version": "1.0",
+  "id": "speed-scramble",
+  "name": "Speedcubing",
+  "version": "1.0.0",
+  "description": "Losowe mieszania 2x2, 3x3, Pyraminx i Megaminx oraz stoper sesji: ostatni, najlepszy, Ao5 i Ao12. Czasy zostają w lokalnej bazie.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation",
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "cube.save",
+      "cube.undo",
+      "cube.session"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "scramble",
+      "title": "Nowe mieszanie",
+      "short_description": "Losuje mieszanie dla 2x2, 3x3, Pyraminx albo Megaminx.",
+      "examples": [
+        "daj scramble 3x3",
+        "wymieszaj pyraminx"
+      ],
+      "tags": [
+        "scramble",
+        "kostka",
+        "rubik",
+        "mieszanie",
+        "cube"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Układanka",
+            "default": "3x3",
+            "enum": [
+              "2x2",
+              "3x3",
+              "Pyraminx",
+              "Megaminx"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "save_time",
+      "title": "Zapisz czas",
+      "short_description": "Dodaje czas ułożenia do bieżącej sesji.",
+      "examples": [],
+      "tags": [
+        "czas",
+        "stoper",
+        "kostka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Układanka",
+            "default": "3x3",
+            "enum": [
+              "2x2",
+              "3x3",
+              "Pyraminx",
+              "Megaminx"
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Czas w sekundach",
+            "minimum": 0.01,
+            "maximum": 35999
+          },
+          "penalty": {
+            "type": "string",
+            "description": "Kara",
+            "default": "none",
+            "enum": [
+              "none",
+              "+2",
+              "dnf"
+            ]
+          },
+          "scramble": {
+            "type": "string",
+            "description": "Użyte mieszanie",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "seconds"
+        ]
+      },
+      "sample_args": {
+        "seconds": 12.34
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "undo",
+      "title": "Usuń czas lub zacznij sesję",
+      "short_description": "Usuwa ostatni czas albo zaczyna nową sesję.",
+      "examples": [],
+      "tags": [
+        "cofnij",
+        "sesja",
+        "kostka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Układanka",
+            "default": "3x3",
+            "enum": [
+              "2x2",
+              "3x3",
+              "Pyraminx",
+              "Megaminx"
+            ]
+          },
+          "whole_session": {
+            "type": "boolean",
+            "description": "Zacznij nową sesję",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R1"
+    },
+    {
+      "name": "session",
+      "title": "Statystyki sesji",
+      "short_description": "Pokazuje czasy sesji: ostatni, najlepszy, Ao5 i Ao12.",
+      "examples": [
+        "moje czasy 3x3"
+      ],
+      "tags": [
+        "ao5",
+        "ao12",
+        "czasy",
+        "sesja",
+        "kostka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Układanka",
+            "default": "3x3",
+            "enum": [
+              "2x2",
+              "3x3",
+              "Pyraminx",
+              "Megaminx"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "hobby",
+  "icon": "cube"
+}

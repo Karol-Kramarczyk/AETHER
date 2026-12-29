@@ -45,5 +45,15 @@ export function useReminders(transport: AetherTransport, online: boolean, change
     [transport]
   );
 
-  return { reminders, removeReminder };
+  const dismissAlert = useCallback(
+    async (id: string) => {
+      const next = await transport.dismissAlert?.(id).catch(() => null);
+      if (next) {
+        setReminders(next);
+      }
+    },
+    [transport]
+  );
+
+  return { reminders, removeReminder, dismissAlert };
 }

@@ -180,8 +180,8 @@ class PermissionManager:
         tool_name: str,
         raw_args: dict[str, Any],
         ctx: ToolExecutionContext,
-        task_id: str,
-        step_id: str,
+        task_id: str | None,
+        step_id: str | None,
     ) -> AuthorizationResult:
         """Validate tool & arguments, enforce R0-R4 policy, and issue token or approval request."""
         session_id = self._current_session_id()

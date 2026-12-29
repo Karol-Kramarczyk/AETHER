@@ -5,7 +5,7 @@ export const SETTINGS_TABS = [
   {
     id: "general",
     label: "Ogólne i Orb",
-    description: "Autostart, pływający Orb, skróty globalne, schowek i awaryjne zatrzymanie.",
+    description: "Autostart, pływający Orb, skróty globalne, schowek i jego historia i awaryjne zatrzymanie.",
   },
   {
     id: "ai",
@@ -15,7 +15,7 @@ export const SETTINGS_TABS = [
   {
     id: "voice",
     label: "Głos i Audio",
-    description: "Głos lektora, czytanie odpowiedzi, mikrofon i lokalne wybudzanie.",
+    description: "Głos lektora i jego efekt, czytanie odpowiedzi, mikrofon i lokalne wybudzanie.",
   },
   {
     id: "vision",
@@ -25,7 +25,7 @@ export const SETTINGS_TABS = [
   {
     id: "automation",
     label: "Automatyzacje",
-    description: "Sceny uruchamiane jednym kliknięciem lub głosem oraz aktywne timery.",
+    description: "Sceny i układy okien uruchamiane jednym kliknięciem lub głosem oraz aktywne timery.",
   },
   {
     id: "memory",
@@ -40,7 +40,7 @@ export const SETTINGS_TABS = [
   {
     id: "plugins",
     label: "Wtyczki",
-    description: "Instalacja, testy i akceptacja rozszerzeń oraz fabryka wtyczek.",
+    description: "Wbudowane i własne wtyczki: wyszukiwanie, bezpieczne włączanie oraz fabryka.",
   },
   {
     id: "diagnostics",

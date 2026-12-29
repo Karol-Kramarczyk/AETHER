@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.0",
+  "id": "unit-color-calc",
+  "name": "Jednostki, kolory, kalkulator",
+  "version": "1.0.0",
+  "description": "Przelicza długość, masę, temperaturę, prędkość i dane, zamienia HEX, RGB i HSL oraz liczy wyrażenia. Bez sieci.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "convert_unit",
+      "title": "Przelicz jednostki",
+      "short_description": "Przelicza długość, masę, temperaturę, prędkość i rozmiar danych.",
+      "examples": [
+        "ile to 5 cali w mm",
+        "przelicz 100 km/h na m/s"
+      ],
+      "tags": [
+        "jednostki",
+        "przelicz",
+        "cale",
+        "milimetry",
+        "temperatura",
+        "gigabajty"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "description": "Wartość"
+          },
+          "from_unit": {
+            "type": "string",
+            "description": "Z jednostki, np. in, kg, C, km/h, GiB"
+          },
+          "to_unit": {
+            "type": "string",
+            "description": "Na jednostkę, np. mm"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "value",
+          "from_unit",
+          "to_unit"
+        ]
+      },
+      "sample_args": {
+        "value": 1,
+        "from_unit": "in",
+        "to_unit": "mm"
+      }
+    },
+    {
+      "name": "convert_color",
+      "title": "Zamień kolor",
+      "short_description": "Zamienia kolor między HEX, RGB i HSL.",
+      "examples": [
+        "zamień #7B3FE4 na rgb"
+      ],
+      "tags": [
+        "kolor",
+        "hex",
+        "rgb",
+        "hsl"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "Kolor w HEX, RGB albo HSL"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "color"
+        ]
+      },
+      "sample_args": {
+        "color": "#7B3FE4"
+      }
+    },
+    {
+      "name": "calculate",
+      "title": "Kalkulator",
+      "short_description": "Liczy wyrażenie matematyczne; nie uruchamia żadnego kodu.",
+      "examples": [
+        "policz (12+8)*3",
+        "ile to 15% z 240"
+      ],
+      "tags": [
+        "policz",
+        "kalkulator",
+        "oblicz",
+        "procent",
+        "matematyka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "Wyrażenie, np. (12 + 8) * 3"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "expression"
+        ]
+      },
+      "sample_args": {
+        "expression": "(12 + 8) * 3"
+      }
+    }
+  ],
+  "category": "dev",
+  "icon": "calculator"
+}

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 8
+CURRENT_SCHEMA_VERSION = 9
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -40,6 +41,12 @@ class SQLiteStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """One committed (or rolled back) unit of work for services that keep their own tables."""
+        with closing(self._connect()) as conn, conn:
+            yield conn
 
     def initialize(self) -> None:
         """Ensure the database directory, base schema, and migrations are applied."""
@@ -98,6 +105,8 @@ class SQLiteStore:
                 self._migrate_to_v7(conn)
             if version < 8:
                 self._migrate_to_v8(conn)
+            if version < 9:
+                self._migrate_to_v9(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -404,6 +413,59 @@ class SQLiteStore:
                 steps_json TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '8', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v9(self, conn: sqlite3.Connection) -> None:
+        """Add workspace presets and the data of built-in plugins: notes, focus sessions, cube times."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS workspaces (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                layout_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS plugin_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS plugin_notes_fts USING fts5(words, tokenize = 'unicode61');
+            CREATE TABLE IF NOT EXISTS focus_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                planned_seconds INTEGER NOT NULL,
+                break_seconds INTEGER NOT NULL DEFAULT 0,
+                started_at REAL NOT NULL,
+                ended_at REAL,
+                status TEXT NOT NULL,
+                reminder_id TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_focus_started ON focus_sessions(started_at);
+            CREATE TABLE IF NOT EXISTS cube_solves (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event TEXT NOT NULL,
+                centiseconds INTEGER NOT NULL,
+                penalty TEXT NOT NULL,
+                scramble TEXT NOT NULL,
+                solved_at REAL NOT NULL,
+                in_session INTEGER NOT NULL DEFAULT 1
             );
             """
         )

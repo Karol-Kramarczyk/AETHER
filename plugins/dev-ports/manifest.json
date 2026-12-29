@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0",
+  "id": "dev-ports",
+  "name": "Porty deweloperskie",
+  "version": "1.0.0",
+  "description": "Pokazuje, które programy zajmują lokalne porty TCP. Program można zakończyć dopiero po Twojej zgodzie (R2).",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_only",
+    "process_control"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "ports.list",
+      "ports.kill"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "list_ports",
+      "title": "Zajęte porty",
+      "short_description": "Pokazuje zajęte lokalne porty TCP z nazwą programu i numerem procesu.",
+      "examples": [
+        "sprawdź port 8765",
+        "jakie porty są zajęte"
+      ],
+      "tags": [
+        "port",
+        "porty",
+        "tcp",
+        "localhost",
+        "proces",
+        "serwer"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "Numer portu; pusty = wszystkie",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "kill_process",
+      "title": "Zakończ program na porcie",
+      "short_description": "Kończy program, który zajmuje podany port. Zawsze wymaga zgody; proces systemowy i AETHER są chronione.",
+      "examples": [],
+      "tags": [
+        "zakończ",
+        "ubij",
+        "kill",
+        "port",
+        "proces"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "Numer portu",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "pid": {
+            "type": "integer",
+            "description": "Numer procesu (PID)",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "port",
+          "pid"
+        ]
+      },
+      "sample_args": {
+        "port": 5173,
+        "pid": 99999
+      },
+      "risk_level": "R2"
+    }
+  ],
+  "category": "dev",
+  "icon": "plug"
+}

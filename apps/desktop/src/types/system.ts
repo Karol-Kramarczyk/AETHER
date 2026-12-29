@@ -428,6 +428,54 @@ export interface RemindersResponse {
   now: number;
   active: ReminderItem[];
   due: ReminderItem[];
+  /** Rare warnings of the optional system monitor. */
+  alerts?: SystemAlert[];
+}
+
+export interface SystemAlert {
+  id: string;
+  kind: string;
+  text: string;
+  at: number;
+}
+
+/** Saved window layout; the backend keeps only program names and positions, never window titles. */
+export interface Workspace {
+  id: string;
+  name: string;
+  volume: number | null;
+  preferences: Record<string, unknown> | null;
+  programs: string[];
+  window_count: number;
+}
+
+export interface ClipboardHistoryEntry {
+  id: string;
+  preview: string;
+  chars: number;
+  source: string | null;
+  at: number;
+}
+
+export interface ClipboardHistoryResponse {
+  enabled: boolean;
+  entries: ClipboardHistoryEntry[];
+}
+
+export interface ScreenRegion {
+  ref: string;
+  width: number;
+  height: number;
+}
+
+export type RegionAnalysisResponse = { result: VisionAnalysisResponse } | { task: TaskRecord };
+
+export type VoiceEffect = "natural" | "assistant" | "robot" | "radio";
+
+export interface VoiceLevel {
+  state: "speaking" | "listening" | "idle";
+  /** Loudness from 0 to 1. */
+  level: number;
 }
 
 export interface SceneStep {
@@ -526,6 +574,7 @@ export interface VoiceSettings {
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
   standby_autostart?: boolean;
+  voice_effect?: VoiceEffect;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -541,6 +590,7 @@ export interface VoiceSettingsUpdatePayload {
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
   standby_autostart?: boolean;
+  voice_effect?: VoiceEffect;
 }
 
 /** Local "Hej AETHER" listener; audio is never stored, only the last recognized phrase. */
@@ -733,15 +783,47 @@ export interface PluginPermissions {
   filesystem: PluginFilesystemPermissions;
   network: boolean;
   admin: boolean;
+  /** Fixed backend functions a built-in plugin may ask for. */
+  host_services?: string[];
 }
+
+export interface PluginArgSchema {
+  type?: "string" | "integer" | "number" | "boolean";
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+}
+
+export type PluginCategory = "dev" | "system" | "productivity" | "hobby" | "network";
+
+export interface PluginConfigField {
+  name: string;
+  title: string;
+  type: "string" | "integer" | "boolean" | "array";
+  minimum?: number | null;
+  maximum?: number | null;
+  options?: string[] | null;
+}
+
+export interface PluginConfig {
+  values: Record<string, unknown>;
+  fields: PluginConfigField[];
+}
+
+/** R0/R1 tools answer at once; anything that needs consent comes back as an ordinary task. */
+export type PluginRunResponse = { result: Record<string, unknown> } | { task: TaskRecord };
 
 export interface PluginToolSummary {
   name: string;
   title?: string;
   description: string;
   short_description?: string;
-  risk_level?: RiskLevel;
+  risk_level?: RiskLevel | null;
   registered_name?: string;
+  examples?: string[];
+  args_schema?: { properties?: Record<string, PluginArgSchema>; required?: string[] };
 }
 
 export interface PluginValidationIssue {
@@ -795,6 +877,9 @@ export interface PluginRecord {
   test_report?: PluginTestReport | null;
   registered_tools?: string[];
   last_error?: string | null;
+  category?: PluginCategory | null;
+  icon?: string | null;
+  has_config?: boolean;
 }
 
 export interface PluginListResponse {
@@ -893,6 +978,7 @@ export interface DocumentAnswer {
 export interface DesktopSettings {
   autostart_enabled: boolean;
   clipboard_quick_actions_enabled: boolean;
+  clipboard_history_enabled?: boolean;
   floating_orb_always_on_top: boolean;
   minimize_to_tray: boolean;
   command_bar_shortcut?: CommandBarShortcut;
@@ -901,6 +987,7 @@ export interface DesktopSettings {
 export interface DesktopSettingsUpdatePayload {
   autostart_enabled?: boolean;
   clipboard_quick_actions_enabled?: boolean;
+  clipboard_history_enabled?: boolean;
   floating_orb_always_on_top?: boolean;
   minimize_to_tray?: boolean;
   command_bar_shortcut?: CommandBarShortcut;

@@ -1,0 +1,466 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { AetherTransport } from "../services/apiClient";
+import { errorText } from "../services/errors";
+import { suggestSlash } from "../services/slashCommands";
+import { fold } from "../services/text";
+import type {
+  AppView,
+  ClipboardHistoryEntry,
+  ConversationResponse,
+  PlaybookItem,
+  PluginRecord,
+  Scene,
+  TaskRecord,
+  Workspace,
+} from "../types/system";
+import { ClipboardHistoryList } from "./ClipboardHistoryList";
+import type { NoteItem } from "./plugins/NotesPanel";
+import { PluginPanel } from "./plugins/PluginPanel";
+import { SETTINGS_TABS, type SettingsTabId } from "./settings/SettingsSidebar";
+import { SECONDARY_BUTTON } from "./settings/ui";
+
+const SEARCH_DELAY_MS = 200;
+const MIN_SEARCH_CHARS = 2;
+const PER_GROUP = 6;
+
+export type PaletteView =
+  | { kind: "search" }
+  | { kind: "clipboard" }
+  | { kind: "plugin"; id: string; tool?: string; query?: string };
+
+interface PaletteItem {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  keywords?: string;
+  /** Stays in the palette after running, e.g. when it opens a plugin. */
+  keepOpen?: boolean;
+  run: () => Promise<unknown> | unknown;
+}
+
+export interface CommandPaletteProps {
+  transport: AetherTransport;
+  initialView?: PaletteView;
+  /** A reply or a task is running, so another command would be refused. */
+  busy: boolean;
+  onClose: () => void;
+  onNavigate: (view: AppView) => void;
+  onOpenSettings: (tab: SettingsTabId) => void;
+  onOpenHistory: () => void;
+  onNewConversation: () => void;
+  onOpenConversation: (conversation: ConversationResponse) => void;
+  onSearchMemory: (query: string) => void;
+  onCaptureRegion?: () => void;
+  onTask: (task: TaskRecord) => void;
+  /** Ordinary text or a "/" command. */
+  onSubmitCommand: (command: string) => void;
+}
+
+interface Found {
+  query: string;
+  items: PaletteItem[];
+}
+
+export function CommandPalette({
+  transport,
+  initialView = { kind: "search" },
+  busy,
+  onClose,
+  onNavigate,
+  onOpenSettings,
+  onOpenHistory,
+  onNewConversation,
+  onOpenConversation,
+  onSearchMemory,
+  onCaptureRegion,
+  onTask,
+  onSubmitCommand,
+}: CommandPaletteProps) {
+  const [view, setView] = useState<PaletteView>(initialView);
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [plugins, setPlugins] = useState<PluginRecord[] | null>(null);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [playbooks, setPlaybooks] = useState<PlaybookItem[]>([]);
+  const [clipboard, setClipboard] = useState<ClipboardHistoryEntry[]>([]);
+  const [found, setFound] = useState<Found>({ query: "", items: [] });
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const previousFocusRef = useRef<Element | null>(null);
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement;
+    return () => {
+      if (previousFocusRef.current instanceof HTMLElement) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = <T,>(request: Promise<T> | undefined, apply: (value: T) => void, missing?: () => void) =>
+      request?.then(
+        (value) => !cancelled && apply(value),
+        () => !cancelled && missing?.()
+      );
+    void load(transport.listPlugins(), (data) => setPlugins(data.plugins), () => setPlugins([]));
+    void load(transport.getScenes?.(), setScenes);
+    void load(transport.getWorkspaces?.(), setWorkspaces);
+    void load(transport.getPlaybooks?.(), (data) => setPlaybooks(data.playbooks));
+    void load(transport.getClipboardHistory?.(), (data) => setClipboard(data.entries));
+    return () => {
+      cancelled = true;
+    };
+  }, [transport]);
+
+  const enabled = useMemo(() => (plugins ?? []).filter((plugin) => plugin.enabled), [plugins]);
+  const notesOn = enabled.some((plugin) => plugin.id === "notes-quickpad");
+  const text = query.trim();
+  const slash = query.startsWith("/");
+
+  // Conversations, memory and notes are searched in the backend.
+  useEffect(() => {
+    if (slash || text.length < MIN_SEARCH_CHARS) {
+      setFound({ query: "", items: [] });
+      return;
+    }
+    let stale = false;
+    const timer = window.setTimeout(async () => {
+      const quiet = <T,>(request: Promise<T> | undefined) => request?.catch(() => null) ?? Promise.resolve(null);
+      const [conversations, memories, notes] = await Promise.all([
+        quiet(transport.listConversations?.(text)),
+        quiet(transport.listMemories(undefined, text)),
+        quiet(notesOn ? transport.runPluginTool?.("notes-quickpad", "search", { query: text }) : undefined),
+      ]);
+      if (stale) {
+        return;
+      }
+      const noteItems =
+        notes && "result" in notes && Array.isArray(notes.result.notes) ? (notes.result.notes as NoteItem[]) : [];
+      setFound({
+        query: text,
+        items: [
+          ...(conversations?.conversations ?? []).slice(0, PER_GROUP).map((item) => ({
+            id: `conversation-${item.id}`,
+            group: "Rozmowy",
+            label: item.title,
+            hint: new Date(item.updated_at).toLocaleDateString("pl-PL"),
+            run: async () => onOpenConversation(await transport.openConversation!(item.id)),
+          })),
+          ...(memories?.entries ?? []).slice(0, PER_GROUP).map((item) => ({
+            id: `memory-${item.id}`,
+            group: "Pamięć",
+            label: item.title,
+            hint: item.content.slice(0, 60),
+            run: () => onSearchMemory(text),
+          })),
+          ...noteItems.slice(0, PER_GROUP).map((note) => ({
+            id: `note-${note.id}`,
+            group: "Notatki",
+            label: note.content.split("\n")[0].slice(0, 80),
+            hint: note.tags.map((tag) => `#${tag}`).join(" "),
+            keepOpen: true,
+            run: () => setView({ kind: "plugin", id: "notes-quickpad", query: text }),
+          })),
+        ],
+      });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+    // Callbacks from the parent change on every render and must not restart the search.
+  }, [notesOn, slash, text, transport]);
+
+  const fixedItems: PaletteItem[] = [
+    { id: "space", group: "Przejdź do", label: "AetherSpace", keywords: "ar przestrzen kamera", run: () => onNavigate("aetherspace") },
+    { id: "assistant", group: "Przejdź do", label: "Asystent", keywords: "assistant glowny panel", run: () => onNavigate("assistant") },
+    { id: "activity", group: "Przejdź do", label: "Historia zadań", keywords: "activity aktywnosc zdarzenia bezpieczenstwa", run: () => onNavigate("activity") },
+    ...(transport.listConversations
+      ? [{ id: "history", group: "Przejdź do", label: "Historia rozmów", keywords: "rozmowy czat", run: onOpenHistory }]
+      : []),
+    { id: "new", group: "Akcje", label: "Nowa rozmowa", keywords: "new czat wyczysc", run: onNewConversation },
+    { id: "brief", group: "Akcje", label: "Szybki raport", hint: "/brief", keywords: "raport dnia sesji", run: () => onSubmitCommand("/brief") },
+    ...(onCaptureRegion
+      ? [{ id: "region", group: "Akcje", label: "Zaznacz obszar ekranu", hint: "OCR lub Gemini (R2)", keywords: "wycinek zrzut screenshot ocr", run: onCaptureRegion }]
+      : []),
+    ...(transport.getClipboardHistory
+      ? [{ id: "clip", group: "Akcje", label: "Historia schowka", hint: "/clip", keywords: "clipboard kopiuj", keepOpen: true, run: () => setView({ kind: "clipboard" }) }]
+      : []),
+    ...enabled.map((plugin) => ({
+      id: `plugin-${plugin.id}`,
+      group: "Wtyczki",
+      label: plugin.name,
+      hint: plugin.id,
+      keywords: `${plugin.id} ${plugin.description} ${plugin.tools.flatMap((tool) => [tool.title, ...(tool.examples ?? [])]).join(" ")}`,
+      keepOpen: true,
+      run: () => setView({ kind: "plugin", id: plugin.id }),
+    })),
+    ...scenes.map((scene) => ({
+      id: `scene-${scene.id}`,
+      group: "Sceny",
+      label: scene.name,
+      keywords: "scena uruchom",
+      run: async () => onTask(await transport.runScene!(scene.id)),
+    })),
+    ...workspaces.map((item) => ({
+      id: `workspace-${item.id}`,
+      group: "Układy okien",
+      label: item.name,
+      hint: item.programs.join(", "),
+      keywords: "uklad okna workspace",
+      run: async () => onTask(await transport.runWorkspace!(item.id)),
+    })),
+    ...SETTINGS_TABS.map((tab) => ({
+      id: `settings-${tab.id}`,
+      group: "Ustawienia",
+      label: `Settings → ${tab.label}`,
+      keywords: `ustawienia ${tab.description}`,
+      run: () => onOpenSettings(tab.id),
+    })),
+  ];
+  // These would flood the list before anything is typed.
+  const searchOnlyItems: PaletteItem[] = [
+    ...clipboard.map((entry) => ({
+      id: `clipboard-${entry.id}`,
+      group: "Schowek",
+      label: entry.preview.slice(0, 90),
+      hint: "kopiuj",
+      run: () => transport.copyFromClipboardHistory!(entry.id),
+    })),
+    ...playbooks.map((item) => ({
+      id: `playbook-${item.id}`,
+      group: "Playbooki",
+      label: item.trigger_pattern,
+      hint: `${item.steps.length} kroków`,
+      keywords: item.steps.join(" "),
+      run: () => onOpenSettings("memory"),
+    })),
+  ];
+
+  let items: PaletteItem[];
+  if (slash) {
+    const context = { scenes: [...scenes, ...workspaces].map((item) => item.name), plugins: enabled };
+    items = suggestSlash(query, context).map((item) => ({
+      id: item.value,
+      group: "Komendy",
+      label: item.value,
+      hint: item.hint,
+      keepOpen: !item.complete,
+      run: () => (item.complete ? onSubmitCommand(item.value) : setQuery(`${item.value} `)),
+    }));
+    if (items.length === 0) {
+      items = [{ id: "slash", group: "Komendy", label: text, hint: "Enter uruchamia", run: () => onSubmitCommand(text) }];
+    }
+  } else if (!text) {
+    items = fixedItems;
+  } else {
+    const words = fold(text).split(" ");
+    const score = (item: PaletteItem) => {
+      const label = fold(item.label);
+      return label.startsWith(words[0]) ? 0 : label.includes(words[0]) ? 1 : 2;
+    };
+    const counts = new Map<string, number>();
+    const matching = [...fixedItems, ...searchOnlyItems]
+      .filter((item) => {
+        const haystack = fold(`${item.label} ${item.hint ?? ""} ${item.keywords ?? ""}`);
+        return words.every((word) => haystack.includes(word));
+      })
+      .sort((a, b) => score(a) - score(b))
+      .filter((item) => {
+        const count = (counts.get(item.group) ?? 0) + 1;
+        counts.set(item.group, count);
+        return count <= PER_GROUP;
+      });
+    items = [...matching, ...(found.query === text ? found.items : [])];
+    // Groups stay together, in the order of their best match.
+    const order = [...new Set(items.map((item) => item.group))];
+    items = order.flatMap((group) => items.filter((item) => item.group === group));
+    items.push({
+      id: "ask",
+      group: "Zapytaj",
+      label: `Wyślij do AETHER: „${text}”`,
+      run: () => onSubmitCommand(text),
+    });
+  }
+  const selected = Math.min(index, items.length - 1);
+
+  useEffect(() => setIndex(0), [query]);
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+
+  const choose = async (item: PaletteItem) => {
+    setError(null);
+    try {
+      await item.run();
+      if (!item.keepOpen) {
+        onClose();
+      }
+    } catch (err) {
+      setError(errorText(err, "Nie udało się wykonać tej akcji."));
+    }
+  };
+
+  const back = useCallback(() => {
+    setView({ kind: "search" });
+    setQuery("");
+  }, []);
+
+  // On the window, so that it works also when a click left nothing focused inside the overlay.
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        if (view.kind === "search") {
+          onClose();
+        } else {
+          back();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [back, onClose, view.kind]);
+
+  const onInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setIndex((selected + step + items.length) % items.length);
+    } else if (e.key === "Enter" && items[selected]) {
+      e.preventDefault();
+      void choose(items[selected]);
+    } else if (e.key === "Tab" && slash && items[selected]?.group === "Komendy") {
+      e.preventDefault();
+      setQuery(`${items[selected].label} `);
+    }
+  };
+
+  const plugin = view.kind === "plugin" ? plugins?.find((item) => item.id === view.id) : undefined;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[10vh]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Paleta poleceń"
+        data-testid="command-palette"
+        className="aether-settings flex max-h-[76vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0C0D12] text-xs text-[#F2F2F5] shadow-2xl"
+      >
+        {view.kind === "search" ? (
+          <>
+            <input
+              autoFocus
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="palette-list"
+              aria-activedescendant={items[selected] ? `palette-${items[selected].id}` : undefined}
+              aria-label="Szukaj i uruchamiaj"
+              data-testid="palette-input"
+              placeholder="Szukaj lub wpisz /…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onInputKeyDown}
+              className="w-full border-b border-white/8 bg-transparent px-5 py-4 text-sm placeholder:text-[#F2F2F5]/40 focus:outline-none"
+            />
+            <ul ref={listRef} id="palette-list" role="listbox" aria-label="Wyniki" className="min-h-0 overflow-y-auto p-2">
+              {items.map((item, position) => (
+                <li key={item.id} role="presentation">
+                  {item.group !== items[position - 1]?.group && (
+                    <p className="px-3 pt-2.5 pb-1 text-[11px] text-[#F2F2F5]/45">{item.group}</p>
+                  )}
+                  <button
+                    type="button"
+                    role="option"
+                    id={`palette-${item.id}`}
+                    aria-selected={position === selected}
+                    tabIndex={-1}
+                    onMouseMove={() => setIndex(position)}
+                    onClick={() => void choose(item)}
+                    className={`flex w-full items-baseline justify-between gap-4 rounded-lg px-3 py-2 text-left ${
+                      position === selected ? "bg-[#7B3FE4]/30" : ""
+                    }`}
+                  >
+                    <span className="min-w-0 truncate">{item.label}</span>
+                    {item.hint && <span className="max-w-[45%] shrink-0 truncate text-[#F2F2F5]/45">{item.hint}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+            <button type="button" onClick={back} className={SECONDARY_BUTTON}>
+              ← Wróć do wyszukiwania
+            </button>
+            {view.kind === "clipboard" && (
+              <ClipboardHistoryList
+                transport={transport}
+                onTask={(task) => {
+                  onTask(task);
+                  onClose();
+                }}
+                onOpenSettings={() => {
+                  onOpenSettings("general");
+                  onClose();
+                }}
+              />
+            )}
+            {view.kind === "plugin" &&
+              plugins !== null &&
+              (plugin?.enabled ? (
+                <PluginPanel
+                  plugin={plugin}
+                  transport={transport}
+                  tool={view.tool}
+                  query={view.query}
+                  onTask={(task) => {
+                    onTask(task);
+                    onClose();
+                  }}
+                />
+              ) : (
+                <div className="space-y-3" role="alert">
+                  <p>
+                    {plugin
+                      ? `Wtyczka „${plugin.name}” jest wyłączona.`
+                      : `Nie ma wtyczki „${view.id}”.`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSettings("plugins");
+                      onClose();
+                    }}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Otwórz Settings → Wtyczki
+                  </button>
+                </div>
+              ))}
+          </div>
+        )}
+        {(error || (busy && view.kind === "search")) && (
+          <p
+            role={error ? "alert" : "status"}
+            className={`border-t border-white/8 px-5 py-2.5 ${error ? "text-[#F4A6B0]" : "text-[#F2F2F5]/55"}`}
+          >
+            {error ?? "Trwa poprzednie polecenie. Kolejne uruchomisz, gdy się skończy."}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

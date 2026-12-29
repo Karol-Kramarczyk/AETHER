@@ -19,6 +19,7 @@ interface GeneralTabProps {
   onEnterFloatingOrb?: () => void;
   onResetOrbPosition?: () => void;
   onTriggerKillSwitch?: () => void;
+  onClearClipboardHistory?: () => Promise<void> | void;
 }
 
 export function GeneralTab({
@@ -28,6 +29,7 @@ export function GeneralTab({
   onEnterFloatingOrb,
   onResetOrbPosition,
   onTriggerKillSwitch,
+  onClearClipboardHistory,
 }: GeneralTabProps) {
   const locked = busy || !onUpdate;
   return (
@@ -115,6 +117,25 @@ export function GeneralTab({
           testId="clipboard-quick-actions-toggle"
           onChange={(next) => void onUpdate?.({ clipboard_quick_actions_enabled: next })}
         />
+        <ToggleRow
+          label="Historia schowka"
+          description="Pamięta ostatnie 20 skopiowanych tekstów, tylko w pamięci RAM do zamknięcia AETHER-a. Hasła, klucze, tokeny i teksty z okien wrażliwych (R4) pomija w całości. Wyłączenie czyści historię."
+          checked={Boolean(settings?.clipboard_history_enabled)}
+          disabled={locked}
+          testId="clipboard-history-toggle"
+          onChange={(next) => void onUpdate?.({ clipboard_history_enabled: next })}
+        />
+        {settings?.clipboard_history_enabled && onClearClipboardHistory && (
+          <button
+            type="button"
+            data-testid="clipboard-history-clear-btn"
+            disabled={busy}
+            onClick={() => void onClearClipboardHistory()}
+            className={SECONDARY_BUTTON}
+          >
+            Wyczyść historię
+          </button>
+        )}
       </Card>
 
       <Card

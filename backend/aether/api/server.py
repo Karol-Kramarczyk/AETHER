@@ -32,6 +32,7 @@ from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.system import (
     NoOpAutostartAdapter,
     _read_local_clipboard_text,
+    load_desktop_settings,
     plan_clipboard_action,
     router as system_router,
 )
@@ -48,6 +49,8 @@ from aether.computer.control import ComputerControl
 from aether.config.logging_setup import configure_logging, redact_text
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
+from aether.core.brief import BriefService, build_brief_tool
+from aether.core.clipboard_history import ClipboardHistory
 from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
 from aether.core.memory.playbooks import PlaybookService
@@ -58,15 +61,20 @@ from aether.core.tasks.computer_commands import fold, plan_computer_command
 from aether.core.tasks.manager import TaskManager
 from aether.core.tasks.models import TaskPlan
 from aether.core.tasks.planner import RuleBasedTaskPlanner
+from aether.core.tasks.plugin_commands import PluginCommands
 from aether.core.tasks.reminder_commands import plan_reminder_command
+from aether.core.workspaces import WorkspaceService, build_workspace_tool
 from aether.database.sqlite_store import SQLiteStore
 from aether.hand_steering.service import HandSteeringService
 from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
+from aether.plugins.host import HostServices, dev_ports
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.daily import ClipboardAI, ClipboardAction
-from aether.tools.models import ToolExecutionContext
+from aether.tools.deep_windows import resolve_platform_adapter
+from aether.tools.models import ToolError, ToolExecutionContext
 from aether.tools.registry import ToolRegistry
+from aether.vision.region import RegionPicker
 from aether.vision.service import VisionService
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, ElevenLabsTTS, GeminiTTS
 from aether.voice.controller import VoiceEngine
@@ -100,6 +108,7 @@ def create_app(
     autostart_adapter: Any | None = None,
     clipboard_reader: Callable[[], str] | None = None,
     tts_transport: httpx.BaseTransport | None = None,
+    plugin_transport: httpx.BaseTransport | None = None,
     computer_backend: ComputerBackend | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
@@ -162,7 +171,21 @@ def create_app(
             text = f"{prefix}." if reminder["kind"] == "timer" else f"{prefix}: {reminder['text']}"
             resolved_voice_engine.speak(text, wait=False)
 
-    reminder_service.on_due = _announce
+    host_services = HostServices(
+        store,
+        reminders=reminder_service,
+        export_dir=workspace_dir,
+        generate_text=lambda system, text: ai_holder["engine"].generate_text_sync(system, text),
+        transport=plugin_transport,
+        dns_resolver=browser_dns_resolver,
+        sentinel_enabled=lambda: plugin_holder["manager"].is_enabled("system-sentinel"),
+    )
+
+    def _on_reminder_due(reminder: dict[str, Any]) -> None:
+        host_services.focus.on_timer(reminder)
+        _announce(reminder)
+
+    reminder_service.on_due = _on_reminder_due
 
     computer: ComputerControl | None = None
     if computer_backend is not None or Win32Backend.available():
@@ -173,6 +196,48 @@ def create_app(
 
         computer = ComputerControl(computer_backend or Win32Backend(), files_root=_files_root)
 
+    def _plugin_enabled(plugin_id: str) -> bool:
+        return plugin_holder["manager"].is_enabled(plugin_id)
+
+    def _read_volume() -> int | None:
+        try:
+            return resolve_platform_adapter(tool_context).audio_control(action="get").get("volume")
+        except Exception:
+            return None
+
+    def _apply_preferences(saved: dict[str, Any]) -> None:
+        ai_holder["engine"].update_config(response_style=saved.get("response_style"))
+        try:
+            resolved_voice_engine.update_settings(
+                default_voice_id=saved.get("voice_id"), voice_effect=saved.get("voice_effect")
+            )
+        except ValueError:
+            resolved_voice_engine.update_settings(voice_effect=saved.get("voice_effect"))  # the voice was removed
+
+    def _read_preferences() -> dict[str, Any]:
+        voice = resolved_voice_engine.get_status()["settings"]
+        return {
+            "response_style": ai_holder["engine"].get_response_style(), "voice_id": voice["default_voice_id"],
+            "voice_effect": voice["voice_effect"],
+        }  # fmt: skip
+
+    workspace_service = WorkspaceService(
+        store,
+        computer.backend if computer else None,
+        read_volume=_read_volume,
+        read_preferences=_read_preferences,
+        apply_preferences=_apply_preferences,
+    )
+    region_picker = RegionPicker(
+        computer.backend if computer else None,
+        on_blocked=lambda reason: store.record_security_event(
+            decision="blocked_r4", reason=reason, session_id=app.state.session_id, risk_level="R4",
+            tool_name="vision.analyze_screen",
+        ),
+    )  # fmt: skip
+    clipboard_history = (
+        ClipboardHistory(computer.backend, extra_secrets=lambda: _collect_extra_secrets()) if computer else None
+    )
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
@@ -225,6 +290,8 @@ def create_app(
         reminders=reminder_service,
         clipboard_ai=ClipboardAI(lambda system, text: ai_holder["engine"].generate_text_sync(system, text)),
         pause_listening_provider=resolved_voice_engine.pause_listening,
+        brief=BriefService(store, reminder_service, host_services, _plugin_enabled),
+        workspaces=workspace_service,
     )
     memory_manager = MemoryManager(
         store,
@@ -259,6 +326,7 @@ def create_app(
         resolved_registry,
         plugins_dir=resolved_plugins_dir,
         session_id_provider=lambda: app.state.session_id,
+        host_services=host_services,
     )
     plugin_holder["manager"] = plugin_manager
     scene_service = SceneService(store, resolved_registry, tool_context)
@@ -272,6 +340,16 @@ def create_app(
         text = _read_local_clipboard_text(SimpleNamespace(app=app)).strip() if action else ""
         return plan_clipboard_action(app.state, action, text) if action and text else None
 
+    def _port_holder(port: int) -> int | None:
+        try:
+            found = dev_ports.list_ports(port)["ports"]
+        except ToolError:
+            return None
+        return found[0]["pid"] if len(found) == 1 else None
+
+    plugin_commands = PluginCommands(
+        _plugin_enabled, lambda: _read_local_clipboard_text(SimpleNamespace(app=app)), _port_holder
+    )
     task_manager = TaskManager(
         store,
         host=resolved_settings.host,
@@ -281,7 +359,10 @@ def create_app(
         permission_manager=permission_manager,
         tool_context=tool_context,
         planner=RuleBasedTaskPlanner(
-            (plan_computer_command, plan_reminder_command, scene_service.plan_command, _plan_clipboard_command)
+            (
+                plan_computer_command, plan_reminder_command, plugin_commands.plan, workspace_service.plan_command,
+                scene_service.plan_command, _plan_clipboard_command,
+            )  # fmt: skip
         ),
         step_delay_seconds=task_step_delay_seconds,
         on_task_finished=_on_task_finished,
@@ -320,6 +401,7 @@ def create_app(
         ai_engine=ai_engine,
         workspace_dir=workspace_dir,
         session_id_provider=lambda: app.state.session_id,
+        region_provider=region_picker.picture,
     )
     vision_holder["service"] = resolved_vision_service
     camera_pipeline = CameraPipeline(
@@ -399,6 +481,9 @@ def create_app(
         ai_engine.bind_event_loop()
         scene_service.seed()
         reminder_service.start()
+        host_services.monitor.start()
+        if clipboard_history is not None:
+            clipboard_history.set_enabled(load_desktop_settings(store).clipboard_history_enabled)
         try:
             resolved_voice_engine.resume_wake_monitor()
         except Exception:
@@ -408,6 +493,10 @@ def create_app(
         finally:
             camera_pipeline.stop()
             reminder_service.stop()
+            host_services.monitor.stop()
+            region_picker.cancel()
+            if clipboard_history is not None:
+                clipboard_history.set_enabled(False)
             resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
@@ -428,6 +517,10 @@ def create_app(
     app.state.permission_manager = permission_manager
     app.state.plugin_manager = plugin_manager
     app.state.plugin_factory = plugin_factory
+    app.state.host_services = host_services
+    app.state.workspace_service = workspace_service
+    app.state.region_picker = region_picker
+    app.state.clipboard_history = clipboard_history
     app.state.memory_manager = memory_manager
     app.state.playbook_service = playbook_service
     app.state.task_manager = task_manager

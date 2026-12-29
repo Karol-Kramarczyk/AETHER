@@ -591,7 +591,7 @@ def execute_ephemeral_script(
         proc: subprocess.Popen[str] | None = None
         try:
             proc = subprocess.Popen(
-                [sys.executable, "-I", "-c", _SANDBOX_HARNESS_CODE],
+                [sys.executable, "-I", "-X", "utf8", "-c", _SANDBOX_HARNESS_CODE],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aether.api.security import require_session_token
 from aether.browser.adapter import abort_active_browser_sessions
 from aether.config.logging_setup import redact_text
+from aether.core.clipboard_history import ClipboardHistory
 from aether.core.tasks.computer_commands import single_step_plan
 from aether.core.tasks.manager import TaskConflictError
 from aether.core.tasks.models import TaskPlan
@@ -32,6 +33,7 @@ SETTING_CLIPBOARD_QUICK_ACTIONS = "desktop.clipboard_quick_actions_enabled"
 SETTING_FLOATING_ALWAYS_ON_TOP = "desktop.floating_orb_always_on_top"
 SETTING_MINIMIZE_TO_TRAY = "desktop.minimize_to_tray"
 SETTING_COMMAND_BAR_SHORTCUT = "desktop.command_bar_shortcut"
+SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
 
 CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
 DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
@@ -93,6 +95,7 @@ class DesktopSettingsModel(BaseModel):
     floating_orb_always_on_top: bool = True
     minimize_to_tray: bool = True
     command_bar_shortcut: CommandBarShortcut = DEFAULT_COMMAND_BAR_SHORTCUT
+    clipboard_history_enabled: bool = False
 
 
 class DesktopSettingsUpdateRequest(BaseModel):
@@ -105,6 +108,7 @@ class DesktopSettingsUpdateRequest(BaseModel):
     floating_orb_always_on_top: bool | None = None
     minimize_to_tray: bool | None = None
     command_bar_shortcut: CommandBarShortcut | None = None
+    clipboard_history_enabled: bool | None = None
 
 
 class KillSwitchResponse(BaseModel):
@@ -141,6 +145,7 @@ class ClipboardQuickActionRequest(BaseModel):
 
     action: ClipboardAction
     text: str | None = Field(default=None, max_length=MAX_CLIPBOARD_CHARS)
+    history_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 def _read_bool_setting(store: Any, key: str, default: bool) -> bool:
@@ -164,6 +169,7 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         ),
         minimize_to_tray=_read_bool_setting(store, SETTING_MINIMIZE_TO_TRAY, True),
         command_bar_shortcut=shortcut,
+        clipboard_history_enabled=_read_bool_setting(store, SETTING_CLIPBOARD_HISTORY, False),
     )
 
 
@@ -212,6 +218,7 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
     camera_pipeline.request_stop()
     if tool_ctx is not None and tool_ctx.computer is not None:
         tool_ctx.computer.emergency_stop()
+    request.app.state.region_picker.cancel()
     cancelled_tasks = task_manager.cancel_all_active_tasks(
         reason="Globalny Kill-Switch (Ctrl+Alt+F9)"
     )
@@ -324,6 +331,10 @@ def update_desktop_settings(
         )
     if payload.command_bar_shortcut is not None:
         store.set_setting(SETTING_COMMAND_BAR_SHORTCUT, payload.command_bar_shortcut)
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    if payload.clipboard_history_enabled is not None and history is not None:
+        store.set_setting(SETTING_CLIPBOARD_HISTORY, "true" if payload.clipboard_history_enabled else "false")
+        history.set_enabled(payload.clipboard_history_enabled)
 
     sid = getattr(request.app.state, "session_id", None)
     store.record_event(
@@ -366,10 +377,47 @@ def plan_clipboard_action(request_state: Any, action: ClipboardAction, raw_text:
     return single_step_plan(title, "clipboard.ai_action", {"action": action, "text_ref": ref}, mutates=False)
 
 
+def _clipboard_history(request: Request) -> ClipboardHistory:
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    if history is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Historia schowka działa tylko w Windows.")
+    return history
+
+
+def _history_text(request: Request, entry_id: str) -> str:
+    text = _clipboard_history(request).text(entry_id)
+    if text is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tego tekstu nie ma już w historii.")
+    return text
+
+
+@router.get("/clipboard/history")
+def get_clipboard_history(request: Request) -> dict[str, Any]:
+    """Short previews of the texts copied since the history was turned on (memory only)."""
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    return {"enabled": history is not None and history.enabled, "entries": history.entries() if history else []}
+
+
+@router.delete("/clipboard/history")
+def clear_clipboard_history(request: Request) -> dict[str, Any]:
+    _clipboard_history(request).clear()
+    return get_clipboard_history(request)
+
+
+@router.post("/clipboard/history/{entry_id}/copy")
+def copy_from_clipboard_history(entry_id: str, request: Request) -> dict[str, Any]:
+    """Put a text from the history back on the clipboard."""
+    request.app.state.tool_context.computer.backend.set_clipboard(_history_text(request, entry_id))
+    return {"copied": True}
+
+
 @router.post("/clipboard/quick-action", status_code=status.HTTP_201_CREATED)
 def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: Request) -> dict[str, Any]:
     """Start a clipboard action as a task; the text is sent to Gemini only after consent on the TaskTile."""
-    raw_text = (payload.text if payload.text is not None else _read_local_clipboard_text(request)).strip()
+    if payload.history_id is not None:
+        raw_text = _history_text(request, payload.history_id).strip()
+    else:
+        raw_text = (payload.text if payload.text is not None else _read_local_clipboard_text(request)).strip()
     if not raw_text:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

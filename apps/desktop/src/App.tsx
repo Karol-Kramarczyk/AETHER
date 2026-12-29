@@ -6,15 +6,19 @@ import { createDefaultRegistry } from "./aetherspace/windows";
 import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
+import { ClipboardHistoryList } from "./components/ClipboardHistoryList";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
+import { CommandPalette, type PaletteView } from "./components/CommandPalette";
 import { ConversationHistory } from "./components/ConversationHistory";
 import { DocumentPanel } from "./components/DocumentPanel";
-import { FloatingGlassOrb } from "./components/FloatingGlassOrb";
+import { FloatingGlassOrb, type OrbPanel } from "./components/FloatingGlassOrb";
 import { StopIcon } from "./components/icons";
 import { OrbHudStage } from "./components/OrbHudStage";
+import { OrbRings } from "./components/OrbRings";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
-import { DueReminders, RemindersPanel } from "./components/RemindersPanel";
+import { RegionPanel } from "./components/RegionPanel";
+import { DueReminders, RemindersPanel, SystemAlerts } from "./components/RemindersPanel";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import type { SettingsTabId } from "./components/settings/SettingsSidebar";
 import { SettingsView } from "./components/SettingsView";
@@ -23,6 +27,7 @@ import { VisionObservationCard } from "./components/VisionObservationCard";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64 } from "./services/documentFile";
+import { findByName, parseSlash, VOICE_EFFECTS, type SlashAction } from "./services/slashCommands";
 import {
   hideNativeToTray,
   isTauriRuntime,
@@ -63,6 +68,8 @@ import type {
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
+  ReminderItem,
+  ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
   StatusResponse,
@@ -182,6 +189,7 @@ function hasDraggedFiles(e: DragEvent): boolean {
 
 const AR_WINDOWS = createDefaultRegistry();
 const STEERING_POLL_MS = 500;
+const NO_REMINDERS: ReminderItem[] = [];
 
 interface AppProps {
   transport?: AetherTransport;
@@ -390,6 +398,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [pluginFactoryFeedback, setPluginFactoryFeedback] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [palette, setPalette] = useState<PaletteView | null>(null);
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  const [orbPanelRequest, setOrbPanelRequest] = useState<{ panel: OrbPanel; seq: number } | null>(null);
+  const [screenRegion, setScreenRegion] = useState<ScreenRegion | null>(null);
 
   const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
   voiceStatusRef.current = voiceStatus;
@@ -889,6 +901,33 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleTriggerKillSwitch]);
 
+  const openPalette = useCallback(
+    async (next: PaletteView) => {
+      // The Orb window is too small for the palette.
+      if (windowModeRef.current === "floating") {
+        await handleToggleWindowMode("full");
+      }
+      setPalette(next);
+    },
+    [handleToggleWindowMode]
+  );
+  const closePalette = useCallback(() => setPalette(null), []);
+  const paletteOpen = palette !== null;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (paletteOpen) {
+          closePalette();
+        } else {
+          void openPalette({ kind: "search" });
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [closePalette, openPalette, paletteOpen]);
+
   // Opt-in Clipboard Quick Actions listener: NEVER sends text to Gemini until user clicks an action!
   useEffect(() => {
     if (!desktopSettings?.clipboard_quick_actions_enabled) {
@@ -1141,10 +1180,95 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
   const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
 
-  const handleSubmitCommand = async (command: string, fromVoice = false) => {
+  /** Everything except commands that simply stand for an ordinary sentence. */
+  const runSlashAction = async (action: Exclude<SlashAction, { type: "command" }>) => {
+    switch (action.type) {
+      case "error":
+        setCommandError(action.message);
+        return;
+      case "clip":
+        if (windowModeRef.current === "floating") {
+          setOrbPanelRequest((prev) => ({ panel: "clipboard", seq: (prev?.seq ?? 0) + 1 }));
+        } else {
+          setPalette({ kind: "clipboard" });
+        }
+        return;
+      case "space":
+        await openAetherSpace();
+        return;
+      case "new":
+        await handleNewConversation();
+        return;
+      case "export": {
+        const id = messages.length > 0 ? (await transport.listConversations?.())?.current_id : null;
+        if (!id || !transport.exportConversation) {
+          setCommandError("Bieżąca rozmowa jest pusta, więc nie ma czego zapisać.");
+          return;
+        }
+        setCommandNotice(`Zapisano: ${(await transport.exportConversation(id)).path}`);
+        return;
+      }
+      case "voice":
+        setVoiceStatus(await transport.updateVoiceSettings({ voice_effect: action.effect }));
+        setCommandNotice(
+          `Efekt głosu: ${VOICE_EFFECTS.find((item) => item.id === action.effect)?.label}.`
+        );
+        return;
+      case "style":
+        setAIStatus(await transport.updateAIConfig({ response_style: action.style }));
+        setCommandNotice(
+          { short: "Odpowiedzi będą krótkie.", normal: "Odpowiedzi będą zwykłej długości.", detailed: "Odpowiedzi będą szczegółowe." }[
+            action.style
+          ]
+        );
+        return;
+      case "run": {
+        const [scenes, workspaces] = await Promise.all([
+          transport.getScenes?.() ?? [],
+          transport.getWorkspaces?.() ?? [],
+        ]);
+        const items = [
+          ...scenes.map((item) => ({ name: item.name, run: () => transport.runScene!(item.id) })),
+          ...workspaces.map((item) => ({ name: item.name, run: () => transport.runWorkspace!(item.id) })),
+        ];
+        const match = findByName(items, action.name);
+        if (!match) {
+          setCommandError(
+            `Nie ma sceny ani układu „${action.name}”. Dostępne: ${items.map((item) => item.name).join(", ") || "brak"}.`
+          );
+          return;
+        }
+        showTask(await match.run());
+        return;
+      }
+      case "plugin": {
+        const { plugins } = await transport.listPlugins();
+        const plugin =
+          plugins.find((item) => item.id === action.id) ??
+          findByName(plugins.map((item) => ({ ...item, name: item.id })), action.id);
+        await openPalette({ kind: "plugin", id: plugin?.id ?? action.id, tool: action.tool });
+      }
+    }
+  };
+
+  const handleSubmitCommand = async (typed: string, fromVoice = false) => {
+    let command = typed;
     setCommandError(null);
+    setCommandNotice(null);
     lastCommandSpokenRef.current = fromVoice;
-    setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
+    setCommandHistory((prev) => [typed, ...prev.filter((item) => item !== typed)].slice(0, 15));
+
+    const slash = fromVoice ? null : parseSlash(typed);
+    if (slash?.type === "command") {
+      command = slash.command;
+    } else if (slash) {
+      try {
+        await runSlashAction(slash);
+      } catch (err) {
+        setCommandError(err instanceof ApiClientError ? err.message : "Nie udało się wykonać komendy.");
+      }
+      return;
+    }
 
     // Routing is decided by the backend planner/AI Engine (single source of truth).
     setSubmitting(true);
@@ -1991,12 +2115,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [transcriptSeq]);
 
-  const { reminders, removeReminder } = useReminders(
+  const { reminders, removeReminder, dismissAlert } = useReminders(
     transport,
     backendOnline,
     `${currentTask?.id}:${currentTask?.status}`
   );
   const dueReminders = reminders?.due ?? [];
+  const systemAlerts = reminders?.alerts ?? [];
 
   const runningTaskIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -2161,6 +2286,32 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }
     },
     [transport]
+  );
+
+  const handlePreparePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        async () => {
+          const checked = await transport.validatePlugin(pluginId);
+          return checked.validation?.passed ? transport.testPlugin(pluginId) : checked;
+        },
+        false,
+        "Nie udało się sprawdzić wtyczki."
+      ),
+    [runPluginAction, transport]
+  );
+
+  const handleAcceptAndEnablePlugin = useCallback(
+    (pluginId: string) =>
+      runPluginAction(
+        async () => {
+          await transport.acceptPlugin(pluginId);
+          return transport.enablePlugin(pluginId);
+        },
+        true,
+        "Nie udało się włączyć wtyczki."
+      ),
+    [runPluginAction, transport]
   );
 
   const handleValidatePlugin = useCallback(
@@ -2461,6 +2612,68 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     await handleSubmitCommand("Użyj narzędzia Screen Vision i opisz, co widać teraz na ekranie.");
   };
 
+  const handleCaptureRegion = async () => {
+    setCommandError(null);
+    setScreenRegion(null);
+    if (windowModeRef.current === "full") {
+      setView("assistant");
+    }
+    if (!(await yieldFocusForVision())) {
+      setCommandError(VISION_FOCUS_ERROR);
+      return;
+    }
+    try {
+      setScreenRegion(await transport.pickScreenRegion!());
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zaznaczyć obszaru ekranu."
+      );
+    }
+  };
+  const captureRegion =
+    transport.pickScreenRegion && backendOnline ? () => void handleCaptureRegion() : undefined;
+  const regionPanel = screenRegion && (
+    <RegionPanel
+      key={screenRegion.ref}
+      region={screenRegion}
+      transport={transport}
+      onTask={showTask}
+      onAgain={() => void handleCaptureRegion()}
+      onDismiss={() => setScreenRegion(null)}
+    />
+  );
+
+  const handleClearClipboardHistory = async () => {
+    setSettingsError(null);
+    try {
+      await transport.clearClipboardHistory!();
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wyczyścić historii schowka."
+      );
+    }
+  };
+
+  const orbRings = (size: number) => (
+    <OrbRings
+      transport={transport}
+      audioActive={backendOnline && (speaking || voiceSessionActive)}
+      reminders={reminders?.active ?? NO_REMINDERS}
+      size={size}
+    />
+  );
+  const notices =
+    dueReminders.length > 0 || systemAlerts.length > 0 ? (
+      <div className="space-y-1.5">
+        {dueReminders.length > 0 && (
+          <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
+        )}
+        {systemAlerts.length > 0 && (
+          <SystemAlerts alerts={systemAlerts} onDismiss={(id) => void dismissAlert(id)} />
+        )}
+      </div>
+    ) : null;
+
   const handleApproveFromOrb = async (approvalId: string) => {
     if (
       currentTask?.pending_approval?.tool_name.startsWith("vision.") &&
@@ -2563,6 +2776,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           decidingApproval={decidingApproval}
           replyText={floatingReply}
           errorMessage={commandError ?? connectionError}
+          noticeMessage={commandNotice}
+          transport={transport}
+          rings={orbRings(98)}
+          panelRequest={orbPanelRequest}
+          onCaptureRegion={captureRegion}
+          onOpenPalette={() => void openPalette({ kind: "search" })}
+          clipboardHistoryPanel={
+            desktopSettings?.clipboard_history_enabled && transport.getClipboardHistory ? (
+              <ClipboardHistoryList transport={transport} onTask={showTask} />
+            ) : null
+          }
           commandBarSignal={commandBarSignal}
           listening={voiceSessionActive}
           voiceDisabled={voiceDisabled || voiceBusy}
@@ -2585,16 +2809,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             ) : null
           }
           timerCount={reminders?.active.length ?? 0}
-          noticePanel={
-            dueReminders.length > 0 ? (
-              <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
-            ) : null
-          }
-          noticeKey={dueReminders.map((item) => item.id).join() || null}
+          noticePanel={notices}
+          noticeKey={[...dueReminders, ...systemAlerts].map((item) => item.id).join() || null}
           standby={voiceStatus?.standby?.enabled ?? null}
           onToggleStandby={transport.setStandby ? () => void handleToggleStandby() : undefined}
-          documentPanel={documentPanel}
-          documentKey={documentSession?.key ?? null}
+          documentPanel={
+            (regionPanel || documentPanel) && (
+              <>
+                {regionPanel}
+                {documentPanel}
+              </>
+            )
+          }
+          documentKey={[screenRegion?.ref, documentSession?.key].filter(Boolean).join() || null}
           dropActive={dropActive}
           speaking={speaking}
           autoSpeak={autoSpeak}
@@ -2738,10 +2965,46 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         </div>
       )}
 
-      {dueReminders.length > 0 && (
-        <div className="mx-auto w-full max-w-4xl px-4 pt-3">
-          <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
-        </div>
+      {notices && <div className="mx-auto w-full max-w-4xl px-4 pt-3">{notices}</div>}
+
+      {palette && (
+        <CommandPalette
+          transport={transport}
+          initialView={palette}
+          busy={commandBusy}
+          onClose={closePalette}
+          onNavigate={(next) => (next === "aetherspace" ? void openAetherSpace() : setView(next))}
+          onOpenSettings={openSettingsTab}
+          onOpenHistory={() => {
+            setView("assistant");
+            setHistoryOpen(true);
+          }}
+          onNewConversation={() => {
+            setView("assistant");
+            void handleNewConversation();
+          }}
+          onOpenConversation={(opened) => {
+            setView("assistant");
+            handleOpenConversation(opened);
+          }}
+          onSearchMemory={(query) => {
+            openSettingsTab("memory");
+            void handleFilterMemory(undefined, query);
+          }}
+          onCaptureRegion={captureRegion}
+          onTask={(task) => {
+            showTask(task);
+            setView("assistant");
+          }}
+          onSubmitCommand={(command) => {
+            if (commandBusy) {
+              setCommandError("Poprzednie polecenie jeszcze trwa. Spróbuj, gdy się skończy.");
+            } else {
+              void handleSubmitCommand(command);
+            }
+            setView("assistant");
+          }}
+        />
       )}
 
       <main
@@ -2768,6 +3031,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 <AetherOrb
                   state={effectiveOrbState}
                   label={orbLabel}
+                  rings={orbRings(150)}
                 />
               }
               pluginFactoryTile={
@@ -2799,6 +3063,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     onCancel={(id) => void handleCancelTask(id)}
                     onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
                     onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+                    onSpeak={voiceDisabled ? undefined : handleSpeak}
                   />
                 ) : null
               }
@@ -2861,6 +3126,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
+              noticeMessage={commandNotice}
+              transport={transport}
               geminiReady={isGeminiReady}
               geminiModel={aiStatus?.selected_model ?? aiStatus?.configured_model ?? null}
               voiceSessionActive={voiceSessionActive}
@@ -2884,6 +3151,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 <StopIcon /> Przerwij czytanie
               </button>
             )}
+
+            {regionPanel && <div className="w-full max-w-xl">{regionPanel}</div>}
 
             {documentPanel && <div className="w-full max-w-xl">{documentPanel}</div>}
 
@@ -3004,6 +3273,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               setView("assistant");
             }}
             onVoiceStatus={setVoiceStatus}
+            onCaptureRegion={captureRegion}
+            onClearClipboardHistory={
+              transport.clearClipboardHistory ? handleClearClipboardHistory : undefined
+            }
+            onPreparePlugin={handlePreparePlugin}
+            onAcceptAndEnablePlugin={handleAcceptAndEnablePlugin}
             onVoicesChanged={refreshVoice}
             activeTab={settingsTab}
             onSelectTab={setSettingsTab}

@@ -30,6 +30,11 @@ class ScreenCaptureAdapter(Protocol):
     def capture_screen(self) -> ScreenCaptureResult: ...
 
 
+def png_size(image: bytes) -> tuple[int, int]:
+    width, height = struct.unpack(">II", image[16:24])
+    return width, height
+
+
 def decode_uploaded_image(image_base64: str) -> ScreenCaptureResult:
     """Validate and decode a user-provided PNG or JPEG base64 screenshot safely."""
     raw_str = image_base64.strip()

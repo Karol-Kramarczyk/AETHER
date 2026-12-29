@@ -9,6 +9,8 @@ import time
 from typing import Any, Protocol
 
 from aether.voice.audio_devices import PORTAUDIO_LOCK, find_default_device
+from aether.voice.dsp import VoiceProcessor, loudness
+from aether.voice.level import LevelMeter
 
 _CHUNK_SECONDS = 0.04
 _PROBE_TTL_SECONDS = 15.0
@@ -66,6 +68,8 @@ class LocalAudioOutput:
         self._playing = False
         self._released = True
         self._volume = 0.85
+        self._effect = "natural"
+        self.meter = LevelMeter()
         self._current_cancel: threading.Event | None = None
         self._probe: tuple[float, int | None, str | None, str | None] | None = None
         self._last_error: str | None = None
@@ -110,6 +114,11 @@ class LocalAudioOutput:
         """Change volume; also applies to speech that is already playing."""
         with self._lock:
             self._volume = max(0.0, min(1.0, float(volume)))
+
+    def set_effect(self, effect: str) -> None:
+        """Change the voice effect; also applies to speech that is already playing."""
+        with self._lock:
+            self._effect = effect
 
     def _open_stream(self, device: int, sample_rate: int) -> Any:
         import sounddevice as sd  # type: ignore[import-not-found]
@@ -158,14 +167,19 @@ class LocalAudioOutput:
                 stream = self._open_stream(device, sample_rate)
                 step = max(2, int(sample_rate * _CHUNK_SECONDS)) * 2
                 usable = len(audio_bytes) - (len(audio_bytes) % 2)
+                with self._lock:
+                    processor = VoiceProcessor(sample_rate, self._effect)
+                latency = float(getattr(stream, "latency", 0.12) or 0.12)
                 for offset in range(0, usable, step):
                     if cancelled():
                         return False
                     with self._lock:
-                        current_volume = self._volume
-                    stream.write(scale_pcm16(audio_bytes[offset : min(offset + step, usable)], current_volume))
+                        current_volume, effect = self._volume, self._effect
+                    chunk = processor.process(audio_bytes[offset : min(offset + step, usable)], effect)
+                    self.meter.push(loudness(chunk), delay=latency)
+                    stream.write(scale_pcm16(chunk, current_volume))
                 # Buffered tail still sounds after the last write; keep it interruptible.
-                deadline = time.monotonic() + float(getattr(stream, "latency", 0.12) or 0.12) + 0.05
+                deadline = time.monotonic() + latency + 0.05
                 while time.monotonic() < deadline:
                     if cancelled():
                         return False
@@ -190,6 +204,7 @@ class LocalAudioOutput:
                 with self._lock:
                     self._playing = False
                     self._released = True
+                    self.meter.clear()
                     if self._current_cancel is own_cancel:
                         self._current_cancel = None
 

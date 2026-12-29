@@ -2424,3 +2424,62 @@ describe("Settings tabs, spoken replies and documents", () => {
     expect(window.localStorage.length).toBe(0);
   });
 });
+
+describe("Ctrl+K palette and slash commands in the app", () => {
+  const ready = async () =>
+    waitFor(() => expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy"));
+  const send = (value: string) => {
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.submit(input.closest("form")!);
+  };
+
+  it("toggles the palette with Ctrl+K only and opens a settings tab from it", async () => {
+    render(<App transport={makeTransport()} pollIntervalMs={50} />);
+    await ready();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true, shiftKey: true });
+    expect(screen.queryByTestId("command-palette")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = await screen.findByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "uprawnienia" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByTestId("settings-tab-permissions")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("command-palette")).not.toBeInTheDocument();
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("sends /timer through the ordinary router and applies /voice and /style directly", async () => {
+    const routeCommand = vi.fn().mockResolvedValue({ route: "task" });
+    const updateVoiceSettings = vi.fn().mockResolvedValue(MOCK_VOICE_IDLE);
+    const updateAIConfig = vi.fn().mockResolvedValue(MOCK_AI_READY);
+    const transport = makeTransport({ routeCommand, updateVoiceSettings, updateAIConfig });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    await ready();
+    send("/voice radio");
+    expect(await screen.findByTestId("command-notice")).toHaveTextContent("Radio / Taktyczny");
+    expect(updateVoiceSettings).toHaveBeenCalledWith({ voice_effect: "radio" });
+    send("/style krotki");
+    await waitFor(() => expect(updateAIConfig).toHaveBeenCalledWith({ response_style: "short" }));
+    send("/nieznana");
+    expect(await screen.findByText(/Nie znam komendy \/nieznana/)).toBeInTheDocument();
+    expect(routeCommand).not.toHaveBeenCalled();
+    send("/timer 10m herbata");
+    await waitFor(() => expect(routeCommand).toHaveBeenCalledWith("przypomnij mi za 10 min: herbata"));
+  });
+
+  it("opens a plugin named in /plugin and runs a scene by a part of its name", async () => {
+    const transport = makeTransport({
+      listPlugins: vi.fn().mockResolvedValue(MOCK_PLUGINS_LIST),
+      getScenes: vi.fn().mockResolvedValue([{ id: "s1", name: "Tryb nauki", steps: [] }]),
+      runScene: vi.fn().mockRejectedValue(new ApiClientError("Inne zadanie jeszcze trwa.", 409)),
+    });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    await ready();
+    send("/run nauki");
+    expect(await screen.findByText("Inne zadanie jeszcze trwa.")).toBeInTheDocument();
+    expect(transport.runScene).toHaveBeenCalledWith("s1");
+    send("/plugin text-utils");
+    expect(await screen.findByTestId("command-palette")).toHaveTextContent("jest wyłączona");
+  });
+});

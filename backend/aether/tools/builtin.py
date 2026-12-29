@@ -22,6 +22,8 @@ from aether.computer.tools import build_computer_tools
 from aether.core.memory.playbooks import build_playbook_tools
 from aether.plugins.factory import build_plugin_factory_tools
 from aether.sandbox.tool import build_sandbox_tools
+from aether.core.brief import build_brief_tool
+from aether.core.workspaces import build_workspace_tool
 from aether.tools.daily import build_daily_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
@@ -132,6 +134,9 @@ class VisionAnalyzeScreenArgs(BaseModel):
     save_screenshot: bool = Field(
         default=False,
         description="Musi pozostać false dla narzędzia vision.analyze_screen (brak cichego zapisu zrzutu na dysk).",
+    )
+    region_ref: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{32}$", description="Obszar zaznaczony wcześniej myszą."
     )
 
 
@@ -499,6 +504,18 @@ def _vision_analyze_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAs
             ),
         )
 
+    if args.region_ref is not None:
+        # Every window inside the region was checked (R4) when the picture was taken; nothing new is captured.
+        return ScopeAssessment(
+            allowed=True,
+            scope_path="vision:gemini:region",
+            target_resources=("Zaznaczony obszar ekranu", "Google Gemini Vision API"),
+            expected_effect="Wysłanie zaznaczonego obszaru ekranu do Google Gemini Vision API (bez zapisu na dysk).",
+            effective_risk_level=RiskLevel.R2,
+            sends_data_externally_override=True,
+            require_explicit_approval=True,
+        )
+
     # HARD R4 GUARD: inspect foreground window before approval or capture!
     if ctx.vision_foreground_window_provider is not None:
         try:
@@ -538,6 +555,8 @@ def _vision_analyze_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[
     assert isinstance(args, VisionAnalyzeScreenArgs)
     if ctx.vision_analyze_provider is None:
         raise ToolExecutionError("Moduł Vision nie jest dostępny w tym kontekście.")
+    if args.region_ref is not None:
+        return ctx.vision_analyze_provider(args.mode, args.prompt, f"region:{args.region_ref}")
     try:
         return ctx.vision_analyze_provider(args.mode, args.prompt, args.target)
     except TypeError:
@@ -785,6 +804,8 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(computer_spec)
     for daily_spec in build_daily_tools():
         registry.register(daily_spec)
+    registry.register(build_brief_tool())
+    registry.register(build_workspace_tool())
     for ui_spec in build_ui_automation_tools():
         registry.register(ui_spec)
     for browser_spec in build_browser_tools():

@@ -8,17 +8,20 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import type { AetherTransport } from "../services/apiClient";
 import {
   dragNativeOrb,
   getNativeOrbPlacement,
   isTauriRuntime,
   setNativeOrbPanel,
 } from "../services/tauriBridge";
+import { useSlashCompletion } from "../services/useSlashCompletion";
 import type { OrbState, TaskRecord } from "../types/system";
 import { STATE_PALETTES } from "./AetherOrb";
 import { MutedIcon, NewChatIcon, PaperclipIcon, SpeakerIcon, StopIcon } from "./icons";
+import { SlashSuggestions } from "./SlashSuggestions";
 
-type OrbPanel = "bar" | "menu" | "clipboard" | "timers";
+export type OrbPanel = "bar" | "menu" | "clipboard" | "timers";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -30,6 +33,12 @@ export interface FloatingGlassOrbProps {
   /** Latest assistant reply (may still be streaming). */
   replyText?: string | null;
   errorMessage?: string | null;
+  /** Confirmation of a "/" command, e.g. where a file was saved. */
+  noticeMessage?: string | null;
+  /** Completes names in "/" commands. */
+  transport?: AetherTransport;
+  /** Audio and timer rings drawn around the sphere. */
+  rings?: ReactNode;
   /** Increment to toggle the command bar (global shortcut). */
   commandBarSignal?: number;
   listening?: boolean;
@@ -37,6 +46,12 @@ export interface FloatingGlassOrbProps {
   visionDisabled?: boolean;
   /** Clipboard quick actions; provided only while there is clipboard text to act on. */
   clipboardPanel?: ReactNode | null;
+  /** Recently copied texts; available also when there is nothing new in the clipboard. */
+  clipboardHistoryPanel?: ReactNode | null;
+  /** A new `seq` opens the given panel. */
+  panelRequest?: { panel: OrbPanel; seq: number } | null;
+  onCaptureRegion?: () => void;
+  onOpenPalette?: () => void;
   /** Running timers and reminders. */
   timersPanel?: ReactNode | null;
   timerCount?: number;
@@ -79,7 +94,8 @@ const DOUBLE_CLICK_MS = 350;
 const RESTING_STATES = new Set<OrbState>(["sleeping", "idle", "paused", "completed"]);
 const ACTIVE_TASK_STATUSES = ["pending", "planning", "running", "waiting_for_approval", "paused"];
 const FINISHED_TASK_STATUSES = ["completed", "failed"];
-const CLIPBOARD_TOOL = "clipboard.ai_action";
+/** Tools whose full text belongs on the tile, not only the summary. */
+const CONTENT_TOOL = /^(clipboard\.ai_action|system\.brief|plugin\..+)$/;
 
 const MENU_ITEM_CLASS =
   "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#F2F2F5]/85 transition hover:bg-white/8 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent";
@@ -93,11 +109,18 @@ export function FloatingGlassOrb({
   decidingApproval = false,
   replyText = null,
   errorMessage = null,
+  noticeMessage = null,
+  transport,
+  rings,
   commandBarSignal = 0,
   listening = false,
   voiceDisabled = false,
   visionDisabled = false,
   clipboardPanel = null,
+  clipboardHistoryPanel = null,
+  panelRequest = null,
+  onCaptureRegion,
+  onOpenPalette,
   timersPanel = null,
   timerCount = 0,
   noticePanel = null,
@@ -153,7 +176,7 @@ export function FloatingGlassOrb({
   const taskContent =
     currentTask?.result?.dry_run === true && Array.isArray(currentTask.result.step_summaries)
       ? currentTask.result.step_summaries.map((line, index) => `${index + 1}. ${String(line)}`).join("\n")
-      : currentTask?.steps.some((step) => step.tool_name === CLIPBOARD_TOOL) &&
+      : currentTask?.steps.some((step) => CONTENT_TOOL.test(step.tool_name ?? "")) &&
           typeof currentTask.result?.content === "string"
         ? currentTask.result.content
         : null;
@@ -247,6 +270,14 @@ export function FloatingGlassOrb({
     }
   }, [closePanel, commandBarSignal, openPanel, panel]);
 
+  const requestSeq = panelRequest?.seq ?? 0;
+  const requestedPanel = panelRequest?.panel;
+  useEffect(() => {
+    if (requestSeq > 0 && requestedPanel) {
+      openPanel(requestedPanel);
+    }
+  }, [openPanel, requestSeq, requestedPanel]);
+
   useEffect(() => {
     if (documentKey) {
       openPanel("bar");
@@ -336,15 +367,19 @@ export function FloatingGlassOrb({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = command.trim();
+  const send = async (text: string) => {
+    const trimmed = text.trim();
     if (!trimmed || disabled || submitting) {
       return;
     }
     setCommand("");
     await onSubmitCommand(trimmed);
   };
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void send(command);
+  };
+  const slash = useSlashCompletion(command, setCommand, (text) => void send(text), transport);
 
   const runAndClose = (action?: () => void) => () => {
     closePanel();
@@ -380,6 +415,7 @@ export function FloatingGlassOrb({
             opacity: hovered || dropActive || !dimmed ? 1 : 0.7,
           }}
         />
+        {rings}
         {palette.active && (
           <div
             aria-hidden="true"
@@ -490,14 +526,25 @@ export function FloatingGlassOrb({
               >
                 Opisz ekran <span className="text-[#F2C97D]/80">zgoda R2</span>
               </button>
+              {onCaptureRegion && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={visionDisabled}
+                  onClick={runAndClose(onCaptureRegion)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Zaznacz obszar ekranu
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
-                disabled={!clipboardPanel}
+                disabled={!clipboardPanel && !clipboardHistoryPanel}
                 onClick={() => openPanel("clipboard")}
                 className={MENU_ITEM_CLASS}
               >
-                Akcje ze schowka
+                {clipboardHistoryPanel ? "Schowek i historia" : "Akcje ze schowka"}
               </button>
               {timersPanel && (
                 <button
@@ -527,6 +574,16 @@ export function FloatingGlassOrb({
               >
                 Otwórz pełny panel
               </button>
+              {onOpenPalette && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={runAndClose(onOpenPalette)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Paleta i wtyczki <span className="opacity-60">Ctrl+K</span>
+                </button>
+              )}
               {onOpenAetherSpace && (
                 <button
                   type="button"
@@ -554,11 +611,18 @@ export function FloatingGlassOrb({
           {panel === "timers" && timersPanel}
 
           {panel === "clipboard" &&
-            (clipboardPanel ?? <p className="text-[#F2F2F5]/60">Schowek jest pusty.</p>)}
+            (clipboardPanel || clipboardHistoryPanel ? (
+              <>
+                {clipboardPanel}
+                {clipboardHistoryPanel}
+              </>
+            ) : (
+              <p className="text-[#F2F2F5]/60">Schowek jest pusty.</p>
+            ))}
 
           {panel === "bar" && (
             <>
-              <form onSubmit={(e) => void handleSubmit(e)}>
+              <form onSubmit={handleSubmit}>
                 <input
                   ref={inputRef}
                   type="text"
@@ -566,10 +630,16 @@ export function FloatingGlassOrb({
                   aria-label="Szybkie polecenie Floating Orb"
                   value={command}
                   onChange={(e) => setCommand(e.target.value)}
-                  placeholder="Zapytaj lub wydaj polecenie…"
+                  onKeyDown={slash.onKeyDown}
+                  placeholder="Zapytaj, wydaj polecenie lub wpisz /…"
                   className="w-full bg-transparent px-1 py-0.5 text-[13px] text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none"
                 />
               </form>
+              <SlashSuggestions
+                suggestions={slash.suggestions}
+                selected={slash.selected}
+                onChoose={slash.choose}
+              />
 
               <div className="flex items-center gap-0.5" data-testid="floating-orb-toolbar">
                 {onAttachFile && (
@@ -635,6 +705,11 @@ export function FloatingGlassOrb({
                 </button>
               </div>
 
+              {noticeMessage && !errorMessage && (
+                <p role="status" className="px-1 text-[11px] break-all text-[#7FDAB3]">
+                  {noticeMessage}
+                </p>
+              )}
               {errorMessage && (
                 <p
                   role="alert"
@@ -689,6 +764,18 @@ export function FloatingGlassOrb({
                     <p className="max-h-32 overflow-y-auto whitespace-pre-wrap select-text">
                       {taskSummary}
                     </p>
+                  )}
+                  {taskSummary && taskFinished && onSpeak && !speaking && (
+                    <button
+                      type="button"
+                      data-testid="floating-speak-task-btn"
+                      aria-label="Przeczytaj wynik na głos"
+                      title="Przeczytaj na głos"
+                      onClick={() => onSpeak(taskSummary)}
+                      className="block text-[#F2F2F5]/55 transition hover:text-white"
+                    >
+                      <SpeakerIcon />
+                    </button>
                   )}
                   {taskContent && (
                     <p

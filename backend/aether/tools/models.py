@@ -118,6 +118,8 @@ class ToolExecutionContext:
     reminders: Any | None = None
     clipboard_ai: Any | None = None
     pause_listening_provider: Callable[[], object] | None = None
+    brief: Any | None = None
+    workspaces: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

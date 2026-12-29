@@ -17,6 +17,8 @@ from aether.database.sqlite_store import SQLiteStore
 from aether.voice.audio_input import AudioInputAdapter, LocalAudioInput
 from aether.voice.audio_output import AudioOutputAdapter, LocalAudioOutput
 from aether.voice.clap_detector import DoubleClapConfig, DoubleClapDetector
+from aether.voice.dsp import VOICE_EFFECTS, loudness
+from aether.voice.level import LevelMeter
 from aether.voice.models import (
     StandbyStatus,
     StandbyTestResult,
@@ -46,6 +48,7 @@ SETTING_DOUBLE_CLAP_ENABLED = "voice.double_clap_enabled"
 SETTING_CLAP_SENSITIVITY = "voice.clap_sensitivity"
 SETTING_AUTO_SPEAK = "voice.auto_speak_replies"
 SETTING_STANDBY_AUTOSTART = "voice.standby_autostart"
+SETTING_VOICE_EFFECT = "voice.effect"
 
 WakeSource: TypeAlias = Literal["wake_word", "double_clap", "standby"]
 # After "Hej AETHER" the session waits this long for a command (and for a follow-up) and then
@@ -179,6 +182,7 @@ class VoiceEngine:
         self._monitor_suspended_reason: str | None = None
         self._ignore_audio_until: float = 0.0
         self._segmenter = UtteranceSegmenter()
+        self._microphone_meter = LevelMeter()
         self._cached_settings: VoiceSettingsModel | None = None
         self._standby = StandbyListener(self._transcribe_wake, self._on_standby_phrase)
         self._standby_enabled = False
@@ -251,7 +255,10 @@ class VoiceEngine:
 
         standby_autostart = (self._store.get_setting(SETTING_STANDBY_AUTOSTART, "false") or "false").lower() == "true"
 
+        effect = self._store.get_setting(SETTING_VOICE_EFFECT, "natural")
+
         return VoiceSettingsModel(
+            voice_effect=effect if effect in VOICE_EFFECTS else "natural",
             standby_autostart=standby_autostart,
             auto_speak_replies=auto_speak,
             voice_enabled=voice_enabled,
@@ -265,6 +272,20 @@ class VoiceEngine:
             double_clap_enabled=double_clap_enabled,
             clap_sensitivity=round(clap_sens, 2),
         )
+
+    def _apply_effect(self, effect: str) -> None:
+        apply = getattr(self._audio_output, "set_effect", None)
+        if callable(apply):
+            apply(effect)
+
+    def audio_level(self) -> tuple[Literal["speaking", "listening", "idle"], float]:
+        """What the ring around the Orb should show right now."""
+        with self._lock:
+            speaking, listening = self._speaking, self._session_active and self._microphone_active
+        if speaking:
+            meter = getattr(self._audio_output, "meter", None)
+            return "speaking", meter.read() if meter is not None else 0.0
+        return ("listening", self._microphone_meter.read()) if listening else ("idle", 0.0)
 
     def get_status(self) -> dict[str, Any]:
         """Return the full honest runtime status of Voice Engine and hardware capabilities."""
@@ -318,6 +339,7 @@ class VoiceEngine:
         clap_sensitivity: float | None = None,
         auto_speak_replies: bool | None = None,
         standby_autostart: bool | None = None,
+        voice_effect: str | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
         voices = self._tts_engine.list_voices()
@@ -346,7 +368,13 @@ class VoiceEngine:
         else:
             cleaned_shortcut = None
 
+        if voice_effect is not None and voice_effect not in VOICE_EFFECTS:
+            raise ValueError(f"Nieznany efekt głosu '{voice_effect}'.")
+
         with self._lock:
+            if voice_effect is not None:
+                self._store.set_setting(SETTING_VOICE_EFFECT, voice_effect)
+                self._apply_effect(voice_effect)
             if voice_enabled is not None:
                 self._store.set_setting(SETTING_VOICE_ENABLED, "true" if voice_enabled else "false")
             if cleaned_voice is not None:
@@ -690,6 +718,7 @@ class VoiceEngine:
         if waited_enough:
             self._end_idle_session()
             return
+        self._microphone_meter.push(loudness(pcm))
         utterance = self._segmenter.feed(pcm)
         if utterance is not None:
             self._transcribe_live(utterance, session_id)
@@ -911,6 +940,7 @@ class VoiceEngine:
     def _run_speech(self, speech: SpokenReply) -> tuple[bool, bool, bool]:
         """Play all sentences in order; returns (spoken, interrupted, fallback_to_browser_tts)."""
         cancel_event = speech.cancel_event
+        self._apply_effect(self._load_settings().voice_effect)
         ready: queue.Queue[_SynthesisSlot | None] = queue.Queue(maxsize=2)
         slot: _SynthesisSlot | None = None
         threading.Thread(

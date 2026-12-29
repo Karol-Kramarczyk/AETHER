@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from aether.api.security import require_session_token
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, CloudTTSError
 from aether.voice.controller import VoiceEngine, VoiceStateError
+from aether.voice.dsp import VoiceEffect
 from aether.voice.stt import STTUnavailableError
 from aether.voice.tts_router import TTSRouter
 
@@ -34,6 +39,7 @@ class UpdateVoiceSettingsRequest(BaseModel):
     clap_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
     auto_speak_replies: bool | None = None
     standby_autostart: bool | None = None
+    voice_effect: VoiceEffect | None = None
 
 
 class StandbyRequest(BaseModel):
@@ -76,6 +82,27 @@ def get_voice_status(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[s
     return engine.get_status()
 
 
+_LEVEL_INTERVAL_SECONDS = 0.06
+_LEVEL_IDLE_SECONDS = 2.0
+
+
+@router.post("/level/stream")
+def stream_audio_level(engine: VoiceEngine = Depends(_get_voice_engine)) -> StreamingResponse:
+    """Loudness about 16 times a second while AETHER speaks or listens; ends by itself when it goes quiet."""
+
+    async def events() -> AsyncIterator[str]:
+        idle, last = 0.0, None
+        while idle < _LEVEL_IDLE_SECONDS:
+            state, level = engine.audio_level()
+            idle = idle + _LEVEL_INTERVAL_SECONDS if state == "idle" else 0.0
+            if (state, level) != last:
+                last = (state, level)
+                yield f"data: {json.dumps({'state': state, 'level': level})}\n\n"
+            await asyncio.sleep(_LEVEL_INTERVAL_SECONDS)
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/settings")
 def update_voice_settings(
     payload: UpdateVoiceSettingsRequest,
@@ -96,6 +123,7 @@ def update_voice_settings(
             clap_sensitivity=payload.clap_sensitivity,
             auto_speak_replies=payload.auto_speak_replies,
             standby_autostart=payload.standby_autostart,
+            voice_effect=payload.voice_effect,
         )
     except ValueError as exc:
         raise HTTPException(

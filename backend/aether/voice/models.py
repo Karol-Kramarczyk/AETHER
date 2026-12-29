@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aether.voice.dsp import VoiceEffect
+
 VoiceState = Literal["idle", "listening", "processing", "speaking"]
 
 
@@ -49,6 +51,7 @@ class VoiceSettingsModel(BaseModel):
     clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
     auto_speak_replies: bool = False
     standby_autostart: bool = False
+    voice_effect: VoiceEffect = "natural"
 
 
 class StandbyStatus(BaseModel):

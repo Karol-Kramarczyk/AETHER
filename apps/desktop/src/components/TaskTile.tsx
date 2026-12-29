@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { StepStatus, TaskRecord, TaskStatus } from "../types/system";
+import { SpeakerIcon } from "./icons";
 import {
   SANDBOX_EPHEMERAL_SCRIPT_TOOL,
   SandboxScriptApproval,
@@ -16,6 +17,7 @@ interface TaskTileProps {
   onCancel: (taskId: string) => void;
   onApprove: (approvalId: string) => void;
   onDeny: (approvalId: string) => void;
+  onSpeak?: (text: string) => void;
 }
 
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
@@ -118,6 +120,7 @@ export function TaskTile({
   onCancel,
   onApprove,
   onDeny,
+  onSpeak,
 }: TaskTileProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -350,6 +353,18 @@ export function TaskTile({
           className="mt-4 space-y-2 rounded-[3px] border border-[#5AC89A]/35 border-l-2 border-l-[#5AC89A] bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
         >
           {resultSummary && <p>{resultSummary}</p>}
+          {resultSummary && onSpeak && !canCancel && (
+            <button
+              type="button"
+              data-testid="task-speak-btn"
+              aria-label="Przeczytaj wynik na głos"
+              title="Przeczytaj na głos"
+              onClick={() => onSpeak(resultSummary)}
+              className="text-[#F2F2F5]/60 transition hover:text-white"
+            >
+              <SpeakerIcon />
+            </button>
+          )}
           {dryRunSteps.length > 0 && (
             <ol data-testid="task-dry-run" className="list-decimal space-y-0.5 pl-5">
               {dryRunSteps.map((line, index) => (

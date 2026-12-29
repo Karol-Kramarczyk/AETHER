@@ -5,6 +5,7 @@ import type { RemindersResponse, Scene, SceneStep, TaskRecord } from "../../type
 import { RemindersPanel } from "../RemindersPanel";
 import { describeStep, kindOf, newStep, STEP_KINDS } from "./sceneSteps";
 import { Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./ui";
+import { WorkspacesCard } from "./WorkspacesCard";
 
 const MAX_STEPS = 10;
 
@@ -284,6 +285,8 @@ export function AutomationTab({
           </p>
         )}
       </Card>
+
+      {transport.getWorkspaces && <WorkspacesCard transport={transport} onTaskStarted={onTaskStarted} />}
 
       <Card title="Timery i przypomnienia">
         <RemindersPanel reminders={reminders} onRemove={onRemoveReminder} />

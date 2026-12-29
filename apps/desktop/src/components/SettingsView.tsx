@@ -46,6 +46,10 @@ interface SettingsViewProps {
   reminders?: RemindersResponse | null;
   onRemoveReminder?: (id: string) => void;
   onTaskStarted?: (task: TaskRecord) => void;
+  onCaptureRegion?: () => void;
+  onClearClipboardHistory?: () => Promise<void> | void;
+  onPreparePlugin?: (pluginId: string) => Promise<void> | void;
+  onAcceptAndEnablePlugin?: (pluginId: string) => Promise<void> | void;
   onVoiceStatus?: (status: VoiceStatusResponse) => void;
   onVoicesChanged?: () => void;
   activeTab: SettingsTabId;
@@ -140,6 +144,10 @@ export function SettingsView({
   reminders = null,
   onRemoveReminder,
   onTaskStarted,
+  onCaptureRegion,
+  onClearClipboardHistory,
+  onPreparePlugin,
+  onAcceptAndEnablePlugin,
   onVoiceStatus,
   onVoicesChanged,
   activeTab,
@@ -277,6 +285,7 @@ export function SettingsView({
               onEnterFloatingOrb={onEnterFloatingOrb}
               onResetOrbPosition={onResetOrbPosition}
               onTriggerKillSwitch={onTriggerKillSwitch}
+              onClearClipboardHistory={onClearClipboardHistory}
             />
           )}
           {tab.id === "ai" && (
@@ -314,6 +323,7 @@ export function SettingsView({
               onUpdateSteering={onUpdateHandSteering}
               onToggleSteering={onToggleHandSteering}
               onOpenSpace={onOpenAetherSpace}
+              onCaptureRegion={onCaptureRegion}
             />
           )}
           {tab.id === "automation" && transport?.getScenes && onRemoveReminder && onTaskStarted && (
@@ -363,6 +373,30 @@ export function SettingsView({
           )}
           {tab.id === "plugins" && (
             <>
+              {onRefreshPlugins &&
+                onValidatePlugin &&
+                onTestPlugin &&
+                onAcceptPlugin &&
+                onEnablePlugin &&
+                onDisablePlugin &&
+                onRevokePlugin && (
+                  <PluginSettingsCard
+                    pluginsData={pluginsData}
+                    busy={updatingPlugins}
+                    transport={transport}
+                    onTaskStarted={onTaskStarted}
+                    onPrepare={onPreparePlugin}
+                    onAcceptAndEnable={onAcceptAndEnablePlugin}
+                    onRefresh={onRefreshPlugins}
+                    onValidate={onValidatePlugin}
+                    onTest={onTestPlugin}
+                    onAccept={onAcceptPlugin}
+                    onEnable={onEnablePlugin}
+                    onDisable={onDisablePlugin}
+                    onRevoke={onRevokePlugin}
+                  />
+                )}
+
               {onInstallPluginCandidate && onRejectPluginCandidate && (
                 <PluginFactoryCard
                   variant="settings"
@@ -379,26 +413,6 @@ export function SettingsView({
                   onReject={onRejectPluginCandidate}
                 />
               )}
-
-              {onRefreshPlugins &&
-                onValidatePlugin &&
-                onTestPlugin &&
-                onAcceptPlugin &&
-                onEnablePlugin &&
-                onDisablePlugin &&
-                onRevokePlugin && (
-                  <PluginSettingsCard
-                    pluginsData={pluginsData}
-                    busy={updatingPlugins}
-                    onRefresh={onRefreshPlugins}
-                    onValidate={onValidatePlugin}
-                    onTest={onTestPlugin}
-                    onAccept={onAcceptPlugin}
-                    onEnable={onEnablePlugin}
-                    onDisable={onDisablePlugin}
-                    onRevoke={onRevokePlugin}
-                  />
-                )}
             </>
           )}
           {tab.id === "diagnostics" && (

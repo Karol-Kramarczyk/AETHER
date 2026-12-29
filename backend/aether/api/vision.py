@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 
 from aether.api.security import require_session_token
+from aether.core.tasks.computer_commands import single_step_plan
+from aether.core.tasks.manager import TaskConflictError
 from aether.vision.models import VisionAnalysisRequest
+from aether.vision.region import RegionBlockedError, RegionPicker, RegionUnavailableError
 from aether.vision.service import (
     VisionPolicyError,
     VisionSensitiveWindowError,
@@ -96,3 +100,43 @@ async def analyze_vision(
         ),
     )
     return result
+
+
+class RegionAnalysisRequest(BaseModel):
+    """What to do with the area the user has just marked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ref: str = Field(..., pattern=r"^[0-9a-f]{32}$")
+    mode: Literal["ocr_only", "general", "explain_error"] = "ocr_only"
+    prompt: str = Field(default="", max_length=1000)
+
+
+@router.post("/region")
+def pick_region(request: Request) -> dict[str, Any]:
+    """Show the overlay and wait for the user's rectangle; ``region`` is null when they cancelled."""
+    picker: RegionPicker = request.app.state.region_picker
+    try:
+        return {"region": picker.pick()}
+    except RegionBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except RegionUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/region/analyze")
+def analyze_region(
+    payload: RegionAnalysisRequest, request: Request, service: VisionService = Depends(_get_vision_service)
+) -> dict[str, Any]:
+    """Read the text locally (``result``) or ask for consent (R2) before Gemini sees the picture (``task``)."""
+    try:
+        request.app.state.region_picker.picture(payload.ref)  # still there?
+        if payload.mode == "ocr_only":
+            return {"result": service.analyze_sync_for_tool(mode="ocr_only", target=f"region:{payload.ref}")}
+        plan = single_step_plan(
+            "Zaznaczony obszar", "vision.analyze_screen",
+            {"mode": payload.mode, "prompt": payload.prompt, "region_ref": payload.ref}, mutates=False,
+        )  # fmt: skip
+        return {"task": request.app.state.task_manager.submit_command(plan.title, resolved_plan=plan)}
+    except (RegionUnavailableError, TaskConflictError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

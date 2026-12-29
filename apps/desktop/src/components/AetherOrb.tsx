@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
 import type { OrbState } from "../types/system";
 
 interface AetherOrbProps {
   state: OrbState;
   label: string;
+  /** Audio and timer rings drawn around the sphere. */
+  rings?: ReactNode;
 }
 
 interface OrbPalette {
@@ -105,7 +108,7 @@ export const STATE_PALETTES: Record<OrbState, OrbPalette> = {
   },
 };
 
-export function AetherOrb({ state, label }: AetherOrbProps) {
+export function AetherOrb({ state, label, rings }: AetherOrbProps) {
   const palette = STATE_PALETTES[state];
 
   return (
@@ -144,6 +147,8 @@ export function AetherOrb({ state, label }: AetherOrbProps) {
             }}
           />
         )}
+
+        {rings}
 
         {/* Obsidian liquid-glass sphere */}
         <div

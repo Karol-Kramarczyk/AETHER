@@ -1,4 +1,5 @@
 import type { AetherTransport } from "../../services/apiClient";
+import { VOICE_EFFECTS } from "../../services/slashCommands";
 import type { VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
 import { StandbyCard } from "./StandbyCard";
 import { TtsEnginesCard } from "./TtsEnginesCard";
@@ -59,6 +60,7 @@ export function VoiceTab({
   const cloudService =
     CLOUD_VOICE_SERVICES.find(([prefix]) => selectedVoice?.id.startsWith(prefix))?.[1] ??
     "Microsoft (Edge TTS)";
+  const effect = settings.voice_effect ?? "natural";
   const wakeReady = voiceStatus.wake_word_engine?.available ?? false;
 
   return (
@@ -157,6 +159,42 @@ export function VoiceTab({
             {voiceStatus.last_error}
           </p>
         )}
+      </Card>
+
+      <Card
+        title="Efekt głosu"
+        description="Zmienia brzmienie każdego głosu na tym komputerze, bez wysyłania dźwięku. Nie dotyczy zapasowego głosu przeglądarki."
+      >
+        <div role="radiogroup" aria-label="Efekt głosu" className="grid gap-2 sm:grid-cols-2">
+          {VOICE_EFFECTS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={effect === item.id}
+              data-testid={`voice-effect-${item.id}`}
+              disabled={locked}
+              onClick={() => void onUpdate?.({ voice_effect: item.id })}
+              className={`rounded-lg border p-3 text-left transition disabled:opacity-60 ${
+                effect === item.id
+                  ? "border-[#7B3FE4] bg-[#7B3FE4]/15"
+                  : "border-white/10 bg-white/4 hover:border-white/25"
+              }`}
+            >
+              <span className="font-medium">{item.label}</span>
+              <span className="mt-0.5 block leading-relaxed text-[#F2F2F5]/55">{item.description}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          data-testid="voice-effect-test-btn"
+          disabled={updating || !onTestSpeak}
+          onClick={() => void onTestSpeak?.()}
+          className={SECONDARY_BUTTON}
+        >
+          Przetestuj efekt
+        </button>
       </Card>
 
       {transport && onVoicesChanged && (

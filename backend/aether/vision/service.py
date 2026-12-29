@@ -63,6 +63,7 @@ class VisionService:
         workspace_dir: Path | None = None,
         session_id_provider: Callable[[], str] | None = None,
         foreground_window_provider: Callable[[], tuple[str | None, str | None]] | None = None,
+        region_provider: Callable[[str], ScreenCaptureResult] | None = None,
     ) -> None:
         self._store = store
         self._capture: ScreenCaptureAdapter = capture_adapter or LocalScreenCapture()
@@ -72,6 +73,7 @@ class VisionService:
         self._workspace_dir = workspace_dir
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._foreground_window_provider = foreground_window_provider or detect_foreground_window_info
+        self._region_provider = region_provider
         self._lock = threading.Lock()
         self._last_analysis_at: str | None = None
         self._last_error: str | None = None
@@ -173,6 +175,8 @@ class VisionService:
     ) -> tuple[ScreenCaptureResult, OCRResult]:
         if image_base64 is not None and image_base64.strip():
             capture = decode_uploaded_image(image_base64)
+        elif target.startswith("region:") and self._region_provider is not None:
+            capture = self._region_provider(target.removeprefix("region:"))
         else:
             self.assert_foreground_window_not_sensitive()
             try:

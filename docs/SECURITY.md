@@ -66,6 +66,11 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 - **Mikrofon i mowa:** strumień mikrofonu jest otwarty tylko podczas sesji lub po włączeniu wybudzania; mowa jest rozpoznawana lokalnie (`faster-whisper`), a rozpoznany tekst przechodzi tę samą kontrolę R0–R4 co polecenie wpisane ręcznie. Głosy **Neural** (domyślny Marek oraz Zofia) wysyłają czytany tekst do usługi Microsoft (Edge TTS, `edge-tts`); wcześniej `redact_text` maskuje w nim sekrety, a dźwięk jest dekodowany wyłącznie w RAM. Gemini TTS i ElevenLabs działają na tych samych zasadach, a ich klucze są tylko w `SecretStore`. Głosy Windows SAPI5 i Piper nie używają internetu (Piper tylko raz pobiera model, po kliknięciu). Mowa uruchamia się tylko po włączeniu czytania odpowiedzi albo na żądanie.
 - **Dokumenty (`/api/v1/documents`):** odczyt odbywa się w izolowanym podprocesie `python -I`, bez wykonywania zawartości pliku; treść pozostaje w pamięci RAM (maks. 3 pliki, 30 minut). Wysłanie zamaskowanego tekstu do Gemini wymaga zgody `consent_cloud` (R2) — bez niej backend zwraca `403`.
 - **Clipboard Quick Actions:** domyślnie **wyłączone**. Lokalny monitor schowka nigdy nie wysyła tekstu do Gemini API — transmisja (z obowiązkowym `redact_text`) następuje wyłącznie po wybraniu akcji **i** osobnej zgodzie R2 na kafelku zadania. Zatwierdzany tekst jest dokładnie tym, który zostanie wysłany.
+- **Historia schowka:** domyślnie **wyłączona**. Najwyżej 20 tekstów w pamięci RAM backendu, nigdy na dysku ani w `localStorage`; wyłączenie, *Wyczyść historię* i zamknięcie AETHER-a usuwają wszystko.
+  - W całości **pomijane** (nie maskowane) są teksty wyglądające na klucze, tokeny, hasła lub numery kart (`config/secret_scan.py`), teksty oznaczone przez program jako prywatne oraz skopiowane z okna R4 lub do 5 s po jego opuszczeniu. Hasła wyglądającego jak zwykłe słowo filtr nie rozpozna.
+  - Akcja AI na wpisie wymaga zgody R2. Do 300 znaków zamaskowanego tekstu zostaje wtedy w dzienniku zgód w lokalnej bazie.
+- **Wycinek ekranu:** okna wrażliwe (R4) są sprawdzane przed zrzutem. Obraz pozostaje w RAM (`save_screenshot=False`), OCR działa lokalnie, a wysłanie do Gemini wymaga zgody R2.
+- **Efekty głosu i pierścień audio** działają lokalnie; do interfejsu trafia tylko poziom głośności, nie dźwięk.
 
 ---
 
@@ -74,4 +79,7 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 - Nowe wtyczki zawsze startują jako wyłączone (`disabled`). Aktywacja wymaga kolejno: **Walidacji AST i manifestu v1.0 → Testów izolowanych `python -I` → Ręcznej akceptacji SHA-256 → Włączenia**.
 - Każda modyfikacja plików po akceptacji natychmiast oznacza wtyczkę jako `tampered`, wyłącza ją i wyrejestrowuje narzędzia z `ToolRegistry`.
 - Wtyczki wykonują się w osobnym podprocesie `python -I` (`shell=False`) z okrojonym środowiskiem (bez `AETHER_SESSION_TOKEN` i kluczy API), timeoutem 5 s i limitem wyjścia 64 KB.
+- **Usługi hosta (`plugins/host_api.py`):** wbudowana wtyczka nie dostaje procesów, bazy ani sieci. Może poprosić o usługę z zamkniętej listy; backend sprawdza właściciela, manifest zaakceptowany przez użytkownika i minimalny poziom ryzyka, którego manifest nie może obniżyć.
+- **Ochrona SSRF (`plugins/host/netguard.py`):** RSS łączy się wyłącznie z adresami publicznymi. Nazwa jest rozwiązywana raz, połączenie idzie do sprawdzonego adresu IP, a każde przekierowanie jest sprawdzane ponownie (maks. 3, 2 MB). Klipper przyjmuje tylko adres IPv4 z sieci domowej (RFC 1918) i wysyła wyłącznie zapytania odczytu.
+- **`dev-ports`** zamyka proces dopiero po zgodzie R2; procesy systemowe i sam AETHER są chronione. Kalkulator nie używa `eval()`.
 - **Jawne ograniczenie:** izolowany podproces `python -I` z walidacją AST nie zastępuje pełnego OS sandboxa/kontenera dla celowo złośliwego kodu — aktywuj wyłącznie zweryfikowane wtyczki ze znanych źródeł.

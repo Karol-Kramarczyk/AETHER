@@ -8,11 +8,12 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
-from aether.vision.foreground import WindowInfo, _read_window, find_user_window
+from aether.vision.foreground import _SHELL_CLASSES, WindowInfo, _read_window, find_user_window
 
 Rect = tuple[int, int, int, int]
+WindowState = Literal["normal", "maximized", "minimized"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +26,14 @@ class Window:
     class_name: str = ""
     elevated: bool = False
     rect: Rect = (0, 0, 800, 600)
+
+
+@dataclass(frozen=True, slots=True)
+class AppWindow:
+    """An ordinary program window and how it is shown."""
+
+    window: Window
+    state: WindowState = "normal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +76,18 @@ class ComputerBackend(Protocol):
 
     def set_clipboard(self, text: str) -> None: ...
 
+    def clipboard_sequence(self) -> int:
+        """Changes whenever anything is copied; reading it does not touch the content."""
+
+    def clipboard_owner(self) -> Window | None: ...
+
+    def clipboard_private(self) -> bool:
+        """The source program asked clipboard histories to ignore the content."""
+
+    def app_windows(self) -> list[AppWindow]: ...
+
+    def place(self, hwnd: int, rect: Rect, state: WindowState) -> None: ...
+
     def open_url(self, url: str) -> None: ...
 
     def release_all(self) -> None: ...
@@ -78,9 +99,12 @@ _MOUSEEVENTF_WHEEL = 0x0800
 _BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010)}
 # Arrows, navigation block, Win and media keys carry the "extended" flag.
 _EXTENDED_KEYS = frozenset({*range(0x21, 0x29), 0x2D, 0x2E, 0x5B, *range(0xAD, 0xB4)})
-_SW_RESTORE, _SW_MINIMIZE = 9, 6
+_SW_RESTORE, _SW_MINIMIZE, _SW_MAXIMIZE, _SW_SHOWNOACTIVATE = 9, 6, 3, 4
+_SWP_QUIET = 0x4 | 0x10 | 0x4000  # keep the order, do not activate, do not wait for the program
+_GWL_EXSTYLE, _WS_EX_TOOLWINDOW = -20, 0x80
 _GA_ROOT = 2
 _CF_UNICODETEXT = 13
+_PRIVATE_FORMATS = ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")
 _PER_MONITOR_AWARE_V2 = -4
 _TOKEN_QUERY, _TOKEN_ELEVATION = 0x0008, 20
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -252,6 +276,39 @@ class Win32Backend:
         user32.ShowWindow(wintypes.HWND(hwnd), _SW_MINIMIZE)
         return bool(user32.IsIconic(wintypes.HWND(hwnd)))
 
+    def app_windows(self) -> list[AppWindow]:
+        from ctypes import wintypes
+
+        user32 = self._user32()
+        found = []
+        for window in self.windows():
+            handle = wintypes.HWND(window.hwnd)
+            minimized, maximized = bool(user32.IsIconic(handle)), bool(user32.IsZoomed(handle))
+            info = _read_window(window.hwnd)
+            tool_window = user32.GetWindowLongW(handle, _GWL_EXSTYLE) & _WS_EX_TOOLWINDOW
+            if tool_window or info.class_name in _SHELL_CLASSES or not (info.visible or minimized):
+                continue
+            found.append(AppWindow(window, "minimized" if minimized else "maximized" if maximized else "normal"))
+        return found
+
+    def place(self, hwnd: int, rect: Rect, state: WindowState) -> None:
+        """Move without changing which window is active or on top."""
+        from ctypes import wintypes
+
+        user32, handle = self._user32(), wintypes.HWND(hwnd)
+        if state == "minimized":
+            user32.ShowWindow(handle, _SW_MINIMIZE)
+            return
+        if user32.IsIconic(handle) or user32.IsZoomed(handle):
+            user32.ShowWindow(handle, _SW_SHOWNOACTIVATE)
+        left, top, right, bottom = rect
+        if state == "maximized":
+            # The saved frame of a maximized window spills over the edges; stay inside to pick the right monitor.
+            left, top, right, bottom = left + 60, top + 60, right - 60, bottom - 60
+        user32.SetWindowPos(handle, None, left, top, right - left, bottom - top, _SWP_QUIET)
+        if state == "maximized":
+            user32.ShowWindow(handle, _SW_MAXIMIZE)
+
     # -- input -------------------------------------------------------------------------------
 
     def _send(self, *events: tuple[int, int, int, int]) -> None:
@@ -356,6 +413,30 @@ class Win32Backend:
                 # Keeps the temporary text out of the Win+V history and cloud clipboard.
                 private = board.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing")
                 board.SetClipboardData(private, b"\0")
+        finally:
+            board.CloseClipboard()
+
+    def clipboard_sequence(self) -> int:
+        return int(self._user32().GetClipboardSequenceNumber())
+
+    def clipboard_owner(self) -> Window | None:
+        from ctypes import wintypes
+
+        user32 = self._user32()
+        user32.GetClipboardOwner.restype = wintypes.HWND
+        return self._window(user32.GetClipboardOwner())
+
+    def clipboard_private(self) -> bool:
+        self._user32()
+        board = self._open_clipboard()
+        try:
+            if any(board.IsClipboardFormatAvailable(board.RegisterClipboardFormat(name)) for name in _PRIVATE_FORMATS):
+                return True
+            allowed = board.RegisterClipboardFormat("CanIncludeInClipboardHistory")
+            if not board.IsClipboardFormatAvailable(allowed):
+                return False
+            value = board.GetClipboardData(allowed)
+            return isinstance(value, bytes) and not any(value)
         finally:
             board.CloseClipboard()
 

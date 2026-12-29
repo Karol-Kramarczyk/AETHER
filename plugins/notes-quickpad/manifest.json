@@ -1,0 +1,195 @@
+{
+  "schema_version": "1.0",
+  "id": "notes-quickpad",
+  "name": "Szybkie notatki",
+  "version": "1.0.0",
+  "description": "Notatki z tagami, przypinaniem, wyszukiwaniem i eksportem do Markdown. Zostają w lokalnej bazie; treści wyglądające na hasła nie są zapisywane.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "notes.search",
+      "notes.save",
+      "notes.pin",
+      "notes.trash",
+      "notes.export"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "search",
+      "title": "Szukaj notatek",
+      "short_description": "Wyszukuje notatki po treści i tagach; bez zapytania pokazuje najnowsze.",
+      "examples": [
+        "pokaż moje notatki",
+        "znajdź notatkę o drukarce"
+      ],
+      "tags": [
+        "notatka",
+        "notatki",
+        "szukaj"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Szukane słowa",
+            "default": ""
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tylko z tym tagiem",
+            "default": ""
+          },
+          "trash": {
+            "type": "boolean",
+            "description": "Pokaż kosz",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "save",
+      "title": "Zapisz notatkę",
+      "short_description": "Zapisuje nową notatkę albo zmienia istniejącą.",
+      "examples": [
+        "zanotuj: kupić filament"
+      ],
+      "tags": [
+        "zanotuj",
+        "zapisz",
+        "notatka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Treść notatki"
+          },
+          "tags": {
+            "type": "string",
+            "description": "Tagi po przecinku",
+            "default": ""
+          },
+          "note_id": {
+            "type": "integer",
+            "description": "Numer zmienianej notatki; pusty = nowa",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "content"
+        ]
+      },
+      "sample_args": {
+        "content": "Przykład"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "pin",
+      "title": "Przypnij notatkę",
+      "short_description": "Przypina notatkę na górze listy albo ją odpina.",
+      "examples": [],
+      "tags": [
+        "przypnij",
+        "notatka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "note_id": {
+            "type": "integer",
+            "description": "Numer notatki",
+            "minimum": 1
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Przypięta",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "note_id"
+        ]
+      },
+      "sample_args": {
+        "note_id": 1
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "trash",
+      "title": "Kosz notatek",
+      "short_description": "Przenosi notatkę do kosza na 30 dni albo ją przywraca.",
+      "examples": [],
+      "tags": [
+        "usuń",
+        "kosz",
+        "notatka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "note_id": {
+            "type": "integer",
+            "description": "Numer notatki",
+            "minimum": 1
+          },
+          "restore": {
+            "type": "boolean",
+            "description": "Przywróć z kosza",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "note_id"
+        ]
+      },
+      "sample_args": {
+        "note_id": 1
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "export",
+      "title": "Eksport notatek",
+      "short_description": "Zapisuje wszystkie notatki do nowego pliku .md w folderze roboczym AETHER-a.",
+      "examples": [
+        "wyeksportuj notatki"
+      ],
+      "tags": [
+        "eksport",
+        "markdown",
+        "notatki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "note"
+}

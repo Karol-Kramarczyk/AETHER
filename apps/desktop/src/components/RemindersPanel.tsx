@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ReminderItem, RemindersResponse } from "../types/system";
+import type { ReminderItem, RemindersResponse, SystemAlert } from "../types/system";
 
 function clock(dueAt: number): string {
   return new Date(dueAt * 1000).toLocaleString("pl-PL", {
@@ -69,6 +69,36 @@ export function RemindersPanel({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Rare warnings of the system monitor. */
+export function SystemAlerts({
+  alerts,
+  onDismiss,
+}: {
+  alerts: SystemAlert[];
+  onDismiss: (id: string) => void;
+}) {
+  return (
+    <ul role="status" data-testid="system-alerts" className="space-y-1.5 text-xs">
+      {alerts.map((alert) => (
+        <li
+          key={alert.id}
+          className="flex items-center justify-between gap-3 rounded-lg bg-[#E5A93C]/12 px-3 py-2 text-[#F2C97D]"
+        >
+          <span className="min-w-0">{alert.text}</span>
+          <button
+            type="button"
+            aria-label={`Zamknij ostrzeżenie: ${alert.text}`}
+            onClick={() => onDismiss(alert.id)}
+            className={`${REMOVE_CLASS} text-[#F2F2F5]`}
+          >
+            OK
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
