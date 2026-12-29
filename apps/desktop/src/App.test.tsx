@@ -2100,7 +2100,7 @@ describe("Settings tabs, spoken replies and documents", () => {
 
     fireEvent.click(screen.getByTestId("settings-tab-voice"));
     const label = await screen.findByTestId("voice-privacy-label");
-    expect(label).toHaveTextContent("wysyłany do usługi Microsoft");
+    expect(label).toHaveTextContent("Wysyła czytany tekst do usługi Microsoft");
     fireEvent.change(screen.getByTestId("voice-default-select"), {
       target: { value: "pl-PL-aether-calm" },
     });
@@ -2312,5 +2312,115 @@ describe("Settings tabs, spoken replies and documents", () => {
       expect(screen.queryByTestId("ai-conversation-card")).not.toBeInTheDocument()
     );
     expect(transport.clearCurrentConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the old conversation when a new one starts, and reopens it from the history", async () => {
+    const old = {
+      conversation: { id: "old", title: "Plan nauki", created_at: "", updated_at: "" },
+      messages: [
+        {
+          id: "m1",
+          conversation_id: "old",
+          role: "assistant" as const,
+          content: "Zacznij od matematyki.",
+          model: "gemini",
+          created_at: "",
+        },
+      ],
+    };
+    const transport = chatTransport({
+      startConversation: vi.fn().mockResolvedValue({ ...old, messages: [] }),
+      openConversation: vi.fn().mockResolvedValue(old),
+      listConversations: vi.fn().mockResolvedValue({
+        current_id: "new",
+        conversations: [
+          { id: "old", title: "Plan nauki", created_at: "", updated_at: "2026-12-29T10:00:00Z", message_count: 1 },
+        ],
+      }),
+    });
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    submit("Cześć");
+    fireEvent.click(await screen.findByRole("button", { name: "Nowa rozmowa" }));
+    await waitFor(() => expect(transport.startConversation).toHaveBeenCalledTimes(1));
+    expect(transport.clearCurrentConversation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("open-history-btn"));
+    fireEvent.click(await screen.findByText("Plan nauki"));
+    expect(await screen.findByText("Zacznij od matematyki.")).toBeInTheDocument();
+    expect(transport.openConversation).toHaveBeenCalledWith("old");
+    expect(screen.queryByTestId("conversation-history")).not.toBeInTheDocument();
+  });
+
+  it("asks for consent on the TaskTile before a clipboard text is sent, then shows the result", async () => {
+    const waiting: TaskRecord = {
+      ...RUNNING_TASK,
+      title: "Schowek: Popraw tekst",
+      status: "waiting_for_approval",
+      pending_approval: {
+        id: "appr-clip",
+        task_id: RUNNING_TASK.id,
+        step_id: "s",
+        tool_name: "clipboard.ai_action",
+        operation_summary: "Schowek: Popraw tekst",
+        target_resources: ["Google Gemini"],
+        expected_effect: "Wysłanie tekstu",
+        risk_level: "R2",
+        reversible: true,
+        sends_data_externally: true,
+        arguments: {},
+        status: "pending",
+        decision_reason: null,
+        created_at: "",
+        decided_at: null,
+        consumed_at: null,
+      },
+    };
+    const transport = makeTransport({
+      getDesktopSettings: vi
+        .fn()
+        .mockResolvedValue({ ...DESKTOP_SETTINGS, clipboard_quick_actions_enabled: true }),
+      startClipboardAction: vi.fn().mockResolvedValue(waiting),
+      getTask: vi.fn().mockImplementation(async () =>
+        vi.mocked(transport.decideApproval).mock.calls.length > 0
+          ? { ...COMPLETED_TASK, result: { summary: "Popraw tekst: gotowe.", content: "Ala ma kota." } }
+          : waiting
+      ),
+    });
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await waitFor(() => expect(transport.getDesktopSettings).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "ala ma kota" } as Selection);
+    await waitFor(() => {
+      fireEvent.copy(document.body);
+      expect(screen.getByTestId("clipboard-quick-actions-bar")).toBeInTheDocument();
+    });
+    expect(transport.startClipboardAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Popraw tekst" }));
+    expect(await screen.findByTestId("approval-prompt")).toHaveTextContent("Wysyła poza komputer");
+    expect(transport.startClipboardAction).toHaveBeenCalledWith("fix", "ala ma kota");
+
+    fireEvent.click(screen.getByTestId("approve-button"));
+    expect(await screen.findByTestId("task-result-preview")).toHaveTextContent("Ala ma kota.");
+    expect(transport.decideApproval).toHaveBeenCalledWith("appr-clip", true);
+  });
+
+  it("shows a fired reminder in every view until it is confirmed", async () => {
+    const now = Date.now() / 1000;
+    const due = { id: "r1", kind: "reminder" as const, text: "trening", created_at: now, due_at: now, status: "due", late: false };
+    const transport = makeTransport({
+      getReminders: vi.fn().mockResolvedValue({ now, active: [], due: [due] }),
+      removeReminder: vi.fn().mockResolvedValue({ now, active: [], due: [] }),
+    });
+    render(<App transport={transport} />);
+    expect(await screen.findByTestId("due-reminders")).toHaveTextContent("Przypomnienie: trening");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Potwierdź: trening" }));
+    await waitFor(() => expect(screen.queryByTestId("due-reminders")).not.toBeInTheDocument());
+    expect(transport.removeReminder).toHaveBeenCalledWith("r1");
+    expect(window.localStorage.length).toBe(0);
   });
 });

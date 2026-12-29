@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 import uuid
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -39,6 +40,7 @@ from aether.core.tasks.recovery import (
 )
 from aether.database.sqlite_store import SQLiteStore
 from aether.tools.models import (
+    RiskLevel,
     ToolError,
     ToolExecutionContext,
     ToolExecutionError,
@@ -46,10 +48,13 @@ from aether.tools.models import (
     ToolValidationError,
     ToolVerificationError,
     UnknownToolError,
+    max_risk_level,
 )
 from aether.tools.registry import ToolRegistry
 
 logger = logging.getLogger("aether.tasks")
+
+SETTING_DRY_RUN = "computer.dry_run"
 
 
 def _utc_now_iso() -> str:
@@ -124,6 +129,8 @@ class TaskManager:
         planner: TaskPlanner | None = None,
         step_delay_seconds: float = 0.15,
         on_task_finished: Callable[[dict[str, Any]], None] | None = None,
+        task_guard: Callable[[list[str]], AbstractContextManager[None]] | None = None,
+        on_cancel: Callable[[], None] | None = None,
     ) -> None:
         self._store = store
         self._host = host
@@ -135,6 +142,8 @@ class TaskManager:
         self._planner: TaskPlanner = planner or RuleBasedTaskPlanner()
         self._step_delay_seconds = max(0.0, step_delay_seconds)
         self._on_task_finished = on_task_finished
+        self._task_guard = task_guard or (lambda _tools: nullcontext())
+        self._on_cancel = on_cancel or (lambda: None)
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
         self._pause_events: dict[str, threading.Event] = {}
@@ -268,13 +277,34 @@ class TaskManager:
         self._cancel_events[task_id] = cancel_event
         self._pause_events[task_id] = pause_event
         worker = threading.Thread(
-            target=self._run_task,
+            target=self._run_guarded_task,
             args=(task_id, session_id, cancel_event, pause_event),
             name=f"aether-task-{task_id[:8]}",
             daemon=True,
         )
         self._threads[task_id] = worker
         worker.start()
+
+    def _run_guarded_task(
+        self, task_id: str, session_id: str | None, cancel_event: threading.Event, pause_event: threading.Event
+    ) -> None:
+        task = self._store.get_task(task_id)
+        with self._task_guard([str(step.get("tool_name")) for step in (task or {}).get("steps", [])]):
+            self._run_task(task_id, session_id, cancel_event, pause_event)
+
+    def _dry_run_output(self, tool_name: str, raw_args: dict[str, Any]) -> dict[str, Any] | None:
+        """In "plan preview only" mode, describe the step instead of changing anything."""
+        if self._store.get_setting(SETTING_DRY_RUN, "false") != "true":
+            return None
+        spec, _args, scope = self._tool_registry.validate_and_assess(tool_name, raw_args, self._tool_context)
+        risk = max_risk_level(spec.risk_level, scope.effective_risk_level)
+        if risk in {RiskLevel.R0, RiskLevel.R4}:
+            return None  # reading is harmless; R4 must be refused the usual way
+        return {
+            "dry_run": True,
+            "risk_level": risk.value,
+            "summary": f"Podgląd, nic nie wykonano ({risk.value}): {scope.expected_effect}",
+        }
 
     def _refresh_step_readiness(self, task_id: str) -> list[dict[str, Any]]:
         """Promote PENDING steps whose upstream dependencies are all COMPLETED into READY."""
@@ -316,6 +346,8 @@ class TaskManager:
         Returns ``(output, error_message, error_kind, control_signal)``.
         """
         try:
+            if (preview := self._dry_run_output(tool_name, raw_args)) is not None:
+                return preview, None, None, "ok"
             auth = self._permission_manager.evaluate_and_authorize(
                 tool_name=tool_name,
                 raw_args=raw_args,
@@ -384,6 +416,8 @@ class TaskManager:
                 self._permission_manager.unregister_approval_waiter(approval_id)
 
         assert token is not None
+        if cancel_event.is_set():
+            return None, None, None, "cancel"
         try:
             output = self._tool_registry.execute(
                 auth.spec,
@@ -452,7 +486,7 @@ class TaskManager:
         verification: StepVerificationRecord | None = None
         if err_msg is None and output is not None:
             verification = verify_step_condition(
-                condition_type=condition_type,
+                condition_type="tool_verified" if output.get("dry_run") else condition_type,
                 success_condition=success_condition,
                 output=output,
                 ctx=self._tool_context,
@@ -747,6 +781,13 @@ class TaskManager:
             return context["final_report"]
 
         steps = task.get("steps", [])
+        previews = [str(s["result"]["summary"]) for s in steps if (s.get("result") or {}).get("dry_run")]
+        if previews:
+            return {
+                "summary": f"Podgląd planu: {len(previews)} z {len(steps)} kroków pominięto, nic nie zmieniono.",
+                "dry_run": True,
+                "step_summaries": previews,
+            }
         last_output = context.get("last_step_output")
         if not isinstance(last_output, dict) and steps:
             last_output = steps[-1].get("result")
@@ -1248,6 +1289,7 @@ class TaskManager:
             worker = self._threads.get(task_id)
             if cancel_event is not None:
                 cancel_event.set()
+        self._on_cancel()
 
         self._store.cancel_pending_approvals_for_task(
             task_id, "Zadanie zostało zatrzymane przez użytkownika."
@@ -1298,6 +1340,7 @@ class TaskManager:
 
         for _tid, ev in active_events:
             ev.set()
+        self._on_cancel()
 
         recent = self._store.list_tasks(limit=25)
         for task in recent:

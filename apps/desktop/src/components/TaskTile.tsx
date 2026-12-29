@@ -151,6 +151,10 @@ export function TaskTile({
       ? task.result.content
       : null;
   const resultPreview = resultStdout ?? resultContent;
+  const dryRunSteps =
+    task.result?.dry_run === true && Array.isArray(task.result.step_summaries)
+      ? task.result.step_summaries.map(String)
+      : [];
   const resultTruncated = Boolean(
     task.result &&
       (task.result.truncated === true ||
@@ -209,10 +213,13 @@ export function TaskTile({
                   <span className={`w-3.5 shrink-0 font-mono text-center ${stepTextColor(step.status)}`}>
                     {stepSymbol(step.status)}
                   </span>
+                  <span className="shrink-0 text-[#F2F2F5]/45 tabular-nums">{step.step_index + 1}.</span>
                   <span className={stepTextColor(step.status)}>{step.title}</span>
                 </div>
                 <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  {step.repair?.attempted && step.status === "completed"
+                  {step.result?.dry_run === true
+                    ? "tylko podgląd"
+                    : step.repair?.attempted && step.status === "completed"
                     ? "naprawiono · zweryfikowany"
                     : STEP_STATUS_LABEL[step.status]}
                 </span>
@@ -343,10 +350,17 @@ export function TaskTile({
           className="mt-4 space-y-2 rounded-[3px] border border-[#5AC89A]/35 border-l-2 border-l-[#5AC89A] bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
         >
           {resultSummary && <p>{resultSummary}</p>}
+          {dryRunSteps.length > 0 && (
+            <ol data-testid="task-dry-run" className="list-decimal space-y-0.5 pl-5">
+              {dryRunSteps.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ol>
+          )}
           {resultPreview && (
             <pre
               data-testid="task-result-preview"
-              className="max-h-40 overflow-auto rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
+              className="max-h-40 overflow-auto whitespace-pre-wrap rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
             >
               {resultPreview}
             </pre>

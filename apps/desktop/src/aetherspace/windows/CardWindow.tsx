@@ -67,7 +67,7 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
   const { transport } = context;
   const [clip, setClip] = useState<ClipboardMonitorResponse | null>(null);
   const [clearedHash, setClearedHash] = useState<string | null>(null);
-  const [result, setResult] = useState<{ hash: string; text: string } | null>(null);
+  const [started, setStarted] = useState<{ hash: string; taskId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,9 +89,12 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
 
   const hash = clip?.has_text ? clip.sequence_hash : null;
   const visible = hash !== null && hash !== clearedHash;
+  const task =
+    started?.hash === hash && context.currentTask?.id === started?.taskId ? context.currentTask : null;
+  const result = typeof task?.result?.content === "string" ? task.result.content : null;
 
   const shorten = async () => {
-    if (!hash || !transport.executeClipboardQuickAction) {
+    if (!hash || !transport.startClipboardAction) {
       return;
     }
     setBusy(true);
@@ -102,8 +105,9 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
         setError("Schowek się zmienił. Sprawdź podgląd i spróbuj ponownie.");
         return;
       }
-      const response = await transport.executeClipboardQuickAction("shorten");
-      setResult({ hash, text: response.result });
+      const next = await transport.startClipboardAction("shorten");
+      setStarted({ hash, taskId: next.id });
+      context.onTaskStarted(next);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Nie udało się streścić schowka.");
     } finally {
@@ -128,21 +132,26 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
         text={
           !visible
             ? "Skopiuj tekst albo przeciągnij plik na okno AETHER."
-            : result?.hash === hash
-              ? result.text
-              : (clip?.preview ?? "")
+            : (result ?? clip?.preview ?? "")
         }
       />
-      {error && (
+      {(error ?? task?.error) && (
         <p role="alert" className="text-[#F4A6B0]">
-          {error}
+          {error ?? task?.error}
         </p>
       )}
-      <p className="text-xs text-white/55">„Streść” wysyła tekst z zamaskowanymi sekretami do Gemini.</p>
+      <p
+        role={task?.pending_approval ? "alert" : undefined}
+        className={task?.pending_approval ? "text-[#F2C97D]" : "text-xs text-white/55"}
+      >
+        {task?.pending_approval
+          ? "Czeka na zgodę R2. Otwórz Assistant i zdecyduj myszą."
+          : "„Streść” zapyta o zgodę R2, a potem wyśle tekst z zamaskowanymi sekretami do Gemini."}
+      </p>
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={!visible || busy || !context.geminiReady}
+          disabled={!visible || busy || context.busy || !context.geminiReady}
           onClick={() => void shorten()}
           className={`${AR_PRIMARY_BUTTON} flex-1`}
         >
@@ -153,7 +162,7 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
           disabled={!visible}
           onClick={() => {
             setClearedHash(hash);
-            setResult(null);
+            setStarted(null);
             setError(null);
           }}
           className={`${AR_BUTTON} flex-1`}

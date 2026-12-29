@@ -19,6 +19,7 @@ from aether.ai.tool_retriever import (
     retrieve_top_k_tools,
 )
 from aether.config.logging_setup import redact_text
+from aether.core.tasks.computer_commands import bind_launched_app
 from aether.core.tasks.models import PlannedStep, TaskPlan
 from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError, max_risk_level
 from aether.tools.registry import ToolRegistry
@@ -48,6 +49,13 @@ _APP_SYNONYMS: dict[str, str] = {
     "vscode": "code",
     "visual studio code": "code",
     "code": "code",
+    "przeglądarka": "browser",
+    "przeglądarkę": "browser",
+    "przegladarka": "browser",
+    "przegladarke": "browser",
+    "chrome": "browser",
+    "edge": "browser",
+    "firefox": "browser",
     "windows terminal": "wt",
     "terminal": "wt",
     "terminala": "wt",
@@ -412,6 +420,16 @@ def normalize_llm_tool_args(
                 args.pop("selector", None)
                 args.pop("value", None)
                 args.pop("query", None)
+    elif tool_name in {"computer.type_text", "computer.hotkey"}:
+        for alias in ("window_title", "app", "process_name", "title"):
+            if "window" not in args and alias in args:
+                args["window"] = args.pop(alias)
+        field = "text" if tool_name == "computer.type_text" else "keys"
+        for alias in ("value", "content", "shortcut", "hotkey", "key"):
+            if field not in args and alias in args:
+                args[field] = args.pop(alias)
+        if isinstance(args.get("keys"), list):
+            args["keys"] = "+".join(str(key) for key in args["keys"])
     elif tool_name == "sandbox.run_ephemeral_script":
         if "code" not in args:
             for alias in ("script", "python_code", "source"):
@@ -698,7 +716,7 @@ def evaluate_llm_intent(
         title=plan_title,
         task_type=task_type,
         supported=True,
-        steps=tuple(planned_steps),
+        steps=tuple(bind_launched_app(planned_steps)),
     )
     return LLMIntentOutcome(
         status="tool_plan",

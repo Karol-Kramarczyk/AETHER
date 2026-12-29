@@ -193,17 +193,28 @@ def test_desktop_settings_and_clipboard_quick_actions_privacy_invariant(tmp_path
         assert TEST_TOKEN not in (m1["preview"] or "")
         assert captured_gemini == []
 
-        # 3. Explicit click on 'fix' sends text to Gemini ONLY NOW, with mandatory redact_text!
+        # 3. A click on 'fix' only asks; the masked text leaves the computer after consent on the TaskTile.
         qa = client.post(
             "/api/v1/system/clipboard/quick-action",
             json={"action": "fix"},
             headers=AUTH_HEADERS,
         )
-        assert qa.status_code == 200
-        qa_body = qa.json()
-        assert qa_body["action"] == "fix"
-        assert qa_body["redacted"] is True
-        assert qa_body["result"] == "Poprawiony i zwięzły tekst wynikowy."
+        assert qa.status_code == 201
+        task_id = qa.json()["task"]["id"]
+        deadline = time.monotonic() + 5
+        while not (pending := app.state.store.list_pending_approvals()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert pending[0]["risk_level"] == "R2"
+        assert pending[0]["sends_data_externally"] is True
+        assert "[REDACTED]" in pending[0]["expected_effect"]
+        assert "ghp_ClipboardSecretToken0123456789" not in json.dumps(pending[0])
+        assert captured_gemini == []
+        decide = f"/api/v1/permissions/approvals/{pending[0]['id']}/decide"
+        client.post(decide, json={"approved": True}, headers=AUTH_HEADERS)
+        while (task := app.state.task_manager.get_task(task_id))["status"] not in {"completed", "failed"}:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert task["result"]["content"] == "Poprawiony i zwięzły tekst wynikowy."
         assert len(captured_gemini) == 1
 
         sent_payload = json.dumps(captured_gemini[0])

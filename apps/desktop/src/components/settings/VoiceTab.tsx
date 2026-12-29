@@ -1,4 +1,7 @@
+import type { AetherTransport } from "../../services/apiClient";
 import type { VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
+import { StandbyCard } from "./StandbyCard";
+import { TtsEnginesCard } from "./TtsEnginesCard";
 import {
   Badge,
   Card,
@@ -11,7 +14,15 @@ import {
   ToggleRow,
 } from "./ui";
 
+const CLOUD_VOICE_SERVICES: Array<[prefix: string, service: string]> = [
+  ["gemini:", "Google (Gemini TTS)"],
+  ["elevenlabs:", "ElevenLabs"],
+];
+
 interface VoiceTabProps {
+  transport?: AetherTransport;
+  onVoiceStatus?: (status: VoiceStatusResponse) => void;
+  onVoicesChanged?: () => void;
   voiceStatus: VoiceStatusResponse | null;
   updating: boolean;
   speaking: boolean;
@@ -22,6 +33,9 @@ interface VoiceTabProps {
 }
 
 export function VoiceTab({
+  transport,
+  onVoiceStatus,
+  onVoicesChanged,
   voiceStatus,
   updating,
   speaking,
@@ -42,6 +56,9 @@ export function VoiceTab({
   const { settings } = voiceStatus;
   const locked = updating || !onUpdate;
   const selectedVoice = voiceStatus.voices.find((v) => v.id === settings.default_voice_id);
+  const cloudService =
+    CLOUD_VOICE_SERVICES.find(([prefix]) => selectedVoice?.id.startsWith(prefix))?.[1] ??
+    "Microsoft (Edge TTS)";
   const wakeReady = voiceStatus.wake_word_engine?.available ?? false;
 
   return (
@@ -60,8 +77,8 @@ export function VoiceTab({
           description={
             <span data-testid="voice-privacy-label">
               {selectedVoice?.online
-                ? "Neural: czytany tekst jest wysyłany do usługi Microsoft (Edge TTS), z zamaskowanymi sekretami. Bez internetu mówi głos Windows."
-                : "Windows SAPI5: działa w 100% offline, tekst nie opuszcza komputera."}
+                ? `Wysyła czytany tekst do usługi ${cloudService}, z zamaskowanymi sekretami. Bez internetu mówi głos lokalny.`
+                : "100% offline: tekst nie opuszcza komputera."}
             </span>
           }
         >
@@ -142,6 +159,20 @@ export function VoiceTab({
         )}
       </Card>
 
+      {transport && onVoicesChanged && (
+        <TtsEnginesCard transport={transport} onVoicesChanged={onVoicesChanged} />
+      )}
+
+      {transport && onVoiceStatus && (
+        <StandbyCard
+          transport={transport}
+          voiceStatus={voiceStatus}
+          locked={locked}
+          onUpdate={onUpdate}
+          onVoiceStatus={onVoiceStatus}
+        />
+      )}
+
       <Card
         title="Mikrofon i rozmowa"
         description={
@@ -193,7 +224,7 @@ export function VoiceTab({
       </Card>
 
       <Card
-        title="Lokalne wybudzanie"
+        title="Inne sposoby wybudzania"
         description="Domyślnie wyłączone. Po włączeniu mikrofon jest stale otwarty, ale dźwięk analizuje tylko procesor tego komputera."
       >
         {voiceStatus.wake_monitor_reason && (

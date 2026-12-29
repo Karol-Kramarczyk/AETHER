@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SETTINGS_TABS, SettingsSidebar } from "./SettingsSidebar";
 
 describe("SettingsSidebar", () => {
-  it("shows all eight categories, marks the active one and reports module health", () => {
+  it("shows all nine categories, marks the active one and reports module health", () => {
     render(
       <SettingsSidebar active="voice" health={{ ai: "warn", voice: "ok" }} onSelect={vi.fn()} />
     );
@@ -13,6 +13,7 @@ describe("SettingsSidebar", () => {
       "AI / Gemini",
       "Głos i Audio",
       "Wzrok i AR",
+      "Automatyzacje",
       "Pamięć i Playbooki",
       "Uprawnienia",
       "Wtyczki",

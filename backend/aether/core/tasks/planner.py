@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from typing import Protocol
 
+from aether.core.tasks.computer_commands import bind_launched_app, plan_computer_command
 from aether.core.tasks.models import PlannedStep, TaskPlan
+from aether.core.tasks.reminder_commands import plan_reminder_command
 
 _DIAGNOSTICS_COMMANDS = frozenset(
     {
@@ -244,7 +247,10 @@ _MEMORY_SEARCH_RE = re.compile(
     re.IGNORECASE,
 )
 
-_CHAIN_SPLIT_RE = re.compile(r"\s+->\s+|\s*;\s+nast[eę]pnie\s+", re.IGNORECASE)
+_CHAIN_SPLIT_RE = re.compile(
+    r"\s+(?:->|→)\s+|\s*;\s+nast[eę]pnie\s+|\s*,\s+(?:a\s+)?(?:potem|nast[eę]pnie)\s+", re.IGNORECASE
+)
+PlanExtension = Callable[[str], TaskPlan | None]
 _MAX_CHAINED_SEGMENTS = 6
 
 _CONVERSATIONAL_GUARD_RE = re.compile(
@@ -271,6 +277,9 @@ _COLLOQUIAL_APP_MAP: dict[str, str] = {
     "vscode": "code",
     "visual studio code": "code",
     "windows terminal": "wt",
+    "przegladarke": "browser",
+    "przegladarka": "browser",
+    "przegladarke internetowa": "browser",
 }
 
 _COLLOQUIAL_LAUNCH_RE = re.compile(
@@ -349,7 +358,16 @@ class TaskPlanner(Protocol):
 
 
 class RuleBasedTaskPlanner:
-    """Deterministic Stage 6 planner with multi-step dependency graphs and typed steps."""
+    """Deterministic Stage 6 planner with multi-step dependency graphs and typed steps.
+
+    ``extensions`` recognize further phrases (Computer Control, reminders, scenes) before the built-in ones.
+    """
+
+    def __init__(self, extensions: tuple[PlanExtension, ...] = (plan_computer_command, plan_reminder_command)) -> None:
+        self._extensions = extensions
+
+    def _plan_extension(self, raw: str) -> TaskPlan | None:
+        return next((plan for extension in self._extensions if (plan := extension(raw)) is not None), None)
 
     def is_fast_path_command(self, command: str) -> bool:
         """Return True when ``command`` is an unambiguous preset or explicit structured command."""
@@ -360,6 +378,8 @@ class RuleBasedTaskPlanner:
             segments = [seg.strip() for seg in _CHAIN_SPLIT_RE.split(raw) if seg.strip()]
             if 2 <= len(segments) <= _MAX_CHAINED_SEGMENTS:
                 return all(self._plan_single(seg).supported for seg in segments)
+        if self._plan_extension(raw) is not None:
+            return True
         normalized = _normalize_command(raw)
         if (
             normalized in _PROJECT_REPORT_COMMANDS
@@ -412,7 +432,7 @@ class RuleBasedTaskPlanner:
                     prev_step_index: int | None = None
                     for sp in sub_plans:
                         base_offset = len(combined_steps)
-                        for local_idx, step in enumerate(sp.steps):
+                        for step in sp.steps:
                             remapped_deps = tuple(base_offset + dep for dep in step.depends_on)
                             if not remapped_deps and prev_step_index is not None:
                                 remapped_deps = (prev_step_index,)
@@ -436,7 +456,7 @@ class RuleBasedTaskPlanner:
                         title=f"Zadanie wieloetapowe ({len(combined_steps)} kroków)",
                         task_type="chained_workflow",
                         supported=True,
-                        steps=tuple(combined_steps),
+                        steps=tuple(bind_launched_app(combined_steps)),
                     )
 
         return self._plan_single(raw)
@@ -503,6 +523,8 @@ class RuleBasedTaskPlanner:
         )
 
     def _plan_single(self, raw: str) -> TaskPlan:
+        if (extended := self._plan_extension(raw)) is not None:
+            return extended
         normalized = _normalize_command(raw)
 
         # --- Stage 6 multi-step workflows ---

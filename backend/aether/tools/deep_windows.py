@@ -26,7 +26,7 @@ import socket
 import subprocess
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,6 +39,10 @@ from aether.tools.models import (
     ToolSpec,
     VerificationOutcome,
 )
+from aether.tools.ui_automation import classify_sensitive_window
+
+if TYPE_CHECKING:
+    from aether.computer.backend import Window
 
 # ---------------------------------------------------------------------------
 # Critical process denylist (hard-blocked at R4 — never approvable/bypassable)
@@ -123,15 +127,15 @@ def _safe_import(module_name: str) -> Any | None:
 class WindowsManageArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["list", "move", "snap"] = Field(
+    action: Literal["list", "active", "focus", "minimize", "move", "snap"] = Field(
         ...,
-        description="Akcja zarządzania oknami: 'list', 'move' lub 'snap'.",
+        description="Akcja: 'list', 'active' (aktywne okno), 'focus', 'minimize', 'move' lub 'snap'.",
     )
     title: str | None = Field(
         default=None,
         min_length=1,
         max_length=160,
-        description="Fragment tytułu okna lub nazwa procesu (wymagany dla 'move' i 'snap').",
+        description="Fragment tytułu okna, nazwa programu lub 'aktywne okno' (niewymagany dla 'list' i 'active').",
     )
     monitor_index: int | None = Field(
         default=None,
@@ -1318,8 +1322,60 @@ def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
 # ---------------------------------------------------------------------------
 
 
-def _windows_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+ACTIVE_WINDOW = "aktywne okno"
+
+
+def _find_window(title: str, ctx: ToolExecutionContext, *, wait: float = 0.0) -> Window | None:
+    if title.lower() == ACTIVE_WINDOW:
+        return ctx.computer.backend.user_window()
+    return ctx.computer.find_window(title, wait=wait)
+
+
+def _describe_window(window: Window) -> dict[str, Any]:
+    return {"title": redact_text(window.title), "process_name": window.process_name, "rect": list(window.rect)}
+
+
+def _window_action(args: WindowsManageArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
+    """'active', 'focus' and 'minimize' through the guarded Computer Control backend."""
+    if ctx.computer is None:
+        message = "Ta akcja na oknach działa tylko w Windows."
+        return {"action": args.action, "platform": "linux", "supported": False, "message": message, "summary": message}
+    result: dict[str, Any] = {"action": args.action, "platform": "windows", "supported": True, "message": None}
+    window = _find_window((args.title or ACTIVE_WINDOW).strip(), ctx, wait=3.0)
+    if window is None:
+        raise ToolExecutionError(f"Nie znaleziono okna pasującego do '{args.title or ACTIVE_WINDOW}'.")
+    result |= {"window": _describe_window(window)}
+    name = result["window"]["title"] or window.process_name
+    if args.action == "active":
+        return result | {"moved": True, "summary": f"Aktywne okno: „{name}” ({window.process_name})."}
+    if args.action == "focus":
+        ctx.computer.focus(window)
+        return result | {"moved": True, "summary": f"Przełączono na okno „{name}”."}
+    done = ctx.computer.backend.minimize(window.hwnd)
+    return result | {"moved": done, "summary": f"Zminimalizowano okno „{name}”."}
+
+
+def _windows_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, WindowsManageArgs)
+    if args.action in ("active", "focus", "minimize"):
+        title = (args.title or "").strip()
+        if args.action == "focus" and (not title or classify_sensitive_window(window_title=title).blocked):
+            return ScopeAssessment(
+                allowed=False,
+                scope_path="windows:windows",
+                target_resources=("windows",),
+                expected_effect="Zablokowano.",
+                denial_reason=(
+                    "Zablokowano (R4): to okno jest wrażliwe." if title else "Podaj nazwę okna ('title')."
+                ),
+            )
+        effects = {"active": "Odczyt aktywnego okna", "focus": "Przejście do okna", "minimize": "Minimalizacja okna"}
+        return ScopeAssessment(
+            allowed=True,
+            scope_path="windows:windows",
+            target_resources=(title or ACTIVE_WINDOW,),
+            expected_effect=f"{effects[args.action]}: {title or ACTIVE_WINDOW}.",
+        )
     if args.action in ("move", "snap"):
         if not args.title or not args.title.strip():
             return ScopeAssessment(
@@ -1382,10 +1438,18 @@ def _windows_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, An
             "summary": summary,
         }
 
+    if args.action in ("active", "focus", "minimize"):
+        return _window_action(args, ctx)
+
     assert args.title is not None
+    title = args.title.strip()
+    # Resolves Polish program names and waits for a program that was started a moment ago.
+    if ctx.computer is not None and ctx.deep_windows_adapter is None:
+        found = _find_window(title, ctx, wait=3.0)
+        title = found.title if found is not None and found.title else title
     res = adapter.move_or_snap_window(
         action=args.action,
-        title=args.title.strip(),
+        title=title,
         monitor_index=args.monitor_index,
         snap_position=args.snap_position,
     )
@@ -1839,8 +1903,8 @@ def build_deep_windows_tools() -> tuple[ToolSpec, ...]:
             name="windows.windows",
             title="Zarządzanie oknami i monitorami",
             description=(
-                "Wylistowuje widoczne okna oraz monitory i przenosi lub dokuje wybrane okno "
-                "na wskazany monitor (Win32 na Windows 11, bezpieczny fallback na Linux)."
+                "Wylistowuje okna i monitory, podaje aktywne okno, przełącza, minimalizuje, przenosi "
+                "lub dokuje wybrane okno (Win32 na Windows 11, bezpieczny fallback na Linux)."
             ),
             short_description="Okna, monitory",
             examples=(

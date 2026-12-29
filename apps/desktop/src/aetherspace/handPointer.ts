@@ -1,12 +1,12 @@
 /**
  * Turns tracked hands into pointers that work only inside the AetherSpace scene.
  *
- * A pinch is replayed as the same pointer events a mouse produces, dispatched to the element under
- * the fingertip, so windows need a single code path. Events never leave the scene element: the
+ * A pinch is replayed as the same pointer events a mouse produces, dispatched to the element at the
+ * middle between thumb and index finger, so windows need a single code path. Events never leave the scene element: the
  * Windows cursor, the rest of the app and approval buttons are out of reach.
  */
 
-import type { AetherSpaceFrame } from "../types/system";
+import type { AetherSpaceFrame, TrackedHand } from "../types/system";
 
 export interface Point {
   x: number;
@@ -19,8 +19,22 @@ export const HAND_CLICK_DETAIL = 77;
 /** The DOM types only know mouse, pen and touch; events made here say "hand". */
 export const isHandEvent = (event: { pointerType: string }) => event.pointerType === "hand";
 
-const PINCH_ON = 0.28;
-const PINCH_OFF = 0.42;
+/** Gap between thumb and index tip, relative to the hand size, that closes and opens a pinch. */
+export const PINCH_ON = 0.26;
+export const PINCH_OFF = 0.42;
+/** A pinch starts and ends only after this many frames in a row agree. */
+const CONFIRM_FRAMES = 2;
+/** How far back the start of closing the fingers is looked for. */
+const CLOSING_MS = 300;
+/** The gap may wobble by this much while the fingers are closing. */
+const CLOSING_WOBBLE = 0.02;
+/** A hand still travelling when it pinches means the place where it arrived, not where it set off. */
+const ANCHOR_RANGE = 0.035;
+/** Movement (of scene width) that turns a click into a drag; drawing starts sooner. */
+const DRAG_SLOP = 0.009;
+const DRAW_SLOP = 0.003;
+/** How fast a started drag catches up with the hand. */
+const CATCH_UP_MS = 60;
 const LOST_AFTER_MS = 250;
 const HOVER_GRACE_MS = 250;
 /** How close to a dock or menu button the cursor starts to be pulled in. */
@@ -30,7 +44,9 @@ const SPREAD_DISTANCE = 0.2;
 const SPREAD_EACH = 0.05;
 /** A hand that jumps further than this share of the scene width is a different hand. */
 const SAME_HAND_RANGE = 0.3;
-const INDEX_TIP = 8;
+const [WRIST, THUMB_TIP, INDEX_BASE, INDEX_TIP, MIDDLE_BASE, LITTLE_BASE] = [0, 4, 5, 8, 9, 17];
+/** Palm width to palm length; the width still tells the hand size when the palm leans forward. */
+const PALM_ASPECT = 1.25;
 const HOVER_ATTRIBUTE = "data-hand-hover";
 const ACTIONABLE = "button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
 const GRABBABLE = `${ACTIONABLE}, [data-ar-handle]`;
@@ -79,6 +95,30 @@ export function magnetize(point: Point, targets: Array<Pick<DOMRect, "left" | "r
   };
 }
 
+/** The point halfway between thumb and index tips: it stays put while the fingers close. */
+export function pinchPoint({ landmarks }: TrackedHand): [number, number] {
+  const [thumb, index] = [landmarks[THUMB_TIP], landmarks[INDEX_TIP]];
+  return [(thumb[0] + index[0]) / 2, (thumb[1] + index[1]) / 2];
+}
+
+/**
+ * Gap between thumb and index tips divided by the hand size, so it does not depend on the distance
+ * from the camera. Measured in picture pixels: normalized x and y have different scales. Null for a
+ * fist, which is neither an open nor a closed pinch.
+ */
+export function pinchGap(hand: TrackedHand, picture: { width: number; height: number }): number | null {
+  if (hand.pinch === null) {
+    return null;
+  }
+  const between = (a: number, b: number) =>
+    Math.hypot(
+      (hand.landmarks[a][0] - hand.landmarks[b][0]) * picture.width,
+      (hand.landmarks[a][1] - hand.landmarks[b][1]) * picture.height
+    );
+  const size = Math.max(between(WRIST, MIDDLE_BASE), PALM_ASPECT * between(INDEX_BASE, LITTLE_BASE));
+  return between(THUMB_TIP, INDEX_TIP) / Math.max(size, 1);
+}
+
 /** One-Euro filter: steady when the hand is still, without lag when it moves fast. */
 export class OneEuroFilter {
   private value: number | null = null;
@@ -86,8 +126,8 @@ export class OneEuroFilter {
   private lastMs = 0;
 
   constructor(
-    private readonly minCutoff = 1.3,
-    private readonly beta = 0.012
+    private readonly minCutoff = 0.9,
+    private readonly beta = 0.02
   ) {}
 
   next(input: number, nowMs: number): number {
@@ -133,6 +173,16 @@ interface TrackedPointer {
   shown: Point;
   seenAt: number;
   pinched: boolean;
+  /** Frames in a row that disagree with `pinched`. */
+  changing: number;
+  /** Recent cursor positions with the finger gap, to find where the fingers began to close. */
+  trail: Array<{ at: number; gap: number; shown: Point }>;
+  /** Where the pinch acts until the hand moves enough to mean a drag. */
+  anchor: Point | null;
+  /** Hand position when the pinch was confirmed. */
+  pressedAt: Point;
+  /** What is left of the jump between the anchor and the hand after a drag has started. */
+  offset: Point;
   target: Element | null;
   hover: Element | null;
   lastHover: { element: Element; at: number } | null;
@@ -178,8 +228,8 @@ export class HandPointerController {
     const rect = this.options.scene.getBoundingClientRect();
     const matched = new Set<TrackedPointer>();
     for (const hand of frame.hands) {
-      const tip = toScene(hand.landmarks[INDEX_TIP], frame, rect, mirror);
-      const raw = comfortZone ? mapComfortZone(tip, rect) : tip;
+      const middle = toScene(pinchPoint(hand), frame, rect, mirror);
+      const raw = comfortZone ? mapComfortZone(middle, rect) : middle;
       // MediaPipe's order and left/right labels flicker, so hands are followed by position.
       const pointer = this.nearest(raw, matched, rect.width * SAME_HAND_RANGE) ?? this.addPointer();
       matched.add(pointer);
@@ -187,25 +237,39 @@ export class HandPointerController {
         x: pointer.filterX.next(raw.x, nowMs),
         y: pointer.filterY.next(raw.y, nowMs),
       };
+      const elapsed = nowMs - pointer.seenAt;
       pointer.seenAt = nowMs;
-      const client = { x: rect.left + pointer.position.x, y: rect.top + pointer.position.y };
-      if (!pointer.pinched || pointer.target?.closest("[data-ar-magnet]")) {
-        Object.assign(client, magnetize(client, this.magnets()));
-      }
-      pointer.shown = { x: client.x - rect.left, y: client.y - rect.top };
 
       // Between the two thresholds, and for a closed fist, the previous state is kept.
-      const pinched = pointer.pinched
-        ? hand.pinch === null || hand.pinch < PINCH_OFF
-        : hand.pinch !== null && hand.pinch < PINCH_ON;
-      if (pinched && !pointer.pinched) {
-        this.press(pointer, client, nowMs);
-      } else if (!pinched && pointer.pinched) {
-        this.release(pointer, client);
-      } else if (pinched) {
-        this.drag(pointer, client);
-      } else {
-        this.hover(pointer, client, nowMs);
+      const gap = pinchGap(hand, frame);
+      const disagrees = gap !== null && (pointer.pinched ? gap >= PINCH_OFF : gap < PINCH_ON);
+      pointer.changing = disagrees ? pointer.changing + 1 : 0;
+      const changed = pointer.changing >= CONFIRM_FRAMES;
+      const toClient = (point: Point) => ({ x: rect.left + point.x, y: rect.top + point.y });
+
+      if (!pointer.pinched) {
+        const client = magnetize(toClient(pointer.position), this.magnets());
+        pointer.shown = { x: client.x - rect.left, y: client.y - rect.top };
+        this.remember(pointer, gap, nowMs);
+        if (changed) {
+          pointer.anchor = this.closingStart(pointer, rect.width * ANCHOR_RANGE);
+          pointer.shown = pointer.anchor;
+          pointer.pressedAt = pointer.position;
+          this.press(pointer, toClient(pointer.anchor), nowMs);
+        } else if (disagrees) {
+          // One frame before the pinch is confirmed: what it aims at must not change any more.
+          pointer.shown = this.closingStart(pointer, rect.width * ANCHOR_RANGE);
+        } else {
+          this.hover(pointer, client, nowMs);
+        }
+        continue;
+      }
+      if (changed) {
+        this.release(pointer, toClient(pointer.shown));
+      } else if (!disagrees) {
+        // Opening the fingers no longer moves anything, so the drop stays where it was aimed.
+        this.follow(pointer, rect.width, elapsed);
+        this.drag(pointer, toClient(pointer.shown));
       }
     }
 
@@ -213,6 +277,46 @@ export class HandPointerController {
       .filter((pointer) => nowMs - pointer.seenAt > LOST_AFTER_MS)
       .forEach((pointer) => this.drop(pointer));
     return this.pointers.map(({ shown, pinched }) => ({ ...shown, pinched }));
+  }
+
+  private remember(pointer: TrackedPointer, gap: number | null, nowMs: number): void {
+    if (gap === null) {
+      pointer.trail = [];
+      return;
+    }
+    pointer.trail.push({ at: nowMs, gap, shown: pointer.shown });
+    pointer.trail = pointer.trail.filter(({ at }) => nowMs - at <= CLOSING_MS);
+  }
+
+  /** The cursor position when the fingers began to close: that is what the person was aiming at. */
+  private closingStart({ trail, shown }: TrackedPointer, range: number): Point {
+    let start = trail.length - 1;
+    while (start > 0 && trail[start - 1].gap >= trail[start].gap - CLOSING_WOBBLE) {
+      start -= 1;
+      // The fingers were wide open already: nothing earlier belongs to this pinch.
+      if (trail[start].gap >= 2 * PINCH_OFF) {
+        break;
+      }
+    }
+    const from = trail[start]?.shown ?? shown;
+    return Math.hypot(from.x - shown.x, from.y - shown.y) <= range ? from : shown;
+  }
+
+  /** Keep a pinch on its anchor, and once it is really moved let it catch up without a jump. */
+  private follow(pointer: TrackedPointer, sceneWidth: number, elapsedMs: number): void {
+    const { position, pressedAt, anchor } = pointer;
+    if (anchor) {
+      const slop = pointer.target?.closest("[data-ar-canvas]") ? DRAW_SLOP : DRAG_SLOP;
+      // Two hands measure the distance between each other, so they are never held back.
+      if (!this.pair && Math.hypot(position.x - pressedAt.x, position.y - pressedAt.y) <= slop * sceneWidth) {
+        return;
+      }
+      pointer.offset = { x: anchor.x - pressedAt.x, y: anchor.y - pressedAt.y };
+      pointer.anchor = null;
+    }
+    const left = Math.exp(-elapsedMs / CATCH_UP_MS);
+    pointer.offset = { x: pointer.offset.x * left, y: pointer.offset.y * left };
+    pointer.shown = { x: position.x + pointer.offset.x, y: position.y + pointer.offset.y };
   }
 
   private magnets(): DOMRect[] {
@@ -249,6 +353,11 @@ export class HandPointerController {
       shown: { x: 0, y: 0 },
       seenAt: 0,
       pinched: false,
+      changing: 0,
+      trail: [],
+      anchor: null,
+      pressedAt: { x: 0, y: 0 },
+      offset: { x: 0, y: 0 },
       target: null,
       hover: null,
       lastHover: null,
@@ -294,6 +403,7 @@ export class HandPointerController {
 
   private press(pointer: TrackedPointer, client: Point, nowMs: number): void {
     pointer.pinched = true;
+    pointer.changing = 0;
     let target = this.elementAt(client);
     // Closing the fingers pulls the fingertip off small buttons: honour the one just left.
     const recent = pointer.lastHover;
@@ -326,6 +436,9 @@ export class HandPointerController {
 
   private release(pointer: TrackedPointer, client: Point): void {
     pointer.pinched = false;
+    pointer.changing = 0;
+    pointer.trail = [];
+    pointer.anchor = null;
     const target = pointer.target;
     pointer.target = null;
     if (this.pair) {

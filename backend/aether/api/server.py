@@ -7,8 +7,10 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
+import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -22,18 +24,27 @@ from aether.ai.providers.gemini import GeminiProvider
 from aether.api.ai import router as ai_router
 from aether.api.camera import aether_space_router, hand_steering_router
 from aether.api.commands import router as commands_router
+from aether.api.computer import SETTING_FILES_ROOT, router as computer_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
-from aether.api.system import NoOpAutostartAdapter, router as system_router
+from aether.api.system import (
+    NoOpAutostartAdapter,
+    _read_local_clipboard_text,
+    plan_clipboard_action,
+    router as system_router,
+)
 from aether.api.tasks import router as tasks_router
 from aether.api.vision import router as vision_router
+from aether.api.daily import router as daily_router
 from aether.api.documents import DocumentStore
 from aether.api.documents import router as documents_router
 from aether.api.voice import router as voice_router
 from aether.camera.adapter import CameraAdapter, OpenCVCameraAdapter
 from aether.camera.pipeline import CameraPipeline
+from aether.computer.backend import ComputerBackend, Win32Backend
+from aether.computer.control import ComputerControl
 from aether.config.logging_setup import configure_logging, redact_text
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
@@ -41,17 +52,31 @@ from aether.core.diagnostics import collect_diagnostics
 from aether.core.memory.manager import MemoryManager
 from aether.core.memory.playbooks import PlaybookService
 from aether.core.permissions.manager import PermissionManager
+from aether.core.reminders import ReminderService
+from aether.core.scenes import SceneService
+from aether.core.tasks.computer_commands import fold, plan_computer_command
 from aether.core.tasks.manager import TaskManager
+from aether.core.tasks.models import TaskPlan
+from aether.core.tasks.planner import RuleBasedTaskPlanner
+from aether.core.tasks.reminder_commands import plan_reminder_command
 from aether.database.sqlite_store import SQLiteStore
 from aether.hand_steering.service import HandSteeringService
 from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
+from aether.tools.daily import ClipboardAI, ClipboardAction
 from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
 from aether.vision.service import VisionService
+from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, ElevenLabsTTS, GeminiTTS
 from aether.voice.controller import VoiceEngine
 from aether.voice.neural_tts import NeuralTTSEngine
+from aether.voice.piper_tts_engine import PiperTTS
+from aether.voice.tts_router import TTSRouter
+
+_CLIPBOARD_PHRASES: dict[str, ClipboardAction] = {
+    "popraw": "fix", "przetlumacz": "translate", "stresc": "shorten", "wyjasnij": "explain"
+}  # fmt: skip
 
 
 def create_app(
@@ -74,6 +99,8 @@ def create_app(
     browser_dns_resolver: Any | None = None,
     autostart_adapter: Any | None = None,
     clipboard_reader: Callable[[], str] | None = None,
+    tts_transport: httpx.BaseTransport | None = None,
+    computer_backend: ComputerBackend | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -105,13 +132,46 @@ def create_app(
     ai_holder: dict[str, AIEngine] = {}
     plugin_holder: dict[str, PluginManager] = {}
     plugin_factory_holder: dict[str, PluginFactoryService] = {}
+    resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
+
+    def _redact_for_cloud(text: str) -> str:
+        return ai_holder["engine"].redact_for_cloud(text) if "engine" in ai_holder else redact_text(text)
+
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
-        tts_engine=NeuralTTSEngine(
-            redact=lambda text: ai_holder["engine"].redact_for_cloud(text) if "engine" in ai_holder else redact_text(text)
+        tts_engine=TTSRouter(
+            base=NeuralTTSEngine(redact=_redact_for_cloud),
+            gemini=GeminiTTS(store, resolved_secret_store.get_secret, redact=_redact_for_cloud, transport=tts_transport),
+            elevenlabs=ElevenLabsTTS(
+                store, resolved_secret_store.get_secret, redact=_redact_for_cloud, transport=tts_transport
+            ),
+            piper=PiperTTS(resolved_settings.data_dir / "models" / "piper", transport=tts_transport),
         ),
         session_id_provider=lambda: app.state.session_id,
     )
+
+    reminder_service = ReminderService(store)
+
+    def _announce(reminder: dict[str, Any]) -> None:
+        """Read a due reminder aloud when voice is on; the Orb shows it either way."""
+        prefix = "Koniec czasu" if reminder["kind"] == "timer" else "Przypomnienie"
+        store.record_event(
+            event_type="reminder_due", source="aether.reminders", message=prefix, session_id=app.state.session_id
+        )
+        if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
+            text = f"{prefix}." if reminder["kind"] == "timer" else f"{prefix}: {reminder['text']}"
+            resolved_voice_engine.speak(text, wait=False)
+
+    reminder_service.on_due = _announce
+
+    computer: ComputerControl | None = None
+    if computer_backend is not None or Win32Backend.available():
+
+        def _files_root() -> Path | None:
+            raw = store.get_setting(SETTING_FILES_ROOT, "")
+            return Path(raw) if raw else None
+
+        computer = ComputerControl(computer_backend or Win32Backend(), files_root=_files_root)
 
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
@@ -161,6 +221,10 @@ def create_app(
         browser_adapter=browser_adapter,
         browser_allowed_private_hosts=frozenset(browser_allowed_private_hosts),
         browser_dns_resolver=browser_dns_resolver,
+        computer=computer,
+        reminders=reminder_service,
+        clipboard_ai=ClipboardAI(lambda system, text: ai_holder["engine"].generate_text_sync(system, text)),
+        pause_listening_provider=resolved_voice_engine.pause_listening,
     )
     memory_manager = MemoryManager(
         store,
@@ -180,6 +244,8 @@ def create_app(
     playbook_holder["service"] = playbook_service
 
     def _on_task_finished(task: dict[str, Any]) -> None:
+        if (task.get("result") or {}).get("dry_run"):
+            return
         memory_manager.record_task_outcome(task)
         playbook_service.learn_from_completed_task(task)
 
@@ -195,6 +261,17 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
     )
     plugin_holder["manager"] = plugin_manager
+    scene_service = SceneService(store, resolved_registry, tool_context)
+
+    def _plan_clipboard_command(command: str) -> TaskPlan | None:
+        """"popraw tekst ze schowka", "stresc schowek": the same consent as with the buttons."""
+        words = fold(command).split()
+        if len(words) not in {2, 3, 4} or words[-1] not in {"schowka", "schowek"}:
+            return None
+        action = _CLIPBOARD_PHRASES.get(words[0])
+        text = _read_local_clipboard_text(SimpleNamespace(app=app)).strip() if action else ""
+        return plan_clipboard_action(app.state, action, text) if action and text else None
+
     task_manager = TaskManager(
         store,
         host=resolved_settings.host,
@@ -203,16 +280,26 @@ def create_app(
         tool_registry=resolved_registry,
         permission_manager=permission_manager,
         tool_context=tool_context,
+        planner=RuleBasedTaskPlanner(
+            (plan_computer_command, plan_reminder_command, scene_service.plan_command, _plan_clipboard_command)
+        ),
         step_delay_seconds=task_step_delay_seconds,
         on_task_finished=_on_task_finished,
+        task_guard=computer.guard_task if computer else None,
+        on_cancel=computer.emergency_stop if computer else None,
     )
-    resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
+    if computer is not None:
+        computer.on_failsafe = task_manager.cancel_all_active_tasks
+        computer.on_blocked = lambda reason: store.record_security_event(
+            decision="blocked_r4", reason=reason, session_id=app.state.session_id, risk_level="R4"
+        )
 
     def _collect_extra_secrets() -> tuple[str, ...]:
         secrets: list[str] = [resolved_settings.session_token]
-        gemini_key = resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
-        if gemini_key:
-            secrets.append(gemini_key)
+        for name in (GEMINI_API_KEY_SECRET, ELEVENLABS_API_KEY_SECRET):
+            key = resolved_secret_store.get_secret(name)
+            if key:
+                secrets.append(key)
         return tuple(secrets)
 
     resolved_provider = ai_provider or GeminiProvider(
@@ -310,6 +397,8 @@ def create_app(
             session_id,
         )
         ai_engine.bind_event_loop()
+        scene_service.seed()
+        reminder_service.start()
         try:
             resolved_voice_engine.resume_wake_monitor()
         except Exception:
@@ -318,6 +407,7 @@ def create_app(
             yield
         finally:
             camera_pipeline.stop()
+            reminder_service.stop()
             resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
@@ -343,6 +433,8 @@ def create_app(
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
+    app.state.reminder_service = reminder_service
+    app.state.scene_service = scene_service
     app.state.voice_engine = resolved_voice_engine
     app.state.vision_service = resolved_vision_service
     app.state.camera_pipeline = camera_pipeline
@@ -366,6 +458,8 @@ def create_app(
     app.include_router(tasks_router)
     app.include_router(ai_router)
     app.include_router(commands_router)
+    app.include_router(computer_router)
+    app.include_router(daily_router)
     app.include_router(permissions_router)
     app.include_router(plugins_router)
     app.include_router(memory_router)

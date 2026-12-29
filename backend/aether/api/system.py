@@ -12,11 +12,14 @@ from typing import Any, Callable, Literal, Protocol, get_args
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from aether.ai.providers.base import AIProviderError, ChatMessage, GenerationOptions
 from aether.api.security import require_session_token
 from aether.browser.adapter import abort_active_browser_sessions
 from aether.config.logging_setup import redact_text
+from aether.core.tasks.computer_commands import single_step_plan
+from aether.core.tasks.manager import TaskConflictError
+from aether.core.tasks.models import TaskPlan
 from aether.sandbox.runner import terminate_active_sandbox_processes
+from aether.tools.daily import CLIPBOARD_ACTION_NAMES, MAX_CLIPBOARD_CHARS, ClipboardAction
 
 router = APIRouter(
     prefix="/api/v1/system",
@@ -32,27 +35,6 @@ SETTING_COMMAND_BAR_SHORTCUT = "desktop.command_bar_shortcut"
 
 CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
 DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
-
-ClipboardActionType = Literal["fix", "shorten", "translate", "explain"]
-
-_CLIPBOARD_ACTION_PROMPTS: dict[ClipboardActionType, str] = {
-    "fix": (
-        "Popraw pisownię, gramatykę, interpunkcję i styl poniższego tekstu. "
-        "Zachowaj oryginalny sens i język. Zwróć wyłącznie poprawiony tekst bez zbędnego wstępu."
-    ),
-    "shorten": (
-        "Skróć i streść poniższy tekst w zwięzłych, czytelnych punktach po polsku, "
-        "zachowując najważniejsze fakty."
-    ),
-    "translate": (
-        "Przetłumacz poniższy tekst: jeśli jest po polsku, przetłumacz naturalnie na angielski; "
-        "jeśli jest w innym języku, przetłumacz naturalnie na polski. Zwróć samo tłumaczenie."
-    ),
-    "explain": (
-        "Wyjaśnij jasno i zwięźle po polsku znaczenie poniższego tekstu lub fragmentu kodu."
-    ),
-}
-
 
 class AutostartAdapter(Protocol):
     """Injectable adapter for Windows Startup registration."""
@@ -157,19 +139,8 @@ class ClipboardQuickActionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    action: ClipboardActionType
-    text: str | None = Field(default=None, max_length=12000)
-
-
-class ClipboardQuickActionResponse(BaseModel):
-    """Result of an explicit Clipboard Quick Action processed via Gemini API."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    action: ClipboardActionType
-    result: str
-    model: str
-    redacted: bool
+    action: ClipboardAction
+    text: str | None = Field(default=None, max_length=MAX_CLIPBOARD_CHARS)
 
 
 def _read_bool_setting(store: Any, key: str, default: bool) -> bool:
@@ -196,7 +167,7 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
     )
 
 
-def _read_local_clipboard_text(request: Request) -> str:
+def _read_local_clipboard_text(request: Any) -> str:
     """Read plain text from local clipboard using injectable reader or deep_windows_adapter."""
     custom_reader: Callable[[], str] | None = getattr(request.app.state, "clipboard_reader", None)
     if callable(custom_reader):
@@ -239,6 +210,8 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
     # Covers AetherSpace and Hand Steering alike; the release is confirmed once everything else stopped.
     camera_pipeline = request.app.state.camera_pipeline
     camera_pipeline.request_stop()
+    if tool_ctx is not None and tool_ctx.computer is not None:
+        tool_ctx.computer.emergency_stop()
     cancelled_tasks = task_manager.cancel_all_active_tasks(
         reason="Globalny Kill-Switch (Ctrl+Alt+F9)"
     )
@@ -385,48 +358,30 @@ def monitor_clipboard(request: Request) -> dict[str, Any]:
     ).model_dump()
 
 
-@router.post("/clipboard/quick-action", response_model=ClipboardQuickActionResponse)
-async def execute_clipboard_quick_action(
-    payload: ClipboardQuickActionRequest,
-    request: Request,
-) -> dict[str, Any]:
-    """Run an explicit user-clicked Clipboard Quick Action via Gemini API with mandatory redact_text."""
-    raw_text = (
-        payload.text if payload.text is not None else _read_local_clipboard_text(request)
-    ).strip()
+def plan_clipboard_action(request_state: Any, action: ClipboardAction, raw_text: str) -> TaskPlan:
+    """One-step plan that shows the masked text and asks for consent before anything is sent."""
+    masked = request_state.ai_engine.redact_for_cloud(raw_text[:MAX_CLIPBOARD_CHARS])
+    ref = request_state.tool_context.clipboard_ai.hold(masked)
+    title = f"Schowek: {CLIPBOARD_ACTION_NAMES[action]}"
+    return single_step_plan(title, "clipboard.ai_action", {"action": action, "text_ref": ref}, mutates=False)
+
+
+@router.post("/clipboard/quick-action", status_code=status.HTTP_201_CREATED)
+def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: Request) -> dict[str, Any]:
+    """Start a clipboard action as a task; the text is sent to Gemini only after consent on the TaskTile."""
+    raw_text = (payload.text if payload.text is not None else _read_local_clipboard_text(request)).strip()
     if not raw_text:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Schowek nie zawiera tekstu do przetworzenia.",
         )
-
-    ai_engine = request.app.state.ai_engine
-    if not ai_engine.is_api_key_configured():
+    if not request.app.state.ai_engine.is_api_key_configured():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini.",
         )
-
-    safe_text = ai_engine.redact_for_cloud(raw_text[:12000])
-    was_redacted = safe_text != raw_text[:12000]
-    system_instruction = _CLIPBOARD_ACTION_PROMPTS[payload.action]
-    model = ai_engine.get_configured_model()
-
+    plan = plan_clipboard_action(request.app.state, payload.action, raw_text)
     try:
-        res = await ai_engine.provider.generate(
-            [
-                ChatMessage(role="system", content=system_instruction),
-                ChatMessage(role="user", content=safe_text),
-            ],
-            model=model,
-            options=GenerationOptions(temperature=0.2, num_predict=1024),
-        )
-    except AIProviderError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-    return ClipboardQuickActionResponse(
-        action=payload.action,
-        result=res.content.strip(),
-        model=res.model or model,
-        redacted=was_redacted,
-    ).model_dump()
+        return {"task": request.app.state.task_manager.submit_command(plan.title, resolved_plan=plan)}
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

@@ -48,6 +48,30 @@ class VoiceSettingsModel(BaseModel):
     double_clap_enabled: bool = False
     clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
     auto_speak_replies: bool = False
+    standby_autostart: bool = False
+
+
+class StandbyStatus(BaseModel):
+    """Local "Hej AETHER" listener; the last phrase is kept only in memory."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    listening: bool = False
+    testing: bool = False
+    available: bool = False
+    reason: str | None = None
+    last_phrase: str | None = None
+    last_matched: bool | None = None
+    last_heard_at: str | None = None
+
+
+class StandbyTestResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    heard: str | None
+    matched: bool
+    message: str
 
 
 class WakeEventRecord(BaseModel):
@@ -56,7 +80,7 @@ class WakeEventRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     seq: int = Field(ge=1)
-    source: Literal["wake_word", "double_clap", "push_to_talk"]
+    source: Literal["wake_word", "double_clap", "push_to_talk", "standby"]
     timestamp: str
 
 
@@ -115,6 +139,7 @@ class VoiceStatusResponse(BaseModel):
     live_microphone: bool = False
     wake_monitor_active: bool = False
     wake_monitor_reason: str | None = None
+    standby: StandbyStatus = Field(default_factory=StandbyStatus)
     audio_input_device: str | None = None
     audio_input_reason: str | None = None
     audio_output_device: str | None = None

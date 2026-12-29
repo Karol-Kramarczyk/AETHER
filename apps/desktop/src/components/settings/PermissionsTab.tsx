@@ -1,8 +1,11 @@
 import { useState } from "react";
+import type { AetherTransport } from "../../services/apiClient";
 import type { PermissionsStatusResponse, RegisteredToolInfo } from "../../types/system";
+import { ComputerControlCard } from "./ComputerControlCard";
 import { Badge, Card, DANGER_BUTTON, DataList, FIELD, PRIMARY_BUTTON, ToggleRow } from "./ui";
 
 const TRUSTED_TOOLS = ["notes.save", "files.write", "terminal.run_allowed"];
+const TRUSTED_COMPUTER_TOOLS = ["computer.mouse", "computer.type_text", "computer.hotkey", "computer.files"];
 
 const RISK_STYLE: Record<string, string> = {
   R0: "bg-white/8 text-[#F2F2F5]/70",
@@ -13,6 +16,7 @@ const RISK_STYLE: Record<string, string> = {
 };
 
 interface PermissionsTabProps {
+  transport?: AetherTransport;
   permissions: PermissionsStatusResponse | null;
   tools: RegisteredToolInfo[];
   updating: boolean;
@@ -22,6 +26,7 @@ interface PermissionsTabProps {
 }
 
 export function PermissionsTab({
+  transport,
   permissions,
   tools,
   updating,
@@ -30,6 +35,7 @@ export function PermissionsTab({
   onRevokeTrustedSession,
 }: PermissionsTabProps) {
   const [minutes, setMinutes] = useState(15);
+  const [withComputer, setWithComputer] = useState(false);
   const trusted = permissions?.trusted_session ?? null;
   return (
     <div className="space-y-4">
@@ -49,6 +55,8 @@ export function PermissionsTab({
           />
         )}
       </Card>
+
+      {transport && <ComputerControlCard transport={transport} />}
 
       <Card
         title="Sesja zaufana R2"
@@ -90,10 +98,26 @@ export function PermissionsTab({
               <option value={15}>15 min</option>
               <option value={30}>30 min</option>
             </select>
+            {transport?.getComputerSettings && (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={withComputer}
+                  onChange={(e) => setWithComputer(e.target.checked)}
+                  className="accent-[#7B3FE4]"
+                />
+                Także mysz, pisanie, skróty i pliki
+              </label>
+            )}
             <button
               type="button"
               disabled={updating}
-              onClick={() => void onStartTrustedSession(minutes, TRUSTED_TOOLS)}
+              onClick={() =>
+                void onStartTrustedSession(
+                  minutes,
+                  withComputer ? [...TRUSTED_TOOLS, ...TRUSTED_COMPUTER_TOOLS] : TRUSTED_TOOLS
+                )
+              }
               className={PRIMARY_BUTTON}
             >
               Uruchom sesję zaufaną

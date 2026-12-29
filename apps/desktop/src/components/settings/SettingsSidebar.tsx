@@ -23,6 +23,11 @@ export const SETTINGS_TABS = [
     description: "Analiza ekranu na żądanie, przestrzeń AetherSpace i sterowanie dłonią.",
   },
   {
+    id: "automation",
+    label: "Automatyzacje",
+    description: "Sceny uruchamiane jednym kliknięciem lub głosem oraz aktywne timery.",
+  },
+  {
     id: "memory",
     label: "Pamięć i Playbooki",
     description: "Co AETHER zapamiętał i jakich procedur się nauczył.",

@@ -8,11 +8,13 @@ import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
+import { ConversationHistory } from "./components/ConversationHistory";
 import { DocumentPanel } from "./components/DocumentPanel";
 import { FloatingGlassOrb } from "./components/FloatingGlassOrb";
 import { StopIcon } from "./components/icons";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
+import { DueReminders, RemindersPanel } from "./components/RemindersPanel";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
 import type { SettingsTabId } from "./components/settings/SettingsSidebar";
 import { SettingsView } from "./components/SettingsView";
@@ -31,6 +33,7 @@ import {
   setNativeOrbWindowMode,
   yieldFocusForVision,
 } from "./services/tauriBridge";
+import { useReminders } from "./services/useReminders";
 import type {
   AetherSpaceSettings,
   AetherSpaceStatus,
@@ -40,6 +43,7 @@ import type {
   ClipboardActionType,
   CommandRouteResponse,
   ConversationMessage,
+  ConversationResponse,
   DesktopSettings,
   DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
@@ -193,6 +197,19 @@ const ACTIVE_TASK_STATUSES = new Set<TaskStatus>([
 
 const VISION_FOCUS_ERROR =
   "Nie udało się przywrócić okna sprzed kliknięcia Orba, więc blokada R4 nie mogłaby go sprawdzić. Kliknij okno, które chcesz opisać, i spróbuj ponownie.";
+
+/** The tray reports a failed request as "HTTP 400: {json}". */
+function standbyErrorText(raw: string): string {
+  try {
+    const detail = (JSON.parse(raw.slice(raw.indexOf("{"))) as { detail?: unknown }).detail;
+    if (typeof detail === "string") {
+      return detail;
+    }
+  } catch {
+    // Not a backend answer: fall through to the general message.
+  }
+  return "Nie udało się przełączyć trybu uśpienia.";
+}
 
 function isTaskActive(task: TaskRecord | null): boolean {
   return task !== null && ACTIVE_TASK_STATUSES.has(task.status);
@@ -361,7 +378,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const seenClipboardHashRef = useRef<string | null>(null);
   const [commandBarSignal, setCommandBarSignal] = useState<number>(0);
   const [clipboardBusyAction, setClipboardBusyAction] = useState<ClipboardActionType | null>(null);
-  const [clipboardResult, setClipboardResult] = useState<string | null>(null);
   const [clipboardError, setClipboardError] = useState<string | null>(null);
   const [pluginsData, setPluginsData] = useState<PluginListResponse | null>(null);
   const [updatingPlugins, setUpdatingPlugins] = useState<boolean>(false);
@@ -373,6 +389,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [pluginFactoryError, setPluginFactoryError] = useState<string | null>(null);
   const [pluginFactoryFeedback, setPluginFactoryFeedback] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
 
   const voiceStatusRef = useRef<VoiceStatusResponse | null>(null);
   voiceStatusRef.current = voiceStatus;
@@ -886,7 +903,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           preview: selected.slice(0, 120),
           charCount: selected.length,
         });
-        setClipboardResult(null);
         setClipboardError(null);
       }
     };
@@ -913,7 +929,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         return;
       }
       seenClipboardHashRef.current = res.sequence_hash ?? null;
-      setClipboardResult(null);
       setClipboardError(null);
       setClipboardOffer(
         res.has_text && res.sequence_hash
@@ -929,9 +944,45 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     };
   }, [desktopSettings?.clipboard_quick_actions_enabled, safeOptional, transport, windowMode]);
 
+  const showTask = useCallback((task: TaskRecord) => {
+    setCurrentTask(task);
+    setAssistantPanelMode("task");
+    setOrbState(mapTaskToOrbState(task, true));
+  }, []);
+
+  const refreshVoice = useCallback(async () => {
+    const next = await safeOptional(transport.getVoiceStatus());
+    if (next) {
+      setVoiceStatus(next);
+    }
+  }, [safeOptional, transport]);
+
+  const handleToggleStandby = useCallback(async () => {
+    setCommandError(null);
+    try {
+      setVoiceStatus(await transport.setStandby!(null));
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się przełączyć trybu uśpienia."
+      );
+    }
+  }, [transport]);
+
+  // The tray switches standby in the backend and then only tells the UI to look again.
+  useEffect(
+    () =>
+      onNativeEvent<string | null>("aether://standby-changed", (error) => {
+        if (error) {
+          setCommandError(standbyErrorText(error));
+        }
+        void refreshVoice();
+      }),
+    [refreshVoice]
+  );
+
   const handleRunClipboardQuickAction = useCallback(
     async (action: ClipboardActionType) => {
-      if (!clipboardOffer || typeof transport.executeClipboardQuickAction !== "function") {
+      if (!clipboardOffer || !transport.startClipboardAction) {
         return;
       }
       setClipboardBusyAction(action);
@@ -945,8 +996,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             return;
           }
         }
-        const res = await transport.executeClipboardQuickAction(action, clipboardOffer.text);
-        setClipboardResult(res.result);
+        showTask(await transport.startClipboardAction(action, clipboardOffer.text));
       } catch (err) {
         setClipboardError(
           err instanceof ApiClientError
@@ -957,7 +1007,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setClipboardBusyAction(null);
       }
     },
-    [clipboardOffer, transport]
+    [clipboardOffer, showTask, transport]
   );
 
   const handleUpdateDesktopSettings = useCallback(
@@ -1359,15 +1409,20 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
+  const resetChatView = () => {
+    setStreamingText("");
+    setStreamModel(null);
+    setStreamWarning(null);
+    setChatDismissed(false);
+    setChatSessionKey(null);
+  };
+
   const handleClearConversation = async () => {
     try {
-      await transport.clearCurrentConversation();
+      // A new conversation keeps the old one in history; only "Usuń" there deletes it.
+      await (transport.startConversation ?? transport.clearCurrentConversation)();
       setMessages([]);
-      setStreamingText("");
-      setStreamModel(null);
-      setStreamWarning(null);
-      setChatDismissed(false);
-      setChatSessionKey(null);
+      resetChatView();
       setOrbState("idle");
     } catch (err) {
       setCommandError(
@@ -1936,6 +1991,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [transcriptSeq]);
 
+  const { reminders, removeReminder } = useReminders(
+    transport,
+    backendOnline,
+    `${currentTask?.id}:${currentTask?.status}`
+  );
+  const dueReminders = reminders?.due ?? [];
+
   const runningTaskIdRef = useRef<string | null>(null);
   useEffect(() => {
     const finished =
@@ -1955,6 +2017,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setCommandError(null);
     await handleClearConversation();
     setAssistantPanelMode("chat");
+  };
+
+  const handleOpenConversation = (opened: ConversationResponse) => {
+    closeDocument();
+    setCommandError(null);
+    setMessages(opened.messages);
+    resetChatView();
+    setChatSessionKey(`chat-${opened.conversation.id}`);
+    setAssistantPanelMode("chat");
+    setHistoryOpen(false);
   };
 
   const handleUpdateVoiceSettings = useCallback(
@@ -2452,6 +2524,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     statusLabel: orbLabel,
     busy: commandBusy,
     awaitingApproval: currentTask?.status === "waiting_for_approval",
+    currentTask,
     lastReply:
       assistantPanelMode === "task" && typeof taskSummary === "string"
         ? taskSummary
@@ -2472,6 +2545,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     onSubmitCommand: (command) => void handleSubmitCommand(command),
     onToggleListening: handleToggleVoiceSession,
     onMuteMicrophone: () => void handleMuteMicrophone(),
+    onTaskStarted: showTask,
     onSummarizeDocument: () => void handleAskDocument("summarize"),
     onCloseDocument: closeDocument,
   };
@@ -2499,13 +2573,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 preview={clipboardOffer.preview}
                 charCount={clipboardOffer.charCount}
                 busyAction={clipboardBusyAction}
-                resultText={clipboardResult}
                 errorMessage={clipboardError}
                 onRunAction={(action) => void handleRunClipboardQuickAction(action)}
                 onDismiss={() => setClipboardOffer(null)}
               />
             ) : null
           }
+          timersPanel={
+            transport.getReminders ? (
+              <RemindersPanel reminders={reminders} onRemove={(id) => void removeReminder(id)} />
+            ) : null
+          }
+          timerCount={reminders?.active.length ?? 0}
+          noticePanel={
+            dueReminders.length > 0 ? (
+              <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
+            ) : null
+          }
+          noticeKey={dueReminders.map((item) => item.id).join() || null}
+          standby={voiceStatus?.standby?.enabled ?? null}
+          onToggleStandby={transport.setStandby ? () => void handleToggleStandby() : undefined}
           documentPanel={documentPanel}
           documentKey={documentSession?.key ?? null}
           dropActive={dropActive}
@@ -2648,6 +2735,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               Zakończ sesję zaufaną
             </button>
           </div>
+        </div>
+      )}
+
+      {dueReminders.length > 0 && (
+        <div className="mx-auto w-full max-w-4xl px-4 pt-3">
+          <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
         </div>
       )}
 
@@ -2799,7 +2892,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 preview={clipboardOffer.preview}
                 charCount={clipboardOffer.charCount}
                 busyAction={clipboardBusyAction}
-                resultText={clipboardResult}
                 errorMessage={clipboardError}
                 onRunAction={(action) => void handleRunClipboardQuickAction(action)}
                 onDismiss={() => setClipboardOffer(null)}
@@ -2813,6 +2905,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 onAnalyze={(opts) => void handleAnalyzeVision(opts)}
                 onDismiss={() => setVisionResult(null)}
               />
+            )}
+
+            {(reminders?.active.length ?? 0) > 0 && (
+              <div className="w-full max-w-xl rounded-xl border border-white/10 bg-[#111217] p-4">
+                <RemindersPanel reminders={reminders} onRemove={(id) => void removeReminder(id)} />
+              </div>
+            )}
+
+            {historyOpen ? (
+              <ConversationHistory
+                transport={transport}
+                busy={streamingAI || submitting}
+                onOpened={handleOpenConversation}
+                onCurrentDeleted={() => {
+                  setMessages([]);
+                  resetChatView();
+                }}
+                onClose={() => setHistoryOpen(false)}
+              />
+            ) : (
+              backendOnline &&
+              transport.listConversations && (
+                <button
+                  type="button"
+                  data-testid="open-history-btn"
+                  onClick={() => setHistoryOpen(true)}
+                  className="text-xs text-[#F2F2F5]/55 transition hover:text-white"
+                >
+                  Historia rozmów
+                </button>
+              )
             )}
 
             {((messages.length > 0 && !showChatInHud) ||
@@ -2873,6 +2996,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
         {view === "settings" && (
           <SettingsView
+            transport={transport}
+            reminders={reminders}
+            onRemoveReminder={(id) => void removeReminder(id)}
+            onTaskStarted={(task) => {
+              showTask(task);
+              setView("assistant");
+            }}
+            onVoiceStatus={setVoiceStatus}
+            onVoicesChanged={refreshVoice}
             activeTab={settingsTab}
             onSelectTab={setSettingsTab}
             aiUsage={aiUsage}

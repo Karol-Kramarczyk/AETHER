@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -104,6 +104,61 @@ def get_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict
 def clear_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
     """Reset the active conversation context in SQLite."""
     return engine.clear_conversation()
+
+
+class ExportedConversation(BaseModel):
+    path: str
+    filename: str
+
+
+_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nie ma takiej rozmowy albo jest pusta.")
+
+
+@router.get("/conversations")
+def list_conversations(
+    request: Request,
+    query: str = Query(default="", max_length=200),
+    engine: AIEngine = Depends(_get_ai_engine),
+) -> dict[str, Any]:
+    """Saved conversations, newest first, optionally filtered by their text."""
+    return {
+        "current_id": engine.current_conversation_id(),
+        "conversations": request.app.state.store.list_conversations(query),
+    }
+
+
+@router.post("/conversations")
+def start_new_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Start an empty conversation and keep the previous one in the history."""
+    return engine.new_conversation()
+
+
+@router.post("/conversations/{conversation_id}/open")
+def open_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Continue an older conversation."""
+    opened = engine.open_conversation(conversation_id)
+    if opened is None:
+        raise _NOT_FOUND
+    return opened
+
+
+@router.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    if not engine.delete_conversation(conversation_id):
+        raise _NOT_FOUND
+    return {"deleted": True}
+
+
+@router.post("/conversations/{conversation_id}/export", response_model=ExportedConversation)
+def export_conversation(
+    conversation_id: str, request: Request, engine: AIEngine = Depends(_get_ai_engine)
+) -> dict[str, Any]:
+    """Save the conversation as a Markdown file in the AETHER workspace."""
+    directory = request.app.state.tool_context.effective_workspace_dir() / "rozmowy"
+    path = engine.export_conversation(conversation_id, directory)
+    if path is None:
+        raise _NOT_FOUND
+    return ExportedConversation(path=str(path), filename=path.name).model_dump()
 
 
 @router.post("/chat")

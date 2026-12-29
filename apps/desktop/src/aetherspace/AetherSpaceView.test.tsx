@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AetherTransport } from "../services/apiClient";
-import type { AetherSpaceFrameResponse } from "../types/system";
+import type { AetherSpaceFrameResponse, TaskRecord } from "../types/system";
 import { AetherSpaceView } from "./AetherSpaceView";
 import { HAND_CLICK_DETAIL } from "./handPointer";
 import type { ArContext } from "./registry";
@@ -22,6 +22,8 @@ const CONTEXT: Omit<ArContext, "transport" | "cameraOn"> = {
   statusLabel: "Gotowy",
   busy: false,
   awaitingApproval: false,
+  currentTask: null,
+  onTaskStarted: vi.fn(),
   lastReply: "Ostatnia odpowiedź.",
   errorMessage: null,
   model: "gemini-3.5-flash-lite",
@@ -85,6 +87,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("clipboard card", () => {
+  it("only starts a task whose consent waits in Assistant", async () => {
+    const task = { id: "t1" } as TaskRecord;
+    const { transport } = setup();
+    Object.assign(transport, {
+      monitorClipboard: vi.fn().mockResolvedValue({
+        enabled: true, has_text: true, char_count: 5, preview: "tekst", sequence_hash: "h1",
+      }),
+      startClipboardAction: vi.fn().mockResolvedValue(task),
+    });
+    fireEvent.click(screen.getByTestId("ar-dock-card"));
+    const card = screen.getByTestId("ar-window-card");
+    await within(card).findByText("tekst");
+    fireEvent.click(within(card).getByRole("button", { name: "Streść" }));
+    await waitFor(() => expect(CONTEXT.onTaskStarted).toHaveBeenCalledWith(task));
+    expect(within(card).queryByRole("button", { name: /zatwierdź/i })).not.toBeInTheDocument();
+  });
 });
 
 describe("AetherSpace camera", () => {
@@ -278,9 +299,10 @@ describe("radial menu", () => {
     vi.useFakeTimers();
     const pinch = handAt(500, 250, { pinch: 0.1 });
     await deliver({ running: true, error: null, frame: { ...frameWith(pinch), seq: 1 } });
+    await deliver({ running: true, error: null, frame: { ...frameWith(pinch), seq: 2 } });
     expect(screen.getByTestId("ar-hold-ring")).toBeInTheDocument();
     await pass(300);
-    await deliver({ running: true, error: null, frame: { ...frameWith(pinch), seq: 2 } });
+    await deliver({ running: true, error: null, frame: { ...frameWith(pinch), seq: 3 } });
     await pass(260);
     expect(menu()).toBeInTheDocument();
     await act(async () => void fireEvent.keyDown(window, { key: "Escape" }));

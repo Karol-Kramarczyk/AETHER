@@ -18,7 +18,7 @@ import type { OrbState, TaskRecord } from "../types/system";
 import { STATE_PALETTES } from "./AetherOrb";
 import { MutedIcon, NewChatIcon, PaperclipIcon, SpeakerIcon, StopIcon } from "./icons";
 
-type OrbPanel = "bar" | "menu" | "clipboard";
+type OrbPanel = "bar" | "menu" | "clipboard" | "timers";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -37,6 +37,15 @@ export interface FloatingGlassOrbProps {
   visionDisabled?: boolean;
   /** Clipboard quick actions; provided only while there is clipboard text to act on. */
   clipboardPanel?: ReactNode | null;
+  /** Running timers and reminders. */
+  timersPanel?: ReactNode | null;
+  timerCount?: number;
+  /** Fired reminders; a new `noticeKey` opens the Orb without taking focus. */
+  noticePanel?: ReactNode | null;
+  noticeKey?: string | null;
+  /** "Hej AETHER" standby; `null` when the backend does not report it. */
+  standby?: boolean | null;
+  onToggleStandby?: () => void;
   /** Document question panel; opening the bar is triggered by a new `documentKey`. */
   documentPanel?: ReactNode | null;
   documentKey?: string | null;
@@ -70,6 +79,7 @@ const DOUBLE_CLICK_MS = 350;
 const RESTING_STATES = new Set<OrbState>(["sleeping", "idle", "paused", "completed"]);
 const ACTIVE_TASK_STATUSES = ["pending", "planning", "running", "waiting_for_approval", "paused"];
 const FINISHED_TASK_STATUSES = ["completed", "failed"];
+const CLIPBOARD_TOOL = "clipboard.ai_action";
 
 const MENU_ITEM_CLASS =
   "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#F2F2F5]/85 transition hover:bg-white/8 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent";
@@ -88,6 +98,12 @@ export function FloatingGlassOrb({
   voiceDisabled = false,
   visionDisabled = false,
   clipboardPanel = null,
+  timersPanel = null,
+  timerCount = 0,
+  noticePanel = null,
+  noticeKey = null,
+  standby = null,
+  onToggleStandby,
   documentPanel = null,
   documentKey = null,
   dropActive = false,
@@ -134,6 +150,13 @@ export function FloatingGlassOrb({
   const isActiveTask = currentTask !== null && ACTIVE_TASK_STATUSES.includes(currentTask.status);
   const taskSummary =
     typeof currentTask?.result?.summary === "string" ? currentTask.result.summary : null;
+  const taskContent =
+    currentTask?.result?.dry_run === true && Array.isArray(currentTask.result.step_summaries)
+      ? currentTask.result.step_summaries.map((line, index) => `${index + 1}. ${String(line)}`).join("\n")
+      : currentTask?.steps.some((step) => step.tool_name === CLIPBOARD_TOOL) &&
+          typeof currentTask.result?.content === "string"
+        ? currentTask.result.content
+        : null;
 
   // Panels opened by the user take focus; ones that announce an approval or result must not.
   const takeFocusRef = useRef(true);
@@ -230,6 +253,13 @@ export function FloatingGlassOrb({
     }
   }, [documentKey, openPanel]);
 
+  useEffect(() => {
+    if (noticeKey) {
+      takeFocusRef.current = false;
+      setPanel((prev) => prev ?? "bar");
+    }
+  }, [noticeKey]);
+
   // Surface a new approval request or a finished task even if the bar was closed meanwhile.
   const approvalId = approval?.id ?? null;
   const taskId = currentTask?.id ?? null;
@@ -243,7 +273,7 @@ export function FloatingGlassOrb({
     runningTaskRef.current = isActiveTask ? taskId : null;
     if (newApproval || justFinished) {
       takeFocusRef.current = false;
-      setPanel((prev) => prev ?? "bar");
+      setPanel((prev) => (prev === null || prev === "clipboard" ? "bar" : prev));
     }
   }, [approvalId, isActiveTask, taskFinished, taskId]);
 
@@ -436,6 +466,21 @@ export function FloatingGlassOrb({
               >
                 {listening ? "Zatrzymaj nasłuch" : "Nasłuch (Push-to-Talk)"}
               </button>
+              {onToggleStandby && standby !== null && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={standby}
+                  disabled={voiceDisabled}
+                  onClick={runAndClose(onToggleStandby)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Tryb uśpienia («Hej AETHER»)
+                  <span className={standby ? "text-[#7FDAB3]" : "opacity-60"}>
+                    {standby ? "wł." : "wył."}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -454,6 +499,17 @@ export function FloatingGlassOrb({
               >
                 Akcje ze schowka
               </button>
+              {timersPanel && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => openPanel("timers")}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Timery i przypomnienia
+                  {timerCount > 0 && <span className="tabular-nums opacity-60">{timerCount}</span>}
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -492,6 +548,10 @@ export function FloatingGlassOrb({
               </button>
             </div>
           )}
+
+          {noticePanel}
+
+          {panel === "timers" && timersPanel}
 
           {panel === "clipboard" &&
             (clipboardPanel ?? <p className="text-[#F2F2F5]/60">Schowek jest pusty.</p>)}
@@ -628,6 +688,14 @@ export function FloatingGlassOrb({
                   {taskSummary && (
                     <p className="max-h-32 overflow-y-auto whitespace-pre-wrap select-text">
                       {taskSummary}
+                    </p>
+                  )}
+                  {taskContent && (
+                    <p
+                      data-testid="floating-orb-task-content"
+                      className="max-h-40 overflow-y-auto whitespace-pre-wrap select-text"
+                    >
+                      {taskContent}
                     </p>
                   )}
                   {currentTask.error && <p className="text-[#F4A6B0]">{currentTask.error}</p>}

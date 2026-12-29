@@ -154,7 +154,6 @@ describe("FloatingGlassOrb & ClipboardQuickActionsBar", () => {
         preview="Przykładowy skopiowany akapit..."
         charCount={32}
         busyAction={null}
-        resultText={null}
         errorMessage={null}
         onRunAction={onRunAction}
         onDismiss={onDismiss}

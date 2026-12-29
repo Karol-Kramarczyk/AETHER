@@ -323,7 +323,7 @@ class PermissionManager:
         approval_id = str(uuid.uuid4())
         digest = canonical_args_sha256(parsed_args)
         stored_args = parsed_args.model_dump(mode="json")
-        if spec.name == "windows.ui_automation" and isinstance(stored_args.get("text"), str):
+        if spec.name in {"windows.ui_automation", "computer.type_text"} and isinstance(stored_args.get("text"), str):
             from aether.tools.ui_automation import redact_ui_text
 
             stored_args["text"], _ = redact_ui_text(stored_args["text"])

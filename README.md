@@ -11,11 +11,14 @@
 
 **AETHER 1.0** to osobisty operator komputera inspirowany J.A.R.V.I.S.-em — nie strona internetowa ani zwykły chatbot, lecz **lekka, natywna aplikacja Windows 11 działająca stale w tle (System Tray)**:
 
-- **Natywna powłoka Tauri 2 + System Tray:** zamykanie okna minimalizuje aplikację do zasobnika systemowego Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Otwórz pełny panel*, *Wstrzymaj nasłuch*, *Ustawienia*, *Zakończ AETHER*). Backend Pythona startuje automatycznie bez okna konsoli (`CREATE_NO_WINDOW`) i zamyka się czysto przy wyjściu z zasobnika.
+- **Natywna powłoka Tauri 2 + System Tray:** zamykanie okna minimalizuje aplikację do zasobnika systemowego Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Otwórz pełny panel*, *Wstrzymaj nasłuch*, *Włącz/Wyłącz tryb uśpienia*, *Ustawienia*, *Zakończ AETHER*). Backend Pythona startuje automatycznie bez okna konsoli (`CREATE_NO_WINDOW`) i zamyka się czysto przy wyjściu z zasobnika.
 - **Floating Orb („kropla szkła”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* (Glassmorphism) z płynnymi stanami: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`. Pojedyncze kliknięcie wysuwa kompaktowy kafelek polecenia i bieżącego zadania; dwuklik lub przycisk otwiera pełny panel (*Assistant / Activity / Settings*).
-- **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw*, *Skróć*, *Przetłumacz*, *Wyjaśnij*). Tekst **nie jest wysyłany do Gemini API**, dopóki użytkownik jawnie nie kliknie wybranej akcji (z obowiązkowym `redact_text`).
+- **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw tekst*, *Przetłumacz (PL ↔ EN)*, *Wyjaśnij błąd kodu*, *Streść*). Wybrana akcja staje się zadaniem i **wysyła tekst do Gemini API dopiero po zgodzie R2** na kafelku (z obowiązkowym `redact_text`).
 - **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
-- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
+- **Tryb uśpienia «Hej AETHER» (domyślnie wyłączony):** lokalny detektor energii wycina krótkie wypowiedzi (do 2,5 s), a `faster-whisper` na CPU sprawdza, czy zaczynają się od „Hej AETHER”. Po wybudzeniu AETHER słucha polecenia przez 8 s i wraca do uśpienia. Przełączniki, autostart i *Testuj wybudzanie* są w *Settings → Głos i Audio*, a skrót także w menu Orba i zasobnika.
+- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu). Każdy silnik ma w Settings oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
+- **Obsługa komputera (Computer Control):** okna, strony, multimedia (R1) oraz mysz, pisanie, skróty i pliki w wybranym katalogu (R2). Plan wieloetapowy widać na kafelku zadania; można go wstrzymać, przerwać (`Ctrl+Alt+F9` lub mysz w róg ekranu) albo tylko obejrzeć w trybie **Dry Run**. Okna wrażliwe (R4) są sprawdzane przed każdym zdarzeniem myszy i klawiatury.
+- **Timery, sceny i historia rozmów:** przypomnienia z powiadomieniem Orba i głosem, sceny z bezpiecznych kroków R0/R1 (*Settings → Automatyzacje*) oraz przeszukiwalna historia rozmów z eksportem do `.md`. Wszystko w lokalnym SQLite.
 - **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
 - **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument, Kalkulator, Zadania, Podgląd 3D), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
 - **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
@@ -99,6 +102,9 @@ backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-
 
 :: Naturalne głosy Neural (Edge TTS, wymagają internetu; bez pakietu działają głosy Windows)
 backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
+
+:: Głosy offline Piper (licencja GPL-3.0); sam głos pobiera się w Settings → Głos i Audio
+backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
 ```
 
 ### 3.4. Konfiguracja klucza Google Gemini API
@@ -119,6 +125,10 @@ backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
 | **Procesy (ochrona)** | *„Zabij proces explorer.exe”* | `windows.processes` | **R4** | **Twarda blokada R4** — proces krytyczny chroniony |
 | **Aplikacje i okna** | *„Włącz Notatnik”* / *„Pokaż otwarte okna”* | `windows.launch_app` / `windows.windows` | **R1** | Uruchomienie aplikacji z allowlisty lub lista okien |
 | **Audio** | *„Ustaw głośność na 40 procent”* / *„Wycisz dźwięk”* | `windows.audio` | **R1** | Zmiana głośności systemowej lub per-aplikacja |
+| **Obsługa komputera** | *„Otwórz Notatnik → wpisz „cześć” → ustaw okno po prawej”* | `windows.launch_app` / `computer.type_text` / `windows.windows` | **R1/R2** | Plan na kafelku; pisanie dopiero po zgodzie R2 |
+| **Strony i multimedia** | *„Otwórz github.com”* / *„Następny utwór”* | `computer.open_url` / `computer.media` | **R1** | Domyślna przeglądarka lub klawisz multimedialny |
+| **Timery i sceny** | *„Ustaw timer na 10 minut”* / *„Włącz tryb nauki”* | `reminders.manage` / scena | **R1** | Odliczanie w Orbie i sygnał głosowy; kroki sceny jako zadanie |
+| **Schowek** | *„Popraw tekst ze schowka”* | `clipboard.ai_action` | **R2** | Zamaskowany tekst trafia do Gemini po zgodzie |
 | **Pliki i notatki** | *„Zapisz plik test_aether.txt z treścią: działa”* | `files.write` | **R2** | Zapis pliku w dozwolonym workspace po zgodzie R2 |
 | **Terminal i Git** | *„Sprawdź status gita w repozytorium”* | `terminal.run_allowed` | **R2** | Bezpieczne `git status --short --branch` bez dowolnego shella |
 | **UI Automation** | *„Odczytaj tekst z otwartego okna Notatnika”* | `windows.ui_automation` | **R2** | Dopasowanie PL/EN (`Notatnik` ↔ `Notepad`) + odczyt tekstu |
@@ -179,16 +189,16 @@ Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie kli
 | Poziom | Zakres | Zasada egzekwowana przez `PermissionManager` |
 |---|---|---|
 | **R0 — Odczyt** | Status backendu, informacje systemowe, lista procesów, odczyt dozwolonych plików, wtyczki R0 | Automatycznie w dozwolonym zakresie |
-| **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
-| **R2 — Średnie ryzyko** | Zapis plików, terminal z allowlisty, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision | Wymaga jednorazowego potwierdzenia lub aktywnej sesji zaufanej |
+| **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, strony, multimedia, timery, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R2 — Średnie ryzyko** | Zapis plików, terminal z allowlisty, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision, mysz/pisanie/skróty (`computer.*`), akcje AI na schowku (zawsze osobna zgoda) | Wymaga jednorazowego potwierdzenia lub aktywnej sesji zaufanej |
 | **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), usuwanie notatek, formularze w przeglądarce | **Zawsze** osobne ręczne kliknięcie „Zatwierdź” (brak sesji zaufanej, brak zatwierdzania gestem) |
 | **R4 — Krytyczne** | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), eskalacja uprawnień | **Bezwarunkowa twarda blokada** |
 
 ### Gwarancje prywatności AETHER 1.0
 - **Maskowanie sekretów (`redact_text`):** każdy tekst wysyłany do Google Gemini API (czat, router, Fabryka Pluginów, Clipboard Quick Actions, prompt Screen Vision) przechodzi obowiązkowe maskowanie tokenów, kluczy `AIza...`, `ghp_...`, `sk-...`, `AKIA...`, JWT i haseł.
 - **Zero sekretów w frontendzie:** w trybie Tauri 2 token sesyjny pozostaje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany po stronie IPC (`aether_api_request`); w trybie Vite dev wstrzykuje go serwer proxy Node.
-- **Zero cichej transmisji:** Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu dopóki użytkownik nie kliknie przycisku akcji.
-- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS). Czytanie odpowiedzi jest domyślnie wyłączone, a głosy *(Offline — Windows SAPI5)* nie wysyłają niczego.
+- **Zero cichej transmisji:** tryb uśpienia, Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu bez zgody R2.
+- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Windows SAPI5 i Piper nie wysyłają niczego.
 
 Więcej szczegółów w [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -267,5 +277,6 @@ cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 | Błąd `HTTP 429` lub `HTTP 503` z Gemini API | Chwilowy limit Free Tier lub przeciążenie serwerów Google | AETHER automatycznie ponawia zapytanie (exponential backoff `1s → 2s → 4s`). Jeśli błąd się utrzymuje, wybierz inny model w *Settings → Gemini API* (np. `gemini-3.5-flash-lite`). |
 | `Blokada R4 (Screen Vision)` | Aktywne okno to przeglądarka Incognito, bank, KeePassXC/Bitwarden lub UAC | Zamknij lub przełącz okno wrażliwe na zwykłe okno przed ponowną analizą ekranu. |
 | AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Settings → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
+| „Hej AETHER” nie wybudza | Cichy mikrofon lub inny domyślny mikrofon w Windows | Kliknij *Testuj wybudzanie* w *Settings → Głos i Audio* i sprawdź, co AETHER usłyszał. |
 | Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Settings → Głos i wybudzanie* (domyślnie `60%`). |
 | Port `8765` jest zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z ikony w System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

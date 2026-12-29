@@ -22,8 +22,8 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 | Poziom | Zakres | Przykładowe narzędzia | Egzekwowana polityka w `PermissionManager` |
 |---|---|---|---|
 | **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
-| **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
-| **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen` | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
+| **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `computer.open_url`, `computer.media`, `reminders.manage`, `voice.pause_listening`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen`, `computer.mouse`, `computer.type_text`, `computer.hotkey`, `computer.files` (zmiany), `clipboard.ai_action` (nigdy z sesji zaufanej) | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
 | **R3** | Wysokie ryzyko (modyfikacja UI/plików/zewnętrzne formularze) | `notes.delete`, `sandbox.run_ephemeral_script` (`modifies_files=True`), `windows.ui_automation` (`click`/`type_text`), `browser.agent` (`click`/`fill_form`/`submit_form`) | **Zawsze** wymaga osobnego, ręcznego kliknięcia „Zatwierdź”. Nigdy sesja zaufana; **nigdy gest dłoni**; blokada replay (`ApprovalReplayError`) |
 | **R4** | Krytyczne / zabronione | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), `system.elevated_maintenance` | **Bezwarunkowo zablokowane** — wykluczone z katalogu narzędzi LLM i zabronione dla wtyczek |
 
@@ -34,7 +34,17 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 - **Wyłącznie loopback:** `Settings.__post_init__` odrzuca każdy host inny niż `127.0.0.1`.
 - **Zero-Secret Tauri IPC:** w natywnej aplikacji Tauri 2 losowy token sesyjny (32 bajty) istnieje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany przez komendy `aether_api_request` / `aether_api_stream`. W trybie `scripts\dev.cmd` token wstrzykuje wyłącznie serwer proxy Node/Vite. Token **nigdy** nie trafia do kodu przeglądarkowego, `VITE_*`, `localStorage`, `sessionStorage` ani logów.
 - **Obrona warstwowa HTTP:** `LocalIsolationMiddleware` sprawdza nagłówki `Host`, `Origin` (tylko jawna lista lokalnych źródeł Vite/Tauri, bez wildcard `*`) oraz `Sec-Fetch-Site: cross-site` (HTTP 403), obok uwierzytelniania `Authorization: Bearer <token>` porównywanego w czasie stałym (`hmac.compare_digest`).
-- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiast wywołuje `POST /api/v1/system/kill-switch` — anuluje aktywne zadania, zabija podprocesy `python -I` Sandboxa, zamyka sesje Playwrighta, zatrzymuje sesję głosową oraz kamerę (AetherSpace i Hand Steering) i resetuje Orba do `idle`.
+- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiast wywołuje `POST /api/v1/system/kill-switch` — anuluje aktywne zadania, zabija podprocesy `python -I` Sandboxa, zamyka sesje Playwrighta, zatrzymuje sesję głosową oraz kamerę (AetherSpace i Hand Steering) i resetuje Orba do `idle`. Zatrzymuje też tryb uśpienia, TTS i rozpoczętą akcję na komputerze.
+
+### Obsługa komputera (`backend/aether/computer/`)
+
+- Aktywne okno jest sprawdzane **przed każdym pojedynczym zdarzeniem** (klik, znak, klawisz), nie tylko przed zadaniem.
+- **Blokada R4:** menedżery haseł, bankowość, tryb prywatny, okna logowania, UAC i zabezpieczenia Windows, Rejestr, Menedżer zadań, Ustawienia, terminale, okno *Uruchamianie*, Start i wyszukiwarka, okna administratora lub nieznane oraz okna samego AETHER-a (nie może zatwierdzić własnej zgody).
+- **Zablokowane treści i skróty:** sekrety, niszczące polecenia, `Delete`, `Alt+F4`, `Ctrl+W`, `Ctrl+Alt+*`, `Win+R/X/L`, `Ctrl+Shift+Esc/Enter` i podobne.
+- **Zatrzymanie:** Kill-Switch, *Zatrzymaj* na kafelku, przesunięcie myszy w róg ekranu lub ręczne przejęcie myszy.
+- **Dry Run** (*Settings → Uprawnienia*) pokazuje plan i nie wykonuje żadnego kroku.
+- Operacje na plikach działają tylko w katalogu wskazanym przez użytkownika; domyślnie są wyłączone.
+- Sceny przyjmują wyłącznie kroki R0/R1 z zamkniętej listy i każdy krok przechodzi przez `PermissionManager`.
 
 ---
 
@@ -49,12 +59,13 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 ## 5. Gwarancje prywatności sensorów i schowka
 
 - **Wake Word i Double Clap (CPU):** domyślnie **wyłączone** (`wake_word_enabled=False`, `double_clap_enabled=False`). Przed wybudzeniem audio jest przetwarzane wyłącznie lokalnie w pamięci RAM (0 MB VRAM, brak nagrywania na dysk, brak wysyłki do chmury).
+- **Tryb uśpienia «Hej AETHER»:** domyślnie wyłączony. Fragment mowy (do 2,5 s) rozpoznaje lokalny `faster-whisper`; dźwięk i ostatnia rozpoznana fraza pozostają w RAM. Kill-Switch i *Wstrzymaj nasłuch* zamykają mikrofon i wyłączają tryb.
 - **Kamera — AetherSpace i Hand Steering (MediaPipe Hands + OpenCV):** **zawsze startuje wyłączona** i działa wyłącznie po ręcznym włączeniu przez użytkownika. Obraz jest analizowany lokalnie na CPU; podgląd trafia tylko do okna AETHER przez uwierzytelnione API na `127.0.0.1`, bez wysyłki do chmury i bez zapisu klatek na dysk. Naraz kamery używa jeden tryb. `Esc`, Kill-Switch, przełączenie trybu, opuszczenie sceny i 5 sekund bez odbioru podglądu zwalniają urządzenie.
 - **Gesty nie dają uprawnień:** żaden gest nie zatwierdza zgody R2–R4 ani nie klika w Windows; może co najwyżej odrzucić zgodę. Gesty AetherSpace działają tylko wewnątrz sceny, a przewijanie i ruch kursora w Hand Steering są blokowane nad oknami wrażliwymi (R4).
 - **Screen Vision (`vision.analyze_screen`, R2):** brak nagrywania ekranu w tle (`background_recording=False`), brak cichego zapisu na dysk (`save_screenshot=False`). Przed każdym zrzutem ekranu lub aktywnego okna weryfikowana jest denylista R4 okien wrażliwych (Incognito, menedżery haseł, bankowość, UAC) — w razie dopasowania zrzut jest natychmiast blokowany przed przechwyceniem i wysłaniem.
-- **Mikrofon i mowa:** strumień mikrofonu jest otwarty tylko podczas sesji lub po włączeniu wybudzania; mowa jest rozpoznawana lokalnie (`faster-whisper`), a rozpoznany tekst przechodzi tę samą kontrolę R0–R4 co polecenie wpisane ręcznie. Głosy **Neural** (domyślny Marek oraz Zofia) wysyłają czytany tekst do usługi Microsoft (Edge TTS, `edge-tts`); wcześniej `redact_text` maskuje w nim sekrety, a dźwięk jest dekodowany wyłącznie w RAM. Głosy oznaczone *(Offline — Windows SAPI5)* nie używają internetu. Mowa uruchamia się tylko po włączeniu czytania odpowiedzi albo na żądanie.
+- **Mikrofon i mowa:** strumień mikrofonu jest otwarty tylko podczas sesji lub po włączeniu wybudzania; mowa jest rozpoznawana lokalnie (`faster-whisper`), a rozpoznany tekst przechodzi tę samą kontrolę R0–R4 co polecenie wpisane ręcznie. Głosy **Neural** (domyślny Marek oraz Zofia) wysyłają czytany tekst do usługi Microsoft (Edge TTS, `edge-tts`); wcześniej `redact_text` maskuje w nim sekrety, a dźwięk jest dekodowany wyłącznie w RAM. Gemini TTS i ElevenLabs działają na tych samych zasadach, a ich klucze są tylko w `SecretStore`. Głosy Windows SAPI5 i Piper nie używają internetu (Piper tylko raz pobiera model, po kliknięciu). Mowa uruchamia się tylko po włączeniu czytania odpowiedzi albo na żądanie.
 - **Dokumenty (`/api/v1/documents`):** odczyt odbywa się w izolowanym podprocesie `python -I`, bez wykonywania zawartości pliku; treść pozostaje w pamięci RAM (maks. 3 pliki, 30 minut). Wysłanie zamaskowanego tekstu do Gemini wymaga zgody `consent_cloud` (R2) — bez niej backend zwraca `403`.
-- **Clipboard Quick Actions:** domyślnie **wyłączone**. Lokalny monitor schowka nigdy nie wysyła tekstu do Gemini API — transmisja (z obowiązkowym `redact_text`) następuje wyłącznie po jawnym kliknięciu jednego z przycisków (*Popraw*, *Skróć*, *Przetłumacz*, *Wyjaśnij*).
+- **Clipboard Quick Actions:** domyślnie **wyłączone**. Lokalny monitor schowka nigdy nie wysyła tekstu do Gemini API — transmisja (z obowiązkowym `redact_text`) następuje wyłącznie po wybraniu akcji **i** osobnej zgodzie R2 na kafelku zadania. Zatwierdzany tekst jest dokładnie tym, który zostanie wysłany.
 
 ---
 

@@ -578,6 +578,13 @@ pub fn run() {
                 MenuItem::with_id(app, "open_panel", "Otwórz pełny panel", true, None::<&str>)?;
             let item_pause =
                 MenuItem::with_id(app, "pause_listening", "Wstrzymaj nasłuch", true, None::<&str>)?;
+            let item_standby = MenuItem::with_id(
+                app,
+                "toggle_standby",
+                "Włącz/Wyłącz tryb uśpienia («Hej AETHER»)",
+                true,
+                None::<&str>,
+            )?;
             let item_settings =
                 MenuItem::with_id(app, "open_settings", "Ustawienia", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
@@ -590,6 +597,7 @@ pub fn run() {
                     &item_toggle_orb,
                     &item_open_panel,
                     &item_pause,
+                    &item_standby,
                     &item_settings,
                     &sep,
                     &item_quit,
@@ -623,6 +631,17 @@ pub fn run() {
                             let _ = send_backend_post(&url, &tok, "/api/v1/voice/pause-listening");
                         });
                         let _ = app_handle.emit("aether://pause-listening", true);
+                    }
+                    "toggle_standby" => {
+                        let url = tray_url.clone();
+                        let tok = tray_token.clone();
+                        let handle = app_handle.clone();
+                        std::thread::spawn(move || {
+                            let error =
+                                send_backend_post(&url, &tok, "/api/v1/voice/standby").err();
+                            // The UI re-reads the state, or shows why standby could not start.
+                            let _ = handle.emit("aether://standby-changed", error);
+                        });
                     }
                     "open_settings" => {
                         let _ = orb_window::apply_mode(app_handle, false, false);

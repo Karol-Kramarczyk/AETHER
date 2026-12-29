@@ -394,6 +394,53 @@ export interface ConversationResponse {
   messages: ConversationMessage[];
 }
 
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ConversationListResponse {
+  current_id: string | null;
+  conversations: ConversationSummary[];
+}
+
+export interface ComputerSettings {
+  available: boolean;
+  dry_run: boolean;
+  files_root: string | null;
+}
+
+export interface ReminderItem {
+  id: string;
+  kind: "timer" | "reminder";
+  text: string;
+  created_at: number;
+  /** Epoch seconds. */
+  due_at: number;
+  status: string;
+  late: boolean;
+}
+
+export interface RemindersResponse {
+  now: number;
+  active: ReminderItem[];
+  due: ReminderItem[];
+}
+
+export interface SceneStep {
+  tool: string;
+  args: Record<string, unknown>;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  steps: SceneStep[];
+}
+
 export interface CommandRouteRequest {
   command: string;
 }
@@ -478,6 +525,7 @@ export interface VoiceSettings {
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
+  standby_autostart?: boolean;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -492,6 +540,58 @@ export interface VoiceSettingsUpdatePayload {
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
+  standby_autostart?: boolean;
+}
+
+/** Local "Hej AETHER" listener; audio is never stored, only the last recognized phrase. */
+export interface StandbyStatus {
+  enabled: boolean;
+  listening: boolean;
+  testing: boolean;
+  available: boolean;
+  reason: string | null;
+  last_phrase: string | null;
+  last_matched: boolean | null;
+  last_heard_at: string | null;
+}
+
+export interface StandbyTestResult {
+  heard: string | null;
+  matched: boolean;
+  message: string;
+}
+
+export interface TTSEngineInfo {
+  id: string;
+  name: string;
+  privacy: "offline" | "cloud";
+  ready: boolean;
+  detail: string;
+}
+
+export interface PiperVoiceInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  size_mb: number;
+  downloading: boolean;
+  percent: number | null;
+  error: string | null;
+}
+
+export interface TTSOverview {
+  engines: TTSEngineInfo[];
+  gemini: { key_configured: boolean; model: string | null; models: string[] };
+  elevenlabs: { key_configured: boolean; voice_id: string | null; voice_count: number };
+  piper: { installed: boolean; voices: PiperVoiceInfo[] };
+  message: string | null;
+}
+
+export interface TTSConfigPayload {
+  gemini_tts_model?: string;
+  elevenlabs_api_key?: string;
+  clear_elevenlabs_api_key?: boolean;
+  elevenlabs_voice_id?: string;
 }
 
 export interface WakeEventRecord {
@@ -529,6 +629,7 @@ export interface VoiceStatusResponse {
   audio_input_reason?: string | null;
   audio_output_device?: string | null;
   audio_output_reason?: string | null;
+  standby?: StandbyStatus | null;
 }
 
 export interface VoiceSpeakPayload {
@@ -824,13 +925,6 @@ export interface ClipboardMonitorResponse {
   sequence_hash: string | null;
   char_count: number;
   preview: string | null;
-}
-
-export interface ClipboardQuickActionResponse {
-  action: ClipboardActionType;
-  result: string;
-  model: string;
-  redacted: boolean;
 }
 
 export interface SystemMetrics {

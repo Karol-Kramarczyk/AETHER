@@ -688,12 +688,11 @@ def test_manual_install_reject_tamper_auth_csrf_tool_and_prompt_budget(tmp_path:
         # Disable the previously enabled dynamic plugin before measuring base catalog prompt budget.
         client.post(f"/api/v1/plugins/{rec['id']}/disable", headers=AUTH_HEADERS)
 
-        # 5. Router prompt budget (< 5500 chars and <= 5150 chars, ratio < 0.55) + LLM arg normalization.
+        # 5. Router prompt budget with the Top-K catalog that is really sent + LLM arg normalization.
         full_json = reg.export_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
         compact_json = reg.export_router_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
-        prompt = build_intent_system_prompt(reg, ctx)
-        assert len(prompt) <= 5150, f"Router prompt exceeded 5150: {len(prompt)}"
-        assert len(prompt) < 5500
+        prompt = build_intent_system_prompt(reg, ctx, user_command="stwórz plugin liczący pliki")
+        assert len(prompt) <= 3500, f"Router prompt exceeded 3500: {len(prompt)}"
         assert len(compact_json) < len(full_json) * 0.55
 
         norm = evaluate_llm_intent(

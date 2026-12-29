@@ -33,25 +33,36 @@ def speech_rate_to_edge(speech_rate: float) -> str:
     return f"{round((speech_rate - 1.0) * 100):+d}%"
 
 
-def decode_mp3_to_pcm16(mp3: bytes) -> bytes:
-    """Decode MP3 in memory to mono PCM16 and trim the long silence the service adds at both ends."""
-    import av  # type: ignore[import-not-found]
+def trim_silence(pcm: bytes) -> bytes:
+    """Cut the long silence that speech services add at both ends."""
     import numpy as np  # type: ignore[import-not-found]
 
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=NEURAL_SAMPLE_RATE)
-    blocks: list[Any] = []
-    with av.open(io.BytesIO(mp3), format="mp3") as container:
-        for frame in container.decode(audio=0):
-            blocks += [out.to_ndarray().reshape(-1) for out in resampler.resample(frame)]
-        blocks += [out.to_ndarray().reshape(-1) for out in resampler.resample(None)]
-    if not blocks:
-        return b""
-    samples = np.concatenate(blocks).astype("<i2")
+    samples = np.frombuffer(pcm, dtype="<i2")
     loud = np.flatnonzero(np.abs(samples.astype(np.int32)) > _SILENCE_LEVEL)
     if loud.size == 0:
         return b""
     margin = int(NEURAL_SAMPLE_RATE * _KEEP_SILENCE_SECONDS)
     return samples[max(0, loud[0] - margin) : loud[-1] + margin].tobytes()
+
+
+def decode_to_pcm16(audio: bytes, container_format: str, *, options: dict[str, str] | None = None) -> bytes:
+    """Decode audio in memory to trimmed mono PCM16 at ``NEURAL_SAMPLE_RATE``."""
+    import av  # type: ignore[import-not-found]
+    import numpy as np  # type: ignore[import-not-found]
+
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=NEURAL_SAMPLE_RATE)
+    blocks: list[Any] = []
+    with av.open(io.BytesIO(audio), format=container_format, options=options or {}) as container:
+        for frame in container.decode(audio=0):
+            blocks += [out.to_ndarray().reshape(-1) for out in resampler.resample(frame)]
+        blocks += [out.to_ndarray().reshape(-1) for out in resampler.resample(None)]
+    if not blocks:
+        return b""
+    return trim_silence(np.concatenate(blocks).astype("<i2").tobytes())
+
+
+def decode_mp3_to_pcm16(mp3: bytes) -> bytes:
+    return decode_to_pcm16(mp3, "mp3")
 
 
 class NeuralTTSEngine:

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
 from aether.ai.prompts.system import (
@@ -36,6 +38,8 @@ _logger = logging.getLogger("aether.ai.engine")
 TaskKind = Literal["chat", "intent", "planning"]
 
 DEFAULT_CONVERSATION_ID = "default"
+DEFAULT_CONVERSATION_TITLE = "Rozmowa AETHER"
+SETTING_CURRENT_CONVERSATION = "ai.current_conversation_id"
 MAX_CONTEXT_MESSAGES = 16
 GEMINI_INTENT_MAX_OUTPUT_TOKENS = 1024
 
@@ -508,8 +512,81 @@ class AIEngine:
         with ThreadPoolExecutor(max_workers=1) as pool:
             return pool.submit(asyncio.run, coro).result()
 
-    def get_current_conversation(self, conversation_id: str = DEFAULT_CONVERSATION_ID) -> dict[str, Any]:
+    def generate_text_sync(self, system_prompt: str, user_prompt: str) -> tuple[str, str]:
+        """One-off reply for a tool running on a worker thread; returns (text, model)."""
+        import asyncio
+
+        if not self.is_api_key_configured():
+            raise ProviderUnavailableError(MISSING_API_KEY_MESSAGE)
+        model = self.get_configured_model()
+        result = asyncio.run(
+            self._provider.generate(
+                [
+                    ChatMessage(role="system", content=system_prompt),
+                    ChatMessage(role="user", content=self.redact_for_cloud(user_prompt)),
+                ],
+                model=model,
+                options=GenerationOptions(temperature=0.2, num_predict=1024),
+            )
+        )
+        if not result.content.strip():
+            raise AIProviderError("Google Gemini zwróciło pustą odpowiedź.")
+        return result.content.strip(), result.model or model
+
+    # -- conversation history ----------------------------------------------------------------
+
+    def current_conversation_id(self) -> str:
+        return self._store.get_setting(SETTING_CURRENT_CONVERSATION, "") or DEFAULT_CONVERSATION_ID
+
+    def new_conversation(self) -> dict[str, Any]:
+        """Start an empty conversation; the previous one stays in the history."""
+        current = self.current_conversation_id()
+        if self._store.list_messages(current, limit=1):
+            current = str(uuid.uuid4())
+            self._store.set_setting(SETTING_CURRENT_CONVERSATION, current)
+        return self.get_current_conversation(current)
+
+    def open_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+        if self._store.get_conversation(conversation_id) is None:
+            return None
+        self._store.set_setting(SETTING_CURRENT_CONVERSATION, conversation_id)
+        return self.get_current_conversation(conversation_id)
+
+    def delete_conversation(self, conversation_id: str) -> bool:
+        if self._store.get_conversation(conversation_id) is None:
+            return False
+        self._store.delete_conversation(conversation_id)
+        if conversation_id == self.current_conversation_id():
+            self._store.set_setting(SETTING_CURRENT_CONVERSATION, str(uuid.uuid4()))
+        return True
+
+    def export_conversation(self, conversation_id: str, directory: Path) -> Path | None:
+        """Write the conversation as Markdown with secrets masked; never overwrites a file."""
+        conversation = self._store.get_conversation(conversation_id)
+        messages = self._store.all_messages(conversation_id)
+        if conversation is None or not messages:
+            return None
+        lines = [f"# {self.redact_for_cloud(conversation['title'])}", ""]
+        for message in messages:
+            when = datetime.fromisoformat(message["created_at"]).astimezone().strftime("%Y-%m-%d %H:%M")
+            who = "Ty" if message["role"] == "user" else "AETHER"
+            lines += [f"## {who} · {when}", "", self.redact_for_cloud(message["content"]), ""]
+        directory.mkdir(parents=True, exist_ok=True)
+        slug = re.sub(r"[^\w-]+", "-", self.redact_for_cloud(conversation["title"]).lower()).strip("-_")[:50] or "rozmowa"
+        stem = f"{conversation['created_at'][:10]}-{slug}"
+        for number in range(1, 1000):
+            path = directory / f"{stem}{'' if number == 1 else f'-{number}'}.md"
+            try:
+                with path.open("x", encoding="utf-8") as file:
+                    file.write("\n".join(lines))
+                return path
+            except FileExistsError:
+                continue
+        raise OSError("Za dużo plików o tej samej nazwie.")
+
+    def get_current_conversation(self, conversation_id: str | None = None) -> dict[str, Any]:
         """Load persisted conversation messages from SQLite."""
+        conversation_id = conversation_id or self.current_conversation_id()
         conv = self._store.ensure_conversation(conversation_id)
         messages = self._store.list_messages(conversation_id, limit=50)
         return {
@@ -517,8 +594,9 @@ class AIEngine:
             "messages": messages,
         }
 
-    def clear_conversation(self, conversation_id: str = DEFAULT_CONVERSATION_ID) -> dict[str, Any]:
+    def clear_conversation(self, conversation_id: str | None = None) -> dict[str, Any]:
         """Clear current conversation history and reinitialize cleanly."""
+        conversation_id = conversation_id or self.current_conversation_id()
         self._store.delete_conversation(conversation_id)
         conv = self._store.ensure_conversation(conversation_id)
         return {
@@ -532,7 +610,10 @@ class AIEngine:
         *,
         conversation_id: str,
     ) -> tuple[str, dict[str, Any], list[ChatMessage]]:
-        self._store.ensure_conversation(conversation_id)
+        conversation = self._store.ensure_conversation(conversation_id)
+        if conversation.get("title") == DEFAULT_CONVERSATION_TITLE:
+            title = " ".join(self.redact_for_cloud(cleaned_user_message).split())
+            self._store.rename_conversation(conversation_id, title if len(title) <= 60 else f"{title[:59]}…")
         history = self._store.list_messages(conversation_id, limit=MAX_CONTEXT_MESSAGES - 1)
         user_msg_id = str(uuid.uuid4())
         provisional_user_msg = {
@@ -570,13 +651,14 @@ class AIEngine:
         self,
         user_message: str,
         *,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
     ) -> dict[str, Any]:
         """Execute a non-streaming AI turn against Google Gemini API."""
         cleaned = user_message.strip()
         if not cleaned:
             raise ValueError("Wiadomość nie może być pusta.")
+        conversation_id = conversation_id or self.current_conversation_id()
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, _provisional, prompt_messages = self._build_prompt_messages(
@@ -627,13 +709,14 @@ class AIEngine:
         self,
         user_message: str,
         *,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream a Google Gemini response as SSE events while maintaining SQLite context."""
         cleaned = user_message.strip()
         if not cleaned:
             raise ValueError("Wiadomość nie może być pusta.")
+        conversation_id = conversation_id or self.current_conversation_id()
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, provisional_user_msg, prompt_messages = self._build_prompt_messages(

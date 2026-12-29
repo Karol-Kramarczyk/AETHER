@@ -23,6 +23,7 @@ media = [
   "numpy>=2.0",
   "sounddevice>=0.5",
   "edge-tts>=7.4,<8",  # natural online voices; falls back to Windows voices offline
+  "piper-tts>=1.9,<2",  # offline voices, GPL-3.0; loaded only for a voice the user downloaded
   "openwakeword>=0.6",
   "faster-whisper>=1.2,<2.0",
   "av>=16,<17",  # faster-whisper 1.2 breaks on av 19

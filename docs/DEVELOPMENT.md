@@ -47,7 +47,8 @@ backend\.venv\Scripts\python.exe scripts\media_setup.py
 :: Silnik OCR (program systemowy); język polski: plik pol.traineddata w folderze tessdata
 winget install tesseract-ocr.tesseract
 
-:: Próba na prawdziwym sprzęcie: głośnik, mikrofon, STT, Wake Word, klaśnięcie, OCR, model dłoni (kamera tylko z flagą --camera)
+:: Próba na prawdziwym sprzęcie: głośnik, mikrofon, STT, silniki TTS, tryb uśpienia, Wake Word, klaśnięcie, OCR, model dłoni
+:: (kamera tylko z flagą --camera, bez sieci z flagą --offline)
 backend\.venv\Scripts\python.exe scripts\media_diagnostics.py
 ```
 

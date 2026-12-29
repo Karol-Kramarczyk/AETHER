@@ -20,15 +20,19 @@ export function pointAt(element: Element | null): void {
   document.elementFromPoint = () => element;
 }
 
-/** A hand whose index fingertip and palm are at the given scene position (scene 1000x500). */
+/**
+ * A hand of 100 px whose cursor (the middle between thumb and index tips) and palm are at the given
+ * scene position (scene 1000x500). `pinch` sets the gap between the two tips.
+ */
 export function handAt(x: number, y: number, extra: Partial<TrackedHand> = {}): TrackedHand {
-  return {
-    side: "Right",
-    landmarks: Array.from({ length: 21 }, () => [x / 1000, y / 500] as [number, number]),
-    pinch: 1,
-    open_palm: false,
-    ...extra,
-  };
+  const pinch = extra.pinch === undefined ? 1 : extra.pinch;
+  const landmarks = Array.from({ length: 21 }, () => [x / 1000, y / 500] as [number, number]);
+  const gap = (pinch ?? 0) * 100;
+  landmarks[0] = [x / 1000, (y + 50) / 500];
+  landmarks[9] = [x / 1000, (y - 50) / 500];
+  landmarks[4] = [(x - gap / 2) / 1000, y / 500];
+  landmarks[8] = [(x + gap / 2) / 1000, y / 500];
+  return { side: "Right", landmarks, open_palm: false, ...extra, pinch };
 }
 
 /**
@@ -45,6 +49,8 @@ export function palmAt(
   const put = (index: number, dx: number, dy: number) => {
     hand.landmarks[index] = [(x + dx * thumbwards) / 1000, (y + dy) / 500];
   };
+  put(0, 0, 0);
+  put(4, 45, -90);
   put(5, 25, -80);
   put(9, 5, -85);
   put(17, -35, -70);

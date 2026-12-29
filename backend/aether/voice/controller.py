@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import queue
+import math
+import struct
 import threading
 import time
 import uuid
@@ -16,6 +18,8 @@ from aether.voice.audio_input import AudioInputAdapter, LocalAudioInput
 from aether.voice.audio_output import AudioOutputAdapter, LocalAudioOutput
 from aether.voice.clap_detector import DoubleClapConfig, DoubleClapDetector
 from aether.voice.models import (
+    StandbyStatus,
+    StandbyTestResult,
     TTSResult,
     VoiceSettingsModel,
     VoiceState,
@@ -25,6 +29,7 @@ from aether.voice.models import (
 from aether.voice.segmenter import UtteranceSegmenter, pcm16_to_wav
 from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.speech_text import SentenceSplitter
+from aether.voice.standby import WAKE_PROMPT, HeardPhrase, StandbyListener
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
 from aether.voice.tts import DEFAULT_VOICE_ID, TTSEngine
 from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
@@ -40,6 +45,15 @@ SETTING_WAKE_WORD_SENSITIVITY = "voice.wake_word_sensitivity"
 SETTING_DOUBLE_CLAP_ENABLED = "voice.double_clap_enabled"
 SETTING_CLAP_SENSITIVITY = "voice.clap_sensitivity"
 SETTING_AUTO_SPEAK = "voice.auto_speak_replies"
+SETTING_STANDBY_AUTOSTART = "voice.standby_autostart"
+
+WakeSource: TypeAlias = Literal["wake_word", "double_clap", "standby"]
+# After "Hej AETHER" the session waits this long for a command (and for a follow-up) and then
+# returns to standby.
+STANDBY_COMMAND_SECONDS = 8.0
+STANDBY_TEST_SECONDS = 10.0
+_WAKE_SOUND_RATE = 22050
+_WAKE_SOUND_LEVEL = 0.35
 
 # Ignore the microphone briefly after own speech / wake so AETHER does not hear itself.
 _ECHO_GUARD_SECONDS = 0.35
@@ -57,6 +71,17 @@ _QUEUE_POLL_SECONDS = 0.05
 # Receives the audio (or the error) of one sentence.
 _SynthesisSlot: TypeAlias = "queue.Queue[TTSResult | Exception]"
 MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB upper bound for base64 audio payloads
+
+
+def wake_sound() -> bytes:
+    """Two short soft notes (PCM16) that confirm "Hej AETHER"."""
+    samples: list[int] = []
+    for frequency, seconds in ((587.3, 0.07), (880.0, 0.11)):
+        count = int(_WAKE_SOUND_RATE * seconds)
+        for i in range(count):
+            fade = math.sin(math.pi * i / count) ** 2
+            samples.append(int(12000 * fade * math.sin(2 * math.pi * frequency * i / _WAKE_SOUND_RATE)))
+    return struct.pack(f"<{len(samples)}h", *samples)
 
 
 class VoiceStateError(ValueError):
@@ -107,8 +132,11 @@ class VoiceEngine:
     - Wake Word and Double Clap are disabled by default. Only after the user opts in is the microphone
       monitored by local CPU detectors (`wake_monitor_active=True`); that audio stays in RAM and is
       never transcribed or sent anywhere.
-    - Speech is transcribed ONLY during an active session (push-to-talk or a local wake event).
-    - Kill-Switch and "pause listening" also suspend the wake monitor until the user resumes it.
+    - Commands are transcribed ONLY during an active session (push-to-talk or a local wake event).
+    - Standby ("Hej AETHER") is off by default too. It transcribes the start of short utterances with
+      the local Whisper model to look for the wake phrase; neither sound nor text is stored or sent.
+    - Kill-Switch and "pause listening" also suspend the wake monitor until the user resumes it, and
+      turn standby off.
     - Conversation Mode keeps the session listening after each assistant reply until explicitly stopped.
     - Stopping a session or shutting down the backend ALWAYS releases audio input and output resources.
     """
@@ -152,6 +180,11 @@ class VoiceEngine:
         self._ignore_audio_until: float = 0.0
         self._segmenter = UtteranceSegmenter()
         self._cached_settings: VoiceSettingsModel | None = None
+        self._standby = StandbyListener(self._transcribe_wake, self._on_standby_phrase)
+        self._standby_enabled = False
+        self._standby_last: HeardPhrase | None = None
+        self._standby_test: threading.Event | None = None
+        self._return_to_standby_at: float | None = None
         attach = getattr(self._audio_input, "set_consumer", None)
         self._live_input = callable(attach)
         if callable(attach):
@@ -216,7 +249,10 @@ class VoiceEngine:
 
         auto_speak = (self._store.get_setting(SETTING_AUTO_SPEAK, "false") or "false").lower() == "true"
 
+        standby_autostart = (self._store.get_setting(SETTING_STANDBY_AUTOSTART, "false") or "false").lower() == "true"
+
         return VoiceSettingsModel(
+            standby_autostart=standby_autostart,
             auto_speak_replies=auto_speak,
             voice_enabled=voice_enabled,
             default_voice_id=default_voice,
@@ -259,6 +295,7 @@ class VoiceEngine:
                 live_microphone=self._live_input and self._microphone_active,
                 wake_monitor_active=self._wake_monitor_active(),
                 wake_monitor_reason=self._monitor_suspended_reason,
+                standby=self._standby_status(),
                 audio_input_device=getattr(self._audio_input, "device_name", None),
                 audio_input_reason=self._audio_input.availability_reason(),
                 audio_output_device=getattr(self._audio_output, "device_name", None),
@@ -280,6 +317,7 @@ class VoiceEngine:
         double_clap_enabled: bool | None = None,
         clap_sensitivity: float | None = None,
         auto_speak_replies: bool | None = None,
+        standby_autostart: bool | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
         voices = self._tts_engine.list_voices()
@@ -344,6 +382,10 @@ class VoiceEngine:
                 self._clap_detector.set_sensitivity(val)
             if auto_speak_replies is not None:
                 self._store.set_setting(SETTING_AUTO_SPEAK, "true" if auto_speak_replies else "false")
+            if standby_autostart is not None:
+                self._store.set_setting(SETTING_STANDBY_AUTOSTART, "true" if standby_autostart else "false")
+            if voice_enabled is False:
+                self._standby_enabled = False
             if wake_word_enabled or double_clap_enabled:
                 # Explicit opt-in click also resumes a monitor suspended by Kill-Switch.
                 self._monitor_suspended_reason = None
@@ -391,6 +433,7 @@ class VoiceEngine:
         """End any active voice session, interrupt playback, and release all audio resources."""
         with self._lock:
             was_active = self._session_active
+            self._return_to_standby_at = None
             if self._active_cancel_event is not None:
                 self._active_cancel_event.set()
             self._session_active = False
@@ -434,12 +477,13 @@ class VoiceEngine:
             wanted = (
                 self._monitor_suspended_reason is None
                 and settings.voice_enabled
-                and (settings.wake_word_enabled or settings.double_clap_enabled)
-            )
+                and (settings.wake_word_enabled or settings.double_clap_enabled or self._standby_enabled)
+            ) or self._standby_test is not None
             if wanted:
                 if not self._audio_input.active:
                     self._clap_detector.reset()
                     self._wake_word_detector.reset()
+                    self._standby.reset()
                     self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
                     self._audio_input.start()
             elif self._audio_input.active:
@@ -447,12 +491,168 @@ class VoiceEngine:
 
     def resume_wake_monitor(self) -> None:
         """Start opted-in wake detection (called once the backend is ready)."""
+        if self._load_settings().standby_autostart:
+            try:
+                self.set_standby(True)
+                return
+            except VoiceStateError as exc:
+                with self._lock:
+                    self._last_error = str(exc)
+        self._sync_wake_monitor()
+
+    @property
+    def tts_engine(self) -> TTSEngine:
+        return self._tts_engine
+
+    @property
+    def standby_enabled(self) -> bool:
+        return self._standby_enabled
+
+    def _standby_status(self) -> StandbyStatus:
+        stt = self._stt_engine.capability()
+        last = self._standby_last
+        if not stt.available:
+            reason = f"Tryb uśpienia wymaga lokalnego rozpoznawania mowy. {stt.reason or ''}".strip()
+        elif not self._audio_input.device_available:
+            reason = self._audio_input.availability_reason() or "Nie znaleziono mikrofonu."
+        else:
+            reason = last.error if last else None
+        return StandbyStatus(
+            enabled=self._standby_enabled,
+            listening=self._standby_enabled and self._wake_monitor_active(),
+            testing=self._standby_test is not None,
+            available=stt.available and self._audio_input.device_available,
+            reason=reason,
+            last_phrase=last.text or None if last else None,
+            last_matched=last.matched if last else None,
+            last_heard_at=last.at if last else None,
+        )
+
+    def _require_standby_hardware(self) -> None:
+        stt = self._stt_engine.capability()
+        if not stt.available:
+            raise VoiceStateError(f"Tryb uśpienia wymaga lokalnego rozpoznawania mowy. {stt.reason or ''}".strip())
+        if not self._audio_input.device_available:
+            raise VoiceStateError(self._audio_input.availability_reason() or "Nie znaleziono mikrofonu.")
+
+    def set_standby(self, enabled: bool) -> dict[str, Any]:
+        """Turn listening for "Hej AETHER" on or off until the backend stops."""
+        if enabled:
+            if not self._load_settings().voice_enabled:
+                raise VoiceStateError("Tryb głosowy jest wyłączony w Ustawieniach.")
+            self._require_standby_hardware()
+            preload = getattr(self._stt_engine, "preload", None)
+            if callable(preload):
+                threading.Thread(target=self._preload_quietly, args=(preload,), name="aether-stt", daemon=True).start()
+        with self._lock:
+            changed = self._standby_enabled != enabled
+            self._standby_enabled = enabled
+            self._standby.reset()
+            if enabled:
+                self._monitor_suspended_reason = None
+        self._sync_wake_monitor()
+        if enabled and self._live_input and not self._audio_input.active:
+            with self._lock:
+                self._standby_enabled = False
+            raise VoiceStateError(self._audio_input.availability_reason() or "Nie udało się otworzyć mikrofonu.")
+        if changed:
+            self._record_event(
+                "voice_standby_changed", f"Tryb uśpienia („Hej AETHER”): {'włączony' if enabled else 'wyłączony'}"
+            )
+        return self.get_status()
+
+    @staticmethod
+    def _preload_quietly(preload: Callable[[], None]) -> None:
+        try:
+            preload()
+        except Exception:
+            pass  # the same problem is reported by the first recognition
+
+    def test_standby(self, timeout: float = STANDBY_TEST_SECONDS) -> dict[str, Any]:
+        """Listen for one phrase after an explicit click and tell what was understood; wakes nothing."""
+        self._require_standby_hardware()
+        preload = getattr(self._stt_engine, "preload", None)
+        if callable(preload):
+            self._preload_quietly(preload)
+        done = threading.Event()
+        with self._lock:
+            if self._session_active or self._standby_test is not None:
+                raise VoiceStateError("Mikrofon jest teraz używany. Zakończ sesję głosową i spróbuj ponownie.")
+            self._standby_last = None
+            self._standby_test = done
+            self._standby.reset()
+        try:
+            self._sync_wake_monitor()
+            if self._live_input and not self._audio_input.active:
+                raise VoiceStateError(self._audio_input.availability_reason() or "Nie udało się otworzyć mikrofonu.")
+            done.wait(timeout)
+        finally:
+            with self._lock:
+                stopped = self._standby_test is not done
+                if not stopped:
+                    self._standby_test = None
+                last = self._standby_last
+            self._sync_wake_monitor()
+        if stopped:
+            message = "Test przerwany."
+        elif last is None:
+            message = "Nic nie usłyszałem. Sprawdź mikrofon w ustawieniach Windows i powiedz głośniej „Hej AETHER”."
+        elif last.error:
+            message = last.error
+        elif last.matched:
+            message = "Rozpoznano „Hej AETHER”. Wybudzanie zadziała."
+        else:
+            message = "To nie brzmiało jak „Hej AETHER”."
+        return StandbyTestResult(
+            heard=(last.text or None) if last else None, matched=bool(last and last.matched), message=message
+        ).model_dump()
+
+    def _transcribe_wake(self, pcm: bytes) -> str:
+        return self._stt_engine.transcribe(
+            pcm16_to_wav(pcm), mime_type="audio/wav", wake_prompt=WAKE_PROMPT
+        ).transcript
+
+    def _on_standby_phrase(self, phrase: HeardPhrase) -> None:
+        """Called on the recognition thread."""
+        with self._lock:
+            if self._session_active or not (self._standby_enabled or self._standby_test):
+                return
+            self._standby_last = phrase
+            if self._standby_test is not None:
+                self._standby_test.set()
+                return
+            wake = phrase.matched and self._monitor_suspended_reason is None
+        if wake:
+            try:
+                self.trigger_wake("standby")
+            except VoiceStateError:
+                pass
+
+    def _turn_standby_off(self) -> None:
+        """Call with the lock held."""
+        self._standby_enabled = False
+        self._standby.reset()
+        if self._standby_test is not None:
+            self._standby_test.set()
+            self._standby_test = None
+
+    def _end_idle_session(self) -> None:
+        """Go back to standby when nobody spoke; a reply being read is not interrupted."""
+        with self._lock:
+            self._return_to_standby_at = None
+            self._session_active = False
+            self._session_id = None
+            self._microphone_active = False
+            self._segmenter.reset()
+            self._state = "speaking" if self._speaking else "idle"
+        self._record_event("voice_session_stopped", "Brak dalszych poleceń — powrót do trybu uśpienia")
         self._sync_wake_monitor()
 
     def pause_listening(self) -> dict[str, Any]:
         """End the session and keep the microphone fully closed until the user resumes listening."""
         with self._lock:
             self._monitor_suspended_reason = "Nasłuch wstrzymany przez użytkownika."
+            self._turn_standby_off()
         return self.stop_session()
 
     def _on_audio_chunk(self, pcm: bytes) -> None:
@@ -460,22 +660,36 @@ class VoiceEngine:
         with self._lock:
             if self._speaking:
                 self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
+                if self._return_to_standby_at is not None:
+                    self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
             if time.monotonic() < self._ignore_audio_until:
                 self._segmenter.reset()
+                self._standby.reset()
                 return
             session_id = self._session_id if self._session_active else None
             settings = self._cached_settings
             if settings is None:
                 settings = self._cached_settings = self._load_settings()
+            standby = self._standby_enabled or self._standby_test is not None
+            waited_enough = (
+                self._return_to_standby_at is not None
+                and time.monotonic() > self._return_to_standby_at
+                and not self._segmenter.in_speech
+            )
 
         if session_id is None:
-            source = self._detect_wake(pcm, settings)
+            source = None if self._standby_test else self._detect_wake(pcm, settings)
             if source is not None:
                 with self._lock:
                     self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
                 self.trigger_wake(source)
+            elif standby:
+                self._standby.feed(pcm)
             return
 
+        if waited_enough:
+            self._end_idle_session()
+            return
         utterance = self._segmenter.feed(pcm)
         if utterance is not None:
             self._transcribe_live(utterance, session_id)
@@ -505,13 +719,15 @@ class VoiceEngine:
                 self._last_error = None
                 self._last_transcript = text
                 self._transcript_seq += 1
+                if self._return_to_standby_at is not None:
+                    self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
             finish = bool(text) and not self._load_settings().conversation_mode
         if finish:
             self.stop_session()
 
     def _detect_wake(
         self, pcm: bytes, settings: VoiceSettingsModel
-    ) -> Literal["wake_word", "double_clap"] | None:
+    ) -> WakeSource | None:
         if not settings.voice_enabled:
             return None
         if settings.double_clap_enabled:
@@ -819,8 +1035,8 @@ class VoiceEngine:
             "status": self.get_status(),
         }
 
-    def trigger_wake(self, source: Literal["wake_word", "double_clap"]) -> dict[str, Any]:
-        """Handle a local Wake Word or Double Clap activation by entering listening mode."""
+    def trigger_wake(self, source: WakeSource) -> dict[str, Any]:
+        """Handle a local wake phrase, Wake Word or Double Clap by entering listening mode."""
         with self._lock:
             settings = self._load_settings()
             if not settings.voice_enabled:
@@ -830,6 +1046,9 @@ class VoiceEngine:
             if source == "double_clap" and not settings.double_clap_enabled:
                 raise VoiceStateError("Detektor podwójnego klaśnięcia jest wyłączony w Ustawieniach.")
 
+            if source == "standby" and not self._standby_enabled:
+                raise VoiceStateError("Tryb uśpienia jest wyłączony.")
+
             self._wake_event_seq += 1
             self._last_wake_event = WakeEventRecord(
                 seq=self._wake_event_seq,
@@ -837,12 +1056,29 @@ class VoiceEngine:
                 timestamp=datetime.now(timezone.utc).isoformat(),
             )
             status_payload = self.start_session()
+            if source == "standby":
+                self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
+                self._play_wake_sound(settings.volume)
 
         self._record_event(
             "voice_wake_triggered",
             f"Lokalne wybudzenie głosowe ({source}) — przejście Orba w stan listening.",
         )
         return status_payload
+
+    def _play_wake_sound(self, volume: float) -> None:
+        """Call with the lock held. Plays in the background; the microphone ignores it."""
+        sound = wake_sound()
+        seconds = len(sound) / 2 / _WAKE_SOUND_RATE
+        self._ignore_audio_until = time.monotonic() + seconds + _ECHO_GUARD_SECONDS
+
+        def play() -> None:
+            try:
+                self._audio_output.play(sound, sample_rate=_WAKE_SOUND_RATE, volume=volume * _WAKE_SOUND_LEVEL)
+            except Exception:
+                pass
+
+        threading.Thread(target=play, name="aether-wake-sound", daemon=True).start()
 
     def process_wake_audio_chunk(self, pcm16_bytes: bytes) -> dict[str, Any]:
         """Evaluate a local 16 kHz mono PCM16 audio chunk against enabled CPU detectors (0 MB VRAM)."""
@@ -855,8 +1091,10 @@ class VoiceEngine:
         """Immediate stop invoked by Global Kill-Switch (Ctrl+Alt+F9)."""
         with self._lock:
             self._monitor_suspended_reason = (
-                "Nasłuch wstrzymany przez Kill-Switch. Włącz ponownie Wake Word / Double Clap lub mikrofon."
+                "Nasłuch wstrzymany przez Kill-Switch. Włącz ponownie tryb uśpienia, Wake Word / Double Clap "
+                "lub mikrofon."
             )
+            self._turn_standby_off()
         self.stop_session()
         self._clap_detector.reset()
         self._wake_word_detector.reset()

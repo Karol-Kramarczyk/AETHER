@@ -114,6 +114,10 @@ class ToolExecutionContext:
     browser_adapter: Any | None = None
     browser_allowed_private_hosts: frozenset[str] = frozenset()
     browser_dns_resolver: Any | None = None
+    computer: Any | None = None
+    reminders: Any | None = None
+    clipboard_ai: Any | None = None
+    pause_listening_provider: Callable[[], object] | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

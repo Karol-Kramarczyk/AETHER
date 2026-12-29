@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { AetherTransport } from "../services/apiClient";
+import type { TaskRecord } from "../types/system";
 import type { ArStore } from "./store";
 
 export interface ArSize {
@@ -15,6 +16,7 @@ export interface ArContext {
   /** A command, reply or task is in progress, so a new command cannot be sent. */
   busy: boolean;
   awaitingApproval: boolean;
+  currentTask: TaskRecord | null;
   lastReply: string | null;
   errorMessage: string | null;
   model: string | null;
@@ -34,6 +36,8 @@ export interface ArContext {
   onToggleListening: () => void;
   /** Close the microphone completely, including the wake word, until the user turns it on again. */
   onMuteMicrophone: () => void;
+  /** Follow a task started from a window; its consent waits on the TaskTile. */
+  onTaskStarted: (task: TaskRecord) => void;
   onSummarizeDocument: () => void;
   onCloseDocument: () => void;
 }

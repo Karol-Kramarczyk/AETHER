@@ -203,7 +203,7 @@ def test_sqlite_migrates_v6_to_v7_preserving_all_existing_data(tmp_path: Path) -
     migrated.initialize()
 
     stats = migrated.get_stats()
-    assert stats["schema_version"] == CURRENT_SCHEMA_VERSION == 7
+    assert stats["schema_version"] == CURRENT_SCHEMA_VERSION == 8
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["memory_count"] == 1
@@ -697,14 +697,13 @@ def test_playbooks_rest_api_crud_auth_csrf_and_prompt_budget(tmp_path: Path) -> 
         r_del_404 = client.delete(f"/api/v1/memory/playbooks/{pb['id']}", headers=AUTH_HEADERS)
         assert r_del_404.status_code == 404
 
-        # Router prompt budget check (<= 5150 chars target and strictly < 5500 chars for qwen2.5:3b).
+        # Router prompt budget with the Top-K catalog that is really sent for a command.
         registry = client.app.state.tool_registry
         ctx = client.app.state.tool_context
         full_json = registry.export_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
         compact_json = registry.export_router_tool_catalog_json(ctx, include_r4=False, include_unavailable=False)
-        prompt = build_intent_system_prompt(registry, ctx)
-        assert len(prompt) <= 5150, f"Router prompt exceeded 5150 target: {len(prompt)}"
-        assert len(prompt) < 5500
+        prompt = build_intent_system_prompt(registry, ctx, user_command="wpisz tekst w notatniku i zapisz plik")
+        assert len(prompt) <= 3500, f"Router prompt exceeded 3500 target: {len(prompt)}"
         assert len(compact_json) < len(full_json) * 0.55
 
         # LLM normalization for memory.save_playbook works cleanly.

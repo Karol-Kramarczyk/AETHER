@@ -1,3 +1,4 @@
+import type { AetherTransport } from "../services/apiClient";
 import type {
   AIStatusResponse,
   AIUsageResponse,
@@ -18,7 +19,9 @@ import type {
   PluginFactoryGeneratePayload,
   PluginListResponse,
   RegisteredToolInfo,
+  RemindersResponse,
   StatusResponse,
+  TaskRecord,
   VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
@@ -27,6 +30,7 @@ import { MemorySettingsCard } from "./MemorySettingsCard";
 import { PlaybookSettingsCard } from "./PlaybookSettingsCard";
 import { PluginFactoryCard } from "./PluginFactoryCard";
 import { PluginSettingsCard } from "./PluginSettingsCard";
+import { AutomationTab } from "./settings/AutomationTab";
 import { DiagnosticsTab } from "./settings/DiagnosticsTab";
 import { GeminiTab } from "./settings/GeminiTab";
 import { GeneralTab } from "./settings/GeneralTab";
@@ -37,6 +41,13 @@ import { VisionTab } from "./settings/VisionTab";
 import { VoiceTab } from "./settings/VoiceTab";
 
 interface SettingsViewProps {
+  /** Used by self-contained cards: standby, speech engines, computer control and automations. */
+  transport?: AetherTransport;
+  reminders?: RemindersResponse | null;
+  onRemoveReminder?: (id: string) => void;
+  onTaskStarted?: (task: TaskRecord) => void;
+  onVoiceStatus?: (status: VoiceStatusResponse) => void;
+  onVoicesChanged?: () => void;
   activeTab: SettingsTabId;
   onSelectTab: (tab: SettingsTabId) => void;
   aiUsage?: AIUsageResponse | null;
@@ -125,6 +136,12 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({
+  transport,
+  reminders = null,
+  onRemoveReminder,
+  onTaskStarted,
+  onVoiceStatus,
+  onVoicesChanged,
   activeTab,
   onSelectTab,
   aiUsage = null,
@@ -275,6 +292,9 @@ export function SettingsView({
           )}
           {tab.id === "voice" && (
             <VoiceTab
+              transport={transport}
+              onVoiceStatus={onVoiceStatus}
+              onVoicesChanged={onVoicesChanged}
               voiceStatus={voiceStatus}
               updating={updatingVoice}
               speaking={speaking}
@@ -294,6 +314,14 @@ export function SettingsView({
               onUpdateSteering={onUpdateHandSteering}
               onToggleSteering={onToggleHandSteering}
               onOpenSpace={onOpenAetherSpace}
+            />
+          )}
+          {tab.id === "automation" && transport?.getScenes && onRemoveReminder && onTaskStarted && (
+            <AutomationTab
+              transport={transport}
+              reminders={reminders}
+              onRemoveReminder={onRemoveReminder}
+              onTaskStarted={onTaskStarted}
             />
           )}
           {tab.id === "memory" && (
@@ -324,6 +352,7 @@ export function SettingsView({
           )}
           {tab.id === "permissions" && (
             <PermissionsTab
+              transport={transport}
               permissions={permissionsStatus}
               tools={registeredTools}
               updating={updatingPermissions}

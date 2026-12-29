@@ -1,10 +1,11 @@
-"""Test na żywo: głośnik, mikrofon, STT, Wake Word, Double Clap, OCR, dokumenty i kamera.
+"""Test na żywo: głośnik, mikrofon, STT, silniki głosu, tryb uśpienia, Wake Word, OCR, dokumenty i kamera.
 
 Uruchom:  backend\\.venv\\Scripts\\python.exe scripts\\media_diagnostics.py [--camera] [--offline]
 
 Odtwarza dźwięk i na kilkanaście sekund otwiera mikrofon (dźwięk zostaje w RAM).
-Kamera jest otwierana tylko z flagą --camera. Do sieci trafiają wyłącznie dwa zdania testowe czytane
-głosem Neural (Microsoft Edge TTS); z flagą --offline test działa bez sieci.
+Kamera jest otwierana tylko z flagą --camera. Do sieci trafiają wyłącznie krótkie zdania testowe:
+do Microsoft Edge TTS oraz, jeśli w AETHER jest zapisany klucz, do Gemini TTS. ElevenLabs dostaje tylko prośbę
+o listę głosów. Z flagą --offline test działa bez sieci. Klucze są odczytywane, ale nigdy wypisywane.
 """
 
 from __future__ import annotations
@@ -22,14 +23,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from aether.config.secrets import SecretStore  # noqa: E402
 from aether.config.settings import default_data_dir  # noqa: E402
 from aether.database.sqlite_store import SQLiteStore  # noqa: E402
 from aether.voice.audio_input import LocalAudioInput  # noqa: E402
 from aether.voice.audio_output import LocalAudioOutput  # noqa: E402
+from aether.voice.cloud_tts import ElevenLabsTTS, GeminiTTS  # noqa: E402
 from aether.voice.controller import VoiceEngine  # noqa: E402
 from aether.voice.neural_tts import NeuralTTSEngine  # noqa: E402
-from aether.voice.segmenter import rms_pcm16  # noqa: E402
+from aether.voice.piper_tts_engine import PiperTTS  # noqa: E402
+from aether.voice.segmenter import pcm16_to_wav, rms_pcm16  # noqa: E402
+from aether.voice.standby import WAKE_PROMPT, recognize_wake_phrase  # noqa: E402
+from aether.voice.stt import FasterWhisperSTTEngine  # noqa: E402
 from aether.voice.tts import LocalTTSEngine  # noqa: E402
+from aether.voice.tts_router import TTSRouter  # noqa: E402
 
 results: list[tuple[str, str, str]] = []
 
@@ -99,6 +106,65 @@ def check_edge_tts(store: SQLiteStore) -> None:
     report("Edge TTS: przerwanie", silent and not engine._audio_output.playing, f"cisza po {ms:.0f} ms, kolejka skasowana")
 
 
+def check_tts_engines(store: SQLiteStore, online: bool) -> None:
+    """Piper, Gemini and ElevenLabs; keys and downloaded voices are the ones saved in AETHER."""
+    data_dir = Path(os.environ.get("AETHER_DATA_DIR") or default_data_dir())
+    secret = SecretStore(data_dir / "secrets").get_secret
+    tts = TTSRouter(
+        gemini=GeminiTTS(store, secret), elevenlabs=ElevenLabsTTS(store, secret), piper=PiperTTS(data_dir / "models" / "piper")
+    )
+
+    def speak(module: str, voice_id: str, engine: str) -> None:
+        started = time.monotonic()
+        speech = tts.synthesize("Dzień dobry, to krótki test głosu.", voice_id=voice_id, speech_rate=1.0, volume=1.0)
+        ok = speech.engine == engine
+        report(module, ok or None, f"{voice_id}, zdanie po {time.monotonic() - started:.1f} s" if ok
+               else f"zadziałał głos zapasowy {speech.engine}: {tts.problem(engine) or 'brak głosu'}")
+
+    installed = [voice["id"] for voice in tts.piper.catalog() if voice["installed"]]
+    if not tts.piper.package_installed():
+        report("Piper (offline)", None, "brak pakietu piper-tts w backend\\.venv")
+    elif not installed:
+        report("Piper (offline)", None, "pakiet działa; pobierz głos w Settings → Głos i Audio → Silniki głosu")
+    else:
+        speak("Piper (offline)", f"piper:{installed[0]}", "piper")
+
+    if not tts.gemini.has_key():
+        report("Gemini TTS (chmura)", None, tts.gemini.missing())
+    elif online:
+        models = tts.gemini.discover_models()
+        report("Gemini TTS: modele", bool(models) or None, ", ".join(models) or "konto nie ma modeli TTS")
+        if models:
+            speak("Gemini TTS (chmura)", tts.gemini.voices()[0].id, "gemini")
+    if not tts.elevenlabs.has_key():
+        report("ElevenLabs (chmura)", None, "opcjonalny; brak klucza")
+    elif online:
+        report("ElevenLabs (chmura)", True, f"głosy na koncie: {len(tts.elevenlabs.discover_voices())}")
+
+
+def check_standby_recognition() -> None:
+    """The recognizer alone, without a microphone: one phrase that wakes AETHER and one that must not."""
+    stt = FasterWhisperSTTEngine()
+    capability = stt.capability()
+    if not capability.available:
+        report("Tryb uśpienia: rozpoznawanie", False, capability.reason or "brak lokalnego STT")
+        return
+    heard = []
+    for phrase, expected in (("Hej AETHER!", True), ("Hej, co jest dzisiaj na obiad?", False)):
+        speech = LocalTTSEngine().synthesize(phrase, voice_id="pl-PL-aether-calm", speech_rate=1.0, volume=1.0)
+        rate = speech.sample_rate or 22050
+        started = time.monotonic()
+        text, matched = recognize_wake_phrase(
+            speech.audio_bytes or b"",
+            lambda pcm, rate=rate: stt.transcribe(
+                pcm16_to_wav(pcm, rate), mime_type="audio/wav", wake_prompt=WAKE_PROMPT
+            ).transcript,
+        )
+        heard.append((matched == expected, f"„{text}” → {'wybudza' if matched else 'nie wybudza'}"
+                      f" ({time.monotonic() - started:.1f} s)"))
+    report("Tryb uśpienia: rozpoznawanie", all(ok for ok, _ in heard), "; ".join(note for _, note in heard))
+
+
 def check_audio(store: SQLiteStore) -> None:
     engine = VoiceEngine(store)
     engine.update_settings(default_voice_id="pl-PL-aether-neutral")  # the rest of the test stays offline
@@ -159,6 +225,19 @@ def check_audio(store: SQLiteStore) -> None:
                else "silnik działa, ale nagranie z głośnika nie zostało wykryte — spróbuj głosem")
     else:
         report("Wake Word", False, status["wake_word_engine"]["reason"])
+
+    standby = engine.get_status()["standby"]
+    if standby["available"]:
+        engine.set_standby(True)
+        ok = wait_for_wake("standby", threading.Thread(
+            target=play_from_other_voice, args=("Hej AETHER!", "pl-PL-aether-neutral")))
+        last = engine.get_status()["standby"]["last_phrase"]
+        engine.stop_session()
+        engine.set_standby(False)
+        report("Tryb uśpienia: mikrofon", ok or None, "„Hej AETHER” wykryte przez mikrofon" if ok
+               else f"nie wykryto nagrania z głośnika (usłyszano: „{last or 'nic'}”) — użyj „Testuj wybudzanie”")
+    else:
+        report("Tryb uśpienia: mikrofon", False, standby["reason"] or "niedostępny")
 
     time.sleep(1.0)
     engine.update_settings(double_clap_enabled=True, clap_sensitivity=0.9)
@@ -253,8 +332,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         store = SQLiteStore(Path(tmp) / "diagnostics.db")
         store.initialize()
-        steps = [check_ocr, check_documents, lambda: check_camera("--camera" in sys.argv)]
-        if "--offline" not in sys.argv:
+        online = "--offline" not in sys.argv
+        steps = [check_ocr, check_documents, lambda: check_camera("--camera" in sys.argv), check_standby_recognition]
+        steps.append(lambda: check_tts_engines(store, online))
+        if online:
             steps.append(lambda: check_edge_tts(store))
         steps.append(lambda: check_audio(store))
         for step in steps:

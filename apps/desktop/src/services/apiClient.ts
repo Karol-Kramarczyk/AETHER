@@ -8,7 +8,8 @@ import type {
   ApprovalRequestRecord,
   ClipboardActionType,
   ClipboardMonitorResponse,
-  ClipboardQuickActionResponse,
+  ComputerSettings,
+  ConversationListResponse,
   CommandRouteRequest,
   CommandRouteResponse,
   ConversationResponse,
@@ -38,10 +39,16 @@ import type {
   PluginListResponse,
   PluginRecord,
   RegisteredToolInfo,
+  RemindersResponse,
+  Scene,
+  SceneStep,
   SecurityEventRecord,
   SessionRecoveryResponse,
+  StandbyTestResult,
   StatusResponse,
   SystemMetrics,
+  TTSConfigPayload,
+  TTSOverview,
   TaskRecord,
   TaskStatus,
   TrustedSessionRecord,
@@ -166,10 +173,34 @@ export interface AetherTransport {
   getDesktopSettings?(): Promise<DesktopSettings>;
   updateDesktopSettings?(payload: DesktopSettingsUpdatePayload): Promise<DesktopSettings>;
   monitorClipboard?(): Promise<ClipboardMonitorResponse>;
-  executeClipboardQuickAction?(
-    action: ClipboardActionType,
-    text?: string
-  ): Promise<ClipboardQuickActionResponse>;
+  /** Starts a task; the text leaves the computer only after consent on the TaskTile. */
+  startClipboardAction?(action: ClipboardActionType, text?: string): Promise<TaskRecord>;
+  /** `null` flips the current state. */
+  setStandby?(enabled: boolean | null): Promise<VoiceStatusResponse>;
+  testStandby?(): Promise<StandbyTestResult>;
+  getTTS?(): Promise<TTSOverview>;
+  updateTTS?(payload: TTSConfigPayload): Promise<TTSOverview>;
+  findGeminiTTSModels?(): Promise<TTSOverview>;
+  findElevenLabsVoices?(): Promise<TTSOverview>;
+  downloadPiperVoice?(voice: string): Promise<TTSOverview>;
+  getComputerSettings?(): Promise<ComputerSettings>;
+  updateComputerSettings?(payload: {
+    dry_run?: boolean;
+    files_root?: string;
+  }): Promise<ComputerSettings>;
+  getReminders?(): Promise<RemindersResponse>;
+  /** Cancels an active reminder or dismisses one that has fired. */
+  removeReminder?(id: string): Promise<RemindersResponse>;
+  getScenes?(): Promise<Scene[]>;
+  saveScene?(scene: { id?: string; name: string; steps: SceneStep[] }): Promise<Scene[]>;
+  deleteScene?(id: string): Promise<Scene[]>;
+  runScene?(id: string): Promise<TaskRecord>;
+  listConversations?(query?: string): Promise<ConversationListResponse>;
+  /** Starts an empty conversation and keeps the previous one in history. */
+  startConversation?(): Promise<ConversationResponse>;
+  openConversation?(id: string): Promise<ConversationResponse>;
+  deleteConversation?(id: string): Promise<{ deleted: boolean }>;
+  exportConversation?(id: string): Promise<{ path: string; filename: string }>;
   getSystemMetrics?(): Promise<SystemMetrics>;
   getAetherSpaceStatus?(): Promise<AetherSpaceStatus>;
   updateAetherSpaceSettings?(payload: Partial<AetherSpaceSettings>): Promise<AetherSpaceStatus>;
@@ -253,6 +284,11 @@ async function requestJson<T>(
   }
 
   return (await response.json()) as T;
+}
+
+/** Shorthand for protected JSON endpoints. */
+function send<T>(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<T> {
+  return requestJson<T>(url, { method, protectedEndpoint: true, body });
 }
 
 function parseSseBlock(block: string): AIChatStreamEvent | null {
@@ -878,12 +914,55 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  executeClipboardQuickAction: (action, text) =>
-    requestJson<ClipboardQuickActionResponse>("/api/v1/system/clipboard/quick-action", {
-      method: "POST",
-      protectedEndpoint: true,
-      body: text !== undefined ? { action, text } : { action },
-    }),
+  startClipboardAction: async (action, text) =>
+    (
+      await send<{ task: TaskRecord }>(
+        "POST",
+        "/api/v1/system/clipboard/quick-action",
+        text !== undefined ? { action, text } : { action }
+      )
+    ).task,
+
+  setStandby: (enabled) => send("POST", "/api/v1/voice/standby", { enabled }),
+  testStandby: () => send("POST", "/api/v1/voice/standby/test"),
+
+  getTTS: () => send("GET", "/api/v1/voice/tts"),
+  updateTTS: (payload) => send("POST", "/api/v1/voice/tts/config", payload),
+  findGeminiTTSModels: () => send("POST", "/api/v1/voice/tts/gemini/models"),
+  findElevenLabsVoices: () => send("POST", "/api/v1/voice/tts/elevenlabs/voices"),
+  downloadPiperVoice: (voice) => send("POST", "/api/v1/voice/tts/piper/download", { voice }),
+
+  getComputerSettings: () => send("GET", "/api/v1/computer/settings"),
+  updateComputerSettings: (payload) => send("POST", "/api/v1/computer/settings", payload),
+
+  getReminders: () => send("GET", "/api/v1/reminders"),
+  removeReminder: (id) => send("DELETE", `/api/v1/reminders/${encodeURIComponent(id)}`),
+
+  getScenes: async () => (await send<{ scenes: Scene[] }>("GET", "/api/v1/scenes")).scenes,
+  saveScene: async ({ id, name, steps }) =>
+    (
+      await send<{ scenes: Scene[] }>(
+        id ? "PUT" : "POST",
+        id ? `/api/v1/scenes/${encodeURIComponent(id)}` : "/api/v1/scenes",
+        { name, steps }
+      )
+    ).scenes,
+  deleteScene: async (id) =>
+    (await send<{ scenes: Scene[] }>("DELETE", `/api/v1/scenes/${encodeURIComponent(id)}`)).scenes,
+  runScene: async (id) =>
+    (await send<{ task: TaskRecord }>("POST", `/api/v1/scenes/${encodeURIComponent(id)}/run`)).task,
+
+  listConversations: (query) =>
+    send(
+      "GET",
+      `/api/v1/ai/conversations${query ? `?query=${encodeURIComponent(query)}` : ""}`
+    ),
+  startConversation: () => send("POST", "/api/v1/ai/conversations"),
+  openConversation: (id) =>
+    send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/open`),
+  deleteConversation: (id) => send("DELETE", `/api/v1/ai/conversations/${encodeURIComponent(id)}`),
+  exportConversation: (id) =>
+    send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/export`),
 
   getSystemMetrics: () =>
     requestJson<SystemMetrics>("/api/v1/system/metrics", {

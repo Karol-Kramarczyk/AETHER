@@ -51,6 +51,7 @@ class STTEngine(Protocol):
         *,
         mime_type: str = "audio/wav",
         language: str = "pl",
+        wake_prompt: str | None = None,
     ) -> STTResult: ...
 
 
@@ -114,13 +115,19 @@ class FasterWhisperSTTEngine:
             )
             return self._model
 
+    def preload(self) -> None:
+        """Load the model in advance, so the first phrase in standby is not missed."""
+        self._ensure_model()
+
     def transcribe(
         self,
         audio_bytes: bytes,
         *,
         mime_type: str = "audio/wav",
         language: str = "pl",
+        wake_prompt: str | None = None,
     ) -> STTResult:
+        """Transcribe speech; ``wake_prompt`` hints at a short expected phrase."""
         if not audio_bytes:
             raise ValueError("Przekazany bufor audio jest pusty.")
         try:
@@ -145,6 +152,8 @@ class FasterWhisperSTTEngine:
             beam_size=1,
             vad_filter=True,
             condition_on_previous_text=False,
+            initial_prompt=wake_prompt,
+            max_new_tokens=32 if wake_prompt else None,
         )
         text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
         prob = getattr(info, "language_probability", None)

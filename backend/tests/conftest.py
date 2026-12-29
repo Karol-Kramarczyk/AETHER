@@ -21,4 +21,5 @@ def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("aether.voice.tts.LocalTTSEngine._installed_voices", lambda self: [])
     monkeypatch.setattr("aether.voice.neural_tts.NeuralTTSEngine._fetch_mp3", no_network)
     monkeypatch.setattr("aether.camera.adapter.OpenCVCameraAdapter.open", lambda self, config: False)
+    monkeypatch.setattr("aether.computer.backend.Win32Backend._user32", staticmethod(no_input))
     monkeypatch.setattr("aether.hand_steering.pointer.WindowsPointer._user32", staticmethod(no_input))

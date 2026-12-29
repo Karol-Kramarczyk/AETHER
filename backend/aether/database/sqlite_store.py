@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 7
+CURRENT_SCHEMA_VERSION = 8
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -96,6 +96,8 @@ class SQLiteStore:
                 self._migrate_to_v6(conn)
             if version < 7:
                 self._migrate_to_v7(conn)
+            if version < 8:
+                self._migrate_to_v8(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -373,6 +375,41 @@ class SQLiteStore:
         conn.execute(
             """
             INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '7', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v8(self, conn: sqlite3.Connection) -> None:
+        """Add reminders/timers and user-defined scenes."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS reminders (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                due_at REAL NOT NULL,
+                status TEXT NOT NULL,
+                late INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_reminders_status ON reminders(status, due_at);
+
+            CREATE TABLE IF NOT EXISTS scenes (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
             VALUES ('schema_version', ?, ?)
             ON CONFLICT(key) DO UPDATE SET
                 value = excluded.value,
@@ -380,6 +417,59 @@ class SQLiteStore:
             """,
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
+
+    # -- reminders and timers ----------------------------------------------------------------
+
+    def insert_reminder(self, *, reminder_id: str, kind: str, text: str, created_at: float, due_at: float) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO reminders (id, kind, text, created_at, due_at, status) VALUES (?, ?, ?, ?, ?, 'active');",
+                (reminder_id, kind, text, created_at, due_at),
+            )
+
+    def list_reminders(self, status: str) -> list[dict[str, Any]]:
+        """Reminders with status 'active', 'due' (waiting to be dismissed) or 'done', nearest first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE status = ? ORDER BY due_at LIMIT 200;", (status,)
+            ).fetchall()
+        return [{**dict(row), "late": bool(row["late"])} for row in rows]
+
+    def move_reminder(self, reminder_id: str, *, from_status: str, to_status: str, late: bool = False) -> bool:
+        """Change the status once; False when it was already changed elsewhere."""
+        with closing(self._connect()) as conn, conn:
+            changed = conn.execute(
+                "UPDATE reminders SET status = ?, late = MAX(late, ?) WHERE id = ? AND status = ?;",
+                (to_status, int(late), reminder_id, from_status),
+            ).rowcount
+            conn.execute(
+                "DELETE FROM reminders WHERE status = 'done' AND id NOT IN "
+                "(SELECT id FROM reminders WHERE status = 'done' ORDER BY due_at DESC LIMIT 50);"
+            )
+        return changed > 0
+
+    # -- scenes ------------------------------------------------------------------------------
+
+    def list_scenes(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT * FROM scenes ORDER BY created_at, rowid;").fetchall()
+        return [{"id": row["id"], "name": row["name"], "steps": json.loads(row["steps_json"])} for row in rows]
+
+    def save_scene(self, scene_id: str, name: str, steps: list[dict[str, Any]]) -> None:
+        now = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO scenes (id, name, steps_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name, steps_json = excluded.steps_json, updated_at = excluded.updated_at;
+                """,
+                (scene_id, name, json.dumps(steps, ensure_ascii=False), now, now),
+            )
+
+    def delete_scene(self, scene_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("DELETE FROM scenes WHERE id = ?;", (scene_id,)).rowcount > 0
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         """Read a persisted non-secret configuration value from app_metadata."""
@@ -429,6 +519,46 @@ class SQLiteStore:
                 "SELECT id, title, created_at, updated_at FROM conversations ORDER BY rowid DESC LIMIT 1;"
             ).fetchone()
         return dict(row) if row else None
+
+    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?;", (conversation_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def rename_conversation(self, conversation_id: str, title: str) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE conversations SET title = ? WHERE id = ?;", (title, conversation_id))
+
+    def list_conversations(self, query: str = "", *, limit: int = 100) -> list[dict[str, Any]]:
+        """Non-empty conversations, newest first, whose title or messages contain ``query``."""
+        with closing(self._connect()) as conn:
+            # SQLite ignores letter case only in ASCII; Polish letters need Python.
+            conn.create_function("folded", 1, lambda text: str(text or "").casefold(), deterministic=True)
+            rows = conn.execute(
+                """
+                SELECT c.id, c.title, c.created_at, c.updated_at,
+                       (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
+                FROM conversations c
+                WHERE EXISTS (
+                    SELECT 1 FROM messages m WHERE m.conversation_id = c.id
+                    AND (? = '' OR instr(folded(m.content), ?) > 0 OR instr(folded(c.title), ?) > 0)
+                )
+                ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?;
+                """,
+                (*[query.strip().casefold()] * 3, max(1, min(limit, 500))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def all_messages(self, conversation_id: str) -> list[dict[str, Any]]:
+        """The whole conversation, for export."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT role, content, model, created_at FROM messages WHERE conversation_id = ? ORDER BY rowid;",
+                (conversation_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def add_message(
         self,
