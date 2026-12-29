@@ -1039,3 +1039,41 @@ def test_browser_package_has_no_shell_true_or_subprocess() -> None:
     assert truncated is True
     assert "AIzaSy" not in masked
     assert redact_browser_text(masked) == (masked, False)
+
+
+def test_direct_url_defaults_to_read_page_and_colloquial_localhost_url_hits_ssrf_r4(
+    tmp_path: Path,
+) -> None:
+    """Direct URLs default to read_page (no locator('q') timeout), and 'Otwórz w przeglądarce http://127.0.0.1:8765/health'
+    ranks browser.agent in Top-6 and is unconditionally blocked at R4 by SSRF protection."""
+    from aether.ai.tool_retriever import DEFAULT_ROUTER_TOP_K, retrieve_top_k_tools
+
+    # 1. Default action when omitted or aliased ('read' / 'extract_text') is read_page.
+    parsed_default = BrowserAgentArgs.model_validate({"url": "https://docs.python.org/3/library/pathlib.html"})
+    assert parsed_default.action == "read_page"
+    parsed_alias = BrowserAgentArgs.model_validate({"action": "extract_text", "url": "https://docs.python.org/3/"})
+    assert parsed_alias.action == "read_page"
+
+    # 2. Top-6 retriever picks browser.agent for colloquial Polish URL command and SSRF blocks 127.0.0.1 at R4.
+    adapter = MockBrowserAdapter()
+    store, registry, pm, ctx = _make_env(tmp_path, adapter=adapter)
+    cmd = "Otwórz w przeglądarce http://127.0.0.1:8765/health"
+    retrieval = retrieve_top_k_tools(cmd, registry, ctx, top_k=DEFAULT_ROUTER_TOP_K)
+    assert "browser.agent" in retrieval.selected_names
+
+    r4_outcome = evaluate_llm_intent(
+        json.dumps(
+            {
+                "intent": "tool",
+                "tool_name": "browser.agent",
+                "arguments": {"action": "read_page", "url": "http://127.0.0.1:8765/health"},
+            }
+        ),
+        cmd,
+        registry,
+        ctx,
+    )
+    assert r4_outcome.status == "rejected"
+    assert r4_outcome.plan is None
+    assert "r4" in (r4_outcome.reason or "").lower() or "ssrf" in (r4_outcome.reason or "").lower()
+

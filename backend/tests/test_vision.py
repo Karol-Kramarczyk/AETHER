@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.providers.gemini import GeminiProvider
-from aether.ai.providers.ollama import OllamaProvider
 from aether.api.server import create_app
 from aether.config.secrets import SecretStore
 from aether.config.settings import load_settings
@@ -121,24 +120,16 @@ class MockOCREngine:
         )
 
 
-def _make_mock_ollama(*, reply_map: dict[str, str] | None = None, online: bool = True) -> OllamaProvider:
-    installed = [
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        }
-    ]
-
+def _make_mock_gemini(*, reply_map: dict[str, str] | None = None, online: bool = True) -> GeminiProvider:
     def handler(request: httpx.Request) -> httpx.Response:
         if not online:
-            raise httpx.ConnectError("Ollama offline", request=request)
-        if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
+            raise httpx.ConnectError("Gemini offline", request=request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"models": []})
+        if request.url.path.endswith(":generateContent"):
             payload = json.loads(request.content.decode("utf-8"))
-            msgs = payload.get("messages") or []
-            user_text = str(msgs[-1]["content"]) if msgs else ""
+            contents = payload.get("contents") or []
+            user_text = str(contents[-1]["parts"][0]["text"]) if contents else ""
             reply = (reply_map or {}).get(
                 user_text,
                 "Wygląda na brakujący pakiet httpx w aktywnym środowisku Pythona.",
@@ -146,15 +137,21 @@ def _make_mock_ollama(*, reply_map: dict[str, str] | None = None, online: bool =
             return httpx.Response(
                 200,
                 json={
-                    "model": payload.get("model", "qwen2.5:3b"),
-                    "message": {"role": "assistant", "content": reply},
-                    "done": True,
-                    "eval_count": 12,
+                    "candidates": [
+                        {
+                            "content": {"role": "model", "parts": [{"text": reply}]},
+                            "finishReason": "STOP",
+                        }
+                    ]
                 },
             )
         return httpx.Response(404)
 
-    return OllamaProvider(transport=httpx.MockTransport(handler))
+    return GeminiProvider(
+        api_key_provider=(lambda: FAKE_GEMINI_KEY) if online else (lambda: None),
+        transport=httpx.MockTransport(handler),
+        retry_delays=(),
+    )
 
 
 def _wait_for_status(
@@ -184,9 +181,9 @@ def test_vision_privacy_invariants_mocked_error_detection_and_redaction(tmp_path
         "PowerShell ExecutionPolicy Restricted: running scripts is disabled\n"
     )
     ocr = MockOCREngine(ocr_sample)
-    ollama = _make_mock_ollama(online=True)
+    gemini = _make_mock_gemini(online=True)
     secret_store = SecretStore(tmp_path / "data" / "secrets", prefer_keyring=False)
-    ai_engine = AIEngine(store, ollama, secret_store=secret_store)
+    ai_engine = AIEngine(store, gemini, secret_store=secret_store)
     vision_svc = VisionService(
         store,
         capture_adapter=cap,
@@ -206,7 +203,7 @@ def test_vision_privacy_invariants_mocked_error_detection_and_redaction(tmp_path
     app = create_app(
         settings,
         task_step_delay_seconds=0.0,
-        ai_provider=ollama,
+        ai_provider=gemini,
         secret_store=secret_store,
         vision_service=vision_svc,
     )
@@ -247,7 +244,7 @@ def test_vision_privacy_invariants_mocked_error_detection_and_redaction(tmp_path
         kinds = {e["kind"] for e in body["detected_errors"]}
         assert "Python Exception / Traceback" in kinds
         assert "Windows / PowerShell Error" in kinds
-        assert body["model_used"] == "qwen2.5:3b"
+        assert body["model_used"] is None
         assert "top_secret_screen_token_9999" not in json.dumps(body)
 
         # Screenshot was NOT saved to disk and secret NOT written to SQLite!
@@ -282,9 +279,9 @@ def test_vision_uploaded_png_fallback_on_headless_and_cloud_policy_guard(tmp_pat
     gemini = GeminiProvider(
         api_key_provider=lambda: secret_store.get_secret(GEMINI_API_KEY_SECRET),
         transport=httpx.MockTransport(gemini_handler),
+        retry_delays=(),
     )
-    ollama_offline = _make_mock_ollama(online=False)
-    ai_engine = AIEngine(store, ollama_offline, cloud_provider=gemini, secret_store=secret_store)
+    ai_engine = AIEngine(store, gemini, secret_store=secret_store)
     vision_svc = VisionService(
         store,
         capture_adapter=cap_headless,
@@ -304,8 +301,7 @@ def test_vision_uploaded_png_fallback_on_headless_and_cloud_policy_guard(tmp_pat
     app = create_app(
         settings,
         task_step_delay_seconds=0.0,
-        ai_provider=ollama_offline,
-        cloud_provider=gemini,
+        ai_provider=gemini,
         secret_store=secret_store,
         vision_service=vision_svc,
     )
@@ -354,10 +350,10 @@ def test_vision_uploaded_png_fallback_on_headless_and_cloud_policy_guard(tmp_pat
         assert cloud_denied.status_code == 400
         assert gemini_calls == []
 
-        # 5. Even when Gemini IS enabled & active for chat, default Vision (allow_cloud=False) NEVER uses cloud!
+        # 5. Even when Gemini IS configured for chat, default Vision (allow_cloud=False) NEVER uses cloud!
         cfg = client.post(
-            "/api/v1/ai/cloud/config",
-            json={"enabled": True, "api_key": FAKE_GEMINI_KEY, "active_provider": "gemini"},
+            "/api/v1/ai/config",
+            json={"api_key": FAKE_GEMINI_KEY, "model": "gemini-3.5-flash-lite"},
             headers=AUTH_HEADERS,
         )
         assert cfg.status_code == 200
@@ -378,7 +374,7 @@ def test_vision_tool_registry_catalog_and_permission_manager_block_cloud_exfiltr
     store.initialize()
     cap = MockScreenCapture(available=True)
     ocr = MockOCREngine("SyntaxError: invalid syntax in main.py")
-    ollama = _make_mock_ollama(
+    gemini = _make_mock_gemini(
         reply_map={
             "wyjaśnij błąd na ekranie": json.dumps(
                 {"intent": "tool", "tool_name": "vision.analyze_screen", "arguments": {"mode": "explain_error"}}
@@ -410,7 +406,7 @@ def test_vision_tool_registry_catalog_and_permission_manager_block_cloud_exfiltr
     app = create_app(
         settings,
         task_step_delay_seconds=0.0,
-        ai_provider=ollama,
+        ai_provider=gemini,
         vision_service=vision_svc,
     )
 

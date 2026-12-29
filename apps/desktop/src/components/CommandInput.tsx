@@ -6,8 +6,8 @@ interface CommandInputProps {
   submitting: boolean;
   commandHistory: string[];
   errorMessage: string | null;
-  cloudActive?: boolean;
-  cloudNotice?: string | null;
+  geminiReady?: boolean;
+  geminiModel?: string | null;
   voiceSessionActive?: boolean;
   voiceBusy?: boolean;
   voiceDisabled?: boolean;
@@ -24,8 +24,8 @@ export function CommandInput({
   submitting,
   commandHistory,
   errorMessage,
-  cloudActive = false,
-  cloudNotice = null,
+  geminiReady = false,
+  geminiModel = null,
   voiceSessionActive = false,
   voiceBusy = false,
   voiceDisabled = false,
@@ -82,9 +82,7 @@ export function CommandInput({
         className={`aether-tactical-panel aether-chamfer-sm aether-tactical-focus flex items-center gap-2 border bg-[#13151B] p-2 transition focus-within:border-[#9275E8] ${
           voiceSessionActive
             ? "border-[#9275E8]/85 shadow-[0_0_24px_-8px_rgba(123,63,228,0.75)]"
-            : cloudActive
-              ? "border-[#E5A93C]/50"
-              : "border-white/15"
+            : "border-white/15"
         }`}
       >
         <span
@@ -108,9 +106,9 @@ export function CommandInput({
           placeholder={
             disabled
               ? "Oczekiwanie na połączenie z backendem..."
-              : cloudActive
-                ? "Wpisz polecenie (aktywny tryb chmury: Google Gemini)..."
-                : "Wpisz polecenie, np. Uruchom diagnostykę systemu"
+              : geminiReady
+                ? `Wpisz polecenie (Gemini: ${geminiModel ?? "gotowy"} · narzędzia lokalnie)...`
+                : "Wpisz polecenie (lub dodaj klucz w Settings → Gemini API)..."
           }
           className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
@@ -208,20 +206,24 @@ export function CommandInput({
         </button>
       </form>
 
-      {cloudActive && (
-        <div
-          data-testid="command-cloud-indicator"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#E5A93C]/45 bg-[#E5A93C]/10 px-3 py-1.5 text-[11px] text-[#F2C97D]"
-        >
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em]">
-            <span className="h-1.5 w-1.5 rotate-45 bg-[#E5A93C]" />
-            Chmura · Google Gemini
-          </span>
-          <span className="text-[#F2C97D]/85">
-            {cloudNotice ?? "Zapytania AI są przesyłane poza komputer do Google AI Studio."}
-          </span>
-        </div>
-      )}
+      <div
+        data-testid="command-gemini-status-bar"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-white/10 bg-[#13151B]/80 px-3 py-1.5 text-[11px] text-[#F2F2F5]/75"
+      >
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C5B4FA]">
+          <span
+            className={`h-1.5 w-1.5 rotate-45 ${
+              geminiReady ? "bg-[#5AC89A]" : "bg-[#E5A93C]"
+            }`}
+          />
+          {geminiReady
+            ? `Gemini API · ${geminiModel ?? "Połączono"}`
+            : "Gemini API · Wymagany klucz w Settings"}
+        </span>
+        <span className="text-[#F2F2F5]/60">
+          Wykonywanie narzędzi i kontrola R0–R4 odbywa się lokalnie.
+        </span>
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#F2F2F5]/50">
         <div className="flex flex-wrap items-center gap-1.5">

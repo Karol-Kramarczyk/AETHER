@@ -13,7 +13,7 @@ export interface PluginFactoryCardProps {
   loading?: boolean;
   generating?: boolean;
   actionCandidateId?: string | null;
-  heavyBrainAvailable?: boolean;
+  geminiConfigured?: boolean;
   errorMessage?: string | null;
   feedbackMessage?: string | null;
   onRefresh?: () => Promise<void> | void;
@@ -163,15 +163,6 @@ function CandidateItem({
         >
           Próby: {candidate.attempts_used}/{candidate.max_attempts}
         </span>
-
-        {candidate.used_heavy_brain && (
-          <span
-            data-testid={`plugin-candidate-heavy-brain-${candidate.candidate_id}`}
-            className="rounded-[2px] border border-[#E5A93C]/45 bg-[#E5A93C]/12 px-2 py-0.5 font-semibold text-[#F2C97D]"
-          >
-            Heavy Brain (Gemini)
-          </span>
-        )}
       </div>
 
       {/* Zero self-activation notice */}
@@ -363,7 +354,7 @@ export function PluginFactoryCard({
   loading = false,
   generating = false,
   actionCandidateId = null,
-  heavyBrainAvailable = false,
+  geminiConfigured = false,
   errorMessage = null,
   feedbackMessage = null,
   onRefresh,
@@ -374,7 +365,6 @@ export function PluginFactoryCard({
 }: PluginFactoryCardProps) {
   const [goalInput, setGoalInput] = useState("");
   const [pluginNameInput, setPluginNameInput] = useState("");
-  const [useHeavyBrain, setUseHeavyBrain] = useState(false);
 
   const allCandidates = candidatesData?.candidates ?? [];
   const pendingCandidates = allCandidates.filter((c) => c.status === "ready_for_approval");
@@ -460,7 +450,6 @@ export function PluginFactoryCard({
     const payload: PluginFactoryGeneratePayload = {
       goal: cleanedGoal,
       ...(cleanedName ? { plugin_name: cleanedName } : {}),
-      ...(useHeavyBrain ? { use_heavy_brain: true } : {}),
     };
     const result = await onGenerate(payload);
     if (result !== false) {
@@ -530,21 +519,10 @@ export function PluginFactoryCard({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-[#F2F2F5]/80">
-              <input
-                type="checkbox"
-                data-testid="plugin-factory-heavy-brain-toggle"
-                checked={useHeavyBrain}
-                disabled={generating}
-                onChange={(e) => setUseHeavyBrain(e.target.checked)}
-                className="h-3.5 w-3.5 rounded-[2px] border-white/20 bg-[#13151B] accent-[#7B3FE4]"
-              />
-              <span>
-                Użyj Heavy Brain (Gemini ·{" "}
-                <strong className="font-mono text-[#F2C97D]">wymaga zgody R2</strong>
-                {!heavyBrainAvailable ? " · skonfiguruj klucz API" : ""})
-              </span>
-            </label>
+            <span className="text-[11px] text-[#F2F2F5]/70">
+              Generacja kodu: <strong className="font-mono text-[#C5B4FA]">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
+              {!geminiConfigured ? " Skonfiguruj klucz w Settings → Gemini API." : ""}
+            </span>
 
             <button
               type="submit"
@@ -555,16 +533,6 @@ export function PluginFactoryCard({
               {generating ? "Generowanie i testy..." : "Generuj plugin"}
             </button>
           </div>
-
-          {useHeavyBrain && (
-            <p
-              data-testid="plugin-factory-heavy-brain-note"
-              className="rounded-[3px] border border-[#E5A93C]/35 bg-[#E5A93C]/10 px-2.5 py-1.5 text-[11px] text-[#F2C97D]"
-            >
-              Tryb Heavy Brain wymaga jawnej zgody R2 (wysyłka zsanetyzowanego opisu celu poza
-              127.0.0.1). Walidacja AST, testy Pytest i pakowanie odbywają się w 100% lokalnie.
-            </p>
-          )}
         </form>
       )}
 

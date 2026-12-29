@@ -42,14 +42,6 @@ from typing import Any, Awaitable, Callable, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIEngine
-from aether.ai.heavy_brain import (
-    HeavyBrainConsentExpiredError,
-    HeavyBrainConsentNotFoundError,
-    HeavyBrainConsentReplayError,
-    HeavyBrainCoordinator,
-    HeavyBrainUnavailableError,
-    prepare_sanitized_cloud_payload,
-)
 from aether.ai.intent import _extract_json_object
 from aether.ai.providers.base import AIProviderError, ChatMessage, GenerationOptions
 from aether.config.logging_setup import redact_text
@@ -94,10 +86,6 @@ class PluginFactoryNotFoundError(LookupError):
     """Raised when a requested candidate_id does not exist."""
 
 
-class PluginFactoryConsentRequiredError(PermissionError):
-    """Raised when Heavy Brain escalation is requested without valid single-use R2 consent."""
-
-
 class PluginFactoryConflictError(RuntimeError):
     """Raised when install/reject cannot proceed due to candidate state or SHA-256 tamper."""
 
@@ -139,7 +127,6 @@ class PluginCandidate(BaseModel):
     tests_passed: bool = False
     attempts_used: int = 0
     max_attempts: int = MAX_REPAIR_ATTEMPTS
-    used_heavy_brain: bool = False
     code_preview: str = ""
     test_code_preview: str = ""
     manifest: dict[str, Any] = Field(default_factory=dict)
@@ -155,12 +142,10 @@ class PluginFactoryGenerateRequest(BaseModel):
 
     goal: str = Field(..., min_length=3, max_length=2000)
     plugin_name: str | None = Field(default=None, min_length=2, max_length=80)
-    use_heavy_brain: bool = False
-    heavy_brain_consent_id: str | None = Field(default=None, min_length=4, max_length=120)
 
 
 class CreateSkillArgs(BaseModel):
-    """Strict Pydantic arguments for ``plugins.create_skill`` (R2 local / R3 Heavy Brain)."""
+    """Strict Pydantic arguments for ``plugins.create_skill`` (R2)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -175,16 +160,6 @@ class CreateSkillArgs(BaseModel):
         min_length=2,
         max_length=80,
         description="Opcjonalna nazwa pluginu (slug lub tytuł).",
-    )
-    use_heavy_brain: bool = Field(
-        default=False,
-        description="Czy użyć chmurowego Heavy Brain (Gemini API) — wymaga zgody R2 i eskaluje ryzyko do R3.",
-    )
-    heavy_brain_consent_id: str | None = Field(
-        default=None,
-        min_length=4,
-        max_length=120,
-        description="Jednorazowy identyfikator zgody R2 Heavy Brain (wymagany, gdy use_heavy_brain=true).",
     )
 
 
@@ -208,7 +183,6 @@ class PluginCodeGenerator(Protocol):
         plugin_name: str,
         attempt: int,
         previous_feedback: str | None,
-        use_heavy_brain: bool,
     ) -> GeneratedPluginBundle | dict[str, Any] | Awaitable[GeneratedPluginBundle | dict[str, Any]]: ...
 
 
@@ -236,8 +210,7 @@ def redact_factory_text(text: str, *, extra_secrets: tuple[str, ...] = ()) -> st
     """Redact all known secrets/tokens/keys from arbitrary text."""
     if not text:
         return ""
-    sanitized = prepare_sanitized_cloud_payload(text, extra_secrets=extra_secrets)
-    return redact_text(sanitized.sanitized_prompt, extra_secrets=extra_secrets)
+    return redact_text(text, extra_secrets=extra_secrets)
 
 
 def redact_and_truncate_traceback(
@@ -359,6 +332,8 @@ def run_isolated_pytest_subprocess(
             env=build_sanitized_plugin_env(),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_sec,
             shell=False,
             check=False,
@@ -388,7 +363,7 @@ def run_isolated_pytest_subprocess(
 
 
 # ---------------------------------------------------------------------------
-# Default AI Code Generator (Local Ollama / Consent-Gated Heavy Brain Gemini)
+# Default AI Code Generator (Google Gemini API with mandatory secret masking)
 # ---------------------------------------------------------------------------
 
 
@@ -399,7 +374,7 @@ def _build_generator_system_prompt() -> str:
             "Wymagany format JSON:",
             '{"manifest": { ... }, "plugin_code": "<czysty kod plugin.py>", "test_code": "<krótki kod test_plugin.py dla pytest>"}',
             "Wymagania kontraktu pluginu AETHER:",
-            "- manifest.schema_version = \"1.0\", manifest.entrypoint = \"plugin.py\", manifest.permissions.admin = false, manifest.permissions.network = false.",
+            '- manifest.schema_version = "1.0", manifest.entrypoint = "plugin.py", manifest.permissions.admin = false, manifest.permissions.network = false.',
             "- manifest.risk_level musi być z zakresu R0–R3 (NIGDY R4).",
             "- manifest.tools musi mieć >=1 narzędzie z polami: name, title, short_description, examples, args_schema (additionalProperties:false), sample_args.",
             "- plugin.py musi definiować run_tool(tool_name: str, args: dict) -> dict.",
@@ -411,7 +386,7 @@ def _build_generator_system_prompt() -> str:
 
 
 class DefaultPluginCodeGenerator:
-    """Generates plugin code via local AI (Ollama) or consent-gated Heavy Brain (Gemini)."""
+    """Generates plugin code via Google Gemini API with mandatory local secret redaction."""
 
     def __init__(
         self,
@@ -430,10 +405,13 @@ class DefaultPluginCodeGenerator:
         plugin_name: str,
         attempt: int,
         previous_feedback: str | None,
-        use_heavy_brain: bool,
     ) -> GeneratedPluginBundle:
         if self._ai_engine is None:
             raise PluginFactoryError("Silnik AI nie jest dostępny do wygenerowania kodu pluginu.")
+        if not self._ai_engine.is_api_key_configured():
+            raise PluginFactoryError(
+                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API."
+            )
 
         extra_secrets = self._extra_secrets_provider()
         safe_goal = redact_factory_text(goal, extra_secrets=extra_secrets)
@@ -458,13 +436,7 @@ class DefaultPluginCodeGenerator:
                     safe_feedback,
                 ]
             )
-        user_prompt = "\n".join(user_lines)
-        if use_heavy_brain:
-            # Belt-and-suspenders cloud sanitization right before calling Gemini.
-            user_prompt = prepare_sanitized_cloud_payload(
-                user_prompt,
-                extra_secrets=extra_secrets,
-            ).sanitized_prompt
+        user_prompt = self._ai_engine.redact_for_cloud("\n".join(user_lines))
 
         messages = [
             ChatMessage(role="system", content=_build_generator_system_prompt()),
@@ -472,23 +444,13 @@ class DefaultPluginCodeGenerator:
         ]
 
         try:
-            if use_heavy_brain:
-                provider = self._ai_engine.cloud_provider
-                if provider is None:
-                    raise PluginFactoryError("Dostawca Heavy Brain (Gemini) nie jest dostępny.")
-                res = await provider.generate(
-                    messages,
-                    model=self._ai_engine.get_cloud_model(),
-                    options=GenerationOptions(temperature=0.1, json_mode=True, num_predict=2048),
-                )
-            else:
-                res = await self._ai_engine.local_provider.generate(
-                    messages,
-                    model=self._ai_engine.get_configured_model(),
-                    options=GenerationOptions(temperature=0.1, json_mode=True, num_predict=2048),
-                )
+            res = await self._ai_engine.provider.generate(
+                messages,
+                model=self._ai_engine.get_configured_model(),
+                options=GenerationOptions(temperature=0.1, json_mode=True, num_predict=2048),
+            )
         except (AIProviderError, TimeoutError, RuntimeError, ValueError) as exc:
-            raise PluginFactoryError(f"Błąd generacji kodu pluginu przez model AI: {exc}") from exc
+            raise PluginFactoryError(f"Błąd generacji kodu pluginu przez Google Gemini: {exc}") from exc
 
         payload = _extract_json_object(res.content)
         if not isinstance(payload, dict):
@@ -526,7 +488,6 @@ class PluginFactoryService:
         *,
         staging_dir: Path,
         ai_engine: AIEngine | None = None,
-        heavy_brain: HeavyBrainCoordinator | None = None,
         code_generator: PluginCodeGenerator | None = None,
         session_id_provider: Callable[[], str] | None = None,
         extra_secrets_provider: Callable[[], tuple[str, ...]] | None = None,
@@ -538,7 +499,6 @@ class PluginFactoryService:
         self._plugin_manager = plugin_manager
         self._staging_dir = Path(staging_dir)
         self._ai_engine = ai_engine
-        self._heavy_brain = heavy_brain
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
         self._code_generator: PluginCodeGenerator = code_generator or DefaultPluginCodeGenerator(
@@ -563,11 +523,6 @@ class PluginFactoryService:
             secrets.extend(self._extra_secrets_provider())
         except Exception:
             pass
-        if self._heavy_brain is not None:
-            try:
-                secrets.extend(self._heavy_brain.get_extra_secrets())
-            except Exception:
-                pass
         return tuple(s for s in set(secrets) if isinstance(s, str) and len(s) >= 6)
 
     def _record_security_event(
@@ -688,7 +643,6 @@ class PluginFactoryService:
         plugin_name: str,
         attempt: int,
         previous_feedback: str | None,
-        use_heavy_brain: bool,
     ) -> GeneratedPluginBundle:
         raw = self._code_generator(
             goal=goal,
@@ -696,7 +650,6 @@ class PluginFactoryService:
             plugin_name=plugin_name,
             attempt=attempt,
             previous_feedback=previous_feedback,
-            use_heavy_brain=use_heavy_brain,
         )
         if inspect.isawaitable(raw):
             raw = await raw
@@ -731,8 +684,6 @@ class PluginFactoryService:
         *,
         goal: str,
         plugin_name: str | None = None,
-        use_heavy_brain: bool = False,
-        heavy_brain_consent_id: str | None = None,
         max_attempts: int | None = None,
     ) -> PluginCandidate:
         """Run the self-healing generate -> AST validate -> isolated pytest repair loop (max 3 attempts)."""
@@ -750,36 +701,7 @@ class PluginFactoryService:
             effective_max = self._default_max_attempts
 
         extra_secrets = self._extra_secrets()
-        effective_goal = cleaned_goal
-
-        # Heavy Brain R2 consent gate: NEVER send anything to Gemini without verified single-use consent!
-        if use_heavy_brain:
-            if not heavy_brain_consent_id or not heavy_brain_consent_id.strip():
-                raise PluginFactoryConsentRequiredError(
-                    "Tryb Heavy Brain (Gemini API) w Fabryce Pluginów wymaga wcześniejszej, "
-                    "jawnej zgody R2 (brak heavy_brain_consent_id)."
-                )
-            if self._heavy_brain is None:
-                raise PluginFactoryConsentRequiredError(
-                    "Koordynator Heavy Brain nie jest dostępny w tym środowisku."
-                )
-            try:
-                self._heavy_brain.consume_verified_consent(
-                    heavy_brain_consent_id.strip(),
-                    purpose="plugin_factory",
-                )
-            except (
-                HeavyBrainConsentNotFoundError,
-                HeavyBrainConsentReplayError,
-                HeavyBrainConsentExpiredError,
-                HeavyBrainUnavailableError,
-            ) as exc:
-                raise PluginFactoryConsentRequiredError(str(exc)) from exc
-            # Redact all secrets from goal BEFORE any cloud generator sees it.
-            effective_goal = prepare_sanitized_cloud_payload(
-                cleaned_goal,
-                extra_secrets=extra_secrets,
-            ).sanitized_prompt
+        effective_goal = redact_factory_text(cleaned_goal, extra_secrets=extra_secrets)
 
         display_name = (plugin_name or "").strip() or cleaned_goal[:48].strip()
         if len(display_name) < 2:
@@ -812,7 +734,6 @@ class PluginFactoryService:
                     plugin_name=display_name,
                     attempt=attempt_num,
                     previous_feedback=previous_feedback,
-                    use_heavy_brain=use_heavy_brain,
                 )
             except Exception as exc:
                 dur = max(1, int((time.monotonic() - attempt_started) * 1000))
@@ -882,7 +803,7 @@ class PluginFactoryService:
                 last_ast_valid = False
                 self._record_security_event(
                     plugin_id=plugin_id,
-                    risk_level="R3" if use_heavy_brain else "R2",
+                    risk_level="R2",
                     decision="plugin_factory_ast_rejected",
                     reason=f"Próba {attempt_num}/{effective_max} odrzucona statycznie przez AST: {ast_issues[0]}",
                 )
@@ -971,7 +892,6 @@ class PluginFactoryService:
                     tests_passed=True,
                     attempts_used=attempt_num,
                     max_attempts=MAX_REPAIR_ATTEMPTS,
-                    used_heavy_brain=use_heavy_brain,
                     code_preview=redact_and_truncate_traceback(
                         bundle.plugin_code,
                         extra_secrets=extra_secrets,
@@ -1029,7 +949,6 @@ class PluginFactoryService:
             tests_passed=False,
             attempts_used=len(attempts),
             max_attempts=MAX_REPAIR_ATTEMPTS,
-            used_heavy_brain=use_heavy_brain,
             code_preview=redact_and_truncate_traceback(
                 last_code,
                 extra_secrets=extra_secrets,
@@ -1051,7 +970,7 @@ class PluginFactoryService:
         self._persist_candidate(failed_candidate)
         self._record_security_event(
             plugin_id=failed_candidate.plugin_id,
-            risk_level="R3" if use_heavy_brain else "R2",
+            risk_level="R2",
             decision="plugin_factory_failed",
             reason=f"Fabryka pluginów zakończyła się niepowodzeniem po {len(attempts)}/{MAX_REPAIR_ATTEMPTS} próbach.",
         )
@@ -1062,16 +981,12 @@ class PluginFactoryService:
         *,
         goal: str,
         plugin_name: str | None = None,
-        use_heavy_brain: bool = False,
-        heavy_brain_consent_id: str | None = None,
         max_attempts: int | None = None,
     ) -> PluginCandidate:
         """Synchronous bridge used by ToolRegistry handler (safe from sync or async threads)."""
         coro = self.generate_plugin(
             goal=goal,
             plugin_name=plugin_name,
-            use_heavy_brain=use_heavy_brain,
-            heavy_brain_consent_id=heavy_brain_consent_id,
             max_attempts=max_attempts,
         )
         try:
@@ -1229,25 +1144,22 @@ def _factory_tool_available(ctx: ToolExecutionContext) -> tuple[bool, str | None
 
 def _factory_tool_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, CreateSkillArgs)
-    effective_risk = RiskLevel.R3 if args.use_heavy_brain else RiskLevel.R2
     safe_goal = redact_and_truncate_traceback(args.goal, max_chars=180)
-    mode_label = "Heavy Brain (Gemini API + zgoda R2)" if args.use_heavy_brain else "Lokalny AI (Ollama)"
     return ScopeAssessment(
         allowed=True,
         scope_path="plugins:factory_staging",
         target_resources=(args.plugin_name or "generated-plugin",),
         expected_effect=(
-            f"Wygenerowanie, walidacja AST i testy izolowane (python -I, maks. {MAX_REPAIR_ATTEMPTS} próby) "
-            f"kandydata pluginu ({mode_label}) w staging (enabled=False, bez auto-aktywacji)."
+            f"Wygenerowanie przez Gemini API (z maskowaniem sekretów), walidacja AST i testy izolowane "
+            f"(python -I, maks. {MAX_REPAIR_ATTEMPTS} próby) kandydata pluginu w staging (enabled=False, bez auto-aktywacji)."
         ),
-        effective_risk_level=effective_risk,
-        reversible_override=(not args.use_heavy_brain),
-        sends_data_externally_override=bool(args.use_heavy_brain),
+        effective_risk_level=RiskLevel.R2,
+        reversible_override=True,
+        sends_data_externally_override=True,
         require_explicit_approval=True,
         action_preview={
             "goal": safe_goal,
             "plugin_name": args.plugin_name or "(auto)",
-            "use_heavy_brain": bool(args.use_heavy_brain),
             "max_attempts": MAX_REPAIR_ATTEMPTS,
             "auto_activation": False,
         },
@@ -1262,11 +1174,8 @@ def _factory_tool_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[st
         cand = ctx.plugin_factory_generate_provider(
             args.goal,
             args.plugin_name,
-            args.use_heavy_brain,
-            args.heavy_brain_consent_id,
         )
     except (
-        PluginFactoryConsentRequiredError,
         PluginFactoryValidationError,
         PluginFactoryError,
     ) as exc:
@@ -1313,13 +1222,25 @@ def build_plugin_factory_tools() -> tuple[ToolSpec, ...]:
             short_description="Tworzy plugin",
             examples=(
                 "stwórz plugin",
-                "nowe narzędzie",
+                "wygeneruj nowe narzędzie",
+            ),
+            tags=(
+                "plugin",
+                "pluginy",
+                "fabryka",
+                "skill",
+                "umiejetnosc",
+                "rozszerzenie",
+                "narzedzie",
+                "stworz",
+                "wygeneruj",
+                "zbuduj",
             ),
             risk_level=RiskLevel.R2,
             args_model=CreateSkillArgs,
             required_capabilities=frozenset({"generate_plugin_candidate"}),
             reversible=True,
-            sends_data_externally=False,
+            sends_data_externally=True,
             timeout_seconds=45.0,
             scope_validator=_factory_tool_scope,
             handler=_factory_tool_handler,

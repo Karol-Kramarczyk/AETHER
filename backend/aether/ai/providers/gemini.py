@@ -1,10 +1,12 @@
-"""Optional Google AI Studio / Gemini REST API provider implementing the common AIProvider contract."""
+"""Google AI Studio / Gemini REST API provider implementing the common AIProvider contract."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
-from typing import Any, AsyncIterator, Callable, Sequence
+from typing import Any, AsyncIterator, Callable, Iterable, Sequence
 
 import httpx
 
@@ -22,13 +24,18 @@ from aether.ai.providers.base import (
 )
 from aether.config.logging_setup import redact_text
 
+_logger = logging.getLogger("aether.ai.providers.gemini")
+
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_MODELS: tuple[str, ...] = (
-    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
     "gemini-2.5-pro",
 )
+DEFAULT_GEMINI_RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0, 4.0)
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 503})
 
 _SAFE_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 
@@ -69,7 +76,7 @@ def _extract_gemini_text(payload: dict[str, Any]) -> tuple[str, bool, int | None
 
 
 class GeminiProvider:
-    """Async adapter for optional Google AI Studio / Gemini API (disabled by default)."""
+    """Async adapter for Google AI Studio / Gemini API with secret redaction and 429/503 retry."""
 
     def __init__(
         self,
@@ -78,9 +85,15 @@ class GeminiProvider:
         base_url: str = DEFAULT_GEMINI_BASE_URL,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout_seconds: float = 45.0,
+        retry_delays: Sequence[float] = DEFAULT_GEMINI_RETRY_DELAYS,
+        extra_secrets_provider: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self._api_key_provider = api_key_provider
         self._base_url = base_url.strip().rstrip("/")
+        self._retry_delays: tuple[float, ...] = tuple(
+            max(0.0, float(d)) for d in retry_delays
+        )[:3]
+        self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
         self._client = httpx.AsyncClient(
             transport=transport,
             timeout=httpx.Timeout(connect=5.0, read=timeout_seconds, write=15.0, pool=5.0),
@@ -94,6 +107,10 @@ class GeminiProvider:
     def base_url(self) -> str:
         return self._base_url
 
+    def has_api_key(self) -> bool:
+        key = self._api_key_provider()
+        return bool(key and key.strip())
+
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(streaming=True, local=False, requires_network=True)
 
@@ -101,7 +118,7 @@ class GeminiProvider:
         key = self._api_key_provider()
         if not key or not key.strip():
             raise ProviderUnavailableError(
-                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawieniach."
+                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API."
             )
         return key.strip()
 
@@ -109,22 +126,42 @@ class GeminiProvider:
         # Pass the API key strictly via HTTP header — never in URL query parameters.
         return {"x-goog-api-key": api_key}
 
+    def _collect_extra_secrets(self, api_key: str) -> tuple[str, ...]:
+        secrets: list[str] = [api_key]
+        try:
+            for item in self._extra_secrets_provider():
+                if isinstance(item, str) and len(item) >= 6:
+                    secrets.append(item)
+        except Exception:
+            pass
+        return tuple(secrets)
+
+    def _redact_outbound(self, text: str, api_key: str) -> str:
+        """Mandatory secret masking applied to EVERY outbound text before reaching Gemini API."""
+        return redact_text(text, extra_secrets=self._collect_extra_secrets(api_key))
+
     def _raise_for_http_error(self, status_code: int, *, model: str | None = None) -> None:
         if status_code in (401, 403):
             raise AIProviderError(
                 "Nieprawidłowy lub odrzucony klucz API Google Gemini (HTTP 401/403). "
-                "Sprawdź klucz w Ustawieniach."
+                "Sprawdź klucz w Settings → Gemini API."
             )
         if status_code == 404:
             if model:
                 raise ModelNotFoundError(
-                    f"Model Google Gemini '{model}' nie został znaleziony w Google AI Studio (HTTP 404)."
+                    f"Model Google Gemini '{model}' nie został znaleziony w Google AI Studio (HTTP 404). "
+                    "Wybierz dostępny model w Settings → Gemini API."
                 )
             raise AIProviderError("Endpoint Google Gemini API nie został znaleziony (HTTP 404).")
         if status_code == 429:
             raise AIProviderError(
-                "Przekroczono limit zapytań lub darmowy limit Google Gemini API (HTTP 429). "
-                "Spróbuj ponownie później lub wróć do lokalnej Ollamy."
+                "Przekroczono limit zapytań Google Gemini API (HTTP 429) po ponowieniach. "
+                "Spróbuj ponownie za chwilę."
+            )
+        if status_code == 503:
+            raise AIProviderError(
+                "Usługa Google Gemini API jest chwilowo przeciążona (HTTP 503) po ponowieniach. "
+                "Spróbuj ponownie za chwilę."
             )
         raise AIProviderError(f"Błąd usługi Google Gemini API (HTTP {status_code}).")
 
@@ -132,6 +169,7 @@ class GeminiProvider:
         self,
         messages: Sequence[ChatMessage],
         *,
+        api_key: str,
         options: GenerationOptions | None,
     ) -> dict[str, Any]:
         opts = options or GenerationOptions()
@@ -139,13 +177,14 @@ class GeminiProvider:
         contents: list[dict[str, Any]] = []
 
         for msg in messages:
+            safe_content = self._redact_outbound(msg.content, api_key)
             if msg.role == "system":
-                if msg.content.strip():
-                    system_chunks.append(msg.content.strip())
+                if safe_content.strip():
+                    system_chunks.append(safe_content.strip())
             elif msg.role == "assistant":
-                contents.append({"role": "model", "parts": [{"text": msg.content}]})
+                contents.append({"role": "model", "parts": [{"text": safe_content}]})
             else:
-                contents.append({"role": "user", "parts": [{"text": msg.content}]})
+                contents.append({"role": "user", "parts": [{"text": safe_content}]})
 
         if not contents:
             contents.append({"role": "user", "parts": [{"text": ""}]})
@@ -174,6 +213,46 @@ class GeminiProvider:
             }
         return body
 
+    async def _send_with_retry(
+        self,
+        method: str,
+        url: str,
+        *,
+        api_key: str,
+        operation_label: str,
+        json_body: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> httpx.Response:
+        """Execute an HTTP request with bounded exponential backoff retry on HTTP 429 and 503."""
+        max_attempts = len(self._retry_delays) + 1
+        last_resp: httpx.Response | None = None
+        for attempt in range(max_attempts):
+            kwargs: dict[str, Any] = {
+                "headers": self._auth_headers(api_key),
+            }
+            if json_body is not None:
+                kwargs["json"] = json_body
+            if timeout is not None:
+                kwargs["timeout"] = timeout
+
+            resp = await self._client.request(method, url, **kwargs)
+            last_resp = resp
+            if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < len(self._retry_delays):
+                delay = self._retry_delays[attempt]
+                _logger.warning(
+                    "Gemini API transient HTTP %d during %s (attempt %d/%d); retrying in %.2fs",
+                    resp.status_code,
+                    operation_label,
+                    attempt + 1,
+                    max_attempts,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            return resp
+        assert last_resp is not None
+        return last_resp
+
     async def health_check(self) -> ProviderHealth:
         api_key = self._api_key_provider()
         if not api_key or not api_key.strip():
@@ -181,13 +260,15 @@ class GeminiProvider:
                 provider=self.name,
                 available=False,
                 base_url=self._base_url,
-                details="Klucz API Google Gemini nie jest skonfigurowany.",
+                details="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API.",
             )
         cleaned_key = api_key.strip()
         try:
-            resp = await self._client.get(
+            resp = await self._send_with_retry(
+                "GET",
                 f"{self._base_url}/models",
-                headers=self._auth_headers(cleaned_key),
+                api_key=cleaned_key,
+                operation_label="health_check",
                 timeout=5.0,
             )
         except httpx.TimeoutException:
@@ -226,6 +307,13 @@ class GeminiProvider:
                 base_url=self._base_url,
                 details="Przekroczono limit zapytań Google Gemini API (HTTP 429).",
             )
+        if resp.status_code == 503:
+            return ProviderHealth(
+                provider=self.name,
+                available=False,
+                base_url=self._base_url,
+                details="Usługa Google Gemini API jest chwilowo przeciążona (HTTP 503).",
+            )
         return ProviderHealth(
             provider=self.name,
             available=False,
@@ -236,9 +324,11 @@ class GeminiProvider:
     async def list_models(self) -> list[ModelInfo]:
         api_key = self._require_api_key()
         try:
-            resp = await self._client.get(
+            resp = await self._send_with_retry(
+                "GET",
                 f"{self._base_url}/models",
-                headers=self._auth_headers(api_key),
+                api_key=api_key,
+                operation_label="list_models",
                 timeout=8.0,
             )
         except httpx.TimeoutException as exc:
@@ -289,13 +379,15 @@ class GeminiProvider:
     ) -> GenerateResult:
         api_key = self._require_api_key()
         clean_model = normalize_gemini_model_name(model)
-        body = self._build_request_body(messages, options=options)
+        body = self._build_request_body(messages, api_key=api_key, options=options)
 
         try:
-            resp = await self._client.post(
+            resp = await self._send_with_retry(
+                "POST",
                 f"{self._base_url}/models/{clean_model}:generateContent",
-                headers=self._auth_headers(api_key),
-                json=body,
+                api_key=api_key,
+                operation_label=f"generate:{clean_model}",
+                json_body=body,
             )
         except httpx.TimeoutException as exc:
             raise ProviderUnavailableError(
@@ -318,7 +410,7 @@ class GeminiProvider:
             raise AIProviderError("Google Gemini API zwróciło nieoczekiwany format odpowiedzi.")
 
         content, _, eval_count = _extract_gemini_text(data)
-        safe_content = redact_text(content, extra_secrets=(api_key,))
+        safe_content = self._redact_outbound(content, api_key)
         return GenerateResult(
             model=clean_model,
             content=safe_content,
@@ -335,46 +427,64 @@ class GeminiProvider:
     ) -> AsyncIterator[StreamChunk]:
         api_key = self._require_api_key()
         clean_model = normalize_gemini_model_name(model)
-        body = self._build_request_body(messages, options=options)
+        body = self._build_request_body(messages, api_key=api_key, options=options)
+        max_attempts = len(self._retry_delays) + 1
 
         try:
-            async with self._client.stream(
-                "POST",
-                f"{self._base_url}/models/{clean_model}:streamGenerateContent",
-                params={"alt": "sse"},
-                headers=self._auth_headers(api_key),
-                json=body,
-            ) as resp:
-                if resp.status_code != 200:
-                    self._raise_for_http_error(resp.status_code, model=clean_model)
-
-                async for line in resp.aiter_lines():
-                    stripped = line.strip()
-                    if not stripped or not stripped.startswith("data:"):
-                        continue
-                    raw_json = stripped[len("data:") :].strip()
-                    if not raw_json or raw_json == "[DONE]":
-                        continue
-                    try:
-                        chunk_data = json.loads(raw_json)
-                    except json.JSONDecodeError:
-                        continue
-                    if not isinstance(chunk_data, dict):
-                        continue
-                    if isinstance(chunk_data.get("error"), dict):
-                        err_code = chunk_data["error"].get("code")
-                        if isinstance(err_code, int):
-                            self._raise_for_http_error(err_code, model=clean_model)
-                        raise AIProviderError("Błąd podczas strumieniowania odpowiedzi Google Gemini.")
-
-                    delta, done, eval_count = _extract_gemini_text(chunk_data)
-                    if delta or done:
-                        yield StreamChunk(
-                            model=clean_model,
-                            delta=delta,
-                            done=done,
-                            eval_count=eval_count,
+            for attempt in range(max_attempts):
+                retry_delay: float | None = None
+                async with self._client.stream(
+                    "POST",
+                    f"{self._base_url}/models/{clean_model}:streamGenerateContent",
+                    params={"alt": "sse"},
+                    headers=self._auth_headers(api_key),
+                    json=body,
+                ) as resp:
+                    if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < len(self._retry_delays):
+                        retry_delay = self._retry_delays[attempt]
+                        _logger.warning(
+                            "Gemini API transient HTTP %d during stream:%s (attempt %d/%d); retrying in %.2fs",
+                            resp.status_code,
+                            clean_model,
+                            attempt + 1,
+                            max_attempts,
+                            retry_delay,
                         )
+                    elif resp.status_code != 200:
+                        self._raise_for_http_error(resp.status_code, model=clean_model)
+                    else:
+                        async for line in resp.aiter_lines():
+                            stripped = line.strip()
+                            if not stripped or not stripped.startswith("data:"):
+                                continue
+                            raw_json = stripped[len("data:") :].strip()
+                            if not raw_json or raw_json == "[DONE]":
+                                continue
+                            try:
+                                chunk_data = json.loads(raw_json)
+                            except json.JSONDecodeError:
+                                continue
+                            if not isinstance(chunk_data, dict):
+                                continue
+                            if isinstance(chunk_data.get("error"), dict):
+                                err_code = chunk_data["error"].get("code")
+                                if isinstance(err_code, int):
+                                    self._raise_for_http_error(err_code, model=clean_model)
+                                raise AIProviderError("Błąd podczas strumieniowania odpowiedzi Google Gemini.")
+
+                            delta, done, eval_count = _extract_gemini_text(chunk_data)
+                            if delta or done:
+                                safe_delta = self._redact_outbound(delta, api_key) if delta else ""
+                                yield StreamChunk(
+                                    model=clean_model,
+                                    delta=safe_delta,
+                                    done=done,
+                                    eval_count=eval_count,
+                                )
+                        return
+
+                if retry_delay is not None:
+                    await asyncio.sleep(retry_delay)
         except httpx.TimeoutException as exc:
             raise ProviderUnavailableError(
                 "Przekroczono limit czasu strumieniowania odpowiedzi Google Gemini API."

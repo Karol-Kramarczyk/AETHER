@@ -101,31 +101,20 @@ const FULL_DIAGNOSTICS: DiagnosticsResponse = {
 };
 
 const BASE_AI_STATUS: AIStatusResponse = {
-  provider: "ollama",
-  provider_available: true,
-  base_url: "http://127.0.0.1:11434",
-  configured_model: "qwen2.5:1.5b",
-  model_available: true,
-  ready: true,
-  status_message: "Lokalny model gotowy.",
-  routing_warning: null,
-  capabilities: { streaming: true, local: true, requires_network: false },
-  cloud_enabled: false,
-  installed_models: [],
-  recommended_models: [],
-  active_provider: "ollama",
-  cloud_active: false,
-  cloud_notice: null,
-  cloud: {
-    provider: "gemini",
-    enabled: false,
-    api_key_configured: false,
-    storage_backend: "local_secret_file",
-    selected_model: "gemini-2.5-flash",
-    available_models: ["gemini-2.5-flash", "gemini-2.5-pro"],
-    status: "disabled",
-    warning: null,
-  },
+  provider: "gemini",
+  api_key_configured: false,
+  storage_backend: "local_secret_file",
+  base_url: "https://generativelanguage.googleapis.com",
+  configured_model: "gemini-3.5-flash-lite",
+  selected_model: "gemini-3.5-flash-lite",
+  available_models: ["gemini-3.5-flash-lite", "gemini-2.5-pro"],
+  provider_available: false,
+  model_available: false,
+  ready: false,
+  status: "not_configured",
+  status_message: "Podaj klucz API w Settings → Gemini API.",
+  warning: null,
+  capabilities: { streaming: true, local: false, requires_network: true },
 };
 
 const BASE_PERMISSIONS: PermissionsStatusResponse = {
@@ -261,19 +250,20 @@ function createSecurityTransport(overrides: Partial<AetherTransport> = {}): Aeth
     resumeTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
     cancelTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
     getAIStatus: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    updateAIConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    getCloudAiConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS.cloud!),
-    updateCloudAiConfig: vi.fn().mockResolvedValue({
+    updateAIConfig: vi.fn().mockResolvedValue({
       ...BASE_AI_STATUS,
-      cloud_enabled: true,
-      cloud: { ...BASE_AI_STATUS.cloud!, enabled: true, api_key_configured: true, status: "ready" },
+      api_key_configured: true,
+      provider_available: true,
+      model_available: true,
+      ready: true,
+      status: "ready",
     }),
-    testCloudAiConnection: vi.fn().mockResolvedValue({
+    testAIConnection: vi.fn().mockResolvedValue({
       ok: true,
       provider: "gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       message: "OK",
-      models: ["gemini-2.5-flash"],
+      models: ["gemini-3.5-flash-lite"],
     }),
     getCurrentConversation: vi.fn().mockResolvedValue({
       conversation: { id: "default", title: "Rozmowa", created_at: "", updated_at: "" },
@@ -374,13 +364,13 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
 
     // Go to Settings: save a dummy API key and validate a plugin.
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    const keyInput = (await screen.findByTestId("cloud-api-key-input")) as HTMLInputElement;
+    const keyInput = (await screen.findByTestId("gemini-api-key-input")) as HTMLInputElement;
     const dummySecret = "unit-test-ephemeral-secret-999";
     fireEvent.change(keyInput, { target: { value: dummySecret } });
-    fireEvent.click(screen.getByTestId("cloud-save-key-btn"));
+    fireEvent.click(screen.getByTestId("gemini-save-key-btn"));
 
     await waitFor(() => {
-      expect(transport.updateCloudAiConfig).toHaveBeenCalledWith({ api_key: dummySecret });
+      expect(transport.updateAIConfig).toHaveBeenCalledWith({ api_key: dummySecret });
     });
 
     fireEvent.click(screen.getByTestId("plugin-validate-btn-text-utils"));

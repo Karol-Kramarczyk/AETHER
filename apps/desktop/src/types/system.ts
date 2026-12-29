@@ -94,7 +94,7 @@ export interface DiagnosticsResponse {
   };
   readiness: {
     core_backend: boolean;
-    local_ai: boolean;
+    local_ai?: boolean;
     voice_stt?: boolean;
     voice_tts?: boolean;
     vision_capture?: boolean;
@@ -326,45 +326,17 @@ export interface SessionRecoveryResponse {
   environment_check: EnvironmentResumeCheck | null;
 }
 
-export interface InstalledModelInfo {
-  name: string;
-  size_bytes: number | null;
-  parameter_size: string | null;
-  quantization: string | null;
-  family: string | null;
-}
+export type AIProviderId = "gemini";
 
-export interface RecommendedModelInfo {
-  name: string;
-  license: string;
-  approx_size: string;
-  notes: string;
-}
+export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 
-export type AIProviderId = "ollama" | "gemini";
-
-export type CloudProviderStatus = "disabled" | "not_configured" | "ready" | "error";
-
-export interface CloudAIConfigState {
-  provider: "gemini";
-  enabled: boolean;
-  api_key_configured: boolean;
-  storage_backend: string;
-  selected_model: string;
-  available_models: string[];
-  status: CloudProviderStatus;
-  warning: string | null;
-}
-
-export interface CloudAIConfigUpdatePayload {
-  enabled?: boolean;
-  active_provider?: AIProviderId;
+export interface GeminiAIConfigUpdatePayload {
   model?: string;
   api_key?: string | null;
   clear_api_key?: boolean;
 }
 
-export interface CloudAITestResult {
+export interface GeminiAITestResult {
   ok: boolean;
   provider: "gemini";
   model: string;
@@ -373,26 +345,26 @@ export interface CloudAITestResult {
 }
 
 export interface AIStatusResponse {
-  provider: string;
-  provider_available: boolean;
+  provider: "gemini";
+  api_key_configured: boolean;
+  storage_backend: string;
   base_url: string;
   configured_model: string;
+  selected_model: string;
+  available_models: string[];
+  provider_available: boolean;
   model_available: boolean;
   ready: boolean;
+  status: GeminiProviderStatus;
   status_message: string | null;
-  routing_warning: string | null;
+  warning: string | null;
+  privacy_notice?: string | null;
+  local_execution_notice?: string | null;
   capabilities: {
     streaming: boolean;
     local: boolean;
     requires_network: boolean;
   };
-  cloud_enabled: boolean;
-  installed_models: InstalledModelInfo[];
-  recommended_models: RecommendedModelInfo[];
-  active_provider?: AIProviderId;
-  cloud_active?: boolean;
-  cloud_notice?: string | null;
-  cloud?: CloudAIConfigState;
 }
 
 export interface ConversationMessage {
@@ -403,7 +375,6 @@ export interface ConversationMessage {
   model: string | null;
   created_at: string;
   provider?: string | null;
-  is_cloud?: boolean;
 }
 
 export interface ConversationResponse {
@@ -416,62 +387,12 @@ export interface ConversationResponse {
   messages: ConversationMessage[];
 }
 
-export interface HeavyBrainStatus {
-  available: boolean;
-  api_key_configured: boolean;
-  cloud_enabled: boolean;
-  target_provider: string;
-  target_model: string;
-  local_model: string;
-  risk_level: string;
-}
-
-export interface HeavyBrainPromptInfo {
-  status: "consent_required" | "missing_api_key";
-  consent_id?: string;
-  risk_level: string;
-  sends_data_externally: boolean;
-  api_key_configured: boolean;
-  cloud_enabled: boolean;
-  target_provider: string;
-  target_model: string;
-  reason: string;
-  category: string;
-  sanitized_preview: string;
-  redacted: boolean;
-  secrets_redacted_count: number;
-  data_summary: string;
-  local_execution_notice?: string;
-  settings_hint?: string;
-}
-
-export interface HeavyBrainExecuteResponse {
-  status: "completed" | "denied" | "ast_rejected" | "error";
-  mode: "sandbox_script" | "plan" | null;
-  provider: string;
-  model: string | null;
-  task: TaskRecord | null;
-  plan_summary: string | null;
-  generated_code: string | null;
-  ast_validation: Record<string, unknown> | null;
-  local_security_notice: string;
-  message: string;
-}
-
 export interface CommandRouteRequest {
   command: string;
-  heavy_brain_requested?: boolean;
-  force_local?: boolean;
-}
-
-export interface CommandRouteOptions {
-  heavyBrainRequested?: boolean;
-  forceLocal?: boolean;
 }
 
 export interface CommandRouteResponse {
-  route?: "task" | "chat" | "heavy_brain";
-  action?: "heavy_brain_consent_required" | "heavy_brain_unavailable";
+  route?: "task" | "chat";
   message?: string;
   reason?: string;
   source?: string;
@@ -479,7 +400,6 @@ export interface CommandRouteResponse {
   tool_names?: string[];
   step_count?: number;
   rejected_tool?: string | null;
-  heavy_brain?: HeavyBrainPromptInfo | null;
 }
 
 export type AIChatStreamEvent =
@@ -489,10 +409,8 @@ export type AIChatStreamEvent =
         conversation_id: string;
         user_message: ConversationMessage;
         model: string;
-        fits_vram: boolean;
         warning: string | null;
         provider?: string;
-        is_cloud?: boolean;
       };
     }
   | {
@@ -501,7 +419,6 @@ export type AIChatStreamEvent =
         delta: string;
         model: string;
         provider?: string;
-        is_cloud?: boolean;
       };
     }
   | {
@@ -512,7 +429,6 @@ export type AIChatStreamEvent =
         model: string;
         eval_count: number | null;
         provider?: string;
-        is_cloud?: boolean;
       };
     }
   | {
@@ -772,7 +688,6 @@ export interface PluginCandidate {
   tests_passed: boolean;
   attempts_used: number;
   max_attempts: number;
-  used_heavy_brain: boolean;
   code_preview: string;
   test_code_preview: string;
   manifest: Record<string, unknown>;
@@ -789,8 +704,6 @@ export interface PluginCandidateListResponse {
 export interface PluginFactoryGeneratePayload {
   goal: string;
   plugin_name?: string;
-  use_heavy_brain?: boolean;
-  heavy_brain_consent_id?: string;
 }
 
 export interface PluginCandidateInstallResponse {

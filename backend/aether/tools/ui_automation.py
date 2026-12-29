@@ -208,12 +208,139 @@ _EXTRA_UI_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _ALLOWED_SELECTOR_KEYS = frozenset({"name", "automation_id", "control_type", "type", "class_name"})
 
+# Bidirectional PL/EN window title & executable process aliases for Windows 11 UI Automation.
+# Sensitive R4 denylist is ALWAYS enforced before and after alias matching.
+_WINDOW_APP_ALIAS_GROUPS: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
+    (
+        frozenset({"notatnik", "notatnika", "notatniku", "notepad"}),
+        frozenset({"notepad.exe"}),
+    ),
+    (
+        frozenset({"kalkulator", "kalkulatora", "kalkulatorze", "calculator", "calc"}),
+        frozenset({"calc.exe", "calculatorapp.exe"}),
+    ),
+    (
+        frozenset({"eksplorator", "eksploratora", "eksplorator plikow", "eksploratora plikow", "file explorer", "explorer"}),
+        frozenset({"explorer.exe"}),
+    ),
+    (
+        frozenset({"ustawienia", "ustawien", "ustawieniach", "settings", "system settings"}),
+        frozenset({"systemsettings.exe"}),
+    ),
+    (
+        frozenset({"terminal", "terminala", "windows terminal", "konsola", "powershell", "wiersz polecenia", "command prompt"}),
+        frozenset({"windowsterminal.exe", "wt.exe", "powershell.exe", "pwsh.exe", "cmd.exe"}),
+    ),
+    (
+        frozenset({"vs code", "vscode", "visual studio code"}),
+        frozenset({"code.exe"}),
+    ),
+)
+
+_WINDOW_TITLE_PREFIX_RE = re.compile(
+    r"^(?:w\s+oknie|okno|okna|oknie|aplikacj[aei]|program(?:u|ie)?)\s+",
+    re.IGNORECASE,
+)
+
 
 def _fold_polish_ascii(text: str) -> str:
     """Fold Unicode diacritics (including Polish ł/Ł) to ASCII for reliable denylist matching."""
     replaced = text.replace("ł", "l").replace("Ł", "L")
     normalized = unicodedata.normalize("NFKD", replaced)
     return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
+
+def _expand_window_query_aliases(raw_query: str) -> tuple[frozenset[str], frozenset[str]]:
+    """Expand a Polish/English window title or process query into canonical title needles & process names."""
+    folded = _fold_polish_ascii(raw_query).strip().lower()
+    cleaned = _WINDOW_TITLE_PREFIX_RE.sub("", folded).strip()
+    base = cleaned or folded
+    proc_cand = normalize_ui_process_name(base)
+    proc_exe = proc_cand if proc_cand.endswith(".exe") else f"{proc_cand}.exe"
+
+    title_needles: set[str] = {base}
+    if folded and folded != base:
+        title_needles.add(folded)
+    proc_needles: set[str] = set()
+    if proc_cand.endswith(".exe"):
+        proc_needles.add(proc_cand)
+        stem = proc_cand.removesuffix(".exe")
+        if stem:
+            title_needles.add(stem)
+
+    for title_aliases, proc_aliases in _WINDOW_APP_ALIAS_GROUPS:
+        if (
+            base in title_aliases
+            or proc_cand in proc_aliases
+            or proc_exe in proc_aliases
+            or any(alias in base for alias in title_aliases if len(alias) >= 5)
+        ):
+            title_needles.update(title_aliases)
+            proc_needles.update(proc_aliases)
+
+    return frozenset(t for t in title_needles if t), frozenset(proc_needles)
+
+
+def matches_ui_window(
+    info: WindowInfo,
+    *,
+    window_title: str | None = None,
+    process_name: str | None = None,
+) -> tuple[bool, int]:
+    """Match a resolved WindowInfo against optional PL/EN title and/or process filters.
+
+    Returns ``(matched, score)`` where higher score means a more exact match.
+    """
+    c_title = _fold_polish_ascii(info.title or "").strip().lower()
+    c_proc = normalize_ui_process_name(info.process_name or "")
+    c_proc_stem = c_proc.removesuffix(".exe")
+
+    score = 0
+    if process_name and process_name.strip():
+        _, allowed_procs = _expand_window_query_aliases(process_name)
+        raw_proc = normalize_ui_process_name(process_name)
+        raw_stem = raw_proc.removesuffix(".exe")
+        proc_ok = (
+            c_proc == raw_proc
+            or (bool(c_proc_stem) and c_proc_stem == raw_stem)
+            or c_proc in allowed_procs
+            or (bool(c_proc_stem) and f"{c_proc_stem}.exe" in allowed_procs)
+        )
+        if not proc_ok:
+            return False, 0
+        score += 3 if c_proc == raw_proc else 2
+
+    if window_title and window_title.strip():
+        raw_folded = _fold_polish_ascii(window_title).strip().lower()
+        title_aliases, proc_aliases = _expand_window_query_aliases(window_title)
+
+        if raw_folded and c_title == raw_folded:
+            score += 6
+        elif raw_folded and raw_folded in c_title:
+            score += 5
+        elif any(alias in c_title for alias in title_aliases):
+            score += 4
+        elif c_proc and (
+            c_proc in proc_aliases
+            or (bool(c_proc_stem) and f"{c_proc_stem}.exe" in proc_aliases)
+        ):
+            # Matches Polish/English apps by executable name (e.g. Windows 11 tabbed Notepad.exe).
+            score += 3
+        else:
+            return False, 0
+
+    return True, score
+
+
+def _disable_uia_file_logging(auto: Any) -> None:
+    """Prevent the third-party `uiautomation` package from creating `@AutomationLog.txt` on disk."""
+    logger_obj = getattr(auto, "Logger", None)
+    set_log_file = getattr(logger_obj, "SetLogFile", None)
+    if callable(set_log_file):
+        try:
+            set_log_file("")
+        except Exception:
+            pass
 
 
 def normalize_ui_process_name(name: str) -> str:
@@ -780,24 +907,20 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
 
         root = auto.GetRootControl()
         children = list(root.GetChildren() or [])
-        title_needle = window_title.strip().lower() if window_title else None
-        proc_needle = normalize_ui_process_name(process_name) if process_name else None
-        proc_stem = proc_needle.removesuffix(".exe") if proc_needle else None
 
         best_match: tuple[Any, WindowInfo] | None = None
+        best_score = -1
         for child in children:
             info = self._window_info_from_uia_control(child, is_active=False)
-            c_title = info.title.lower()
-            c_proc = normalize_ui_process_name(info.process_name)
-            title_ok = title_needle is None or title_needle in c_title
-            proc_ok = (
-                proc_needle is None
-                or c_proc == proc_needle
-                or c_proc.removesuffix(".exe") == proc_stem
+            matched, score = matches_ui_window(
+                info,
+                window_title=window_title,
+                process_name=process_name,
             )
-            if title_ok and proc_ok:
+            if matched and score > best_score:
                 best_match = (child, info)
-                if title_needle and c_title == title_needle:
+                best_score = score
+                if score >= 8:
                     break
 
         if best_match is None:
@@ -934,7 +1057,17 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
     ) -> WindowInfo | None:
         auto = _safe_import("uiautomation")
         if auto is not None:
+            _disable_uia_file_logging(auto)
             try:
+                initializer = getattr(auto, "UIAutomationInitializerInThread", None)
+                if callable(initializer):
+                    with initializer():
+                        _ctrl, info = self._find_uia_window(
+                            auto,
+                            window_title=window_title,
+                            process_name=process_name,
+                        )
+                        return info
                 _ctrl, info = self._find_uia_window(
                     auto,
                     window_title=window_title,
@@ -949,22 +1082,24 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
             try:
                 desktop = pywinauto.Desktop(backend="uia")
                 windows = desktop.windows()
-                title_needle = window_title.strip().lower() if window_title else None
-                proc_needle = normalize_ui_process_name(process_name) if process_name else None
+                best_info: WindowInfo | None = None
+                best_score = -1
                 for win in windows:
                     w_title = str(win.window_text() or "")
                     pid = int(win.process_id()) if hasattr(win, "process_id") else None
                     w_proc = self._process_name_for_pid(pid)
-                    if not title_needle and not proc_needle:
+                    info = WindowInfo(title=w_title, process_name=w_proc, pid=pid, is_active=False)
+                    if not window_title and not process_name:
                         return WindowInfo(title=w_title, process_name=w_proc, pid=pid, is_active=True)
-                    t_ok = title_needle is None or title_needle in w_title.lower()
-                    p_ok = (
-                        proc_needle is None
-                        or normalize_ui_process_name(w_proc).removesuffix(".exe")
-                        == proc_needle.removesuffix(".exe")
+                    matched, score = matches_ui_window(
+                        info,
+                        window_title=window_title,
+                        process_name=process_name,
                     )
-                    if t_ok and p_ok:
-                        return WindowInfo(title=w_title, process_name=w_proc, pid=pid, is_active=False)
+                    if matched and score > best_score:
+                        best_info = info
+                        best_score = score
+                return best_info
             except Exception:
                 return None
         return None
@@ -981,6 +1116,7 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
         auto = _safe_import("uiautomation")
         if auto is None:
             return self._missing_dependency_response(extra={"tree": None, "node_count": 0, "truncated": False})
+        _disable_uia_file_logging(auto)
 
         with auto.UIAutomationInitializerInThread():
             ctrl, info = self._find_uia_window(auto, window_title=window_title, process_name=process_name)
@@ -1007,6 +1143,7 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
         auto = _safe_import("uiautomation")
         if auto is None:
             return self._missing_dependency_response(extra={"text": "", "element": None})
+        _disable_uia_file_logging(auto)
 
         with auto.UIAutomationInitializerInThread():
             ctrl, info = self._find_uia_window(auto, window_title=window_title, process_name=process_name)
@@ -1060,6 +1197,7 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
         auto = _safe_import("uiautomation")
         if auto is None:
             return self._missing_dependency_response(extra={"clicked": False, "element": None})
+        _disable_uia_file_logging(auto)
 
         with auto.UIAutomationInitializerInThread():
             ctrl, info = self._find_uia_window(auto, window_title=window_title, process_name=process_name)
@@ -1105,6 +1243,7 @@ class WindowsUIAutomationAdapter(UIAutomationAdapter):
         auto = _safe_import("uiautomation")
         if auto is None:
             return self._missing_dependency_response(extra={"typed": False, "element": None})
+        _disable_uia_file_logging(auto)
 
         with auto.UIAutomationInitializerInThread():
             ctrl, info = self._find_uia_window(auto, window_title=window_title, process_name=process_name)
@@ -1693,13 +1832,35 @@ def build_ui_automation_tools() -> tuple[ToolSpec, ...]:
             ),
             short_description="UI okien: tekst, drzewo, klik",
             examples=(
-                "odczytaj tekst z okna",
+                "odczytaj tekst z okna Notatnika",
                 "kliknij przycisk w oknie",
-                "odczytaj tekst z otwartego okna Notatnika",
                 "odczytaj błąd z terminala",
                 "wpisz tekst w oknie notatnika",
             ),
-            tags=("ui", "okno", "okna", "otwarte okno", "odczytaj tekst", "tekst", "notatnik", "przycisk", "kliknij", "wpisz", "drzewo ui"),
+            tags=(
+                "ui",
+                "uia",
+                "automation",
+                "okno",
+                "okna",
+                "otwarte okno",
+                "odczytaj tekst",
+                "przeczytaj",
+                "zawartosc",
+                "tekst",
+                "notatnik",
+                "notepad",
+                "kalkulator",
+                "eksplorator",
+                "ustawienia",
+                "przycisk",
+                "kontrolka",
+                "pole",
+                "kliknij",
+                "nacisnij",
+                "wpisz",
+                "drzewo ui",
+            ),
             risk_level=RiskLevel.R2,
             args_model=UIAutomationArgs,
             required_capabilities=frozenset({"windows_ui_automation"}),

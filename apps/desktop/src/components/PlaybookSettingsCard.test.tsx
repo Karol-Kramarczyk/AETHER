@@ -71,27 +71,27 @@ const BASE_STATUS: StatusResponse = {
 const BASE_DIAGNOSTICS: DiagnosticsResponse = {
   collected_at: "2026-12-07T09:00:00Z",
   platform: { system: "Windows", release: "11", machine: "AMD64" },
-  readiness: { core_backend: true, local_ai: true },
+  readiness: { core_backend: true },
   database: BASE_STATUS.database,
   tools: [],
 };
 
 const BASE_AI_STATUS: AIStatusResponse = {
-  provider: "ollama",
+  provider: "gemini",
+  api_key_configured: true,
+  storage_backend: "local_secret_file",
+  base_url: "https://generativelanguage.googleapis.com",
+  configured_model: "gemini-3.5-flash-lite",
+  selected_model: "gemini-3.5-flash-lite",
+  available_models: ["gemini-3.5-flash-lite", "gemini-2.5-pro"],
   provider_available: true,
-  base_url: "http://127.0.0.1:11434",
-  configured_model: "qwen2.5:3b",
   model_available: true,
   ready: true,
-  status_message: "Lokalny model gotowy.",
-  routing_warning: null,
-  capabilities: { streaming: true, local: true, requires_network: false },
-  cloud_enabled: false,
-  installed_models: [],
-  recommended_models: [],
-  active_provider: "ollama",
-  cloud_active: false,
-  cloud_notice: null,
+  status: "ready",
+  status_message: "Gemini API gotowe.",
+  warning: null,
+  local_execution_notice: "Narzędzia i uprawnienia R0–R4 działają lokalnie.",
+  capabilities: { streaming: true, local: false, requires_network: true },
 };
 
 const BASE_PERMISSIONS: PermissionsStatusResponse = {
@@ -121,23 +121,12 @@ function makePlaybooksAppTransport(overrides: Partial<AetherTransport> = {}): Ae
     cancelTask: vi.fn().mockRejectedValue(new ApiClientError("Not used")),
     getAIStatus: vi.fn().mockResolvedValue(BASE_AI_STATUS),
     updateAIConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    getCloudAiConfig: vi.fn().mockResolvedValue({
-      provider: "gemini",
-      enabled: false,
-      api_key_configured: false,
-      storage_backend: "local_secret_file",
-      selected_model: "gemini-2.5-flash",
-      available_models: ["gemini-2.5-flash"],
-      status: "disabled",
-      warning: null,
-    }),
-    updateCloudAiConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    testCloudAiConnection: vi.fn().mockResolvedValue({
+    testAIConnection: vi.fn().mockResolvedValue({
       ok: true,
       provider: "gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       message: "OK",
-      models: ["gemini-2.5-flash"],
+      models: ["gemini-3.5-flash-lite"],
     }),
     getCurrentConversation: vi.fn().mockResolvedValue({
       conversation: { id: "default", title: "Rozmowa", created_at: "", updated_at: "" },

@@ -27,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aether.ai.intent import build_intent_system_prompt, evaluate_llm_intent
-from aether.ai.providers.ollama import OllamaProvider
+from aether.ai.providers.gemini import GeminiProvider
 from aether.api.server import create_app
 from aether.config.secrets import SecretStore
 from aether.config.settings import load_settings
@@ -53,6 +53,7 @@ from aether.tools.models import (
 )
 
 TEST_TOKEN = "aether_phase3_playbooks_token_0123456789"
+FAKE_GEMINI_KEY = "AIzaSyPhase3PlaybooksTestKey0123456789abc"
 BASE_URL = "http://127.0.0.1:8765"
 AUTH_HEADERS = {"Authorization": f"Bearer {TEST_TOKEN}"}
 
@@ -61,44 +62,46 @@ def _make_mock_ollama(
     *,
     reply_map: dict[str, str] | None = None,
     captured_requests: list[dict[str, Any]] | None = None,
-) -> OllamaProvider:
-    installed = [
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        }
-    ]
+) -> GeminiProvider:
     replies = reply_map or {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={"models": [{"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]}]},
+            )
+        if ":generateContent" in request.url.path:
             payload = json.loads(request.content.decode("utf-8"))
             if captured_requests is not None:
                 captured_requests.append(payload)
-            msgs = payload.get("messages") or []
-            user_text = str(msgs[-1]["content"]) if msgs else ""
+            contents = payload.get("contents") or []
+            user_text = ""
+            if contents and isinstance(contents[-1], dict):
+                parts = contents[-1].get("parts") or []
+                if parts and isinstance(parts[0], dict):
+                    user_text = str(parts[0].get("text") or "")
             reply = replies.get(user_text, '{"intent": "chat"}')
             return httpx.Response(
                 200,
                 json={
-                    "model": "qwen2.5:3b",
-                    "message": {"role": "assistant", "content": reply},
-                    "done": True,
-                    "eval_count": 20,
+                    "candidates": [{"content": {"parts": [{"text": reply}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"candidatesTokenCount": 20},
                 },
             )
-        return httpx.Response(404, json={"error": "not found"})
+        return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
 
-    return OllamaProvider(transport=httpx.MockTransport(handler))
+    return GeminiProvider(
+        api_key_provider=lambda: FAKE_GEMINI_KEY,
+        transport=httpx.MockTransport(handler),
+        retry_delays=(0.0,),
+    )
 
 
 def _make_client(
     tmp_path: Path,
     *,
-    ai_provider: OllamaProvider | None = None,
+    ai_provider: GeminiProvider | None = None,
 ) -> TestClient:
     settings = load_settings(
         host="127.0.0.1",
@@ -593,7 +596,7 @@ def test_router_injects_advisory_playbook_hints_and_enforces_r2_r3_r4(tmp_path: 
         assert route_resp.status_code == 200
         assert route_resp.json()["tool_name"] == "notes.delete"
         assert len(captured) == 1
-        sys_prompt = captured[0]["messages"][0]["content"]
+        sys_prompt = captured[0]["systemInstruction"]["parts"][0]["text"]
         assert "Playbooki (doradcze, nie omijają R0-R4):" in sys_prompt
         assert "raport.txt" in sys_prompt
         catalog_tail = sys_prompt.split("Katalog narzędzi (JSON):\n", 1)[1]

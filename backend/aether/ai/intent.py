@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from aether.ai.engine import AIEngine
 from aether.ai.tool_retriever import (
@@ -116,6 +116,28 @@ _FORBIDDEN_SECURITY_KEYS = frozenset(
     }
 )
 
+_BROWSER_READ_ACTION_SYNONYMS: dict[str, str] = {
+    "read": "read_page",
+    "extract_text": "read_page",
+    "get_text": "read_page",
+    "open": "read_page",
+    "visit": "read_page",
+    "summarize": "read_page",
+    "fetch": "read_page",
+}
+
+_BROWSER_BARE_SEARCH_KEYS = frozenset({"q", "query", "search", "s"})
+
+_EXPLICIT_FORM_INTENT_RE = re.compile(
+    r"(?i)\b(?:formularz\w*|wype[łl]ni\w*|wpisz\s+w\s+pole|wy[sś]lij\s+formularz|zaloguj|"
+    r"fill_form|submit_form|fill\s+form|submit\s+form)\b"
+)
+
+_FILENAME_CONNECTOR_SUFFIX_RE = re.compile(
+    r"\s+(?:z\s+tre[sś]ci[aą]|o\s+tre[sś]ci|z\s+zawarto[sś]ci[aą]|o\s+zawarto[sś]ci|z\s+tekstem)$",
+    re.IGNORECASE,
+)
+
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
 _LEADING_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
 _TRAILING_FENCE_RE = re.compile(r"\s*```$")
@@ -158,7 +180,7 @@ class LLMStepProposal(BaseModel):
 
 
 class LLMIntentClassification(BaseModel):
-    """Strict structured JSON decision schema expected from the LLM router."""
+    """Strict structured JSON decision schema expected from the Gemini LLM router."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -167,6 +189,32 @@ class LLMIntentClassification(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
     steps: list[LLMStepProposal] | None = None
     title: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_mode_alias(cls, data: Any) -> Any:
+        """Accept both 'intent' and 'mode' keys emitted by Gemini JSON responses."""
+        if not isinstance(data, dict):
+            return data
+        normalized = dict(data)
+        if "intent" not in normalized and "mode" in normalized:
+            raw_mode = normalized.pop("mode")
+            if isinstance(raw_mode, str):
+                lowered = raw_mode.strip().lower()
+                if lowered in {"tool", "single_tool", "execute"}:
+                    normalized["intent"] = "tool"
+                elif lowered in {"plan", "multi_step", "steps"}:
+                    normalized["intent"] = "plan"
+                elif lowered == "chat":
+                    normalized["intent"] = "chat"
+                else:
+                    normalized["intent"] = raw_mode
+        elif "intent" not in normalized:
+            if isinstance(normalized.get("steps"), list) and normalized["steps"]:
+                normalized["intent"] = "plan"
+            elif isinstance(normalized.get("tool_name"), str) and normalized["tool_name"].strip():
+                normalized["intent"] = "tool"
+        return normalized
 
 
 def build_intent_system_prompt(
@@ -196,15 +244,15 @@ def build_intent_system_prompt(
         ctx,
         include_r4=False,
         include_unavailable=False,
-        max_examples=2,
+        max_examples=1 if selected_names is None else 2,
         allowed_names=selected_names,
     )
     lines: list[str] = [
-        "Router poleceń AETHER. Zwróć WYŁĄCZNIE obiekt JSON:",
+        "Router narzędzi lokalnego agenta AETHER (Windows 11). Zwróć WYŁĄCZNIE JSON:",
         '- {"intent":"tool","tool_name":"<name>","arguments":{...}}',
         '- {"intent":"plan","title":"<tytuł>","steps":[{"tool_name":"<name>","arguments":{...}}]}',
         '- {"intent":"chat"}',
-        'Zasady: używaj tylko nazw "name" i pól "args"; "chat" tylko dla zwykłej rozmowy; nie omijaj R0-R4.',
+        'ZASADA: dla operacji systemowych (okna, procesy, audio, UI, URL, playbooki, pluginy, pliki, Git, ekran) ZAWSZE zwróć "intent":"tool" z katalogu; "chat" tylko dla zwykłej rozmowy.',
         "Przykłady:",
         '"włącz notatnik" -> {"intent":"tool","tool_name":"windows.launch_app","arguments":{"app_id":"notepad"}}',
         '"ile mam ramu i jaki procek?" -> {"intent":"tool","tool_name":"windows.system_info","arguments":{}}',
@@ -242,6 +290,7 @@ def normalize_llm_tool_args(
     raw_args: dict[str, Any],
     *,
     optional_fields: frozenset[str] = frozenset(),
+    user_command: str = "",
 ) -> dict[str, Any]:
     """Map harmless common LLM parameter synonyms to canonical Pydantic field names."""
     args = dict(raw_args)
@@ -287,6 +336,10 @@ def normalize_llm_tool_args(
                 if alias in args:
                     args["path"] = args.pop(alias)
                     break
+        if isinstance(args.get("path"), str):
+            cleaned_path = _FILENAME_CONNECTOR_SUFFIX_RE.sub("", args["path"].strip()).strip("\"'` ")
+            if cleaned_path:
+                args["path"] = cleaned_path
     elif tool_name == "windows.ui_automation":
         if "window_title" not in args:
             for alias in ("window", "title"):
@@ -326,6 +379,50 @@ def normalize_llm_tool_args(
                 if alias in args and isinstance(args[alias], dict):
                     args["form_fields"] = args.pop(alias)
                     break
+        raw_action = args.get("action")
+        if raw_action is None or (isinstance(raw_action, str) and not raw_action.strip()):
+            if "url" in args:
+                args["action"] = (
+                    "search_docs"
+                    if args.get("query") and not args.get("form_fields") and not args.get("selector")
+                    else "read_page"
+                )
+        elif isinstance(raw_action, str):
+            lowered_act = raw_action.strip().lower()
+            if lowered_act in _BROWSER_READ_ACTION_SYNONYMS:
+                args["action"] = _BROWSER_READ_ACTION_SYNONYMS[lowered_act]
+        # Prevent LLM hallucinated form filling on bare search placeholder ('q'/'search')
+        # when the user asked to open/read/summarize a direct URL without form-fill intent.
+        if (
+            args.get("action") in {"fill_form", "submit_form"}
+            and user_command
+            and not _EXPLICIT_FORM_INTENT_RE.search(user_command)
+        ):
+            ff = args.get("form_fields")
+            sel = args.get("selector")
+            only_bare_form_keys = (
+                isinstance(ff, dict)
+                and bool(ff)
+                and all(str(k).strip().lower() in _BROWSER_BARE_SEARCH_KEYS for k in ff)
+            )
+            bare_sel = isinstance(sel, str) and sel.strip().lower() in _BROWSER_BARE_SEARCH_KEYS
+            if only_bare_form_keys or (bare_sel and not ff):
+                args["action"] = "read_page"
+                args.pop("form_fields", None)
+                args.pop("selector", None)
+                args.pop("value", None)
+                args.pop("query", None)
+    elif tool_name == "sandbox.run_ephemeral_script":
+        if "code" not in args:
+            for alias in ("script", "python_code", "source"):
+                if alias in args:
+                    args["code"] = args.pop(alias)
+                    break
+        if "summary" not in args:
+            for alias in ("description", "title"):
+                if alias in args:
+                    args["summary"] = args.pop(alias)
+                    break
     elif tool_name == "memory.save_playbook":
         if "trigger_pattern" not in args:
             for alias in ("trigger", "pattern", "title", "name"):
@@ -351,10 +448,6 @@ def normalize_llm_tool_args(
                 if alias in args:
                     args["plugin_name"] = args.pop(alias)
                     break
-        if "use_heavy_brain" not in args and "heavy_brain" in args:
-            args["use_heavy_brain"] = args.pop("heavy_brain")
-        if "heavy_brain_consent_id" not in args and "consent_id" in args:
-            args["heavy_brain_consent_id"] = args.pop("consent_id")
     return args
 
 
@@ -534,7 +627,10 @@ def evaluate_llm_intent(
             name for name, field in spec.args_model.model_fields.items() if not field.is_required()
         )
         normalized = normalize_llm_tool_args(
-            spec.name, resolved_raw_args, optional_fields=opt_fields
+            spec.name,
+            resolved_raw_args,
+            optional_fields=opt_fields,
+            user_command=user_command,
         )
         try:
             validated_args = spec.args_model.model_validate(normalized)
@@ -642,7 +738,7 @@ class HybridIntentPlanner:
         self._cache: dict[str, tuple[float, TaskPlan]] = {}
 
     def get_active_provider_name(self) -> str:
-        """Return the currently active AI provider name ('ollama' or 'gemini')."""
+        """Return the active AI provider name ('gemini')."""
         return self._ai_engine.get_active_provider_name()
 
     def _cache_plan(self, command: str, plan: TaskPlan) -> None:

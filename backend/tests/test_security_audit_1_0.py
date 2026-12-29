@@ -353,9 +353,10 @@ def test_audit_08_loopback_isolation_auth_host_and_csrf_across_all_phase1_to_5_e
     endpoints: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", "/api/v1/tools/catalog", None),
         ("POST", "/api/v1/commands/route", {"command": "hej"}),
-        ("GET", "/api/v1/ai/cloud", None),
-        ("POST", "/api/v1/ai/cloud/config", {"enabled": False}),
-        ("POST", "/api/v1/ai/cloud/test", None),
+        ("GET", "/api/v1/health", None),
+        ("GET", "/api/v1/ai/status", None),
+        ("POST", "/api/v1/ai/config", {"model": "gemini-3.5-flash-lite"}),
+        ("POST", "/api/v1/ai/test", None),
         ("POST", "/api/v1/ai/chat", {"message": "hej"}),
         ("GET", "/api/v1/voice/status", None),
         ("POST", "/api/v1/voice/settings", {"speech_rate": 1.0}),
@@ -457,13 +458,12 @@ def test_audit_10_secrets_masked_across_logs_ocr_secret_store_and_api(tmp_path: 
     # 3. SecretStore keeps Gemini key outside SQLite and API never echoes it.
     with _make_client(tmp_path) as client:
         r_cfg = client.post(
-            "/api/v1/ai/cloud/config",
-            json={"enabled": True, "api_key": FAKE_GEMINI_KEY},
+            "/api/v1/ai/config",
+            json={"api_key": FAKE_GEMINI_KEY},
             headers=AUTH_HEADERS,
         )
         assert r_cfg.status_code == 200
         assert FAKE_GEMINI_KEY not in r_cfg.text
-        assert FAKE_GEMINI_KEY not in client.get("/api/v1/ai/cloud", headers=AUTH_HEADERS).text
         assert FAKE_GEMINI_KEY not in client.get("/api/v1/ai/status", headers=AUTH_HEADERS).text
 
         db_bytes = (tmp_path / "data" / "aether.db").read_bytes()

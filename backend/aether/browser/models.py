@@ -58,9 +58,9 @@ class BrowserAgentArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: BrowserAction = Field(
-        ...,
-        description="Akcja przeglądarki: read_page/open_read, search_docs, extract_links, click, fill_form lub submit_form.",
-        json_schema_extra={"router_hint": "read_page|search_docs|click|fill_form|submit_form"},
+        default="read_page",
+        description="Akcja przeglądarki: read_page/open_read (domyślna), search_docs, extract_links, click, fill_form lub submit_form.",
+        json_schema_extra={"router_hint": "read_page|search_docs|extract_links|click|fill_form|submit_form"},
     )
     url: str = Field(
         ...,
@@ -112,6 +112,17 @@ class BrowserAgentArgs(BaseModel):
         le=100,
         description="Maksymalna liczba wyodrębnionych linków ze strony (1–100).",
     )
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def _normalize_read_action_aliases(cls, value: object) -> object:
+        if value is None:
+            return "read_page"
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"", "read", "extract_text", "get_text", "open", "visit", "summarize"}:
+                return "read_page"
+        return value
 
     @field_validator("form_fields")
     @classmethod

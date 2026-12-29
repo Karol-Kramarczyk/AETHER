@@ -2,18 +2,14 @@ import type {
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
-  CloudAIConfigState,
-  CloudAIConfigUpdatePayload,
-  CloudAITestResult,
-  CommandRouteOptions,
   CommandRouteRequest,
   CommandRouteResponse,
   ConversationResponse,
   DiagnosticsResponse,
   EnvironmentResumeCheck,
+  GeminiAIConfigUpdatePayload,
+  GeminiAITestResult,
   HealthResponse,
-  HeavyBrainExecuteResponse,
-  HeavyBrainStatus,
   MemoryCategory,
   MemoryEntryRecord,
   MemoryListResponse,
@@ -69,10 +65,8 @@ export interface AetherTransport {
   resumeTask(taskId: string): Promise<TaskRecord>;
   cancelTask(taskId: string): Promise<TaskRecord>;
   getAIStatus(): Promise<AIStatusResponse>;
-  updateAIConfig(model: string): Promise<AIStatusResponse>;
-  getCloudAiConfig(): Promise<CloudAIConfigState>;
-  updateCloudAiConfig(payload: CloudAIConfigUpdatePayload): Promise<AIStatusResponse>;
-  testCloudAiConnection(): Promise<CloudAITestResult>;
+  updateAIConfig(payload: GeminiAIConfigUpdatePayload): Promise<AIStatusResponse>;
+  testAIConnection(): Promise<GeminiAITestResult>;
   getCurrentConversation(): Promise<ConversationResponse>;
   clearCurrentConversation(): Promise<ConversationResponse>;
   streamAIChat(
@@ -80,9 +74,7 @@ export interface AetherTransport {
     onEvent: (event: AIChatStreamEvent) => void,
     signal?: AbortSignal
   ): Promise<void>;
-  routeCommand(command: string, options?: CommandRouteOptions): Promise<CommandRouteResponse>;
-  getHeavyBrainStatus?(): Promise<HeavyBrainStatus>;
-  executeHeavyBrain?(consentId: string, approved: boolean): Promise<HeavyBrainExecuteResponse>;
+  routeCommand(command: string): Promise<CommandRouteResponse>;
   listTools(): Promise<RegisteredToolInfo[]>;
   getPermissionsStatus(): Promise<PermissionsStatusResponse>;
   updatePermissionPolicy(r1AutoAllow: boolean): Promise<PermissionsStatusResponse>;
@@ -356,28 +348,15 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  updateAIConfig: (model: string) =>
+  updateAIConfig: (payload: GeminiAIConfigUpdatePayload) =>
     requestJson<AIStatusResponse>("/api/v1/ai/config", {
-      method: "POST",
-      protectedEndpoint: true,
-      body: { model },
-    }),
-
-  getCloudAiConfig: () =>
-    requestJson<CloudAIConfigState>("/api/v1/ai/cloud", {
-      method: "GET",
-      protectedEndpoint: true,
-    }),
-
-  updateCloudAiConfig: (payload: CloudAIConfigUpdatePayload) =>
-    requestJson<AIStatusResponse>("/api/v1/ai/cloud/config", {
       method: "POST",
       protectedEndpoint: true,
       body: payload,
     }),
 
-  testCloudAiConnection: () =>
-    requestJson<CloudAITestResult>("/api/v1/ai/cloud/test", {
+  testAIConnection: () =>
+    requestJson<GeminiAITestResult>("/api/v1/ai/test", {
       method: "POST",
       protectedEndpoint: true,
     }),
@@ -459,33 +438,14 @@ export const httpTransport: AetherTransport = {
     }
   },
 
-  routeCommand: (command: string, options?: CommandRouteOptions) => {
+  routeCommand: (command: string) => {
     const body: CommandRouteRequest = { command };
-    if (options?.heavyBrainRequested) {
-      body.heavy_brain_requested = true;
-    }
-    if (options?.forceLocal) {
-      body.force_local = true;
-    }
     return requestJson<CommandRouteResponse>("/api/v1/commands/route", {
       method: "POST",
       protectedEndpoint: true,
       body,
     });
   },
-
-  getHeavyBrainStatus: () =>
-    requestJson<HeavyBrainStatus>("/api/v1/ai/heavy-brain/status", {
-      method: "GET",
-      protectedEndpoint: true,
-    }),
-
-  executeHeavyBrain: (consentId: string, approved: boolean) =>
-    requestJson<HeavyBrainExecuteResponse>("/api/v1/ai/heavy-brain/execute", {
-      method: "POST",
-      protectedEndpoint: true,
-      body: { consent_id: consentId, approved },
-    }),
 
   listTools: async () => {
     const data = await requestJson<{ tools: RegisteredToolInfo[] }>("/api/v1/tools", {

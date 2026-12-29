@@ -33,6 +33,7 @@ apps/desktop/coverage/
 *.sqlite
 *.sqlite3
 *.log
+@AutomationLog.txt
 logs/
 data/
 tmp/

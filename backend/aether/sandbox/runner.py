@@ -577,6 +577,8 @@ def execute_ephemeral_script(
                 env=env,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=clamped_timeout,
                 shell=False,
                 check=False,

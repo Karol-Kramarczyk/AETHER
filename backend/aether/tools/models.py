@@ -106,7 +106,7 @@ class ToolExecutionContext:
     playbook_save_provider: Callable[[str, list[str], str], dict[str, Any]] | None = None
     playbook_list_provider: Callable[[str | None], dict[str, Any]] | None = None
     playbook_delete_provider: Callable[[str], dict[str, Any]] | None = None
-    plugin_factory_generate_provider: Callable[[str, str | None, bool, str | None], dict[str, Any]] | None = None
+    plugin_factory_generate_provider: Callable[[str, str | None], dict[str, Any]] | None = None
     vision_analyze_provider: Callable[[str, str], dict[str, Any]] | None = None
     deep_windows_adapter: Any | None = None
     ui_automation_adapter: Any | None = None

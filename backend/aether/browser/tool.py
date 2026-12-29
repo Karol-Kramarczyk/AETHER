@@ -493,11 +493,17 @@ def _browser_verifier(
             return VerificationOutcome(False, "Brak jasnego komunikatu błędu dla niedostępnego Playwrighta.")
         return VerificationOutcome(True, "Zweryfikowano uczciwy komunikat o braku Playwrighta/binariów Chromium.")
 
+    is_fallback_read = (
+        args.action in ("fill_form", "submit_form")
+        and isinstance(output.get("text"), str)
+        and isinstance(output.get("message"), str)
+        and "pola wyszukiwania" in output["message"].lower()
+    )
     if args.action == "click" and output.get("clicked") is not True:
         return VerificationOutcome(False, "Nie potwierdzono kliknięcia elementu na stronie.")
-    if args.action == "fill_form" and not output.get("filled_fields"):
+    if args.action == "fill_form" and not output.get("filled_fields") and not is_fallback_read:
         return VerificationOutcome(False, "Nie potwierdzono wypełnienia żadnego pola formularza.")
-    if args.action == "submit_form" and output.get("submitted") is not True:
+    if args.action == "submit_form" and output.get("submitted") is not True and not is_fallback_read:
         return VerificationOutcome(False, "Nie potwierdzono wysłania formularza.")
     if args.action in ("open_read", "read_page") and not isinstance(output.get("text"), str):
         return VerificationOutcome(False, "Nie zwrócono treści tekstowej strony.")
@@ -518,12 +524,38 @@ def build_browser_tools() -> tuple[ToolSpec, ...]:
             ),
             short_description="Przeglądarka WWW",
             examples=(
-                "otwórz stronę",
+                "otwórz w przeglądarce https://example.com",
+                "wejdź na stronę i streść",
+                "sprawdź URL",
                 "wyszukaj w docs",
                 "wyciągnij linki ze strony WWW",
                 "wypełnij formularz na stronie",
             ),
-            tags=("przegladarka", "www", "web", "strona", "url", "http", "https", "linki", "formularz", "dokumentacja", "docs", "browser"),
+            tags=(
+                "przegladarka",
+                "przegladarce",
+                "otworz",
+                "wejdz",
+                "sprawdz",
+                "odczytaj",
+                "stresc",
+                "podsumuj",
+                "www",
+                "web",
+                "strona",
+                "strone",
+                "witryna",
+                "adres",
+                "url",
+                "http",
+                "https",
+                "link",
+                "linki",
+                "formularz",
+                "dokumentacja",
+                "docs",
+                "browser",
+            ),
             risk_level=RiskLevel.R2,
             args_model=BrowserAgentArgs,
             required_capabilities=frozenset({"browser_isolated_agent"}),

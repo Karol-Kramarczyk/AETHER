@@ -36,7 +36,6 @@ const SAMPLE_PENDING_CANDIDATE: PluginCandidate = {
   tests_passed: true,
   attempts_used: 2,
   max_attempts: 3,
-  used_heavy_brain: false,
   code_preview:
     "def summarize_csv(text: str) -> dict:\n    rows = [r for r in text.splitlines() if r.strip()]\n    return {'rows': len(rows)}\n",
   test_code_preview:
@@ -93,7 +92,6 @@ const SAMPLE_FAILED_CANDIDATE: PluginCandidate = {
   tests_passed: false,
   attempts_used: 3,
   max_attempts: 3,
-  used_heavy_brain: true,
   code_preview: "import subprocess\n",
   test_code_preview: "",
   manifest: {},
@@ -154,27 +152,27 @@ const BASE_STATUS: StatusResponse = {
 const BASE_DIAGNOSTICS: DiagnosticsResponse = {
   collected_at: "2026-12-07T11:45:00Z",
   platform: { system: "Windows", release: "11", machine: "AMD64" },
-  readiness: { core_backend: true, local_ai: true },
+  readiness: { core_backend: true },
   database: BASE_STATUS.database,
   tools: [],
 };
 
 const BASE_AI_STATUS: AIStatusResponse = {
-  provider: "ollama",
+  provider: "gemini",
+  api_key_configured: true,
+  storage_backend: "local_secret_file",
+  base_url: "https://generativelanguage.googleapis.com",
+  configured_model: "gemini-3.5-flash-lite",
+  selected_model: "gemini-3.5-flash-lite",
+  available_models: ["gemini-3.5-flash-lite", "gemini-2.5-pro"],
   provider_available: true,
-  base_url: "http://127.0.0.1:11434",
-  configured_model: "qwen2.5:3b",
   model_available: true,
   ready: true,
-  status_message: "Lokalny model gotowy.",
-  routing_warning: null,
-  capabilities: { streaming: true, local: true, requires_network: false },
-  cloud_enabled: false,
-  installed_models: [],
-  recommended_models: [],
-  active_provider: "ollama",
-  cloud_active: false,
-  cloud_notice: null,
+  status: "ready",
+  status_message: "Gemini API gotowe.",
+  warning: null,
+  local_execution_notice: "Narzędzia i uprawnienia R0–R4 działają lokalnie.",
+  capabilities: { streaming: true, local: false, requires_network: true },
 };
 
 const BASE_PERMISSIONS: PermissionsStatusResponse = {
@@ -206,23 +204,12 @@ function makePluginFactoryAppTransport(overrides: Partial<AetherTransport> = {})
     cancelTask: vi.fn().mockRejectedValue(new ApiClientError("Not used")),
     getAIStatus: vi.fn().mockResolvedValue(BASE_AI_STATUS),
     updateAIConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    getCloudAiConfig: vi.fn().mockResolvedValue({
-      provider: "gemini",
-      enabled: false,
-      api_key_configured: false,
-      storage_backend: "local_secret_file",
-      selected_model: "gemini-2.5-flash",
-      available_models: ["gemini-2.5-flash"],
-      status: "disabled",
-      warning: null,
-    }),
-    updateCloudAiConfig: vi.fn().mockResolvedValue(BASE_AI_STATUS),
-    testCloudAiConnection: vi.fn().mockResolvedValue({
+    testAIConnection: vi.fn().mockResolvedValue({
       ok: true,
       provider: "gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       message: "OK",
-      models: ["gemini-2.5-flash"],
+      models: ["gemini-3.5-flash-lite"],
     }),
     getCurrentConversation: vi.fn().mockResolvedValue({
       conversation: { id: "default", title: "Rozmowa", created_at: "", updated_at: "" },
@@ -366,7 +353,7 @@ describe("PluginFactoryCard", () => {
     expect(attemptsList).toHaveTextContent("AssertionError: expected 2 rows, got 1");
     expect(attemptsList).toHaveTextContent("Próba #2");
 
-    // Failed candidate displays AST error, Pytest error, Heavy Brain badge, and no install button.
+    // Failed candidate displays AST error, Pytest error, and no install button.
     const failedItem = within(card).getByTestId("plugin-candidate-item-cand-bad-02");
     expect(within(failedItem).getByTestId("plugin-candidate-ast-cand-bad-02")).toHaveTextContent(
       "AST Błąd"
@@ -374,9 +361,6 @@ describe("PluginFactoryCard", () => {
     expect(within(failedItem).getByTestId("plugin-candidate-pytest-cand-bad-02")).toHaveTextContent(
       "Pytest Błąd"
     );
-    expect(
-      within(failedItem).getByTestId("plugin-candidate-heavy-brain-cand-bad-02")
-    ).toHaveTextContent("Heavy Brain (Gemini)");
     expect(within(failedItem).getByTestId("plugin-candidate-error-cand-bad-02")).toHaveTextContent(
       "subprocess"
     );
@@ -385,14 +369,13 @@ describe("PluginFactoryCard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("submits compact generation form with optional plugin name and Heavy Brain R2 toggle", async () => {
+  it("submits compact generation form with optional plugin name", async () => {
     const onGenerate = vi.fn().mockResolvedValue(true);
 
     render(
       <PluginFactoryCard
         variant="settings"
         candidatesData={{ candidates: [], total: 0 }}
-        heavyBrainAvailable={true}
         onGenerate={onGenerate}
         onInstall={vi.fn()}
         onReject={vi.fn()}
@@ -407,9 +390,6 @@ describe("PluginFactoryCard", () => {
     fireEvent.change(screen.getByTestId("plugin-factory-name-input"), {
       target: { value: "csv-summary" },
     });
-    fireEvent.click(screen.getByTestId("plugin-factory-heavy-brain-toggle"));
-
-    expect(screen.getByTestId("plugin-factory-heavy-brain-note")).toHaveTextContent("zgody R2");
 
     fireEvent.submit(screen.getByTestId("plugin-factory-generate-form"));
 
@@ -417,7 +397,6 @@ describe("PluginFactoryCard", () => {
       expect(onGenerate).toHaveBeenCalledWith({
         goal: "Narzędzie do parsowania plików CSV",
         plugin_name: "csv-summary",
-        use_heavy_brain: true,
       });
     });
   });

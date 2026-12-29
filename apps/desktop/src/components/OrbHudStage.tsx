@@ -21,12 +21,6 @@ export interface OrbHudStageProps {
   chatTile?: ReactNode | null;
   chatKey?: string | null;
   initialChatSlot?: HudSlot;
-  heavyBrainEnabled?: boolean;
-  heavyBrainAvailable?: boolean;
-  heavyBrainModel?: string | null;
-  heavyBrainDisabled?: boolean;
-  onToggleHeavyBrain?: () => void;
-  heavyBrainTile?: ReactNode | null;
   pluginFactoryTile?: ReactNode | null;
 }
 
@@ -231,12 +225,6 @@ export function OrbHudStage({
   chatTile = null,
   chatKey = null,
   initialChatSlot,
-  heavyBrainEnabled = false,
-  heavyBrainAvailable = false,
-  heavyBrainModel = null,
-  heavyBrainDisabled = false,
-  onToggleHeavyBrain,
-  heavyBrainTile = null,
   pluginFactoryTile = null,
 }: OrbHudStageProps) {
   const [taskSlot, setTaskSlot] = useState<HudSlot>(initialSlot ?? "top-right");
@@ -415,53 +403,12 @@ export function OrbHudStage({
         )}
       </div>
 
-      {/* Central AETHER Orb core + Heavy Brain toggle */}
+      {/* Central AETHER Orb core */}
       <div
         ref={orbRef}
         className="relative z-10 order-1 flex shrink-0 flex-col items-center justify-center gap-3 lg:order-none lg:col-start-2 lg:px-4"
       >
         {orb}
-
-        {onToggleHeavyBrain && (
-          <button
-            type="button"
-            data-testid="heavy-brain-toggle"
-            aria-pressed={heavyBrainEnabled}
-            disabled={heavyBrainDisabled}
-            onClick={onToggleHeavyBrain}
-            title={
-              heavyBrainAvailable
-                ? `Heavy Brain (${heavyBrainModel ?? "Gemini API"}) — każdorazowo wymaga zgody R2 przed wysłaniem danych`
-                : "Heavy Brain (Gemini API) — wymaga konfiguracji klucza w Settings"
-            }
-            className={`aether-cut-sm inline-flex items-center gap-2 border px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition disabled:cursor-not-allowed disabled:opacity-45 ${
-              heavyBrainEnabled
-                ? "border-[#7B3FE4] bg-[#7B3FE4]/25 text-[#F2F2F5] shadow-[0_0_24px_-4px_rgba(123,63,228,0.85)] hover:bg-[#7B3FE4]/35"
-                : "border-white/15 bg-[#13151B] text-[#F2F2F5]/80 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rotate-45 transition-colors ${
-                heavyBrainEnabled
-                  ? "bg-[#C5B4FA]"
-                  : heavyBrainAvailable
-                    ? "bg-[#9275E8]/60"
-                    : "bg-[#E5A93C]/80"
-              }`}
-            />
-            <span>Heavy Brain</span>
-            <span
-              className={`rounded-[2px] border px-1.5 py-0.5 text-[9px] tabular-nums ${
-                heavyBrainEnabled
-                  ? "border-[#9275E8]/60 bg-[#7B3FE4]/40 text-[#D4C7FC]"
-                  : "border-white/10 bg-[#0A0B0E] text-[#F2F2F5]/65"
-              }`}
-            >
-              {heavyBrainEnabled ? "ON" : "R2"}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Right HUD wing */}
@@ -491,16 +438,6 @@ export function OrbHudStage({
           </div>
         )}
       </div>
-
-      {/* Heavy Brain R2 consent / missing API key card docked inside HUD stage */}
-      {heavyBrainTile && (
-        <div
-          data-testid="orb-hud-heavy-brain-slot"
-          className="relative z-20 order-4 flex w-full justify-center lg:col-span-3"
-        >
-          <div className="w-full max-w-xl">{heavyBrainTile}</div>
-        </div>
-      )}
 
       {/* Contextual Self-Healing Plugin Factory approval card docked when candidates await approval */}
       {pluginFactoryTile && (

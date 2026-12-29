@@ -11,10 +11,9 @@ Covers:
 4. Subprocess isolation proof (`python -I`, `shell=False`, stripped env — parent GEMINI_API_KEY,
    AETHER_SESSION_TOKEN, AWS_SECRET_ACCESS_KEY are absent inside the child pytest process;
    redact-before-truncate prevents secret leakage across truncation boundaries).
-5. Heavy Brain (Gemini API) R2 consent gate: rejected without/invalid/replayed consent,
-   succeeds with valid single-use R2 consent and masks all secrets before cloud call.
+5. Gemini API integration: masks all secrets before cloud call and fails cleanly when API key is missing.
 6. Manual Install / Reject lifecycle, staging SHA-256 tamper rejection, PluginManager acceptance,
-   REST API auth/CSRF protection, R2/R3 `plugins.create_skill` ToolSpec, and router prompt budget.
+   REST API auth/CSRF protection, R2 `plugins.create_skill` ToolSpec, and router prompt budget.
 """
 
 from __future__ import annotations
@@ -30,10 +29,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aether.ai.engine import GEMINI_API_KEY_SECRET
-from aether.ai.heavy_brain import assess_heavy_brain_escalation, prepare_sanitized_cloud_payload
 from aether.ai.intent import build_intent_system_prompt, evaluate_llm_intent
 from aether.ai.providers.gemini import GeminiProvider
-from aether.ai.providers.ollama import OllamaProvider
 from aether.api.server import create_app
 from aether.config.secrets import SecretStore
 from aether.config.settings import load_settings
@@ -42,7 +39,7 @@ from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.factory import (
     MAX_REPAIR_ATTEMPTS,
     GeneratedPluginBundle,
-    PluginFactoryConsentRequiredError,
+    PluginFactoryError,
     PluginFactoryService,
     PluginFactoryValidationError,
     redact_and_truncate_traceback,
@@ -125,57 +122,32 @@ _VALID_MANIFEST: dict[str, Any] = {
 }
 
 
-def _make_mock_ollama() -> OllamaProvider:
-    installed = [
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        }
-    ]
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
-            return httpx.Response(
-                200,
-                json={
-                    "model": "qwen2.5:3b",
-                    "message": {"role": "assistant", "content": '{"intent":"chat"}'},
-                    "done": True,
-                },
-            )
-        return httpx.Response(404, json={"error": "not found"})
-
-    return OllamaProvider(transport=httpx.MockTransport(handler))
-
-
 def _make_mock_gemini(
     *,
-    api_key: str,
-    response_payload: dict[str, Any],
-    captured_bodies: list[dict[str, Any]],
+    api_key: str | None = None,
+    response_payload: dict[str, Any] | None = None,
+    captured_bodies: list[dict[str, Any]] | None = None,
 ) -> GeminiProvider:
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"models": []})
         body = json.loads(request.content.decode("utf-8"))
-        captured_bodies.append(body)
+        if captured_bodies is not None:
+            captured_bodies.append(body)
+        reply_text = (
+            json.dumps(response_payload, ensure_ascii=False)
+            if response_payload is not None
+            else '{"intent":"chat"}'
+        )
         return httpx.Response(
             200,
-            json={
-                "candidates": [
-                    {
-                        "content": {
-                            "parts": [{"text": json.dumps(response_payload, ensure_ascii=False)}]
-                        }
-                    }
-                ]
-            },
+            json={"candidates": [{"content": {"parts": [{"text": reply_text}]}}]},
         )
 
     return GeminiProvider(
-        api_key_provider=lambda: api_key,
+        api_key_provider=(lambda: api_key),
         transport=httpx.MockTransport(handler),
+        retry_delays=(),
     )
 
 
@@ -183,7 +155,7 @@ def _make_client(
     tmp_path: Path,
     *,
     plugin_code_generator: Any = None,
-    cloud_provider: Any = None,
+    ai_provider: Any = None,
     gemini_key: str | None = None,
 ) -> TestClient:
     plugins_dir = tmp_path / "plugins"
@@ -203,8 +175,7 @@ def _make_client(
     app = create_app(
         settings,
         task_step_delay_seconds=0.0,
-        ai_provider=_make_mock_ollama(),
-        cloud_provider=cloud_provider,
+        ai_provider=ai_provider or _make_mock_gemini(api_key=gemini_key),
         secret_store=secret_store,
         plugins_dir=plugins_dir,
         plugin_code_generator=plugin_code_generator,
@@ -228,7 +199,6 @@ def test_self_healing_loop_repairs_from_traceback_and_zero_self_activation(tmp_p
         plugin_name: str,
         attempt: int,
         previous_feedback: str | None,
-        use_heavy_brain: bool,
     ) -> GeneratedPluginBundle:
         seen_attempts.append(attempt)
         seen_feedback.append(previous_feedback)
@@ -266,7 +236,6 @@ def test_self_healing_loop_repairs_from_traceback_and_zero_self_activation(tmp_p
         assert cand["tests_passed"] is True
         assert cand["attempts_used"] == 2
         assert cand["max_attempts"] == 3
-        assert cand["used_heavy_brain"] is False
         assert len(cand["attempts"]) == 2
         assert cand["attempts"][0]["ast_valid"] is True
         assert cand["attempts"][0]["tests_passed"] is False
@@ -530,11 +499,11 @@ def test_child_env_has_zero_parent_secrets():
 
 
 # ---------------------------------------------------------------------------
-# 5. Heavy Brain (Gemini API) R2 Consent Gate & Cloud Prompt Redaction
+# 5. Gemini API Generation & Outbound Secret Redaction
 # ---------------------------------------------------------------------------
 
 
-def test_heavy_brain_requires_single_use_r2_consent_and_redacts_secrets(tmp_path: Path) -> None:
+def test_plugin_factory_uses_gemini_api_and_redacts_secrets_before_cloud_call(tmp_path: Path) -> None:
     gemini_key = "AIzaSyMockGeminiFactoryKey012345678901234"
     captured_gemini_bodies: list[dict[str, Any]] = []
     mock_gemini = _make_mock_gemini(
@@ -547,50 +516,37 @@ def test_heavy_brain_requires_single_use_r2_consent_and_redacts_secrets(tmp_path
         captured_bodies=captured_gemini_bodies,
     )
 
-    with _make_client(tmp_path, cloud_provider=mock_gemini, gemini_key=gemini_key) as client:
-        # 1. Missing consent_id -> HTTP 403 and ZERO Gemini calls!
-        r_no_consent = client.post(
+    # 1. Missing API key -> fails cleanly with status='failed', informative Gemini error, and ZERO network calls.
+    missing_key_calls: list[dict[str, Any]] = []
+    with _make_client(
+        tmp_path / "no_key",
+        ai_provider=_make_mock_gemini(api_key=None, captured_bodies=missing_key_calls),
+    ) as no_key_client:
+        r_missing = no_key_client.post(
             "/api/v1/plugins/factory/generate",
-            json={"goal": "Wygeneruj plugin liczenia słów", "use_heavy_brain": True},
+            json={"goal": "Wygeneruj plugin liczenia słów"},
             headers=AUTH_HEADERS,
         )
-        assert r_no_consent.status_code == 403
-        assert len(captured_gemini_bodies) == 0
+        assert r_missing.status_code == 200
+        missing_body = r_missing.json()
+        assert missing_body["status"] == "failed"
+        assert "Gemini" in (missing_body["error"] or "")
+        assert missing_key_calls == []
 
-        # 2. Fake/invalid consent_id -> HTTP 403 and ZERO Gemini calls!
-        r_bad_consent = client.post(
-            "/api/v1/plugins/factory/generate",
-            json={
-                "goal": "Wygeneruj plugin liczenia słów",
-                "use_heavy_brain": True,
-                "heavy_brain_consent_id": "invalid-consent-id",
-            },
-            headers=AUTH_HEADERS,
-        )
-        assert r_bad_consent.status_code == 403
-        assert len(captured_gemini_bodies) == 0
-
-        # 3. Valid single-use R2 consent -> succeeds, masks secrets in cloud prompt!
-        hb = client.app.state.heavy_brain
+    # 2. Configured Gemini API key -> masks secrets before sending prompt to Gemini!
+    with _make_client(tmp_path / "with_key", ai_provider=mock_gemini, gemini_key=gemini_key) as client:
         raw_goal = f"Wygeneruj licznik słów bez wycieku ghp_SuperSecretGitHubToken0123456 oraz {TEST_TOKEN}"
-        sanitized = prepare_sanitized_cloud_payload(raw_goal, extra_secrets=hb.get_extra_secrets())
-        assessment = assess_heavy_brain_escalation(raw_goal, requested_by_user=True)
-        consent = hb.create_consent(sanitized=sanitized, assessment=assessment)
-
         r_ok = client.post(
             "/api/v1/plugins/factory/generate",
             json={
                 "goal": raw_goal,
                 "plugin_name": "Word Counter Skill",
-                "use_heavy_brain": True,
-                "heavy_brain_consent_id": consent.consent_id,
             },
             headers=AUTH_HEADERS,
         )
         assert r_ok.status_code == 200
         cand = r_ok.json()
         assert cand["status"] == "ready_for_approval"
-        assert cand["used_heavy_brain"] is True
         assert cand["enabled"] is False
         assert len(captured_gemini_bodies) == 1
 
@@ -599,19 +555,6 @@ def test_heavy_brain_requires_single_use_r2_consent_and_redacts_secrets(tmp_path
         assert TEST_TOKEN not in sent_text
         assert gemini_key not in sent_text
         assert "[REDACTED]" in sent_text
-
-        # 4. Replaying the same single-use consent_id -> HTTP 403 and ZERO extra Gemini calls!
-        r_replay = client.post(
-            "/api/v1/plugins/factory/generate",
-            json={
-                "goal": "Replay attempt",
-                "use_heavy_brain": True,
-                "heavy_brain_consent_id": consent.consent_id,
-            },
-            headers=AUTH_HEADERS,
-        )
-        assert r_replay.status_code == 403
-        assert len(captured_gemini_bodies) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -703,14 +646,14 @@ def test_manual_install_reject_tamper_auth_csrf_tool_and_prompt_budget(tmp_path:
         assert not (tmp_path / "data" / "plugin_factory_staging" / c2["candidate_id"]).exists()
         assert client.post("/api/v1/plugins/factory/candidates/missing/reject", headers=AUTH_HEADERS).status_code == 404
 
-        # 4. R2/R3 ToolSpec (`plugins.create_skill`) through ToolRegistry & PermissionManager.
+        # 4. R2 ToolSpec (`plugins.create_skill`) through ToolRegistry & PermissionManager.
         pm: PermissionManager = client.app.state.permission_manager
         reg = client.app.state.tool_registry
         ctx: ToolExecutionContext = client.app.state.tool_context
         client.app.state.store.create_task(
             task_id="t-pf-tool", session_id=None, command="create skill", title="PF", task_type="pf", status="running"
         )
-        # Local -> R2 requiring explicit approval + action_preview.
+        # R2 requiring explicit approval + action_preview.
         r2_auth = pm.evaluate_and_authorize(
             tool_name="plugins.create_skill",
             raw_args={"goal": "Stwórz plugin liczący słowa", "plugin_name": "Word Counter Skill"},
@@ -723,19 +666,7 @@ def test_manual_install_reject_tamper_auth_csrf_tool_and_prompt_budget(tmp_path:
         assert r2_auth.approval_request["risk_level"] == "R2"
         assert r2_auth.approval_request["action_preview"]["auto_activation"] is False
 
-        # Heavy Brain -> monotonic escalation to R3!
-        r3_auth = pm.evaluate_and_authorize(
-            tool_name="plugins.create_skill",
-            raw_args={"goal": "Stwórz plugin z Gemini", "use_heavy_brain": True},
-            ctx=ctx,
-            task_id="t-pf-tool",
-            step_id="s-r3",
-        )
-        assert r3_auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL
-        assert r3_auth.approval_request is not None
-        assert r3_auth.approval_request["risk_level"] == "R3"
-
-        # Approve & execute the R2 local tool -> verified candidate with enabled=False.
+        # Approve & execute the R2 tool -> verified candidate with enabled=False.
         pm.decide_approval(r2_auth.approval_request["id"], approved=True)
         tok = pm.consume_approval_and_issue_token(
             r2_auth.approval_request["id"],

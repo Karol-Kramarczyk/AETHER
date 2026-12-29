@@ -22,6 +22,22 @@ _DIAGNOSTICS_COMMANDS = frozenset(
     }
 )
 
+_HEALTH_CHECK_COMMANDS = frozenset(
+    {
+        "sprawdz stan backendu",
+        "stan backendu",
+        "kontrola stanu backendu",
+        "sprawdz backend",
+        "czy backend dziala",
+        "stan api i sqlite",
+        "sprawdz stan api i sqlite",
+        "sprawdz baze sqlite",
+        "system health check",
+        "backend health",
+        "health check",
+    }
+)
+
 _SYSTEM_INFO_COMMANDS = frozenset(
     {
         "pokaz informacje o systemie",
@@ -152,7 +168,7 @@ _READ_FILE_RE = re.compile(
 )
 
 _WRITE_FILE_RE = re.compile(
-    r"^(?:zapisz|utw[oó]rz)\s+plik\s+([^:]+?)\s*:\s*(.+)$",
+    r"^(?:zapisz|utw[oó]rz)\s+(?:do\s+)?plik(?:u)?\s+([^:]+?)\s*:\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -160,6 +176,58 @@ _APPEND_FILE_RE = re.compile(
     r"^dopisz\s+do\s+pliku\s+([^:]+?)\s*:\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
+
+_FILE_TARGET_CONNECTOR_RE = re.compile(
+    r"\s+(?:"
+    r"z\s+tre[sś]ci[aą]|"
+    r"o\s+tre[sś]ci|"
+    r"z\s+zawarto[sś]ci[aą]|"
+    r"o\s+zawarto[sś]ci|"
+    r"z\s+tekstem|"
+    r"ze\s+s[łl]ow(?:em|ami)|"
+    r"w\s+workspace|"
+    r"w\s+katalogu\s+roboczym"
+    r")$",
+    re.IGNORECASE,
+)
+
+_URL_EXTRACT_RE = re.compile(r"((?:https?|file)://[^\s\"'<>]+)", re.IGNORECASE)
+_COLLOQUIAL_BROWSER_PHRASES = (
+    "otworz w przegladarce",
+    "w przegladarce",
+    "otworz strone",
+    "otworz url",
+    "wejdz na strone",
+    "wejdz na",
+    "sprawdz url",
+    "sprawdz strone",
+    "odczytaj strone",
+    "przeczytaj strone",
+    "zobacz strone",
+)
+
+
+def _clean_file_target_phrase(raw_target: str) -> str:
+    """Strip Polish connector phrases ('z treścią', 'o treści', 'z zawartością') and quotes from filename."""
+    cleaned = raw_target.strip()
+    while True:
+        updated = _FILE_TARGET_CONNECTOR_RE.sub("", cleaned).strip()
+        if updated == cleaned:
+            break
+        cleaned = updated
+    cleaned = cleaned.strip("\"'` ")
+    return cleaned
+
+
+def _match_colloquial_browser_url(raw: str, normalized: str) -> str | None:
+    """Extract an explicit URL for colloquial Polish browser-open/read commands."""
+    url_match = _URL_EXTRACT_RE.search(raw)
+    if not url_match:
+        return None
+    if not any(phrase in normalized for phrase in _COLLOQUIAL_BROWSER_PHRASES):
+        return None
+    extracted = url_match.group(1).rstrip(".,;:!?)")
+    return extracted if len(extracted) >= 4 else None
 
 _TERMINAL_GENERIC_RE = re.compile(
     r"^terminal\s*:\s*(.+)$",
@@ -297,6 +365,7 @@ class RuleBasedTaskPlanner:
             normalized in _PROJECT_REPORT_COMMANDS
             or normalized in _GIT_FULL_INSPECTION_COMMANDS
             or normalized in _DIAGNOSTICS_COMMANDS
+            or normalized in _HEALTH_CHECK_COMMANDS
             or normalized in _SYSTEM_INFO_COMMANDS
             or normalized in _LIST_TOOLS_COMMANDS
             or normalized in _LIST_NOTES_COMMANDS
@@ -587,6 +656,28 @@ class RuleBasedTaskPlanner:
                 ),
             )
 
+        if normalized in _HEALTH_CHECK_COMMANDS:
+            return TaskPlan(
+                title="Kontrola stanu backendu AETHER",
+                task_type="system_health_check",
+                supported=True,
+                steps=(
+                    PlannedStep(
+                        title="Kontrola dostępności backendu i bazy SQLite",
+                        description="Wywołanie narzędzia R0 system.health_check przez Tool Registry.",
+                        action_type="tool_invocation",
+                        tool_name="system.health_check",
+                        tool_args={},
+                        intent="Zweryfikować lokalny backend 127.0.0.1 i dostępność bazy SQLite.",
+                        success_condition="Backend odpowiada na 127.0.0.1, a baza SQLite jest dostępna.",
+                        depends_on=(),
+                        mutates_state=False,
+                        output_key="backend_health",
+                        condition_type="tool_verified",
+                    ),
+                ),
+            )
+
         if normalized in _SYSTEM_INFO_COMMANDS:
             return TaskPlan(
                 title="Informacje o systemie Windows",
@@ -744,7 +835,7 @@ class RuleBasedTaskPlanner:
             )
 
         if write_match := _WRITE_FILE_RE.match(raw):
-            target_path = write_match.group(1).strip()
+            target_path = _clean_file_target_phrase(write_match.group(1))
             content = write_match.group(2).strip()
             return TaskPlan(
                 title=f"Zapis pliku: {target_path}",
@@ -768,7 +859,7 @@ class RuleBasedTaskPlanner:
             )
 
         if append_match := _APPEND_FILE_RE.match(raw):
-            target_path = append_match.group(1).strip()
+            target_path = _clean_file_target_phrase(append_match.group(1))
             content = append_match.group(2).strip()
             return TaskPlan(
                 title=f"Dopisanie do pliku: {target_path}",
@@ -990,6 +1081,27 @@ class RuleBasedTaskPlanner:
                             depends_on=(),
                             mutates_state=False,
                             output_key="sysinfo",
+                            condition_type="tool_verified",
+                        ),
+                    ),
+                )
+
+            if browser_url := _match_colloquial_browser_url(raw, normalized):
+                return TaskPlan(
+                    title=f"Odczyt strony w przeglądarce: {browser_url[:80]}",
+                    task_type="browser_agent",
+                    supported=True,
+                    steps=(
+                        PlannedStep(
+                            title="Odczyt strony WWW w izolowanej przeglądarce",
+                            description="Wywołanie narzędzia R2 browser.agent z ochroną SSRF R4.",
+                            action_type="tool_invocation",
+                            tool_name="browser.agent",
+                            tool_args={"action": "read_page", "url": browser_url},
+                            intent=f"Odczytać treść strony {browser_url} w izolowanym profilu przeglądarki.",
+                            success_condition="URL przeszedł ochronę SSRF R4 i odczytano treść strony.",
+                            depends_on=(),
+                            mutates_state=False,
                             condition_type="tool_verified",
                         ),
                     ),
