@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from aether.api.security import require_session_token
 from aether.plugins.factory import (
     PluginFactoryConflictError,
-    PluginFactoryConsentRequiredError,
     PluginFactoryError,
     PluginFactoryGenerateRequest,
     PluginFactoryNotFoundError,
@@ -50,12 +49,8 @@ async def generate_plugin_candidate(
         candidate = await factory.generate_plugin(
             goal=payload.goal,
             plugin_name=payload.plugin_name,
-            use_heavy_brain=payload.use_heavy_brain,
-            heavy_brain_consent_id=payload.heavy_brain_consent_id,
         )
         return candidate.model_dump()
-    except PluginFactoryConsentRequiredError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except PluginFactoryValidationError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except PluginFactoryError as exc:

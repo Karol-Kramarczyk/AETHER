@@ -87,29 +87,6 @@ def check_gpu() -> ToolCheck:
     return ToolCheck(name="gpu", available=True, version=output, path=smi)
 
 
-def check_ollama() -> ToolCheck:
-    """Check whether Ollama is installed locally (Stage 1 does not require it)."""
-    resolved = shutil.which("ollama")
-    if not resolved and os.name == "nt":
-        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
-        if candidate.is_file():
-            resolved = str(candidate)
-    if not resolved:
-        return ToolCheck(
-            name="ollama",
-            available=False,
-            details="Not installed (optional in Stage 1)",
-        )
-    ok, output = _run_probe([resolved, "--version"])
-    return ToolCheck(
-        name="ollama",
-        available=ok,
-        version=output if ok and output else None,
-        path=resolved,
-        details=None if ok else (output or "Installed, probe failed"),
-    )
-
-
 def check_webview2() -> ToolCheck:
     """Check presence of Microsoft Edge WebView2 Runtime on Windows."""
     if os.name != "nt":
@@ -251,7 +228,6 @@ def collect_diagnostics(
         check_command_tool("node", "node", ["--version"]),
         check_command_tool("npm", npm_exec, ["--version"]),
         check_gpu(),
-        check_ollama(),
         check_webview2(),
         *voice_checks,
         *vision_checks,
@@ -266,7 +242,6 @@ def collect_diagnostics(
         },
         "readiness": {
             "core_backend": True,
-            "local_ai": any(c.name == "ollama" and c.available for c in checks),
             "voice_stt": any(c.name == "voice_stt" and c.available for c in checks),
             "voice_tts": any(c.name == "voice_tts" and c.available for c in checks),
             "vision_capture": any(c.name == "vision_capture" and c.available for c in checks),

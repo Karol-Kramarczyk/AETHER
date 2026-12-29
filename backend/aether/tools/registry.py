@@ -54,8 +54,6 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "max_chars",
         "max_links",
         "value",
-        "use_heavy_brain",
-        "heavy_brain_consent_id",
     }
 )
 

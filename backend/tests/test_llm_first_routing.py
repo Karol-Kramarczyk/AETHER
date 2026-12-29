@@ -13,73 +13,79 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aether.ai.intent import build_intent_system_prompt, evaluate_llm_intent
-from aether.ai.providers.ollama import OllamaProvider
+from aether.ai.providers.gemini import GeminiProvider
 from aether.api.server import create_app
 from aether.config.settings import load_settings
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import RiskLevel, ToolExecutionContext
 
 TEST_TOKEN = "aether_phase1_llm_routing_token_0123456789"
+FAKE_GEMINI_KEY = "AIzaSyPhase1RoutingTestKeyOnly0123456789ABC"
 BASE_URL = "http://127.0.0.1:8765"
 AUTH_HEADERS = {"Authorization": f"Bearer {TEST_TOKEN}"}
 
 
-def _make_mock_ollama(
+def _make_mock_gemini(
     *,
     reply_map: dict[str, str] | None = None,
     online: bool = True,
     chat_timeout: bool = False,
     chat_status_code: int = 200,
     captured_requests: list[dict[str, Any]] | None = None,
-) -> OllamaProvider:
-    installed = [
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        },
-        {
-            "name": "qwen2.5:1.5b",
-            "size": 1_000_000_000,
-            "details": {"parameter_size": "1.5B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        },
-    ]
+) -> GeminiProvider:
     replies = reply_map or {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         if not online:
             raise httpx.ConnectError("Connection refused", request=request)
-        if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "models/gemini-3.5-flash-lite",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                    ]
+                },
+            )
+        if request.url.path.endswith(":generateContent"):
             payload = json.loads(request.content.decode("utf-8"))
             if captured_requests is not None:
                 captured_requests.append(payload)
             if chat_timeout:
-                raise httpx.ReadTimeout("Timed out waiting for Ollama", request=request)
+                raise httpx.ReadTimeout("Timed out waiting for Gemini", request=request)
             if chat_status_code != 200:
-                return httpx.Response(chat_status_code, json={"error": "ollama internal error"})
-            msgs = payload.get("messages") or []
-            user_text = str(msgs[-1]["content"]) if msgs else ""
+                return httpx.Response(chat_status_code, json={"error": {"message": "gemini internal error"}})
+            contents = payload.get("contents") or []
+            user_text = str(contents[-1]["parts"][0]["text"]) if contents else ""
             reply = replies.get(user_text, '{"intent": "chat"}')
             return httpx.Response(
                 200,
                 json={
-                    "model": payload.get("model", "qwen2.5:3b"),
-                    "message": {"role": "assistant", "content": reply},
-                    "done": True,
-                    "eval_count": 20,
+                    "candidates": [
+                        {
+                            "content": {"role": "model", "parts": [{"text": reply}]},
+                            "finishReason": "STOP",
+                        }
+                    ],
+                    "usageMetadata": {"candidatesTokenCount": 20},
                 },
             )
         return httpx.Response(404, json={"error": "not found"})
 
-    return OllamaProvider(transport=httpx.MockTransport(handler))
+    return GeminiProvider(
+        api_key_provider=(lambda: FAKE_GEMINI_KEY) if online else (lambda: None),
+        transport=httpx.MockTransport(handler),
+        retry_delays=(),
+    )
 
 
 def _make_client(
     tmp_path: Path,
     *,
-    ai_provider: OllamaProvider,
+    ai_provider: GeminiProvider,
     app_launcher=None,
 ) -> TestClient:
     proj = tmp_path / "project"
@@ -135,7 +141,7 @@ def _make_ctx(tmp_path: Path, registry, *, with_memory: bool = True) -> ToolExec
         playbook_list_provider=(lambda q: {"playbooks": [], "total": 0}) if with_memory else None,
         playbook_delete_provider=(lambda pid: {"deleted": True, "id": pid}) if with_memory else None,
         plugin_factory_generate_provider=(
-            lambda goal, name, use_hb, cid: {
+            lambda goal, name: {
                 "candidate_id": "cand-test",
                 "plugin_id": name or "test-skill",
                 "status": "ready_for_approval",
@@ -189,7 +195,7 @@ def test_json_tool_catalog_exports_complete_metadata_for_all_registered_tools(tm
     assert "memory.remember" not in no_mem_names
 
     # Authenticated REST endpoint /api/v1/tools/catalog works and requires auth.
-    with _make_client(tmp_path, ai_provider=_make_mock_ollama()) as client:
+    with _make_client(tmp_path, ai_provider=_make_mock_gemini()) as client:
         assert client.get("/api/v1/tools/catalog").status_code == 401
         resp = client.get("/api/v1/tools/catalog", headers=AUTH_HEADERS)
         assert resp.status_code == 200
@@ -209,9 +215,9 @@ def test_llm_first_routing_calls_llm_before_deterministic_and_embeds_json_catalo
         launched.append((app_id, str(exe)))
         return {"pid": 7777, "exit_code": None}
 
-    provider = _make_mock_ollama(
+    provider = _make_mock_gemini(
         reply_map={
-            # Deterministic command MUST still go to LLM first when Ollama is available!
+            # Deterministic command MUST still go to LLM first when Gemini is available!
             "Uruchom Notatnik": json.dumps(
                 {
                     "intent": "tool",
@@ -248,8 +254,8 @@ def test_llm_first_routing_calls_llm_before_deterministic_and_embeds_json_catalo
         assert body1["tool_name"] == "windows.launch_app"
         assert len(captured) == 1
 
-        # Verify the system prompt sent to Ollama actually embeds the JSON tool catalog.
-        system_msg = captured[0]["messages"][0]["content"]
+        # Verify the system prompt sent to Gemini actually embeds the JSON tool catalog.
+        system_msg = captured[0]["systemInstruction"]["parts"][0]["text"]
         assert "Katalog narzędzi (JSON):" in system_msg
         catalog_str = system_msg.split("Katalog narzędzi (JSON):\n", 1)[1]
         embedded_catalog = json.loads(catalog_str)
@@ -314,7 +320,7 @@ def test_llm_first_routing_calls_llm_before_deterministic_and_embeds_json_catalo
 
 
 def test_llm_first_multi_step_plan_executes_sequentially_through_permission_manager(tmp_path: Path) -> None:
-    provider = _make_mock_ollama(
+    provider = _make_mock_gemini(
         reply_map={
             "sprawdź parametry kompa i pokaż moje notatki": json.dumps(
                 {
@@ -443,7 +449,7 @@ def test_llm_security_rejections_block_unknown_tools_invalid_args_scope_and_risk
         assert outcome.plan is None
 
     # End-to-end API verification: rejected LLM responses never execute unauthorized tools.
-    provider = _make_mock_ollama(
+    provider = _make_mock_gemini(
         reply_map={
             "uruchom powershell": json.dumps(
                 {"intent": "tool", "tool_name": "windows.launch_app", "arguments": {"app_id": "powershell"}}
@@ -472,11 +478,11 @@ def test_llm_security_rejections_block_unknown_tools_invalid_args_scope_and_risk
             assert client.app.state.intent_planner.pop_cached_plan(cmd) is None
 
 
-def test_ollama_offline_timeout_and_malformed_json_fall_back_safely_to_deterministic_planner(
+def test_gemini_offline_timeout_and_malformed_json_fall_back_safely_to_deterministic_planner(
     tmp_path: Path,
 ) -> None:
-    # 1. Ollama completely offline -> deterministic commands still run cleanly!
-    with _make_client(tmp_path, ai_provider=_make_mock_ollama(online=False)) as offline_client:
+    # 1. Gemini not configured -> deterministic commands still run cleanly!
+    with _make_client(tmp_path, ai_provider=_make_mock_gemini(online=False)) as offline_client:
         r_det = offline_client.post(
             "/api/v1/commands/route",
             json={"command": "Pokaż informacje o systemie"},
@@ -504,8 +510,8 @@ def test_ollama_offline_timeout_and_malformed_json_fall_back_safely_to_determini
         assert r_unknown.json()["route"] == "task"
         assert r_unknown.json()["source"] == "offline_fallback"
 
-    # 2. Ollama reachable on /api/tags, but /api/chat times out -> safe deterministic fallback!
-    with _make_client(tmp_path / "t2", ai_provider=_make_mock_ollama(chat_timeout=True)) as timeout_client:
+    # 2. Gemini configured, but :generateContent times out -> safe deterministic fallback!
+    with _make_client(tmp_path / "t2", ai_provider=_make_mock_gemini(chat_timeout=True)) as timeout_client:
         r_timeout_det = timeout_client.post(
             "/api/v1/commands/route",
             json={"command": "Uruchom diagnostykę systemu"},
@@ -524,8 +530,8 @@ def test_ollama_offline_timeout_and_malformed_json_fall_back_safely_to_determini
         assert r_timeout_other.json()["route"] == "task"
         assert r_timeout_other.json()["source"] == "offline_fallback"
 
-    # 3. Ollama returns malformed JSON -> deterministic fallback for known tasks, chat otherwise!
-    malformed_provider = _make_mock_ollama(
+    # 3. Gemini returns malformed JSON -> deterministic fallback for known tasks, chat otherwise!
+    malformed_provider = _make_mock_gemini(
         reply_map={
             "Pokaż informacje o systemie": "{not valid json at all",
             "Opowiedz żart o Pythonie": "Jasne! Dlaczego Python...",
@@ -553,7 +559,7 @@ def test_ollama_offline_timeout_and_malformed_json_fall_back_safely_to_determini
 
 @pytest.mark.skipif(os.name == "nt", reason="Verifies Linux non-mocked production fallback stays strict")
 def test_windows_launch_app_still_rejects_missing_binary_without_injected_launcher(tmp_path: Path) -> None:
-    with _make_client(tmp_path, ai_provider=_make_mock_ollama(online=False), app_launcher=None) as client:
+    with _make_client(tmp_path, ai_provider=_make_mock_gemini(online=False), app_launcher=None) as client:
         resp = client.post(
             "/api/v1/tasks",
             json={"command": "Uruchom Notatnik"},
@@ -565,7 +571,7 @@ def test_windows_launch_app_still_rejects_missing_binary_without_injected_launch
         assert "nie jest zainstalowana" in (done["error"] or "").lower()
 
 
-def test_router_compact_catalog_and_ollama_latency_parameters(tmp_path: Path) -> None:
+def test_router_compact_catalog_and_gemini_latency_parameters(tmp_path: Path) -> None:
     registry = build_default_tool_registry()
     ctx = _make_ctx(tmp_path, registry)
 
@@ -579,7 +585,7 @@ def test_router_compact_catalog_and_ollama_latency_parameters(tmp_path: Path) ->
     assert all(1 <= len(item["examples"]) <= 2 for item in compact_catalog)
     assert all(item["name"] != "system.elevated_maintenance" for item in compact_catalog)
 
-    # System prompt embeds 4 few-shot examples (3 tools + 1 chat) and stays compact for num_ctx=2048.
+    # System prompt embeds few-shot examples and stays strictly under 5500 chars.
     prompt = build_intent_system_prompt(registry, ctx)
     assert len(prompt) < 5500
     assert '"włącz notatnik"' in prompt
@@ -587,46 +593,50 @@ def test_router_compact_catalog_and_ollama_latency_parameters(tmp_path: Path) ->
     assert '"sprawdź status gita w repozytorium"' in prompt
     assert '"Cześć, kim jesteś?"' in prompt
 
-    # Track every Ollama HTTP call (/api/tags and /api/chat) to verify exact options & no redundant calls.
-    tags_calls = 0
+    # Track every Gemini HTTP call to verify exact JSON-mode options & no redundant calls.
+    models_calls = 0
     chat_payloads: list[dict[str, Any]] = []
-    installed = [
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        }
-    ]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal tags_calls
-        if request.url.path == "/api/tags":
-            tags_calls += 1
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
+        nonlocal models_calls
+        if request.url.path.endswith("/models"):
+            models_calls += 1
+            return httpx.Response(200, json={"models": []})
+        if request.url.path.endswith(":generateContent"):
             payload = json.loads(request.content.decode("utf-8"))
             chat_payloads.append(payload)
             return httpx.Response(
                 200,
                 json={
-                    "model": "qwen2.5:3b",
-                    "message": {
-                        "role": "assistant",
-                        "content": json.dumps(
-                            {
-                                "intent": "tool",
-                                "tool_name": "windows.launch_app",
-                                "arguments": {"app_id": "notepad"},
-                            }
-                        ),
-                    },
-                    "done": True,
-                    "eval_count": 24,
+                    "candidates": [
+                        {
+                            "content": {
+                                "role": "model",
+                                "parts": [
+                                    {
+                                        "text": json.dumps(
+                                            {
+                                                "intent": "tool",
+                                                "tool_name": "windows.launch_app",
+                                                "arguments": {"app_id": "notepad"},
+                                            }
+                                        )
+                                    }
+                                ],
+                            },
+                            "finishReason": "STOP",
+                        }
+                    ],
+                    "usageMetadata": {"candidatesTokenCount": 24},
                 },
             )
         return httpx.Response(404, json={"error": "not found"})
 
-    provider = OllamaProvider(transport=httpx.MockTransport(handler))
+    provider = GeminiProvider(
+        api_key_provider=lambda: FAKE_GEMINI_KEY,
+        transport=httpx.MockTransport(handler),
+        retry_delays=(),
+    )
     with _make_client(
         tmp_path,
         ai_provider=provider,
@@ -642,16 +652,14 @@ def test_router_compact_catalog_and_ollama_latency_parameters(tmp_path: Path) ->
         assert resp.json()["source"] == "llm_intent"
         assert resp.json()["tool_name"] == "windows.launch_app"
 
-    # Exactly one /api/tags lookup and one /api/chat router call (no redundant double calls).
-    assert tags_calls == 1
+    # Zero redundant /models calls and exactly one :generateContent router call.
+    assert models_calls == 0
     assert len(chat_payloads) == 1
 
     sent = chat_payloads[0]
-    assert sent["format"] == "json"
-    assert sent["keep_alive"] == "15m"
-    assert sent["options"]["temperature"] == 0.0
-    assert sent["options"]["num_predict"] == 160
-    assert sent["options"]["num_ctx"] == 2048
+    assert sent["generationConfig"]["response_mime_type"] == "application/json"
+    assert sent["generationConfig"]["temperature"] == 0.0
+    assert sent["generationConfig"]["maxOutputTokens"] == 1024
 
 
 def test_colloquial_polish_commands_route_to_tools_via_llm_and_safe_fallback_while_chat_stays_chat(
@@ -664,7 +672,7 @@ def test_colloquial_polish_commands_route_to_tools_via_llm_and_safe_fallback_whi
         return {"pid": 4242, "exit_code": None}
 
     # 1. LLM-first routing path (also exercising safe alias/argument normalization).
-    llm_provider = _make_mock_ollama(
+    llm_provider = _make_mock_gemini(
         reply_map={
             "włącz notatnik": json.dumps(
                 {"intent": "tool", "tool_name": "launch_app", "arguments": {"app": "notatnika"}}
@@ -746,7 +754,7 @@ def test_colloquial_polish_commands_route_to_tools_via_llm_and_safe_fallback_whi
 
     # 2. Safety net: even if a small local model returns {"intent":"chat"} or broken JSON
     #    for clear colloquial tool commands, deterministic fallback routes them to the right tool!
-    chat_biased_provider = _make_mock_ollama(
+    chat_biased_provider = _make_mock_gemini(
         reply_map={
             "włącz notatnik": json.dumps({"intent": "chat"}),
             "ile mam ramu i jaki procek?": json.dumps({"intent": "chat"}),
@@ -786,7 +794,7 @@ def test_colloquial_polish_commands_route_to_tools_via_llm_and_safe_fallback_whi
             assert resp.json()["source"] == "chat"
 
 
-def test_fast_path_skips_ollama_for_quick_presets_and_emits_secret_safe_routing_telemetry(
+def test_fast_path_skips_gemini_for_quick_presets_and_emits_secret_safe_routing_telemetry(
     tmp_path: Path,
 ) -> None:
     import io
@@ -795,7 +803,7 @@ def test_fast_path_skips_ollama_for_quick_presets_and_emits_secret_safe_routing_
     from aether.config.logging_setup import configure_logging
 
     captured_chat: list[dict[str, Any]] = []
-    provider = _make_mock_ollama(
+    provider = _make_mock_gemini(
         reply_map={
             "włącz notatnik": json.dumps(
                 {

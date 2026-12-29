@@ -3,7 +3,6 @@ import type { OrbState } from "../types/system";
 interface AetherOrbProps {
   state: OrbState;
   label: string;
-  heavyBrainActive?: boolean;
 }
 
 interface OrbStatePalette {
@@ -110,28 +109,18 @@ const STATE_STYLES: Record<OrbState, OrbStatePalette> = {
   },
 };
 
-export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbProps) {
+export function AetherOrb({ state, label }: AetherOrbProps) {
   const palette = STATE_STYLES[state];
   const isError = state === "error";
-  const isOverdrive = heavyBrainActive && !isError;
-  const activeStroke = isOverdrive ? "#9275E8" : palette.strokePrimary;
-  const secondaryStroke = isOverdrive ? "#7B3FE4" : palette.strokeSecondary;
+  const activeStroke = palette.strokePrimary;
+  const secondaryStroke = palette.strokeSecondary;
 
   return (
     <div
       className="flex flex-col items-center gap-4"
       data-orb-state={state}
-      data-heavy-brain={heavyBrainActive ? "active" : "inactive"}
     >
       <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
-        {/* Heavy Brain electric violet overdrive lock halo */}
-        {heavyBrainActive && (
-          <div
-            aria-hidden="true"
-            data-testid="orb-heavy-brain-halo"
-            className="aether-orb-overdrive absolute inset-0 rounded-full border border-dashed border-[#7B3FE4] shadow-[0_0_46px_-4px_rgba(123,63,228,0.8)] transition-all duration-300"
-          />
-        )}
 
         {/* Precision tactical SVG scanner rings, reticle ticks & angular radar arcs */}
         <svg
@@ -157,7 +146,7 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
             data-testid="orb-scanner-ring"
             style={{ transformOrigin: "100px 100px" }}
             className={
-              palette.showOrbit || isOverdrive
+              palette.showOrbit
                 ? "aether-orb-thinking-ring"
                 : "aether-orb-scanner-slow"
             }
@@ -168,14 +157,14 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
               r="86"
               fill="none"
               stroke={activeStroke}
-              strokeWidth={isOverdrive || palette.showOrbit ? "1.8" : "1.2"}
-              strokeOpacity={isOverdrive || palette.showOrbit ? "0.9" : "0.45"}
+              strokeWidth={palette.showOrbit ? "1.8" : "1.2"}
+              strokeOpacity={palette.showOrbit ? "0.9" : "0.45"}
               strokeDasharray="34 18 10 18"
             />
             <polygon
               points="100,9 104,15 96,15"
               fill={activeStroke}
-              fillOpacity={isOverdrive || palette.showOrbit ? "0.95" : "0.65"}
+              fillOpacity={palette.showOrbit ? "0.95" : "0.65"}
             />
             <polygon
               points="100,191 104,185 96,185"
@@ -189,7 +178,7 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
             data-testid="orb-radar-arc"
             style={{ transformOrigin: "100px 100px" }}
             className={
-              palette.showOrbit || isOverdrive ? "aether-orb-counter-ring" : undefined
+              palette.showOrbit ? "aether-orb-counter-ring" : undefined
             }
           >
             <circle
@@ -199,7 +188,7 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
               fill="none"
               stroke={secondaryStroke}
               strokeWidth="1.5"
-              strokeOpacity={isError ? "0.85" : palette.showOrbit || isOverdrive ? "0.85" : "0.35"}
+              strokeOpacity={isError ? "0.85" : palette.showOrbit ? "0.85" : "0.35"}
               strokeDasharray={isError ? "12 10" : "48 70 24 70"}
             />
           </g>
@@ -221,9 +210,7 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
         {/* Precision inner bezel ring */}
         <div
           aria-hidden="true"
-          className={`absolute inset-6 rounded-full border transition-colors duration-300 ${
-            isOverdrive && state === "idle" ? "border-[#7B3FE4]" : palette.ring
-          }`}
+          className={`absolute inset-6 rounded-full border transition-colors duration-300 ${palette.ring}`}
         />
 
         {/* High-contrast kinetic arc when actively thinking/listening/executing */}
@@ -239,16 +226,8 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
           role="img"
           aria-label={`Kula AETHER — stan: ${label}`}
           className={`aether-orb-idle relative flex h-28 w-28 items-center justify-center rounded-full border bg-gradient-to-br transition-all duration-300 sm:h-32 sm:w-32 ${
-            isError
-              ? "border-[#E05A6D]/70"
-              : isOverdrive
-                ? "border-[#9275E8]/80"
-                : "border-white/15"
-          } ${palette.core} ${
-            isOverdrive && state === "idle"
-              ? "shadow-[0_0_78px_-2px_rgba(123,63,228,0.88)]"
-              : palette.glow
-          }`}
+            isError ? "border-[#E05A6D]/70" : "border-white/15"
+          } ${palette.core} ${palette.glow}`}
         >
           {/* Inner faceted tactical reticle overlay */}
           <svg
@@ -274,9 +253,7 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
             className={`absolute h-2.5 w-2.5 rotate-45 border ${
               isError
                 ? "border-[#F4A6B0] bg-[#E05A6D]/60"
-                : isOverdrive
-                  ? "border-[#F2F2F5] bg-[#9275E8]"
-                  : "border-[#C5B4FA]/80 bg-[#7B3FE4]/55"
+                : "border-[#C5B4FA]/80 bg-[#7B3FE4]/55"
             }`}
           />
         </div>
@@ -290,9 +267,9 @@ export function AetherOrb({ state, label, heavyBrainActive = false }: AetherOrbP
           </span>
           <span
             data-testid="orb-telemetry-code"
-            className={isError ? "text-[#F4A6B0]" : isOverdrive ? "text-[#C5B4FA]" : "text-[#9275E8]"}
+            className={isError ? "text-[#F4A6B0]" : "text-[#9275E8]"}
           >
-            {isOverdrive && state === "idle" ? "OVERDRIVE" : palette.telemetryCode}
+            {palette.telemetryCode}
           </span>
         </div>
         <p

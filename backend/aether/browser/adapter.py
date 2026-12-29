@@ -22,6 +22,10 @@ from aether.tools.models import ToolExecutionError
 
 PLAYWRIGHT_PACKAGE_INSTALL_HINT = "pip install playwright && python -m playwright install chromium"
 PLAYWRIGHT_BINARY_INSTALL_HINT = "python -m playwright install chromium"
+_BARE_SEARCH_SELECTORS = frozenset({"q", "query", "search", "s"})
+_SEARCH_INPUT_CANDIDATE_SELECTOR = (
+    'input[name="q"], input[type="search"], textarea[name="q"], [role="searchbox"]'
+)
 
 
 def _safe_import(module_name: str) -> Any | None:
@@ -236,6 +240,9 @@ class PlaywrightBrowserAdapter(BrowserAdapter):
                 clicked = False
                 filled_fields: list[str] = []
                 submitted = False
+                fallback_read = False
+                fallback_query: str | None = None
+                fallback_message: str | None = None
 
                 if args.action == "click":
                     assert args.selector is not None
@@ -248,16 +255,40 @@ class PlaywrightBrowserAdapter(BrowserAdapter):
                     elif args.selector and args.value is not None:
                         fields_to_fill[args.selector] = args.value
 
-                    for field_sel, field_val in fields_to_fill.items():
-                        page.locator(field_sel).first.fill(field_val, timeout=timeout_ms)
-                        filled_fields.append(field_sel)
+                    bare_search_only = bool(fields_to_fill) and all(
+                        k.strip().lower() in _BARE_SEARCH_SELECTORS for k in fields_to_fill
+                    )
+                    if bare_search_only:
+                        candidate_loc = page.locator(_SEARCH_INPUT_CANDIDATE_SELECTOR)
+                        count_fn = getattr(candidate_loc, "count", None)
+                        matched_count = count_fn() if callable(count_fn) else 0
+                        search_val = next(iter(fields_to_fill.values()), "")
+                        if matched_count and matched_count > 0:
+                            candidate_loc.first.fill(search_val, timeout=min(timeout_ms, 4000))
+                            filled_fields.append(_SEARCH_INPUT_CANDIDATE_SELECTOR)
+                            if args.action == "submit_form":
+                                candidate_loc.first.press("Enter", timeout=min(timeout_ms, 4000))
+                                submitted = True
+                        else:
+                            # Page has no search box matching bare 'q'/'search' — avoid a 15s timeout
+                            # and fall back cleanly to extracting the loaded page text directly.
+                            fallback_read = True
+                            fallback_query = search_val
+                            fallback_message = (
+                                "Na stronie nie znaleziono pola wyszukiwania — "
+                                "odczytano bezpośrednio treść tekstową strony."
+                            )
+                    else:
+                        for field_sel, field_val in fields_to_fill.items():
+                            page.locator(field_sel).first.fill(field_val, timeout=timeout_ms)
+                            filled_fields.append(field_sel)
 
-                    if args.action == "submit_form":
-                        if args.selector:
-                            page.locator(args.selector).first.click(timeout=timeout_ms)
-                        elif filled_fields:
-                            page.locator(filled_fields[-1]).first.press("Enter", timeout=timeout_ms)
-                        submitted = True
+                        if args.action == "submit_form":
+                            if args.selector:
+                                page.locator(args.selector).first.click(timeout=timeout_ms)
+                            elif filled_fields:
+                                page.locator(filled_fields[-1]).first.press("Enter", timeout=timeout_ms)
+                            submitted = True
 
                 if ssrf_violation:
                     raise ssrf_violation[0]
@@ -302,7 +333,11 @@ class PlaywrightBrowserAdapter(BrowserAdapter):
                 matches = (
                     _search_lines_and_links(text=raw_text, links=raw_links, query=args.query or "")
                     if args.action == "search_docs"
-                    else []
+                    else (
+                        _search_lines_and_links(text=raw_text, links=raw_links, query=fallback_query or "")
+                        if fallback_read and fallback_query
+                        else []
+                    )
                 )
 
                 return {
@@ -318,8 +353,9 @@ class PlaywrightBrowserAdapter(BrowserAdapter):
                     "clicked": clicked,
                     "filled_fields": filled_fields,
                     "submitted": submitted,
+                    "fallback_read": fallback_read,
                     "install_hint": None,
-                    "message": None,
+                    "message": fallback_message,
                 }
             finally:
                 if page is not None:

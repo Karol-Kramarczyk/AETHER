@@ -11,52 +11,48 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
-from aether.ai.providers.ollama import OllamaProvider
+from aether.ai.providers.gemini import GeminiProvider
 from aether.api.server import create_app
 from aether.config.settings import load_settings
 
 TEST_TOKEN = "aether_stage7_test_token_0123456789abcdef"
+FAKE_GEMINI_KEY = "AIzaSyStage7GeminiTestKey0123456789abcdef"
 BASE_URL = "http://127.0.0.1:8765"
 AUTH_HEADERS = {"Authorization": f"Bearer {TEST_TOKEN}"}
 
 
-def _make_intent_ollama_provider(reply_map: dict[str, str], *, online: bool = True) -> OllamaProvider:
-    installed = [
-        {
-            "name": "qwen2.5:1.5b",
-            "size": 1_000_000_000,
-            "details": {"parameter_size": "1.5B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        },
-        {
-            "name": "qwen2.5:3b",
-            "size": 1_900_000_000,
-            "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M", "family": "qwen2"},
-        },
-    ]
-
+def _make_intent_ollama_provider(reply_map: dict[str, str], *, online: bool = True) -> GeminiProvider:
     def handler(request: httpx.Request) -> httpx.Response:
         if not online:
             raise httpx.ConnectError("Connection refused", request=request)
-        if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": installed})
-        if request.url.path == "/api/chat":
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={"models": [{"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]}]},
+            )
+        if ":generateContent" in request.url.path:
             payload = json.loads(request.content.decode("utf-8"))
-            req_model = payload.get("model", "qwen2.5:3b")
-            msgs = payload.get("messages") or []
-            user_text = str(msgs[-1]["content"]) if msgs else ""
+            contents = payload.get("contents") or []
+            user_text = ""
+            if contents and isinstance(contents[-1], dict):
+                parts = contents[-1].get("parts") or []
+                if parts and isinstance(parts[0], dict):
+                    user_text = str(parts[0].get("text") or "")
             reply = reply_map.get(user_text, '{"intent": "chat"}')
             return httpx.Response(
                 200,
                 json={
-                    "model": req_model,
-                    "message": {"role": "assistant", "content": reply},
-                    "done": True,
-                    "eval_count": 15,
+                    "candidates": [{"content": {"parts": [{"text": reply}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"candidatesTokenCount": 15},
                 },
             )
-        return httpx.Response(404, json={"error": "not found"})
+        return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
 
-    return OllamaProvider(transport=httpx.MockTransport(handler))
+    return GeminiProvider(
+        api_key_provider=lambda: FAKE_GEMINI_KEY if online else None,
+        transport=httpx.MockTransport(handler),
+        retry_delays=(0.0,),
+    )
 
 
 def _init_temp_git_repo(repo_dir: Path) -> None:
@@ -73,7 +69,7 @@ def _make_client(
     tmp_path: Path,
     *,
     project_root: Path | None = None,
-    ai_provider: OllamaProvider | None = None,
+    ai_provider: GeminiProvider | None = None,
     app_launcher=None,
     step_delay: float = 0.0,
 ) -> TestClient:

@@ -370,3 +370,33 @@ def test_terminal_rejects_extra_args_and_invalid_types(tmp_path: Path) -> None:
             task_id="t-scope",
             step_id="s-scope",
         )
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_tool", "expected_path", "expected_content"),
+    [
+        ("Zapisz plik test_aether.txt z treścią: działa", "files.write", "test_aether.txt", "działa"),
+        ("Utwórz plik test_aether.txt o treści: działa", "files.write", "test_aether.txt", "działa"),
+        ("Zapisz plik test_aether.txt z zawartością: działa", "files.write", "test_aether.txt", "działa"),
+        ('Zapisz plik "notes/raport.md" z treścią: OK', "files.write", "notes/raport.md", "OK"),
+        ("Dopisz do pliku test_aether.txt z treścią: kolejna linia", "files.write", "test_aether.txt", "kolejna linia"),
+    ],
+)
+def test_files_write_and_append_parser_strips_polish_content_connectors(
+    command: str,
+    expected_tool: str,
+    expected_path: str,
+    expected_content: str,
+) -> None:
+    from aether.core.tasks.planner import RuleBasedTaskPlanner
+
+    planner = RuleBasedTaskPlanner()
+    plan = planner.plan(command)
+    assert plan.supported is True
+    assert len(plan.steps) == 1
+    assert plan.steps[0].tool_name == expected_tool
+    assert plan.steps[0].tool_args["path"] == expected_path
+    assert plan.steps[0].tool_args["content"] == expected_content
+    if command.lower().startswith("dopisz"):
+        assert plan.steps[0].tool_args["mode"] == "append"
+

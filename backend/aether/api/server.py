@@ -15,11 +15,9 @@ from fastapi.responses import JSONResponse
 
 from aether import __version__
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
-from aether.ai.heavy_brain import HeavyBrainCoordinator
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
 from aether.ai.providers.gemini import GeminiProvider
-from aether.ai.providers.ollama import OllamaProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
 from aether.api.memory import router as memory_router
@@ -52,7 +50,6 @@ def create_app(
     *,
     task_step_delay_seconds: float = 0.15,
     ai_provider: AIProvider | None = None,
-    cloud_provider: AIProvider | None = None,
     secret_store: SecretStore | None = None,
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
@@ -130,13 +127,11 @@ def create_app(
         ),
         playbook_list_provider=lambda q: playbook_holder["service"].list_playbooks(query=q),
         playbook_delete_provider=lambda pb_id: playbook_holder["service"].delete_playbook(pb_id),
-        plugin_factory_generate_provider=lambda goal, name, use_hb, cid: plugin_factory_holder[
+        plugin_factory_generate_provider=lambda goal, name: plugin_factory_holder[
             "service"
         ].generate_plugin_sync(
             goal=goal,
             plugin_name=name,
-            use_heavy_brain=use_hb,
-            heavy_brain_consent_id=cid,
         ).model_dump(),
         vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
             mode=mode, prompt=prompt
@@ -192,9 +187,17 @@ def create_app(
         on_task_finished=_on_task_finished,
     )
     resolved_secret_store = secret_store or SecretStore(resolved_settings.data_dir / "secrets")
-    resolved_provider = ai_provider or OllamaProvider(base_url=resolved_settings.ollama_url)
-    resolved_cloud_provider = cloud_provider or GeminiProvider(
-        api_key_provider=lambda: resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
+
+    def _collect_extra_secrets() -> tuple[str, ...]:
+        secrets: list[str] = [resolved_settings.session_token]
+        gemini_key = resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
+        if gemini_key:
+            secrets.append(gemini_key)
+        return tuple(secrets)
+
+    resolved_provider = ai_provider or GeminiProvider(
+        api_key_provider=lambda: resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET),
+        extra_secrets_provider=_collect_extra_secrets,
     )
     ai_engine = AIEngine(
         store,
@@ -202,8 +205,8 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
         memory_context_provider=memory_manager.build_prompt_context,
         default_model=resolved_settings.default_ai_model,
-        cloud_provider=resolved_cloud_provider,
         secret_store=resolved_secret_store,
+        extra_secrets_provider=_collect_extra_secrets,
     )
     resolved_vision_service = vision_service or VisionService(
         store,
@@ -218,32 +221,14 @@ def create_app(
         tool_context=tool_context,
         playbook_hints_provider=playbook_service.build_router_hint_block,
     )
-
-    def _collect_heavy_brain_extra_secrets() -> tuple[str, ...]:
-        secrets: list[str] = [resolved_settings.session_token]
-        gemini_key = resolved_secret_store.get_secret(GEMINI_API_KEY_SECRET)
-        if gemini_key:
-            secrets.append(gemini_key)
-        return tuple(secrets)
-
-    heavy_brain = HeavyBrainCoordinator(
-        store,
-        ai_engine=ai_engine,
-        task_manager=task_manager,
-        tool_registry=resolved_registry,
-        tool_context=tool_context,
-        session_id_provider=lambda: app.state.session_id,
-        extra_secrets_provider=_collect_heavy_brain_extra_secrets,
-    )
     plugin_factory = PluginFactoryService(
         store,
         plugin_manager,
         staging_dir=resolved_settings.data_dir / "plugin_factory_staging",
         ai_engine=ai_engine,
-        heavy_brain=heavy_brain,
         code_generator=plugin_code_generator,
         session_id_provider=lambda: app.state.session_id,
-        extra_secrets_provider=_collect_heavy_brain_extra_secrets,
+        extra_secrets_provider=_collect_extra_secrets,
     )
     plugin_factory_holder["service"] = plugin_factory
 
@@ -316,7 +301,6 @@ def create_app(
     app.state.task_manager = task_manager
     app.state.ai_engine = ai_engine
     app.state.intent_planner = intent_planner
-    app.state.heavy_brain = heavy_brain
     app.state.voice_engine = resolved_voice_engine
     app.state.vision_service = resolved_vision_service
     app.state.session_id = "uninitialized"
@@ -354,12 +338,27 @@ def create_app(
         )
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    def health() -> dict[str, Any]:
         """Minimal liveness probe without sensitive environment data."""
         return {
             "status": "ok",
             "service": "aether-backend",
             "version": __version__,
+        }
+
+    @app.get("/api/v1/health", dependencies=[Depends(require_session_token)])
+    def api_health() -> dict[str, Any]:
+        """Authenticated backend and SQLite health check matching system.health_check."""
+        db_stats = store.get_stats()
+        return {
+            "status": "ok" if db_stats.get("exists") else "degraded",
+            "service": "aether-backend",
+            "version": __version__,
+            "host": resolved_settings.host,
+            "port": resolved_settings.port,
+            "database_exists": bool(db_stats.get("exists")),
+            "sqlite_version": db_stats.get("sqlite_version"),
+            "database": db_stats,
         }
 
     @app.get("/api/v1/status", dependencies=[Depends(require_session_token)])

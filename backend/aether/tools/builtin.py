@@ -162,12 +162,21 @@ def _health_scope(_args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessmen
 def _health_handler(_args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
     diag = ctx.diagnostics_provider()
     db_info = diag.get("database", {})
+    db_ok = bool(db_info.get("exists"))
+    sqlite_ver = db_info.get("sqlite_version")
     return {
+        "status": "ok" if db_ok else "degraded",
         "backend_version": __version__,
         "host": ctx.host,
         "port": ctx.port,
-        "database_exists": bool(db_info.get("exists")),
-        "sqlite_version": db_info.get("sqlite_version"),
+        "database_exists": db_ok,
+        "sqlite_version": sqlite_ver,
+        "summary": (
+            f"Backend AETHER v{__version__} działa na {ctx.host}:{ctx.port}; "
+            f"baza SQLite ({sqlite_ver or 'OK'}) jest dostępna."
+            if db_ok
+            else f"Backend AETHER v{__version__} działa na {ctx.host}:{ctx.port}, ale baza SQLite jest niedostępna."
+        ),
     }
 
 
@@ -186,7 +195,7 @@ def _diag_scope(_args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment
     return ScopeAssessment(
         allowed=True,
         scope_path="system:diagnostics",
-        target_resources=("Python", "Git", "Node.js", "GPU", "Ollama", "WebView2"),
+        target_resources=("Python", "Git", "Node.js", "GPU", "WebView2"),
         expected_effect="Odczyt wersji narzędzi lokalnych i stanu sprzętu (tylko do odczytu).",
     )
 
@@ -537,11 +546,12 @@ def build_default_tool_registry() -> ToolRegistry:
             description="Sprawdza izolację lokalnego backendu (127.0.0.1), API oraz dostępność bazy SQLite.",
             short_description="Stan backendu, API i SQLite.",
             examples=(
+                "sprawdź stan backendu",
                 "czy backend działa",
                 "stan API i SQLite",
                 "skontroluj stan serwera lokalnego",
             ),
-            tags=("backend", "api", "sqlite", "serwer", "localhost", "health", "baza"),
+            tags=("backend", "backendu", "stan", "api", "sqlite", "serwer", "localhost", "health", "baza"),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),
@@ -556,14 +566,14 @@ def build_default_tool_registry() -> ToolRegistry:
         ToolSpec(
             name="system.collect_diagnostics",
             title="Diagnostyka środowiska lokalnego",
-            description="Odczytuje wersje Pythona, Git, Node.js, GPU, WebView2 oraz dostępność Ollamy.",
+            description="Odczytuje wersje Pythona, Git, Node.js, GPU oraz WebView2 w środowisku lokalnym.",
             short_description="Diagnostyka środowiska",
             examples=(
                 "diagnostyka systemu",
                 "co mam zainstalowane",
                 "zrób przegląd środowiska i narzędzi",
             ),
-            tags=("diagnostyka", "python", "git", "node", "ollama", "webview2", "srodowisko"),
+            tags=("diagnostyka", "python", "git", "node", "gpu", "webview2", "srodowisko"),
             risk_level=RiskLevel.R0,
             args_model=EmptyArgs,
             required_capabilities=frozenset({"read_system"}),

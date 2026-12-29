@@ -3,7 +3,6 @@ import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { CommandInput } from "./components/CommandInput";
-import { HeavyBrainConsentCard } from "./components/HeavyBrainConsentCard";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
@@ -15,14 +14,11 @@ import { ApiClientError, httpTransport, type AetherTransport } from "./services/
 import type {
   AIStatusResponse,
   AppView,
-  CloudAIConfigUpdatePayload,
-  CloudAITestResult,
-  CommandRouteOptions,
   CommandRouteResponse,
   ConversationMessage,
   DiagnosticsResponse,
-  HeavyBrainPromptInfo,
-  HeavyBrainStatus,
+  GeminiAIConfigUpdatePayload,
+  GeminiAITestResult,
   MemoryCategory,
   MemoryListResponse,
   OrbState,
@@ -165,16 +161,13 @@ function getOrbLabel(
   backendOnline: boolean,
   task: TaskRecord | null,
   streamingAI: boolean,
-  cloudStreaming: boolean,
   voiceStatus: VoiceStatusResponse | null
 ): string {
   if (!backendOnline) {
     return "Brak połączenia z backendem";
   }
   if (streamingAI) {
-    return cloudStreaming
-      ? "Chmura (Gemini) generuje odpowiedź..."
-      : "Lokalny model generuje odpowiedź...";
+    return "Gemini API generuje odpowiedź...";
   }
   if (orbState === "listening" && voiceStatus?.session_active) {
     if (voiceStatus.speaking || voiceStatus.state === "speaking") {
@@ -205,38 +198,6 @@ function getOrbLabel(
   }
 }
 
-function extractAstIssues(astValidation: Record<string, unknown> | null): string[] {
-  if (!astValidation || !Array.isArray(astValidation.issues)) {
-    return [];
-  }
-  return astValidation.issues
-    .map((item) => {
-      if (typeof item === "string") {
-        return item;
-      }
-      if (item && typeof item === "object") {
-        const rec = item as Record<string, unknown>;
-        const msg = typeof rec.message === "string" ? rec.message : "";
-        const code = typeof rec.code === "string" ? rec.code : "";
-        if (code && msg) {
-          return `[${code}] ${msg}`;
-        }
-        return msg || code;
-      }
-      return "";
-    })
-    .filter((line) => line.length > 0);
-}
-
-interface HeavyBrainHudNotice {
-  kind: "info" | "warning" | "error";
-  title: string;
-  message: string;
-  issues?: string[];
-  localSecurityNotice?: string;
-  retryCommand?: string | null;
-}
-
 export default function App({ transport = httpTransport, pollIntervalMs = 250 }: AppProps) {
   const [view, setView] = useState<AppView>("assistant");
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
@@ -254,12 +215,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
 
   const [aiStatus, setAIStatus] = useState<AIStatusResponse | null>(null);
-  const [heavyBrainStatus, setHeavyBrainStatus] = useState<HeavyBrainStatus | null>(null);
-  const [heavyBrainEnabled, setHeavyBrainEnabled] = useState<boolean>(false);
-  const [heavyBrainPrompt, setHeavyBrainPrompt] = useState<HeavyBrainPromptInfo | null>(null);
-  const [heavyBrainPendingCommand, setHeavyBrainPendingCommand] = useState<string | null>(null);
-  const [heavyBrainBusy, setHeavyBrainBusy] = useState<boolean>(false);
-  const [heavyBrainNotice, setHeavyBrainNotice] = useState<HeavyBrainHudNotice | null>(null);
   const [permissionsStatus, setPermissionsStatus] = useState<PermissionsStatusResponse | null>(null);
   const [registeredTools, setRegisteredTools] = useState<RegisteredToolInfo[]>([]);
   const [updatingPermissions, setUpdatingPermissions] = useState<boolean>(false);
@@ -267,8 +222,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [streamingAI, setStreamingAI] = useState<boolean>(false);
   const [streamingText, setStreamingText] = useState<string>("");
   const [streamModel, setStreamModel] = useState<string | null>(null);
-  const [streamProvider, setStreamProvider] = useState<string | null>(null);
-  const [streamIsCloud, setStreamIsCloud] = useState<boolean>(false);
   const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [chatDismissed, setChatDismissed] = useState<boolean>(false);
   const [chatSessionKey, setChatSessionKey] = useState<string | null>(null);
@@ -294,10 +247,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [sessionRecovery, setSessionRecovery] = useState<SessionRecoveryResponse | null>(null);
   const [handlingRecovery, setHandlingRecovery] = useState<boolean>(false);
   const [settingsLoading, setSettingsLoading] = useState<boolean>(false);
-  const [savingModel, setSavingModel] = useState<boolean>(false);
-  const [updatingCloud, setUpdatingCloud] = useState<boolean>(false);
-  const [testingCloud, setTestingCloud] = useState<boolean>(false);
-  const [cloudTestResult, setCloudTestResult] = useState<CloudAITestResult | null>(null);
+  const [updatingAI, setUpdatingAI] = useState<boolean>(false);
+  const [testingAI, setTestingAI] = useState<boolean>(false);
+  const [aiTestResult, setAITestResult] = useState<GeminiAITestResult | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatusResponse | null>(null);
   const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
   const [updatingVoice, setUpdatingVoice] = useState<boolean>(false);
@@ -344,13 +296,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, []);
 
-  const fetchOptionalHeavyBrainStatus = useCallback(async (): Promise<HeavyBrainStatus | null> => {
-    if (typeof transport.getHeavyBrainStatus !== "function") {
-      return null;
-    }
-    return safeOptional(transport.getHeavyBrainStatus());
-  }, [safeOptional, transport]);
-
   const fetchOptionalPluginCandidates =
     useCallback(async (): Promise<PluginCandidateListResponse | null> => {
       if (typeof transport.getPluginCandidates !== "function") {
@@ -373,7 +318,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         recovery,
         voice,
         vision,
-        heavyBrain,
         pluginCandidates,
       ] = await Promise.all([
         transport.getStatus(),
@@ -384,17 +328,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         transport.getSessionRecovery(),
         safeOptional(transport.getVoiceStatus()),
         safeOptional(transport.getVisionStatus()),
-        fetchOptionalHeavyBrainStatus(),
         fetchOptionalPluginCandidates(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
       setCurrentTask(latestTask);
       setAIStatus(aiState);
-      setHeavyBrainStatus(heavyBrain);
-      if (heavyBrain && !heavyBrain.api_key_configured) {
-        setHeavyBrainEnabled(false);
-      }
       setPermissionsStatus(permStatus);
       setMessages(conv.messages);
       setSessionRecovery(recovery.recoverable_task ? recovery : null);
@@ -424,7 +363,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setConnectionError(msg);
       setOrbState("error");
     }
-  }, [fetchOptionalHeavyBrainStatus, fetchOptionalPluginCandidates, safeOptional, transport]);
+  }, [fetchOptionalPluginCandidates, safeOptional, transport]);
 
   const loadActivity = useCallback(
     async (filter: TaskStatus | "all") => {
@@ -504,7 +443,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         voice,
         vision,
         plugins,
-        heavyBrain,
       ] = await Promise.all([
         transport.getStatus(),
         transport.getDiagnostics(),
@@ -515,7 +453,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         safeOptional(transport.getVoiceStatus()),
         safeOptional(transport.getVisionStatus()),
         safeOptional(transport.listPlugins()),
-        fetchOptionalHeavyBrainStatus(),
         loadPlaybooks(),
         loadPluginCandidates(),
       ]);
@@ -523,10 +460,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setStatusData(status);
       setDiagnosticsData(diagnostics);
       setAIStatus(aiState);
-      setHeavyBrainStatus(heavyBrain);
-      if (heavyBrain && !heavyBrain.api_key_configured) {
-        setHeavyBrainEnabled(false);
-      }
       setPermissionsStatus(permStatus);
       setRegisteredTools(tools);
       setMemoryData(mem);
@@ -541,7 +474,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setSettingsLoading(false);
     }
   }, [
-    fetchOptionalHeavyBrainStatus,
     loadPlaybooks,
     loadPluginCandidates,
     safeOptional,
@@ -610,32 +542,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [view, activityFilter, loadActivity, loadSettings]);
 
-  const isHeavyBrainKeyConfigured = Boolean(
-    heavyBrainStatus ? heavyBrainStatus.api_key_configured : aiStatus?.cloud?.api_key_configured
-  );
+  const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
+  const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
 
-  const handleSubmitCommand = async (command: string, routeOptions?: CommandRouteOptions) => {
+  const handleSubmitCommand = async (command: string) => {
     setCommandError(null);
-    setHeavyBrainNotice(null);
-    setHeavyBrainPrompt(null);
-    setHeavyBrainPendingCommand(null);
     setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
 
     // Routing is decided by the backend planner/AI Engine (single source of truth).
     setSubmitting(true);
-    const useHeavyBrain = routeOptions?.heavyBrainRequested ?? heavyBrainEnabled;
-    const useForceLocal = routeOptions?.forceLocal ?? false;
 
     let routeResponse: CommandRouteResponse;
     try {
-      if (useHeavyBrain || useForceLocal) {
-        routeResponse = await transport.routeCommand(command, {
-          ...(useHeavyBrain ? { heavyBrainRequested: true } : {}),
-          ...(useForceLocal ? { forceLocal: true } : {}),
-        });
-      } else {
-        routeResponse = await transport.routeCommand(command);
-      }
+      routeResponse = await transport.routeCommand(command);
     } catch (err) {
       setCommandError(
         err instanceof ApiClientError ? err.message : "Nie udało się przetworzyć polecenia."
@@ -645,51 +564,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return;
     }
 
-    if (
-      routeResponse.action === "heavy_brain_consent_required" ||
-      routeResponse.action === "heavy_brain_unavailable" ||
-      routeResponse.heavy_brain
-    ) {
-      const fallbackStatus =
-        routeResponse.action === "heavy_brain_unavailable"
-          ? "missing_api_key"
-          : "consent_required";
-      const promptInfo: HeavyBrainPromptInfo = routeResponse.heavy_brain ?? {
-        status: fallbackStatus,
-        risk_level: heavyBrainStatus?.risk_level ?? "R2",
-        sends_data_externally: true,
-        api_key_configured: fallbackStatus === "consent_required",
-        cloud_enabled: Boolean(heavyBrainStatus?.cloud_enabled ?? aiStatus?.cloud?.enabled),
-        target_provider: heavyBrainStatus?.target_provider ?? "gemini",
-        target_model:
-          heavyBrainStatus?.target_model ??
-          aiStatus?.cloud?.selected_model ??
-          "gemini-2.5-flash",
-        reason:
-          routeResponse.message ??
-          routeResponse.reason ??
-          "Zadanie wymaga decyzji użytkownika przed użyciem Heavy Brain.",
-        category: useHeavyBrain ? "user_requested" : "multi_step_plan",
-        sanitized_preview: "",
-        redacted: false,
-        secrets_redacted_count: 0,
-        data_summary: "Zsanetyzowane polecenie użytkownika.",
-        settings_hint:
-          fallbackStatus === "missing_api_key"
-            ? "Przejdź do Settings → Cloud AI (Gemini), aby dodać klucz API."
-            : undefined,
-      };
-      setHeavyBrainPrompt(promptInfo);
-      setHeavyBrainPendingCommand(command);
-      setOrbState(promptInfo.status === "consent_required" ? "awaiting_approval" : "idle");
-      setSubmitting(false);
-      return;
-    }
-
     const route = routeResponse.route ?? "chat";
 
     if (route === "task") {
-      // Deterministic task path (also gives honest unsupported feedback if AI is unavailable).
+      // Tool/task path (all execution, Pydantic validation, and R0–R4 permissions run locally).
       setAssistantPanelMode("task");
       setOrbState("planning");
       try {
@@ -707,13 +585,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return;
     }
 
-    // Stage 3 / Phase 2 AI conversation streaming path (local Ollama or optional Gemini cloud).
+    // Surface hard R4/SSRF security rejections directly instead of falling through to chat.
+    if (
+      routeResponse.source === "llm_rejected" &&
+      /R4|SSRF|ZABLOKOWANA/i.test(routeResponse.reason ?? "")
+    ) {
+      setCommandError(
+        routeResponse.reason ?? "Operacja została zablokowana przez lokalną politykę bezpieczeństwa R4."
+      );
+      setOrbState("idle");
+      setSubmitting(false);
+      return;
+    }
+
+    // Gemini API conversation streaming path.
     setStreamingAI(true);
     setStreamingText("");
     setStreamWarning(null);
-    const activeIsCloud = Boolean(aiStatus?.cloud_active || aiStatus?.active_provider === "gemini");
-    setStreamProvider(activeIsCloud ? "gemini" : aiStatus?.provider ?? "ollama");
-    setStreamIsCloud(activeIsCloud);
     setChatDismissed(false);
     setAssistantPanelMode("chat");
     setChatSessionKey((prev) => {
@@ -731,8 +619,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     let provisionalUserMsgId: string | null = null;
     let streamCompleted = false;
     let hadStreamError = false;
-    let eventProvider: string | undefined;
-    let eventIsCloud: boolean | undefined;
     let completedReplyText = "";
 
     try {
@@ -743,43 +629,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             provisionalUserMsgId = ev.data.user_message.id;
             setStreamModel(ev.data.model);
             setStreamWarning(ev.data.warning);
-            if (ev.data.provider !== undefined) {
-              eventProvider = ev.data.provider;
-              setStreamProvider(ev.data.provider);
-            }
-            if (ev.data.is_cloud !== undefined) {
-              eventIsCloud = ev.data.is_cloud;
-              setStreamIsCloud(ev.data.is_cloud);
-            }
             setMessages((prev) => [...prev, ev.data.user_message]);
           } else if (ev.event === "token") {
-            if (ev.data.provider !== undefined) {
-              eventProvider = ev.data.provider;
-              setStreamProvider(ev.data.provider);
-            }
-            if (ev.data.is_cloud !== undefined) {
-              eventIsCloud = ev.data.is_cloud;
-              setStreamIsCloud(ev.data.is_cloud);
-            }
             setStreamingText((prev) => prev + ev.data.delta);
           } else if (ev.event === "done") {
             streamCompleted = true;
             completedReplyText = ev.data.assistant_message.content;
             setStreamModel(ev.data.model);
-            const resolvedProvider = ev.data.provider ?? eventProvider ?? ev.data.assistant_message.provider;
-            const resolvedIsCloud = ev.data.is_cloud ?? eventIsCloud ?? ev.data.assistant_message.is_cloud;
-            if (resolvedProvider !== undefined) {
-              setStreamProvider(resolvedProvider);
-            }
-            if (resolvedIsCloud !== undefined) {
-              setStreamIsCloud(Boolean(resolvedIsCloud));
-            }
-            const enrichedAssistantMsg: ConversationMessage = {
-              ...ev.data.assistant_message,
-              ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
-              ...(resolvedIsCloud !== undefined ? { is_cloud: Boolean(resolvedIsCloud) } : {}),
-            };
-            setMessages((prev) => [...prev, enrichedAssistantMsg]);
+            setMessages((prev) => [...prev, ev.data.assistant_message]);
             setStreamingText("");
           } else if (ev.event === "error") {
             hadStreamError = true;
@@ -822,7 +679,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Nie udało się uzyskać odpowiedzi od lokalnego modelu AI.";
+          : "Nie udało się uzyskać odpowiedzi z Google Gemini API.";
       setCommandError(msg);
       setOrbState("error");
     } finally {
@@ -953,8 +810,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setMessages([]);
       setStreamingText("");
       setStreamModel(null);
-      setStreamProvider(null);
-      setStreamIsCloud(false);
       setStreamWarning(null);
       setChatDismissed(false);
       setChatSessionKey(null);
@@ -1146,70 +1001,40 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [playbooksData, transport]
   );
 
-  const handleSaveModel = async (model: string) => {
-    setSavingModel(true);
-    setSettingsError(null);
-    try {
-      const updated = await transport.updateAIConfig(model);
-      setAIStatus(updated);
-    } catch (err) {
-      setSettingsError(
-        err instanceof ApiClientError ? err.message : "Nie udało się zapisać modelu."
-      );
-    } finally {
-      setSavingModel(false);
-    }
-  };
-
-  const handleUpdateCloudConfig = async (
-    payload: CloudAIConfigUpdatePayload
+  const handleUpdateAIConfig = async (
+    payload: GeminiAIConfigUpdatePayload
   ): Promise<boolean> => {
-    setUpdatingCloud(true);
+    setUpdatingAI(true);
     setSettingsError(null);
-    if (payload.api_key !== undefined || payload.clear_api_key || payload.enabled !== undefined) {
-      setCloudTestResult(null);
+    if (payload.api_key !== undefined || payload.clear_api_key) {
+      setAITestResult(null);
     }
     try {
-      const updated = await transport.updateCloudAiConfig(payload);
+      const updated = await transport.updateAIConfig(payload);
       setAIStatus(updated);
-      const refreshedHeavyBrain = await fetchOptionalHeavyBrainStatus();
-      if (refreshedHeavyBrain) {
-        setHeavyBrainStatus(refreshedHeavyBrain);
-        if (!refreshedHeavyBrain.api_key_configured) {
-          setHeavyBrainEnabled(false);
-        }
-      } else if (updated.cloud && !updated.cloud.api_key_configured) {
-        setHeavyBrainEnabled(false);
-      }
       return true;
     } catch (err) {
       setSettingsError(
         err instanceof ApiClientError
           ? err.message
-          : "Nie udało się zaktualizować konfiguracji providera chmurowego."
+          : "Nie udało się zaktualizować konfiguracji Google Gemini API."
       );
       return false;
     } finally {
-      setUpdatingCloud(false);
+      setUpdatingAI(false);
     }
   };
 
-  const handleTestCloudConnection = async () => {
-    setTestingCloud(true);
+  const handleTestAIConnection = async () => {
+    setTestingAI(true);
     setSettingsError(null);
-    setCloudTestResult(null);
+    setAITestResult(null);
     try {
-      const result = await transport.testCloudAiConnection();
-      setCloudTestResult(result);
+      const result = await transport.testAIConnection();
+      setAITestResult(result);
       try {
-        const [refreshed, refreshedHeavyBrain] = await Promise.all([
-          transport.getAIStatus(),
-          fetchOptionalHeavyBrainStatus(),
-        ]);
+        const refreshed = await transport.getAIStatus();
         setAIStatus(refreshed);
-        if (refreshedHeavyBrain) {
-          setHeavyBrainStatus(refreshedHeavyBrain);
-        }
       } catch {
         // Keep test result visible even if secondary status refresh fails.
       }
@@ -1217,186 +1042,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Nie udało się przetestować połączenia z Google Gemini.";
-      setCloudTestResult({
+          : "Nie udało się przetestować połączenia z Google Gemini API.";
+      setAITestResult({
         ok: false,
         provider: "gemini",
-        model: aiStatus?.cloud?.selected_model ?? "gemini-2.5-flash",
+        model: aiStatus?.selected_model ?? "gemini-3.5-flash-lite",
         message: msg,
         models: [],
       });
     } finally {
-      setTestingCloud(false);
-    }
-  };
-
-  const handleToggleHeavyBrain = () => {
-    setHeavyBrainNotice(null);
-    if (heavyBrainEnabled) {
-      setHeavyBrainEnabled(false);
-      if (heavyBrainPrompt?.status === "missing_api_key" && !heavyBrainPendingCommand) {
-        setHeavyBrainPrompt(null);
-      }
-      return;
-    }
-
-    if (!isHeavyBrainKeyConfigured) {
-      setHeavyBrainPendingCommand(null);
-      setHeavyBrainPrompt({
-        status: "missing_api_key",
-        risk_level: heavyBrainStatus?.risk_level ?? "R2",
-        sends_data_externally: true,
-        api_key_configured: false,
-        cloud_enabled: Boolean(heavyBrainStatus?.cloud_enabled ?? aiStatus?.cloud?.enabled),
-        target_provider: heavyBrainStatus?.target_provider ?? "gemini",
-        target_model:
-          heavyBrainStatus?.target_model ??
-          aiStatus?.cloud?.selected_model ??
-          "gemini-2.5-flash",
-        reason: "Tryb Heavy Brain wymaga skonfigurowanego klucza Google Gemini API.",
-        category: "user_requested",
-        sanitized_preview: "",
-        redacted: false,
-        secrets_redacted_count: 0,
-        data_summary: "Brak danych do wysłania — skonfiguruj klucz Gemini API w Settings.",
-        settings_hint:
-          "Przejdź do Settings → Cloud AI (Gemini), aby dodać klucz API i włączyć eskalację Heavy Brain.",
-      });
-      return;
-    }
-
-    if (heavyBrainPrompt?.status === "missing_api_key" && !heavyBrainPendingCommand) {
-      setHeavyBrainPrompt(null);
-    }
-    setHeavyBrainEnabled(true);
-  };
-
-  const handleApproveHeavyBrain = async (consentId: string) => {
-    if (!consentId || typeof transport.executeHeavyBrain !== "function") {
-      setHeavyBrainPrompt(null);
-      setHeavyBrainPendingCommand(null);
-      setHeavyBrainNotice({
-        kind: "error",
-        title: "Heavy Brain niedostępny",
-        message: "Backend nie udostępnia obecnie punktu wykonania Heavy Brain.",
-      });
-      setOrbState("idle");
-      return;
-    }
-
-    setHeavyBrainBusy(true);
-    setHeavyBrainNotice(null);
-    setCommandError(null);
-    setOrbState("planning");
-    try {
-      const result = await transport.executeHeavyBrain(consentId, true);
-      setHeavyBrainPrompt(null);
-      setHeavyBrainPendingCommand(null);
-
-      if (result.status === "completed" && result.task) {
-        setAssistantPanelMode("task");
-        setCurrentTask(result.task);
-        setOrbState(mapTaskToOrbState(result.task, true));
-      } else if (result.status === "ast_rejected") {
-        setHeavyBrainNotice({
-          kind: "warning",
-          title: "Kod z Gemini odrzucony przez lokalny walidator AST",
-          message: result.message,
-          issues: extractAstIssues(result.ast_validation),
-          localSecurityNotice: result.local_security_notice,
-        });
-        setOrbState("idle");
-      } else if (result.status === "denied") {
-        setHeavyBrainNotice({
-          kind: "info",
-          title: "Wysłanie do Gemini anulowane",
-          message: result.message,
-          localSecurityNotice: result.local_security_notice,
-        });
-        setOrbState("idle");
-      } else {
-        setHeavyBrainNotice({
-          kind: "error",
-          title: "Heavy Brain nie mógł przygotować zadania",
-          message: result.message,
-          localSecurityNotice: result.local_security_notice,
-        });
-        setOrbState("idle");
-      }
-    } catch (err) {
-      setHeavyBrainPrompt(null);
-      setHeavyBrainPendingCommand(null);
-      setHeavyBrainNotice({
-        kind: "error",
-        title: "Błąd eskalacji Heavy Brain",
-        message:
-          err instanceof ApiClientError
-            ? err.message
-            : "Nie udało się wykonać żądania Heavy Brain.",
-      });
-      setOrbState(backendOnline ? "idle" : "error");
-    } finally {
-      setHeavyBrainBusy(false);
-    }
-  };
-
-  const handleDenyHeavyBrain = async (consentId: string) => {
-    const pendingCmd = heavyBrainPendingCommand;
-    setHeavyBrainBusy(true);
-    setHeavyBrainNotice(null);
-    setCommandError(null);
-    try {
-      let message = "Anulowano wysłanie do Gemini API. Dane pozostały lokalnie.";
-      let localSecurityNotice = "Żadne dane nie zostały wysłane poza 127.0.0.1.";
-      if (consentId && typeof transport.executeHeavyBrain === "function") {
-        const res = await transport.executeHeavyBrain(consentId, false);
-        message = res.message || message;
-        localSecurityNotice = res.local_security_notice || localSecurityNotice;
-      }
-      setHeavyBrainPrompt(null);
-      setHeavyBrainPendingCommand(null);
-      setHeavyBrainNotice({
-        kind: "info",
-        title: "Pozostano w trybie lokalnym",
-        message,
-        localSecurityNotice,
-        retryCommand: pendingCmd,
-      });
-      setOrbState("idle");
-    } catch (err) {
-      setHeavyBrainPrompt(null);
-      setHeavyBrainPendingCommand(null);
-      setHeavyBrainNotice({
-        kind: "warning",
-        title: "Anulowano lokalnie",
-        message:
-          err instanceof ApiClientError
-            ? err.message
-            : "Nie udało się zarejestrować odmowy, ale żadne dane nie zostały wysłane.",
-        retryCommand: pendingCmd,
-      });
-      setOrbState("idle");
-    } finally {
-      setHeavyBrainBusy(false);
-    }
-  };
-
-  const handleOpenHeavyBrainSettings = () => {
-    setHeavyBrainPrompt(null);
-    setHeavyBrainNotice(null);
-    setView("settings");
-  };
-
-  const handleContinueLocalFromHeavyBrain = () => {
-    const pendingCmd = heavyBrainPendingCommand;
-    setHeavyBrainPrompt(null);
-    setHeavyBrainPendingCommand(null);
-    setHeavyBrainNotice(null);
-    setHeavyBrainEnabled(false);
-    if (pendingCmd) {
-      void handleSubmitCommand(pendingCmd, { heavyBrainRequested: false, forceLocal: true });
-    } else {
-      setOrbState("idle");
+      setTestingAI(false);
     }
   };
 
@@ -1899,10 +1554,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [backendOnline, voiceBusy, handleToggleVoiceSession]);
 
-  const isCloudActive = Boolean(
-    aiStatus?.cloud_active || aiStatus?.active_provider === "gemini"
-  );
-  const cloudNotice = aiStatus?.cloud_notice ?? aiStatus?.cloud?.warning ?? null;
   const voiceSessionActive = Boolean(voiceStatus?.session_active);
   const voiceDisabled =
     !backendOnline || (voiceStatus !== null && !voiceStatus.settings.voice_enabled);
@@ -1915,7 +1566,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     backendOnline,
     currentTask,
     streamingAI,
-    streamIsCloud || isCloudActive,
     voiceStatus
   );
   const hasChatContent = messages.length > 0 || streamingAI;
@@ -1952,15 +1602,34 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             <span className="font-mono text-xs font-bold tracking-[0.26em] text-[#F2F2F5]/90">
               AETHER
             </span>
-            {isCloudActive && (
-              <span
-                data-testid="cloud-active-indicator"
-                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]"
+            {backendOnline && aiStatus && (
+              <button
+                type="button"
+                data-testid="gemini-hud-indicator"
+                onClick={() => setView("settings")}
+                title="Ustawienia Gemini API — narzędzia i uprawnienia R0–R4 działają lokalnie"
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition ${
+                  isGeminiReady
+                    ? "border-[#5AC89A]/45 bg-[#5AC89A]/12 text-[#BFEFD9] hover:border-[#5AC89A]/75"
+                    : "border-[#E5A93C]/50 bg-[#E5A93C]/12 text-[#F2C97D] hover:border-[#E5A93C]/80"
+                }`}
               >
-                <span className="h-1.5 w-1.5 rotate-45 bg-[#E5A93C]" />
-                Chmura · Google Gemini
-              </span>
+                <span
+                  className={`h-1.5 w-1.5 rotate-45 ${
+                    isGeminiReady ? "bg-[#5AC89A]" : "bg-[#E5A93C]"
+                  }`}
+                />
+                {isGeminiReady
+                  ? `Gemini · ${aiStatus.selected_model}`
+                  : "Gemini · Brak klucza"}
+              </button>
             )}
+            <span
+              data-testid="local-security-hud-badge"
+              className="hidden items-center gap-1 rounded-[2px] border border-[#7B3FE4]/40 bg-[#7B3FE4]/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#C5B4FA] sm:inline-flex"
+            >
+              R0–R4 · Lokalnie
+            </span>
           </div>
 
           <nav aria-label="Główna nawigacja" className="flex items-center gap-1.5">
@@ -2029,37 +1698,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 <AetherOrb
                   state={effectiveOrbState}
                   label={orbLabel}
-                  heavyBrainActive={
-                    heavyBrainEnabled || heavyBrainPrompt?.status === "consent_required"
-                  }
                 />
-              }
-              heavyBrainEnabled={heavyBrainEnabled}
-              heavyBrainAvailable={isHeavyBrainKeyConfigured}
-              heavyBrainModel={
-                heavyBrainStatus?.target_model ??
-                aiStatus?.cloud?.selected_model ??
-                "gemini-2.5-flash"
-              }
-              heavyBrainDisabled={!backendOnline || heavyBrainBusy}
-              onToggleHeavyBrain={handleToggleHeavyBrain}
-              heavyBrainTile={
-                heavyBrainPrompt ? (
-                  <HeavyBrainConsentCard
-                    prompt={heavyBrainPrompt}
-                    busy={heavyBrainBusy}
-                    hasPendingCommand={Boolean(heavyBrainPendingCommand)}
-                    onApprove={(consentId) => void handleApproveHeavyBrain(consentId)}
-                    onDeny={(consentId) => void handleDenyHeavyBrain(consentId)}
-                    onOpenSettings={handleOpenHeavyBrainSettings}
-                    onContinueLocal={handleContinueLocalFromHeavyBrain}
-                    onDismiss={() => {
-                      setHeavyBrainPrompt(null);
-                      setHeavyBrainPendingCommand(null);
-                      setOrbState("idle");
-                    }}
-                  />
-                ) : null
               }
               pluginFactoryTile={
                 pendingPluginCandidates.length > 0 ? (
@@ -2068,7 +1707,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     candidatesData={pluginCandidatesData}
                     generating={generatingPlugin}
                     actionCandidateId={pluginFactoryActionId}
-                    heavyBrainAvailable={isHeavyBrainKeyConfigured}
+                    geminiConfigured={isGeminiKeyConfigured}
                     errorMessage={pluginFactoryError}
                     onInstall={handleInstallPluginCandidate}
                     onReject={handleRejectPluginCandidate}
@@ -2102,8 +1741,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     streaming={streamingAI}
                     aiStatus={aiStatus}
                     activeModel={streamModel}
-                    activeProvider={streamProvider}
-                    isCloudResponse={streamIsCloud}
                     streamWarning={streamWarning}
                     onClear={() => void handleClearConversation()}
                     onStopStream={() => {
@@ -2114,85 +1751,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 ) : null
               }
             />
-
-            {heavyBrainNotice && (
-              <div
-                data-testid="heavy-brain-notice"
-                data-notice-kind={heavyBrainNotice.kind}
-                className={`aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border bg-[#13151B] px-4 py-3 text-xs text-[#F2F2F5] ${
-                  heavyBrainNotice.kind === "warning"
-                    ? "border-[#E5A93C]/55"
-                    : heavyBrainNotice.kind === "error"
-                      ? "border-[#E05A6D]/55"
-                      : "border-[#7B3FE4]/60"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <p
-                      className={`font-mono text-[11px] font-semibold uppercase tracking-[0.12em] ${
-                        heavyBrainNotice.kind === "warning"
-                          ? "text-[#F7DC9E]"
-                          : heavyBrainNotice.kind === "error"
-                            ? "text-[#F4A6B0]"
-                            : "text-[#C5B4FA]"
-                      }`}
-                    >
-                      {heavyBrainNotice.title}
-                    </p>
-                    <p className="leading-relaxed text-[#F2F2F5]/85">{heavyBrainNotice.message}</p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Zamknij powiadomienie Heavy Brain"
-                    onClick={() => setHeavyBrainNotice(null)}
-                    className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2 py-1 font-mono text-[11px] text-[#F2F2F5]/65 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                {heavyBrainNotice.issues && heavyBrainNotice.issues.length > 0 && (
-                  <ul
-                    data-testid="heavy-brain-ast-issues"
-                    className="mt-2.5 space-y-1 rounded-[3px] border border-[#E5A93C]/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F7DC9E]"
-                  >
-                    {heavyBrainNotice.issues.map((issue, idx) => (
-                      <li key={idx}>• {issue}</li>
-                    ))}
-                  </ul>
-                )}
-
-                {heavyBrainNotice.localSecurityNotice && (
-                  <p className="mt-2 text-[11px] text-[#F2F2F5]/60">
-                    {heavyBrainNotice.localSecurityNotice}
-                  </p>
-                )}
-
-                {heavyBrainNotice.retryCommand && (
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      data-testid="heavy-brain-run-local-after-deny-button"
-                      onClick={() => {
-                        const cmd = heavyBrainNotice.retryCommand;
-                        setHeavyBrainNotice(null);
-                        setHeavyBrainEnabled(false);
-                        if (cmd) {
-                          void handleSubmitCommand(cmd, {
-                            heavyBrainRequested: false,
-                            forceLocal: true,
-                          });
-                        }
-                      }}
-                      className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA] transition hover:border-[#9275E8] hover:text-[#F2F2F5]"
-                    >
-                      Wykonaj lokalnie
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
 
             {connectionError && (
               <div
@@ -2226,14 +1784,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 !backendOnline ||
                 isTaskActive(currentTask) ||
                 currentTask?.status === "paused" ||
-                streamingAI ||
-                heavyBrainBusy
+                streamingAI
               }
               submitting={submitting}
               commandHistory={commandHistory}
               errorMessage={commandError}
-              cloudActive={isCloudActive}
-              cloudNotice={cloudNotice}
+              geminiReady={isGeminiReady}
+              geminiModel={aiStatus?.selected_model ?? aiStatus?.configured_model ?? null}
               voiceSessionActive={voiceSessionActive}
               voiceBusy={voiceBusy}
               voiceDisabled={voiceDisabled}
@@ -2279,9 +1836,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               </div>
             )}
 
-            {backendOnline && aiStatus && !aiStatus.ready && !isCloudActive && (
-              <p className="w-full max-w-xl px-1 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
-                Lokalne AI: {aiStatus.status_message}
+            {backendOnline && aiStatus && !isGeminiReady && (
+              <p className="w-full max-w-xl px-1 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2C97D]/75">
+                Gemini API: {aiStatus.status_message}
               </p>
             )}
           </div>
@@ -2313,10 +1870,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             memoryData={memoryData}
             playbooksData={playbooksData}
             loading={settingsLoading}
-            savingModel={savingModel}
-            updatingCloud={updatingCloud}
-            testingCloud={testingCloud}
-            cloudTestResult={cloudTestResult}
+            updatingAI={updatingAI}
+            testingAI={testingAI}
+            aiTestResult={aiTestResult}
             updatingVoice={updatingVoice}
             voiceFeedback={voiceFeedback}
             updatingPlugins={updatingPlugins}
@@ -2333,9 +1889,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             playbooksError={playbooksError}
             errorMessage={settingsError}
             onRefresh={() => void loadSettings()}
-            onSaveModel={handleSaveModel}
-            onUpdateCloudConfig={handleUpdateCloudConfig}
-            onTestCloudConnection={handleTestCloudConnection}
+            onUpdateAIConfig={handleUpdateAIConfig}
+            onTestAIConnection={handleTestAIConnection}
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
             onInterruptVoice={handleInterruptVoice}

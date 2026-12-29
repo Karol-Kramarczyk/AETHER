@@ -1312,3 +1312,75 @@ def test_sendkeys_escaping_prevents_hotkey_injection(monkeypatch: pytest.MonkeyP
     assert res["typed"] is True
     assert sent_keys == ["{{}Alt{}}{{}F4{}}{{}Win{}}r", "{Enter}"]
 
+
+def test_polish_and_english_window_aliases_and_com_init_in_resolve_target_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Polish window queries ('Notatnik', 'Kalkulator', 'Eksplorator', 'Ustawienia') match EN titles
+    and process names while resolve_target_window initializes COM via UIAutomationInitializerInThread."""
+    from aether.tools.ui_automation import matches_ui_window
+
+    assert matches_ui_window(WindowInfo(title="Untitled - Notepad", process_name="notepad.exe"), window_title="Notatnik")[0] is True
+    assert matches_ui_window(WindowInfo(title="Bez tytułu — Notatnik", process_name="notepad.exe"), window_title="Notepad")[0] is True
+    assert matches_ui_window(WindowInfo(title="Calculator", process_name="CalculatorApp.exe"), window_title="Kalkulator")[0] is True
+    assert matches_ui_window(WindowInfo(title="File Explorer", process_name="explorer.exe"), window_title="Eksplorator")[0] is True
+    assert matches_ui_window(WindowInfo(title="Settings", process_name="SystemSettings.exe"), window_title="Ustawienia")[0] is True
+    assert matches_ui_window(WindowInfo(title="Untitled - Notepad", process_name="notepad.exe"), process_name="notepad")[0] is True
+    assert matches_ui_window(WindowInfo(title="Visual Studio Code", process_name="Code.exe"), window_title="Notatnik")[0] is False
+
+    # Verify resolve_target_window enters UIAutomationInitializerInThread and matches Polish query -> EN Notepad.
+    com_entered = 0
+
+    class _FakeInitializer:
+        def __enter__(self) -> None:
+            nonlocal com_entered
+            com_entered += 1
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    class _FakeWin:
+        Name = "test.txt - Notepad"
+        ProcessId = 4242
+        ClassName = "Notepad"
+        NativeWindowHandle = 101
+
+    class _FakeRoot:
+        @staticmethod
+        def GetChildren() -> list[_FakeWin]:
+            return [_FakeWin()]
+
+    class _FakeAuto:
+        UIAutomationInitializerInThread = _FakeInitializer
+
+        @staticmethod
+        def GetRootControl() -> _FakeRoot:
+            return _FakeRoot()
+
+        @staticmethod
+        def GetForegroundControl() -> _FakeWin:
+            return _FakeWin()
+
+    class _FakeProc:
+        def __init__(self, pid: int) -> None:
+            self._pid = pid
+
+        def name(self) -> str:
+            return "notepad.exe" if self._pid == 4242 else ""
+
+    class _FakePsutil:
+        Process = _FakeProc
+
+    monkeypatch.setattr(
+        "aether.tools.ui_automation._safe_import",
+        lambda name: _FakeAuto if name == "uiautomation" else (_FakePsutil if name == "psutil" else None),
+    )
+
+    adapter = WindowsUIAutomationAdapter()
+    found = adapter.resolve_target_window(window_title="Notatnik")
+    assert com_entered == 1
+    assert found is not None
+    assert found.title == "test.txt - Notepad"
+    assert found.process_name == "notepad.exe"
+
+

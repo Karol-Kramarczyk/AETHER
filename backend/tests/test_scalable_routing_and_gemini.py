@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.intent import build_intent_system_prompt, evaluate_llm_intent
 from aether.ai.providers.gemini import GeminiProvider
-from aether.ai.providers.ollama import OllamaProvider
 from aether.ai.tool_retriever import DEFAULT_ROUTER_TOP_K, retrieve_top_k_tools
 from aether.api.server import create_app
 from aether.config.logging_setup import configure_logging
@@ -59,7 +58,7 @@ def _make_ctx(tmp_path: Path, registry) -> ToolExecutionContext:
         },
         playbook_list_provider=lambda q: {"playbooks": [], "total": 0},
         playbook_delete_provider=lambda pid: {"deleted": True, "id": pid},
-        plugin_factory_generate_provider=lambda goal, name, use_hb, cid: {
+        plugin_factory_generate_provider=lambda goal, name: {
             "candidate_id": "cand-test",
             "plugin_id": name or "test-skill",
             "status": "ready_for_approval",
@@ -219,16 +218,10 @@ def test_top_k_retriever_accuracy_for_problematic_polish_commands_and_r4_enforce
 def test_gemini_active_provider_parses_fenced_json_routes_tools_and_logs_telemetry(
     tmp_path: Path,
 ) -> None:
-    """When Gemini is active in Settings, routing uses Gemini (not Ollama), strips ```json fences,
-    sends response_mime_type='application/json' and Top-6 catalog, executes tools, enforces R4,
-    and logs secret-safe telemetry on aether.ai.routing.
+    """Gemini-only routing strips ```json fences, sends response_mime_type='application/json'
+    and Top-6 catalog, executes tools, enforces R4, and logs secret-safe telemetry.
     """
-    ollama_calls: list[str] = []
     gemini_requests: list[dict[str, Any]] = []
-
-    def ollama_handler(request: httpx.Request) -> httpx.Response:
-        ollama_calls.append(request.url.path)
-        raise httpx.ConnectError("Ollama should NOT be called when Gemini is active", request=request)
 
     def gemini_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/models"):
@@ -237,7 +230,7 @@ def test_gemini_active_provider_parses_fenced_json_routes_tools_and_logs_telemet
                 json={
                     "models": [
                         {
-                            "name": "models/gemini-2.5-flash",
+                            "name": "models/gemini-3.5-flash-lite",
                             "supportedGenerationMethods": ["generateContent"],
                         }
                     ]
@@ -353,10 +346,10 @@ def test_gemini_active_provider_parses_fenced_json_routes_tools_and_logs_telemet
     app = create_app(
         settings,
         task_step_delay_seconds=0.0,
-        ai_provider=OllamaProvider(transport=httpx.MockTransport(ollama_handler)),
-        cloud_provider=GeminiProvider(
+        ai_provider=GeminiProvider(
             api_key_provider=lambda: FAKE_GEMINI_KEY,
             transport=httpx.MockTransport(gemini_handler),
+            retry_delays=(),
         ),
     )
 
@@ -368,21 +361,17 @@ def test_gemini_active_provider_parses_fenced_json_routes_tools_and_logs_telemet
             stream=log_stream,
         )
 
-        # Enable Gemini and set active_provider = "gemini" via Settings API.
+        # Configure Gemini via Settings API.
         cfg_resp = client.post(
-            "/api/v1/ai/cloud/config",
+            "/api/v1/ai/config",
             json={
-                "enabled": True,
-                "active_provider": "gemini",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "api_key": FAKE_GEMINI_KEY,
             },
             headers=AUTH_HEADERS,
         )
         assert cfg_resp.status_code == 200
-        assert cfg_resp.json()["active_provider"] == "gemini"
-        # Reset after /cloud/config status refresh; routing calls below must NEVER touch Ollama.
-        ollama_calls.clear()
+        assert cfg_resp.json()["provider"] == "gemini"
 
         # 1. "Pokaż 5 procesów zużywających najwięcej RAM" -> Gemini fenced JSON -> windows.processes
         r_proc = client.post(
@@ -439,8 +428,6 @@ def test_gemini_active_provider_parses_fenced_json_routes_tools_and_logs_telemet
         assert body_kill["source"] == "llm_rejected"
         assert body_kill["rejected_tool"] == "windows.processes"
 
-    # Verify Ollama was NEVER touched for routing while Gemini was active.
-    assert ollama_calls == []
     assert len(gemini_requests) == 3
 
     # Verify every Gemini request set response_mime_type='application/json' and sent Top-6 tools.
@@ -470,3 +457,31 @@ def test_rule_based_planner_unsupported_message_has_no_stage6_reference() -> Non
     assert plan.unsupported_reason is not None
     assert "Etapie 6" not in plan.unsupported_reason
     assert "Etapu 6" not in plan.unsupported_reason
+
+
+def test_top_k_and_intent_mode_consistency_across_all_seven_system_categories(tmp_path: Path) -> None:
+    """Verify Top-6 retrieval and both 'intent' and 'mode' JSON keys work across all 7 tool families."""
+    registry = build_default_tool_registry()
+    ctx = _make_ctx(tmp_path, registry)
+
+    cases = [
+        ("Pokaż otwarte okna pulpitu", "windows.windows", {"action": "list"}),
+        ("Pokaż 5 procesów zużywających najwięcej RAM", "windows.processes", {"action": "top", "sort_by": "ram", "limit": 5}),
+        ("Ustaw głośność na 40 procent", "windows.audio", {"action": "set", "volume": 40}),
+        ("Odczytaj tekst z otwartego okna Notatnika", "windows.ui_automation", {"action": "read_text", "window_title": "Notatnik"}),
+        ("Pokaż zapisane playbooki", "memory.list_playbooks", {}),
+        ("Stwórz nowy plugin liczący słowa", "plugins.create_skill", {"goal": "Policz słowa w tekście"}),
+        ("Otwórz w przeglądarce https://example.com i streść", "browser.agent", {"action": "read_page", "url": "https://example.com"}),
+    ]
+
+    for idx, (command, expected_tool, args) in enumerate(cases):
+        retrieval = retrieve_top_k_tools(command, registry, ctx, top_k=DEFAULT_ROUTER_TOP_K)
+        assert expected_tool in retrieval.selected_names, (
+            f"Expected {expected_tool} in Top-{DEFAULT_ROUTER_TOP_K} for {command!r}, got {retrieval.selected_names}"
+        )
+        key_name = "mode" if idx % 2 == 0 else "intent"
+        raw_json = json.dumps({key_name: "tool", "tool_name": expected_tool, "arguments": args})
+        outcome = evaluate_llm_intent(raw_json, command, registry, ctx)
+        assert outcome.status == "tool_plan", f"Failed for {expected_tool}: {outcome}"
+        assert outcome.plan is not None
+        assert outcome.plan.steps[0].tool_name == expected_tool

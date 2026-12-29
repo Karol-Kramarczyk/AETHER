@@ -7,8 +7,6 @@ interface AssistantResponseCardProps {
   streaming: boolean;
   aiStatus: AIStatusResponse | null;
   activeModel?: string | null;
-  activeProvider?: string | null;
-  isCloudResponse?: boolean;
   streamWarning?: string | null;
   onClear: () => void;
   onStopStream: () => void;
@@ -17,28 +15,12 @@ interface AssistantResponseCardProps {
 
 const DEFAULT_VISIBLE_MESSAGES = 4;
 
-function formatProviderName(provider: string | null | undefined): string {
-  if (!provider) {
-    return "Ollama";
-  }
-  const normalized = provider.toLowerCase();
-  if (normalized === "ollama") {
-    return "Ollama";
-  }
-  if (normalized === "gemini") {
-    return "Google Gemini";
-  }
-  return provider;
-}
-
 export function AssistantResponseCard({
   messages,
   streamingText,
   streaming,
   aiStatus,
   activeModel,
-  activeProvider,
-  isCloudResponse = false,
   streamWarning,
   onClear,
   onStopStream,
@@ -60,48 +42,27 @@ export function AssistantResponseCard({
     .reverse()
     .find((msg) => msg.role === "assistant");
 
-  const resolvedProvider =
-    activeProvider ??
-    lastAssistantMessage?.provider ??
-    (aiStatus?.cloud_active || aiStatus?.active_provider === "gemini"
-      ? "gemini"
-      : aiStatus?.provider);
-
-  const isCloud = Boolean(
-    isCloudResponse ||
-      lastAssistantMessage?.is_cloud ||
-      aiStatus?.cloud_active ||
-      aiStatus?.active_provider === "gemini" ||
-      resolvedProvider?.toLowerCase() === "gemini"
-  );
-
   const resolvedModel =
     activeModel ??
     lastAssistantMessage?.model ??
-    (isCloud ? aiStatus?.cloud?.selected_model : aiStatus?.configured_model) ??
+    aiStatus?.selected_model ??
     aiStatus?.configured_model ??
-    "Ollama";
+    "gemini-3.5-flash-lite";
 
-  const providerLabel = formatProviderName(resolvedProvider);
-  const warningText = streamWarning ?? aiStatus?.routing_warning ?? null;
+  const warningText = streamWarning ?? aiStatus?.warning ?? null;
 
   return (
     <section
-      aria-label={isCloud ? "Odpowiedź AI w chmurze (Google Gemini)" : "Odpowiedź lokalnego AI"}
+      aria-label="Odpowiedź AI (Google Gemini)"
       data-testid="ai-conversation-card"
-      data-is-cloud={isCloud ? "true" : "false"}
       className={`aether-tile-enter aether-tactical-panel aether-chamfer w-full border bg-[#13151B] p-5 transition-colors ${
-        streaming
-          ? "border-[#9275E8]/70"
-          : isCloud
-            ? "border-[#E5A93C]/50"
-            : "border-white/15"
+        streaming ? "border-[#9275E8]/70" : "border-white/15"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
-            Rozmowa AI · {providerLabel}
+            Rozmowa AI · Google Gemini
           </p>
           <h2
             data-testid="chat-model-label"
@@ -111,35 +72,22 @@ export function AssistantResponseCard({
           </h2>
           <p className="mt-0.5 text-[11px] text-[#F2F2F5]/60">
             {streaming
-              ? isCloud
-                ? "Generowanie odpowiedzi w chmurze (Google AI Studio)..."
-                : "Generowanie odpowiedzi na żywo..."
-              : isCloud
-                ? "Odpowiedź wygenerowana w chmurze · dane przesłane poza komputer"
-                : "Kontekst rozmowy zapisany lokalnie"}
+              ? "Generowanie odpowiedzi (Gemini API) · narzędzia i R0–R4 działają lokalnie..."
+              : "Gemini API (maskowanie sekretów) · wykonywanie narzędzi i R0–R4 w 100% lokalnie"}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-col items-end gap-1">
-          {isCloud ? (
-            <span
-              data-testid="chat-cloud-badge"
-              className="rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F2C97D]"
-            >
-              Chmura · {providerLabel}
-            </span>
-          ) : (
-            <span
-              data-testid="chat-status-badge"
-              className={`rounded-[2px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${
-                streaming
-                  ? "border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                  : "border-[#7B3FE4]/40 bg-[#7B3FE4]/15 text-[#C5B4FA]"
-              }`}
-            >
-              {streaming ? "Strumień" : "Lokalnie"}
-            </span>
-          )}
+          <span
+            data-testid="chat-status-badge"
+            className={`rounded-[2px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${
+              streaming
+                ? "border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                : "border-[#7B3FE4]/40 bg-[#7B3FE4]/15 text-[#C5B4FA]"
+            }`}
+          >
+            {streaming ? "Strumień · Gemini" : "Gemini API"}
+          </span>
         </div>
       </div>
 
@@ -153,46 +101,30 @@ export function AssistantResponseCard({
         data-testid="chat-messages-list"
         className="mt-3 max-h-72 space-y-2.5 overflow-y-auto pr-0.5 text-xs"
       >
-        {visibleMessages.map((msg) => {
-          const msgIsCloud = Boolean(msg.is_cloud || msg.provider?.toLowerCase() === "gemini");
-          return (
-            <div
-              key={msg.id}
-              data-message-role={msg.role}
-              data-message-cloud={msgIsCloud ? "true" : "false"}
-              className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 ${
-                msg.role === "user"
-                  ? "border-white/10 border-l-white/30 bg-[#0A0B0E] text-[#F2F2F5]/85"
-                  : msgIsCloud
-                    ? "border-[#E5A93C]/35 border-l-[#E5A93C] bg-[#181A22] text-[#F2F2F5]"
-                    : "border-[#7B3FE4]/35 border-l-[#9275E8] bg-[#181A22] text-[#F2F2F5]"
-              }`}
-            >
-              <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#F2F2F5]/50">
-                {msg.role === "user"
-                  ? "Ty"
-                  : msgIsCloud
-                    ? `AETHER · Chmura (${msg.model ?? resolvedModel})`
-                    : `AETHER (${msg.model ?? resolvedModel})`}
-              </span>
-              <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-            </div>
-          );
-        })}
+        {visibleMessages.map((msg) => (
+          <div
+            key={msg.id}
+            data-message-role={msg.role}
+            className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 ${
+              msg.role === "user"
+                ? "border-white/10 border-l-white/30 bg-[#0A0B0E] text-[#F2F2F5]/85"
+                : "border-[#7B3FE4]/35 border-l-[#9275E8] bg-[#181A22] text-[#F2F2F5]"
+            }`}
+          >
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#F2F2F5]/50">
+              {msg.role === "user" ? "Ty" : `AETHER · Gemini (${msg.model ?? resolvedModel})`}
+            </span>
+            <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+          </div>
+        ))}
 
         {streaming && (
           <div
             data-testid="ai-streaming-bubble"
-            className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 text-[#F2F2F5] ${
-              isCloud
-                ? "border-[#E5A93C]/45 border-l-[#E5A93C] bg-[#181A22]"
-                : "border-[#9275E8]/55 border-l-[#9275E8] bg-[#181A22]"
-            }`}
+            className="rounded-[3px] border border-[#9275E8]/55 border-l-2 border-l-[#9275E8] bg-[#181A22] px-3.5 py-2.5 text-[#F2F2F5]"
           >
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#C5B4FA]">
-              {isCloud
-                ? `AETHER · Chmura (${resolvedModel} · strumień)`
-                : `AETHER (${resolvedModel} · strumień)`}
+              AETHER · Gemini ({resolvedModel} · strumień)
             </span>
             <p className="whitespace-pre-wrap leading-relaxed">
               {streamingText || "Oczekiwanie na pierwszy token..."}
