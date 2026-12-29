@@ -262,7 +262,48 @@ html.aether-floating #root {
   border-color: #7b3fe4;
 }
 
-/* Fingertip cursor: the ring closes while pinching and fills while an open palm is held. */
+.aether-ar-segment {
+  background: rgba(255, 255, 255, 0.05);
+}
+.aether-ar-segment[aria-pressed="true"] {
+  background: rgba(123, 63, 228, 0.4);
+}
+.aether-ar-segment:not(:disabled):hover,
+.aether-ar-segment:focus-visible,
+.aether-ar-segment[data-hand-hover] {
+  background: rgba(123, 63, 228, 0.75);
+}
+
+.aether-ar-radial {
+  animation: aether-radial-in 0.16s ease-out;
+}
+@keyframes aether-radial-in {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+@keyframes aether-hold-ring {
+  from {
+    stroke-dashoffset: 201.1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.aether-click-pulse {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border: 3px solid #7b3fe4;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Fingertip cursor: the ring closes while pinching. */
 .aether-hand-cursor {
   position: absolute;
   top: -20px;
@@ -271,7 +312,7 @@ html.aether-floating #root {
   height: 40px;
   border-radius: 50%;
   pointer-events: none;
-  background: conic-gradient(#7b3fe4 calc(var(--hold, 0) * 360deg), rgba(255, 255, 255, 0.75) 0);
+  background: rgba(255, 255, 255, 0.75);
   mask: radial-gradient(circle, #000 4px, transparent 5px 16px, #000 17px);
   transition: opacity 0.15s;
 }

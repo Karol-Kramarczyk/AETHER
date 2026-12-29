@@ -32,6 +32,8 @@ export interface ArContext {
   } | null;
   onSubmitCommand: (command: string) => void;
   onToggleListening: () => void;
+  /** Close the microphone completely, including the wake word, until the user turns it on again. */
+  onMuteMicrophone: () => void;
   onSummarizeDocument: () => void;
   onCloseDocument: () => void;
 }

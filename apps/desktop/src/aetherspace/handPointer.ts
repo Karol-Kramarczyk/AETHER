@@ -23,14 +23,61 @@ const PINCH_ON = 0.28;
 const PINCH_OFF = 0.42;
 const LOST_AFTER_MS = 250;
 const HOVER_GRACE_MS = 250;
-const PALM_HOLD_MS = 800;
-const PALM_MOVE_LIMIT_PX = 60;
+/** How close to a dock or menu button the cursor starts to be pulled in. */
+const MAGNET_RANGE = 16;
+/** Spreading both hands: total change of distance and the least movement of each hand (of width). */
+const SPREAD_DISTANCE = 0.2;
+const SPREAD_EACH = 0.05;
 /** A hand that jumps further than this share of the scene width is a different hand. */
 const SAME_HAND_RANGE = 0.3;
-const PALM_CENTER = 9;
 const INDEX_TIP = 8;
 const HOVER_ATTRIBUTE = "data-hand-hover";
 const ACTIONABLE = "button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
+const GRABBABLE = `${ACTIONABLE}, [data-ar-handle]`;
+/** Everything that is not the empty scene: windows, bars, menus and controls. */
+const OCCUPIED = "[data-ar-window], [data-ar-ui], button, input, textarea";
+
+export const isSceneBackground = (target: Element, scene: Element) =>
+  scene.contains(target) && !target.closest(OCCUPIED);
+
+/** Part of the scene that is comfortable to reach without the hand leaving the picture. */
+export const COMFORT_ZONE = { left: 0.08, right: 0.92, top: 0.06, bottom: 0.86 };
+
+/** Stretch the comfortable zone over the whole scene, so its edges are easy to reach. */
+export function mapComfortZone(point: Point, scene: { width: number; height: number }): Point {
+  const stretch = (value: number, size: number, from: number, to: number) =>
+    Math.min(1, Math.max(0, (value / size - from) / (to - from))) * size;
+  return {
+    x: stretch(point.x, scene.width, COMFORT_ZONE.left, COMFORT_ZONE.right),
+    y: stretch(point.y, scene.height, COMFORT_ZONE.top, COMFORT_ZONE.bottom),
+  };
+}
+
+/** Pull a point into a nearby target; the pull grows smoothly, so the cursor never jumps. */
+export function magnetize(point: Point, targets: Array<Pick<DOMRect, "left" | "right" | "top" | "bottom">>): Point {
+  let best: { to: Point; distance: number } | null = null;
+  for (const { left, right, top, bottom } of targets) {
+    const inside = (value: number, from: number, to: number) => {
+      const inset = Math.min(6, (to - from) / 2);
+      return Math.min(Math.max(value, from + inset), to - inset);
+    };
+    const distance = Math.hypot(
+      Math.max(left - point.x, 0, point.x - right),
+      Math.max(top - point.y, 0, point.y - bottom)
+    );
+    if (distance < (best?.distance ?? MAGNET_RANGE)) {
+      best = { to: { x: inside(point.x, left, right), y: inside(point.y, top, bottom) }, distance };
+    }
+  }
+  if (!best) {
+    return point;
+  }
+  const strength = Math.min(1, 2 * (1 - best.distance / MAGNET_RANGE));
+  return {
+    x: point.x + strength * (best.to.x - point.x),
+    y: point.y + strength * (best.to.y - point.y),
+  };
+}
 
 /** One-Euro filter: steady when the hand is still, without lag when it moves fast. */
 export class OneEuroFilter {
@@ -75,8 +122,6 @@ export function toScene(
 
 export interface HandCursor extends Point {
   pinched: boolean;
-  /** Progress (0..1) of the open-palm hold. */
-  hold: number;
 }
 
 interface TrackedPointer {
@@ -84,21 +129,28 @@ interface TrackedPointer {
   filterX: OneEuroFilter;
   filterY: OneEuroFilter;
   position: Point;
+  /** The position after the magnetic pull of nearby buttons. */
+  shown: Point;
   seenAt: number;
   pinched: boolean;
   target: Element | null;
   hover: Element | null;
   lastHover: { element: Element; at: number } | null;
-  palmSince: number | null;
-  palmAt: Point;
-  palmDone: boolean;
 }
+
+type Pair =
+  | { kind: "scale"; startDistance: number; scale: (factor: number) => void }
+  | { kind: "spread"; left: TrackedPointer; right: TrackedPointer; leftX: number; rightX: number };
 
 interface HandPointerOptions {
   scene: HTMLElement;
-  onPalmHold: () => void;
-  /** Both hands pinched the same window; returns a function receiving the scale factor. */
-  onPinchPair: (windowId: string) => ((factor: number) => void) | null;
+  /**
+   * Both hands pinched the same window (`content`: both on its zoomable content); returns a
+   * function receiving the scale factor.
+   */
+  onPinchPair: (windowId: string, content: boolean) => ((factor: number) => void) | null;
+  /** Both hands, holding nothing, were pulled apart (true) or brought together (false). */
+  onSpread: (apart: boolean) => void;
 }
 
 function firePointer(type: string, target: Element, pointerId: number, at: Point): void {
@@ -118,16 +170,16 @@ function firePointer(type: string, target: Element, pointerId: number, at: Point
 
 export class HandPointerController {
   private pointers: TrackedPointer[] = [];
-  private pair: { startDistance: number; scale: (factor: number) => void } | null = null;
+  private pair: Pair | null = null;
 
   constructor(private readonly options: HandPointerOptions) {}
 
-  update(frame: AetherSpaceFrame, mirror: boolean, nowMs: number): HandCursor[] {
+  update(frame: AetherSpaceFrame, mirror: boolean, nowMs: number, comfortZone = false): HandCursor[] {
     const rect = this.options.scene.getBoundingClientRect();
     const matched = new Set<TrackedPointer>();
     for (const hand of frame.hands) {
-      const place = (index: number) => toScene(hand.landmarks[index], frame, rect, mirror);
-      const raw = place(INDEX_TIP);
+      const tip = toScene(hand.landmarks[INDEX_TIP], frame, rect, mirror);
+      const raw = comfortZone ? mapComfortZone(tip, rect) : tip;
       // MediaPipe's order and left/right labels flicker, so hands are followed by position.
       const pointer = this.nearest(raw, matched, rect.width * SAME_HAND_RANGE) ?? this.addPointer();
       matched.add(pointer);
@@ -137,6 +189,10 @@ export class HandPointerController {
       };
       pointer.seenAt = nowMs;
       const client = { x: rect.left + pointer.position.x, y: rect.top + pointer.position.y };
+      if (!pointer.pinched || pointer.target?.closest("[data-ar-magnet]")) {
+        Object.assign(client, magnetize(client, this.magnets()));
+      }
+      pointer.shown = { x: client.x - rect.left, y: client.y - rect.top };
 
       // Between the two thresholds, and for a closed fist, the previous state is kept.
       const pinched = pointer.pinched
@@ -151,20 +207,18 @@ export class HandPointerController {
       } else {
         this.hover(pointer, client, nowMs);
       }
-      this.trackPalm(pointer, hand.open_palm && !pinched, place(PALM_CENTER), nowMs);
     }
 
     this.pointers
       .filter((pointer) => nowMs - pointer.seenAt > LOST_AFTER_MS)
       .forEach((pointer) => this.drop(pointer));
-    return this.pointers.map((pointer) => ({
-      ...pointer.position,
-      pinched: pointer.pinched,
-      hold:
-        pointer.palmSince === null || pointer.palmDone
-          ? 0
-          : Math.min(1, (nowMs - pointer.palmSince) / PALM_HOLD_MS),
-    }));
+    return this.pointers.map(({ shown, pinched }) => ({ ...shown, pinched }));
+  }
+
+  private magnets(): DOMRect[] {
+    return [...this.options.scene.querySelectorAll("[data-ar-magnet]:not(:disabled)")].map((element) =>
+      (element.querySelector("[data-ar-magnet-core]") ?? element).getBoundingClientRect()
+    );
   }
 
   /** Release everything, e.g. when the camera goes off in the middle of a drag. */
@@ -192,14 +246,12 @@ export class HandPointerController {
       filterX: new OneEuroFilter(),
       filterY: new OneEuroFilter(),
       position: { x: 0, y: 0 },
+      shown: { x: 0, y: 0 },
       seenAt: 0,
       pinched: false,
       target: null,
       hover: null,
       lastHover: null,
-      palmSince: null,
-      palmAt: { x: 0, y: 0 },
-      palmDone: false,
     };
     this.pointers.push(pointer);
     return pointer;
@@ -263,8 +315,10 @@ export class HandPointerController {
   }
 
   private drag(pointer: TrackedPointer, client: Point): void {
-    if (this.pair) {
+    if (this.pair?.kind === "scale") {
       this.pair.scale(this.pinchDistance() / this.pair.startDistance);
+    } else if (this.pair) {
+      this.trackSpread(this.pair);
     } else if (pointer.target) {
       firePointer("pointermove", pointer.target, pointer.id, client);
     }
@@ -294,7 +348,13 @@ export class HandPointerController {
         button.focus();
       } else {
         button.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true, detail: HAND_CLICK_DETAIL })
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            detail: HAND_CLICK_DETAIL,
+            clientX: client.x,
+            clientY: client.y,
+          })
         );
       }
     }
@@ -305,40 +365,59 @@ export class HandPointerController {
     return a && b ? Math.max(1, Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y)) : 1;
   }
 
+  /** Decide what two simultaneous pinches mean; false leaves each hand to act on its own. */
   private startPair(): boolean {
     const pressed = this.pointers.filter((pointer) => pointer.pinched);
-    if (pressed.length !== 2 || pressed.some((p) => p.target?.closest("[data-ar-canvas]"))) {
+    if (pressed.length !== 2 || pressed.some((pointer) => !pointer.target)) {
       return false;
     }
-    const [first, second] = pressed.map((pointer) =>
-      pointer.target?.closest("[data-ar-window]")?.getAttribute("data-ar-window")
+    const targets = pressed.map((pointer) => pointer.target!);
+    const [first, second] = targets.map((target) =>
+      target.closest("[data-ar-window]")?.getAttribute("data-ar-window")
     );
-    const scale = first && first === second ? this.options.onPinchPair(first) : null;
-    if (!scale) {
+    let pair: Pair | null = null;
+    if (first && first === second) {
+      const content = targets.every((target) => target.closest("[data-ar-zoom]"));
+      const scale = this.options.onPinchPair(first, content);
+      pair = scale && { kind: "scale", startDistance: this.pinchDistance(), scale };
+    } else if (targets.every((target) => this.holdsNothing(target))) {
+      const [left, right] = [...pressed].sort((a, b) => a.position.x - b.position.x);
+      pair = { kind: "spread", left, right, leftX: left.position.x, rightX: right.position.x };
+    }
+    if (!pair) {
       return false;
     }
     pressed.forEach((pointer) => {
-      if (pointer.target) {
-        firePointer("pointercancel", pointer.target, pointer.id, pointer.position);
-      }
+      firePointer("pointercancel", pointer.target!, pointer.id, pointer.position);
     });
-    this.pair = { startDistance: this.pinchDistance(), scale };
+    this.pair = pair;
     return true;
   }
 
-  private trackPalm(pointer: TrackedPointer, open: boolean, at: Point, nowMs: number): void {
-    if (!open) {
-      pointer.palmSince = null;
-      pointer.palmDone = false;
-      return;
-    }
-    const moved = Math.hypot(at.x - pointer.palmAt.x, at.y - pointer.palmAt.y);
-    if (pointer.palmSince === null || moved > PALM_MOVE_LIMIT_PX) {
-      pointer.palmSince = nowMs;
-      pointer.palmAt = at;
-    } else if (!pointer.palmDone && nowMs - pointer.palmSince >= PALM_HOLD_MS) {
-      pointer.palmDone = true;
-      this.options.onPalmHold();
+  /** The empty scene or the passive body of a window: a pinch there does nothing by itself. */
+  private holdsNothing(target: Element): boolean {
+    return (
+      isSceneBackground(target, this.options.scene) ||
+      (target.closest("[data-ar-window]") !== null &&
+        !target.closest(`${GRABBABLE}, [data-ar-canvas]`))
+    );
+  }
+
+  private trackSpread(pair: Extract<Pair, { kind: "spread" }>): void {
+    const { width } = this.options.scene.getBoundingClientRect();
+    const outward = [pair.leftX - pair.left.position.x, pair.right.position.x - pair.rightX].map(
+      (distance) => distance / width
+    );
+    const total = outward[0] + outward[1];
+    const apart = total > 0;
+    if (
+      Math.abs(total) >= SPREAD_DISTANCE &&
+      outward.every((distance) => (apart ? distance : -distance) >= SPREAD_EACH)
+    ) {
+      // Measured anew from here, so the same pinch can also undo it.
+      pair.leftX = pair.left.position.x;
+      pair.rightX = pair.right.position.x;
+      this.options.onSpread(apart);
     }
   }
 }

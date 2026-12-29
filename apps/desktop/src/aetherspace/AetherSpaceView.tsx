@@ -1,17 +1,41 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CameraIcon, GridIcon, StopIcon } from "../components/icons";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { CameraIcon, GridIcon, SlidersIcon, SpreadIcon, StopIcon } from "../components/icons";
 import { ApiClientError, type AetherTransport } from "../services/apiClient";
 import type { AetherSpaceFrame, AetherSpaceSettings, AetherSpaceStatus } from "../types/system";
 import { ArWindowFrame } from "./ArWindowFrame";
-import { HandPointerController, toScene, type HandCursor } from "./handPointer";
+import { playClick } from "./clickSound";
+import {
+  HandPointerController,
+  isSceneBackground,
+  toScene,
+  type HandCursor,
+  type Point,
+} from "./handPointer";
+import { RadialMenu } from "./RadialMenu";
 import type { AetherSpaceWindowRegistry, ArContext } from "./registry";
-import { useArState, type ArStore } from "./store";
+import { PresetsPanel, ViewPanel } from "./ScenePanels";
+import { dockOffset, useArState, type ArStore } from "./store";
+import { HOLD_MS, useSceneHold } from "./useSceneHold";
+import { WristHud } from "./WristHud";
+import { WristHudTracker } from "./wristTracker";
 
 const HAND_BONES: Array<[number, number]> = [
   [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11],
   [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
 ];
 const MAX_CURSORS = 2;
+const EDGE = 12;
+/** Circumference of the loading ring (radius 32). */
+const RING = 2 * Math.PI * 32;
 
 type CameraState = "off" | "starting" | "on";
 
@@ -91,16 +115,24 @@ export function AetherSpaceView({
   context,
   onTriggerKillSwitch,
 }: AetherSpaceViewProps) {
-  const { windows, dockOpen } = useArState(store);
+  const { windows, dockOpen, scattered, options } = useArState(store);
   const [status, setStatus] = useState<AetherSpaceStatus | null>(null);
   const [camera, setCamera] = useState<CameraState>("off");
   const [message, setMessage] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+
+  const [radialAt, setRadialAt] = useState<Point | null>(null);
+  const [panel, setPanel] = useState<"presets" | "view" | null>(null);
+  const [wristVisible, setWristVisible] = useState(false);
+  const hold = useSceneHold(setRadialAt);
 
   const sceneRef = useRef<HTMLDivElement | null>(null);
   const pictureRef = useRef<HTMLImageElement | null>(null);
   const skeletonRef = useRef<HTMLCanvasElement | null>(null);
   const cursorRefs = useRef<Array<HTMLDivElement | null>>([]);
   const pointersRef = useRef<HandPointerController | null>(null);
+  const pulseRef = useRef<HTMLDivElement | null>(null);
+  const wristRef = useRef<HTMLDivElement | null>(null);
+  const [wristTracker] = useState(() => new WristHudTracker());
   /** Odd while the camera is (being) switched on; results of an older run are ignored. */
   const runRef = useRef(0);
 
@@ -132,11 +164,15 @@ export function AetherSpaceView({
     }
     const controller = new HandPointerController({
       scene,
-      onPalmHold: () => store.setDockOpen(!store.getState().dockOpen),
-      onPinchPair: (id) => {
-        const origin = store.getState().windows.find((win) => win.id === id);
+      onPinchPair: (id, content) => {
+        const { windows: current, model } = store.getState();
+        if (content && model) {
+          return (factor) => store.poseModel({ zoom: model.zoom * factor });
+        }
+        const origin = current.find((win) => win.id === id);
         return origin ? (factor) => store.scaleFrom(origin, factor) : null;
       },
+      onSpread: (apart) => store.setScattered(apart),
     });
     pointersRef.current = controller;
     return () => controller.reset();
@@ -153,11 +189,43 @@ export function AetherSpaceView({
       element.style.opacity = cursor ? "1" : "0";
       if (cursor) {
         element.style.transform = `translate(${cursor.x}px, ${cursor.y}px)`;
-        element.style.setProperty("--hold", String(cursor.hold));
         element.dataset.pinched = String(cursor.pinched);
       }
     });
   }, []);
+
+  /** Follow a raised palm with the wrist menu; React only learns when it appears or goes away. */
+  const followWrist = useCallback(
+    (frame: AetherSpaceFrame | null, mirror: boolean) => {
+      const scene = sceneRef.current;
+      if (!frame || !scene) {
+        wristTracker.reset();
+        setWristVisible(false);
+        return;
+      }
+      const size = { width: scene.clientWidth, height: scene.clientHeight };
+      const menu = wristRef.current;
+      const wrist = wristTracker.update(
+        frame,
+        {
+          enabled: store.getState().options.wristHud,
+          mirror,
+          scene: size,
+          frozen: Boolean(menu?.querySelector("[data-hand-hover]")),
+        },
+        performance.now()
+      );
+      setWristVisible(Boolean(wrist));
+      if (wrist && menu) {
+        const inside = (value: number, room: number) => Math.max(EDGE, Math.min(value, room - EDGE));
+        const x = inside(wrist.x - menu.offsetWidth / 2, size.width - menu.offsetWidth);
+        const y = inside(wrist.y + 16, size.height - menu.offsetHeight);
+        menu.style.transform = `translate(${x}px, ${y}px)`;
+        menu.style.visibility = "visible";
+      }
+    },
+    [store, wristTracker]
+  );
 
   const showFrame = useCallback(
     (frame: AetherSpaceFrame | null) => {
@@ -176,13 +244,17 @@ export function AetherSpaceView({
         drawSkeleton(skeletonRef.current, visible ? frame : null, mirror);
       }
       if (frame) {
-        showCursors(pointersRef.current?.update(frame, mirror, performance.now()) ?? []);
+        const { comfortZone } = store.getState().options;
+        showCursors(
+          pointersRef.current?.update(frame, mirror, performance.now(), comfortZone) ?? []
+        );
       } else {
         pointersRef.current?.reset();
         showCursors([]);
       }
+      followWrist(frame, mirror);
     },
-    [showCursors]
+    [followWrist, showCursors, store]
   );
 
   // --- camera: started only by the button below, stopped by every way out ------------------------
@@ -295,6 +367,7 @@ export function AetherSpaceView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        setRadialAt(null);
         void stopCamera();
       }
     };
@@ -326,6 +399,54 @@ export function AetherSpaceView({
     }
   };
 
+  // --- empty scene: hold (or right-click) for the radial menu, click to dismiss ------------------
+
+  const toLocal = (e: MouseEvent): Point => {
+    const { left, top } = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - left, y: e.clientY - top };
+  };
+  const onScenePress = (e: PointerEvent<HTMLElement>) => {
+    const target = e.target as Element;
+    const dismissed =
+      (radialAt && !target.closest("[data-ar-radial]")) || (panel && !target.closest("[data-ar-ui]"));
+    if (dismissed) {
+      setRadialAt(null);
+      setPanel(null);
+    } else if (e.button === 0 && isSceneBackground(target, e.currentTarget)) {
+      hold.begin(e, toLocal(e));
+    }
+  };
+  const onSceneMenu = (e: MouseEvent) => {
+    if (isSceneBackground(e.target as Element, e.currentTarget)) {
+      e.preventDefault();
+      hold.cancel();
+      setPanel(null);
+      setRadialAt(toLocal(e));
+    }
+  };
+  /** Mouse and pinch clicks alike; keyboard activation has no place to show the pulse. */
+  const onSceneClick = (e: MouseEvent) => {
+    if (e.detail === 0 || !(e.target as Element).closest("button, input, textarea")) {
+      return;
+    }
+    if (options.clickSound) {
+      playClick();
+    }
+    const pulse = pulseRef.current;
+    if (pulse) {
+      const at = toLocal(e);
+      pulse.style.left = `${at.x}px`;
+      pulse.style.top = `${at.y}px`;
+      pulse.animate?.(
+        [
+          { opacity: 0.9, transform: "scale(0.4)" },
+          { opacity: 0, transform: "scale(1.5)" },
+        ],
+        { duration: 380, easing: "ease-out" }
+      );
+    }
+  };
+
   // --- render ------------------------------------------------------------------------------------
 
   const cameraOn = camera === "on";
@@ -333,7 +454,9 @@ export function AetherSpaceView({
     () => ({ ...context, transport, cameraOn }),
     [context, transport, cameraOn]
   );
-  const topZ = Math.max(0, ...windows.map((win) => win.z));
+  const visible = windows.filter((win) => !win.minimized);
+  const minimized = windows.filter((win) => win.minimized);
+  const topZ = Math.max(0, ...visible.map((win) => win.z));
   const mirror = settings?.mirror ?? true;
   const showSkeleton = settings?.show_skeleton ?? true;
 
@@ -342,7 +465,13 @@ export function AetherSpaceView({
       ref={sceneRef}
       data-testid="aetherspace-scene"
       data-camera={camera}
-      className="aether-space relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-[#07080A] text-white"
+      onPointerDownCapture={onScenePress}
+      onPointerMove={hold.move}
+      onPointerUp={hold.end}
+      onPointerCancel={hold.end}
+      onContextMenu={onSceneMenu}
+      onClick={onSceneClick}
+      className="aether-space @container relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-[#07080A] text-white select-none"
     >
       <img
         ref={pictureRef}
@@ -351,6 +480,12 @@ export function AetherSpaceView({
         data-testid="aetherspace-picture"
         style={{ opacity: 0, transform: mirror ? "scaleX(-1)" : undefined }}
         className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
+      />
+      <div
+        aria-hidden="true"
+        data-testid="aetherspace-dimmer"
+        style={{ opacity: options.dimmer / 100 }}
+        className="pointer-events-none absolute inset-0 bg-black"
       />
       <canvas
         ref={skeletonRef}
@@ -381,7 +516,7 @@ export function AetherSpaceView({
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-0 isolate *:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-0 isolate overflow-hidden *:pointer-events-auto">
         {windows.map((win) => {
           const definition = registry.get(win.id);
           if (!definition) {
@@ -395,6 +530,7 @@ export function AetherSpaceView({
               definition={definition}
               window={win}
               active={win.z === topZ}
+              cameraOn={cameraOn}
             >
               <Content store={store} context={fullContext} />
             </ArWindowFrame>
@@ -402,10 +538,37 @@ export function AetherSpaceView({
         })}
       </div>
 
+      {minimized.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Zminimalizowane okna"
+          data-ar-ui=""
+          data-testid="aetherspace-pills"
+          className="absolute top-[72px] left-3 flex max-w-[260px] flex-wrap gap-1.5 @[900px]:top-3 @[900px]:max-w-[calc(50%-310px)]"
+        >
+          {minimized.map(({ id }) => {
+            const { icon: Icon, label, title } = registry.get(id)!;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-ar-magnet=""
+                aria-label={`Przywróć okno ${title}`}
+                onClick={() => store.open(id)}
+                className="aether-ar-target aether-ar-glass flex h-11 items-center gap-2 rounded-full border border-white/12 px-3.5 text-xs text-white/85 hover:text-white"
+              >
+                <Icon /> {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col items-center gap-2 *:pointer-events-auto">
         <div
           role="toolbar"
           aria-label="Sterowanie AetherSpace"
+          data-ar-ui=""
           className="aether-ar-glass flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-white/12 p-1 [scrollbar-width:none]"
         >
           <ToolbarButton
@@ -416,21 +579,23 @@ export function AetherSpaceView({
             <CameraIcon /> {cameraOn ? "Wyłącz kamerę" : "Włącz kamerę"}
           </ToolbarButton>
           <ToolbarButton
-            pressed={mirror}
-            disabled={!settings}
-            onClick={() => void updateSettings({ mirror: !mirror })}
+            pressed={panel === "presets"}
+            onClick={() => setPanel(panel === "presets" ? null : "presets")}
           >
-            Odbicie
+            <GridIcon /> Układy
           </ToolbarButton>
           <ToolbarButton
-            pressed={showSkeleton}
-            disabled={!settings}
-            onClick={() => void updateSettings({ show_skeleton: !showSkeleton })}
+            pressed={scattered}
+            disabled={visible.length === 0}
+            onClick={() => store.setScattered(!scattered)}
           >
-            Pokaż szkielet
+            <SpreadIcon /> {scattered ? "Zbierz okna" : "Rozrzuć okna"}
           </ToolbarButton>
-          <ToolbarButton disabled={windows.length === 0} onClick={() => store.arrange()}>
-            <GridIcon /> Ułóż okna
+          <ToolbarButton
+            pressed={panel === "view"}
+            onClick={() => setPanel(panel === "view" ? null : "view")}
+          >
+            <SlidersIcon /> Widok
           </ToolbarButton>
           <button
             type="button"
@@ -445,6 +610,20 @@ export function AetherSpaceView({
             <StopIcon /> STOP
           </button>
         </div>
+        {panel && (
+          <div data-ar-ui="">
+            {panel === "presets" ? (
+              <PresetsPanel store={store} onDone={() => setPanel(null)} />
+            ) : (
+              <ViewPanel
+                store={store}
+                camera={{ mirror, show_skeleton: showSkeleton }}
+                disabled={!settings}
+                onChangeCamera={(change) => void updateSettings(change)}
+              />
+            )}
+          </div>
+        )}
         {message && (
           <button
             type="button"
@@ -462,39 +641,53 @@ export function AetherSpaceView({
         )}
       </div>
 
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center *:pointer-events-auto">
+      <div
+        style={{ bottom: dockOffset(store.getBounds().height) }}
+        className="pointer-events-none absolute inset-x-3 flex justify-center *:pointer-events-auto"
+      >
         <div
           role="toolbar"
           aria-label="Okna AR"
+          data-ar-ui=""
           data-testid="aetherspace-dock"
-          className="aether-ar-glass flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-white/12 p-1.5 [scrollbar-width:none]"
+          className="aether-ar-glass flex max-w-full min-w-0 items-center gap-2.5 rounded-2xl border border-white/12 p-1.5"
         >
           {dockOpen &&
-            registry.list().map(({ id, label, icon: Icon }) => {
-              const open = store.isOpen(id);
+            registry.list().map(({ id, label, title, icon: Icon }) => {
+              const open = visible.some((win) => win.id === id);
+              const waiting = minimized.some((win) => win.id === id);
               return (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={open}
+                  data-ar-magnet=""
                   data-testid={`ar-dock-${id}`}
                   onClick={() => store.toggle(id)}
-                  className={`aether-ar-target flex h-14 w-[76px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[11px] transition ${
-                    open ? "bg-[#7B3FE4]/35 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
+                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-white/15 hover:text-white data-hand-hover:bg-[#7B3FE4]/60 data-hand-hover:text-white ${
+                    open ? "bg-[#7B3FE4]/35 text-white" : "text-white/75"
                   }`}
                 >
-                  <Icon />
-                  {label}
+                  <span className="scale-125">
+                    <Icon />
+                  </span>
+                  <span className="max-w-full truncate px-0.5">{label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="aether-ar-glass pointer-events-none absolute -top-11 rounded-lg px-3 py-1.5 text-xs whitespace-nowrap text-white opacity-0 transition-opacity group-hover:opacity-100 group-data-hand-hover:opacity-100"
+                  >
+                    {`${open ? "Zamknij" : waiting ? "Przywróć" : "Otwórz"}: ${title}`}
+                  </span>
                 </button>
               );
             })}
           <button
             type="button"
             aria-expanded={dockOpen}
-            title="Otwarta dłoń przytrzymana przez chwilę robi to samo"
+            data-ar-magnet=""
             onClick={() => store.setDockOpen(!dockOpen)}
-            className={`aether-ar-target shrink-0 rounded-xl px-4 text-xs text-white/60 transition hover:bg-white/10 hover:text-white ${
-              dockOpen ? "h-14" : "h-10"
+            className={`aether-ar-target min-w-13 shrink-0 rounded-xl px-4 text-xs text-white/70 transition hover:bg-white/10 hover:text-white ${
+              dockOpen ? "h-16" : "h-13"
             }`}
           >
             {dockOpen ? "Zwiń" : "Pokaż okna"}
@@ -502,6 +695,49 @@ export function AetherSpaceView({
         </div>
       </div>
 
+      {wristVisible && cameraOn && (
+        <WristHud
+          ref={wristRef}
+          context={fullContext}
+          onStopCamera={() => void stopCamera()}
+        />
+      )}
+      {radialAt && (
+        <RadialMenu
+          at={radialAt}
+          store={store}
+          registry={registry}
+          skeleton={{
+            on: showSkeleton,
+            disabled: !settings,
+            toggle: () => void updateSettings({ show_skeleton: !showSkeleton }),
+          }}
+          cameraOn={cameraOn}
+          onStopCamera={() => void stopCamera()}
+          onClose={() => setRadialAt(null)}
+        />
+      )}
+
+      {hold.holdAt && (
+        <svg
+          aria-hidden="true"
+          data-testid="ar-hold-ring"
+          viewBox="-36 -36 72 72"
+          style={{ left: hold.holdAt.x - 36, top: hold.holdAt.y - 36 }}
+          className="pointer-events-none absolute h-[72px] w-[72px] -rotate-90"
+        >
+          <circle
+            r="32"
+            fill="none"
+            stroke="#7B3FE4"
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={RING}
+            style={{ animation: `aether-hold-ring ${HOLD_MS}ms linear both` }}
+          />
+        </svg>
+      )}
+      <div ref={pulseRef} aria-hidden="true" className="aether-click-pulse" />
       {Array.from({ length: MAX_CURSORS }, (_, index) => (
         <div
           key={index}

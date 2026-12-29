@@ -17,7 +17,7 @@
 - **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
 - **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
 - **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
-- **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pięcioma pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
+- **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument, Kalkulator, Zadania, Podgląd 3D), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
 - **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
 - **Screen Vision (Gemini Vision, R2 + blokada R4):** przechwytywanie ekranu lub aktywnego okna na żądanie (`mss`) i analiza obrazu bezpośrednio w Google Gemini Vision API (bez wymogu lokalnego Tesseracta), z twardą blokadą R4 dla okien wrażliwych (Incognito, bankowość, menedżery haseł, UAC).
 - **Gemini-only z pełną lokalną kontrolą:** warstwa LLM korzysta wyłącznie z Google Gemini API (domyślny model Free Tier `gemini-3.5-flash-lite`, automatyczny retry/backoff `1s → 2s → 4s` na `HTTP 503`/`429`), przy 100% lokalnym wykonaniu narzędzi, pamięci SQLite, Playbooków, Sandboxa `python -I`, walidacji AST i uprawnień **R0–R4**.
@@ -145,9 +145,15 @@ Otwierasz ją z górnej nawigacji, z menu Orba, z *Settings → Wzrok i AR* albo
 | Gest | Działanie na scenie |
 |---|---|
 | **Wskazywanie palcem** | Kursor sceny i podświetlenie elementu |
-| **Pinch (kciuk + wskazujący)** | Kliknięcie przycisku, przeciąganie okna za pasek, zmiana rozmiaru za róg, rysowanie na Tablicy |
-| **Pinch obiema dłońmi na jednym oknie** | Zmiana rozmiaru okna |
-| **Otwarta dłoń przez ok. 0,8 s** | Zwinięcie lub rozwinięcie paska okien |
+| **Pinch (kciuk + wskazujący)** | Kliknięcie przycisku, przeciąganie okna za pasek, zmiana rozmiaru za róg, rysowanie na Tablicy, obracanie modelu 3D |
+| **Pinch przytrzymany ok. 0,55 s na pustym tle** | Menu promieniowe: okna, układy, dock, szkielet, Wrist HUD, zatrzymanie kamery (mysz: prawy klik lub przytrzymanie) |
+| **Szybkie puszczenie przeciąganego okna** | Okno sunie dalej i odbija się od krawędzi |
+| **Pinch obiema dłońmi na jednym oknie** | Zmiana rozmiaru okna, a na modelu 3D jego powiększenie |
+| **Pinch obiema dłońmi na pustym tle i rozsunięcie / zbliżenie** | Rozrzucenie okien na boki / przywrócenie (mysz: „Rozrzuć okna”) |
+| **Otwarta dłoń wnętrzem do kamery przy bocznej krawędzi** | Wrist HUD: godzina, status, wyciszenie mikrofonu, Stop kamery (można wyłączyć) |
+| **Otwarta dłoń w pozostałym obszarze** | Brak akcji |
+
+Układ okien, rysunki, zadania i model 3D zostają tylko w pamięci do zamknięcia aplikacji. Pliki `.stl` i `.obj` (do 25 MB i 250 000 trójkątów) są odczytywane lokalnie.
 
 Wysłanie dokumentu do Gemini to zgoda R2, dlatego jego przycisk „Streść” działa tylko po kliknięciu myszą.
 

@@ -1,66 +1,40 @@
-import { useRef, type PointerEvent, type ReactNode } from "react";
-import { CloseIcon } from "../components/icons";
-import { isHandEvent } from "./handPointer";
+import { useRef, type ReactNode } from "react";
+import { CloseIcon, MinimizeIcon } from "../components/icons";
+import { usePointerDrag } from "./pointerDrag";
 import type { ArWindowDefinition } from "./registry";
 import type { ArStore, ArWindowState } from "./store";
 
-interface DragOptions {
-  onStart: () => void;
-  onMove: (dx: number, dy: number) => void;
-}
-
-/** Pointer drag that works the same for the mouse and for a pinching hand. */
-function useDrag({ onStart, onMove }: DragOptions) {
-  const start = useRef<{ id: number; x: number; y: number } | null>(null);
-  const finish = (e: PointerEvent) => {
-    if (start.current?.id === e.pointerId) {
-      start.current = null;
-    }
-  };
-  return {
-    onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if (e.button !== 0 || start.current) {
-        return;
-      }
-      start.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      if (!isHandEvent(e)) {
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-      }
-      onStart();
-    },
-    onPointerMove: (e: PointerEvent) => {
-      if (start.current?.id === e.pointerId) {
-        onMove(e.clientX - start.current.x, e.clientY - start.current.y);
-      }
-    },
-    onPointerUp: finish,
-    onPointerCancel: finish,
-  };
-}
+const HEADER_BUTTON =
+  "aether-ar-target flex w-12 items-center justify-center text-white/60 hover:bg-white/10 hover:text-white";
 
 interface ArWindowFrameProps {
   store: ArStore;
   definition: ArWindowDefinition;
   window: ArWindowState;
   active: boolean;
+  /** Without a picture behind them, see-through windows only become hard to read. */
+  cameraOn: boolean;
   children: ReactNode;
 }
 
-export function ArWindowFrame({ store, definition, window: win, active, children }: ArWindowFrameProps) {
+export function ArWindowFrame({ store, definition, window: win, active, cameraOn, children }: ArWindowFrameProps) {
   const origin = useRef(win);
   const remember = () => {
     origin.current = win;
   };
-  const move = useDrag({
+  const move = usePointerDrag({
     onStart: remember,
-    onMove: (dx, dy) => store.moveTo(win.id, origin.current.x + dx, origin.current.y + dy),
+    onMove: (dx, dy) => store.dragTo(win.id, origin.current.x + dx, origin.current.y + dy),
+    onEnd: (vx, vy) => store.fling(win.id, vx, vy),
   });
-  const resize = useDrag({
+  const resize = usePointerDrag({
     onStart: remember,
     onMove: (dx, dy) =>
       store.resizeTo(win.id, origin.current.width + dx, origin.current.height + dy),
   });
   const Icon = definition.icon;
+  const offset = store.scatterOffset(win);
+  const seeThrough = definition.seeThrough && cameraOn;
 
   return (
     <section
@@ -68,15 +42,30 @@ export function ArWindowFrame({ store, definition, window: win, active, children
       aria-label={definition.title}
       data-ar-window={win.id}
       data-testid={`ar-window-${win.id}`}
-      onPointerDownCapture={() => store.focus(win.id)}
-      style={{ left: win.x, top: win.y, width: win.width, height: win.height, zIndex: win.z }}
-      className={`${definition.seeThrough ? "bg-black/20" : "aether-ar-glass"} absolute flex flex-col overflow-hidden rounded-2xl border ${
+      onPointerDownCapture={(e) => {
+        if (offset !== 0) {
+          e.stopPropagation(); // the visible strip of a pushed-off window only brings all of them back
+          store.setScattered(false);
+          return;
+        }
+        store.grab(win.id);
+      }}
+      style={{
+        left: win.x,
+        top: win.y,
+        width: win.width,
+        height: win.height,
+        zIndex: win.z,
+        display: win.minimized ? "none" : undefined,
+        transform: offset ? `translateX(${offset}px)` : undefined,
+      }}
+      className={`${seeThrough ? "bg-black/20" : "aether-ar-glass"} absolute flex flex-col overflow-hidden rounded-2xl border transition-transform duration-300 ease-out ${
         active ? "border-white/25" : "border-white/12"
       }`}
     >
       <header
         className={`flex shrink-0 items-stretch border-b border-white/8 ${
-          definition.seeThrough ? "bg-[#0B0C10]/75" : ""
+          seeThrough ? "bg-[#0B0C10]/75" : ""
         }`}
       >
         <div
@@ -92,9 +81,17 @@ export function ArWindowFrame({ store, definition, window: win, active, children
         </div>
         <button
           type="button"
+          aria-label={`Minimalizuj okno ${definition.title}`}
+          onClick={() => store.minimize(win.id)}
+          className={HEADER_BUTTON}
+        >
+          <MinimizeIcon />
+        </button>
+        <button
+          type="button"
           aria-label={`Zamknij okno ${definition.title}`}
           onClick={() => store.close(win.id)}
-          className="aether-ar-target flex w-12 items-center justify-center text-white/60 hover:bg-white/10 hover:text-white"
+          className={HEADER_BUTTON}
         >
           <CloseIcon />
         </button>

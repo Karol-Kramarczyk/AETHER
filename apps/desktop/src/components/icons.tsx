@@ -89,6 +89,96 @@ export const CameraIcon = () => (
   </Icon>
 );
 
+export const MinimizeIcon = () => (
+  <Icon>
+    <path d="M5 10h10" />
+  </Icon>
+);
+
+export const CalculatorIcon = () => (
+  <Icon>
+    <path d="M5.5 3h9A1.5 1.5 0 0 1 16 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 15.5v-11A1.5 1.5 0 0 1 5.5 3ZM7 6h6v2H7V6ZM7 11h.01M10 11h.01M13 11h.01M7 14h.01M10 14h.01M13 14h.01" />
+  </Icon>
+);
+
+export const ChecklistIcon = () => (
+  <Icon>
+    <path d="m3.5 5.5 1.5 1.5 2.5-3M3.5 13l1.5 1.5 2.5-3M10.5 6H17M10.5 13.5H17" />
+  </Icon>
+);
+
+export const CubeIcon = () => (
+  <Icon>
+    <path d="m10 2.8 6.2 3.6v7.2L10 17.2l-6.2-3.6V6.4L10 2.8ZM3.8 6.4 10 10l6.2-3.6M10 10v7.2" />
+  </Icon>
+);
+
+export const DockIcon = () => (
+  <Icon>
+    <path d="M4.5 4h11A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4ZM6 13h8" />
+  </Icon>
+);
+
+export const HandIcon = () => (
+  <Icon>
+    <path d="M7 10V4.8a1.2 1.2 0 0 1 2.4 0V9M9.4 9V3.7a1.2 1.2 0 0 1 2.4 0V9M11.8 9V4.8a1.2 1.2 0 0 1 2.4 0V12c0 3-1.7 5-4.4 5-2 0-3.2-.9-4.2-2.7L4 11.3a1.2 1.2 0 0 1 2-1.3l1 1.3" />
+  </Icon>
+);
+
+export const WatchIcon = () => (
+  <Icon>
+    <path d="M10 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM7.5 6.5 8 3h4l.5 3.5M7.5 13.5 8 17h4l.5-3.5M10 8.5V10l1 .8" />
+  </Icon>
+);
+
+export const SpreadIcon = () => (
+  <Icon>
+    <path d="M7.5 10H3M5 7.5 2.5 10 5 12.5M12.5 10H17M15 7.5 17.5 10 15 12.5M10 5v10" />
+  </Icon>
+);
+
+export const SlidersIcon = () => (
+  <Icon>
+    <path d="M3.5 6.5h6M13.5 6.5h3M3.5 13.5h3M10.5 13.5h6M11.5 4.5v4M8.5 11.5v4" />
+  </Icon>
+);
+
+export const MicOffIcon = () => (
+  <Icon>
+    <path d="M7.5 7.5V10a2.5 2.5 0 0 0 4 2M12.5 9V5.5A2.5 2.5 0 0 0 8 4M5 9.5a5 5 0 0 0 8 4M10 15v2.5M3.5 3.5l13 13" />
+  </Icon>
+);
+
+export const UndoIcon = () => (
+  <Icon>
+    <path d="M7 4 3.5 7.5 7 11M3.5 7.5H12a4 4 0 0 1 0 8H8" />
+  </Icon>
+);
+
+export const EraserIcon = () => (
+  <Icon>
+    <path d="m8 16-4-4a1.5 1.5 0 0 1 0-2l6-6a1.5 1.5 0 0 1 2 0l4 4a1.5 1.5 0 0 1 0 2l-6 6H8ZM7 7l6 6M8 16h8" />
+  </Icon>
+);
+
+export const LaserIcon = () => (
+  <Icon>
+    <path d="M3.5 16.5 11 9M13.5 3v2.5M13.5 9.5V12M9 6.5h2M16 6.5h2M16.5 3.5 15.5 4.5" />
+  </Icon>
+);
+
+export const TrashIcon = () => (
+  <Icon>
+    <path d="M4 6h12M8 6V4h4v2M5.5 6l.7 10h7.6l.7-10M8.5 9v4M11.5 9v4" />
+  </Icon>
+);
+
+export const DownloadIcon = () => (
+  <Icon>
+    <path d="M10 3.5V12M6.5 8.5 10 12l3.5-3.5M4 16h12" />
+  </Icon>
+);
+
 export const GridIcon = () => (
   <Icon>
     <path d="M4 4h5v5H4V4ZM11 4h5v5h-5V4ZM4 11h5v5H4v-5ZM11 11h5v5h-5v-5Z" />

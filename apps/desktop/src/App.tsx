@@ -1821,6 +1821,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [stopBrowserRecognition, stopLocalSpeech, transport]);
 
+  const handleMuteMicrophone = useCallback(async () => {
+    setCommandError(null);
+    stopBrowserRecognition();
+    stopLocalSpeech();
+    try {
+      setVoiceStatus(await (transport.pauseListening ?? transport.stopVoiceSession)());
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się wyciszyć mikrofonu."
+      );
+    }
+  }, [stopBrowserRecognition, stopLocalSpeech, transport]);
+
   const handleToggleVoiceSession = useCallback(() => {
     if (voiceStatusRef.current?.session_active) {
       void handleStopVoiceSession();
@@ -2458,6 +2471,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     },
     onSubmitCommand: (command) => void handleSubmitCommand(command),
     onToggleListening: handleToggleVoiceSession,
+    onMuteMicrophone: () => void handleMuteMicrophone(),
     onSummarizeDocument: () => void handleAskDocument("summarize"),
     onCloseDocument: closeDocument,
   };

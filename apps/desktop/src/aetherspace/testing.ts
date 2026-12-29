@@ -31,6 +31,28 @@ export function handAt(x: number, y: number, extra: Partial<TrackedHand> = {}): 
   };
 }
 
+/**
+ * An upright open hand with its wrist at the given scene position. A right hand shows its palm when
+ * the index finger is on the right of the (unmirrored) picture; `facing: false` turns it around.
+ */
+export function palmAt(
+  x: number,
+  y: number,
+  { side = "Right", facing = true }: { side?: "Left" | "Right"; facing?: boolean } = {}
+): TrackedHand {
+  const thumbwards = (side === "Right") === facing ? 1 : -1;
+  const hand = handAt(x, y, { side, open_palm: true });
+  const put = (index: number, dx: number, dy: number) => {
+    hand.landmarks[index] = [(x + dx * thumbwards) / 1000, (y + dy) / 500];
+  };
+  put(5, 25, -80);
+  put(9, 5, -85);
+  put(17, -35, -70);
+  put(8, 30, -150);
+  put(12, 5, -160);
+  return hand;
+}
+
 export const frameWith = (...hands: TrackedHand[]): AetherSpaceFrame => ({
   seq: 1,
   width: 1000,

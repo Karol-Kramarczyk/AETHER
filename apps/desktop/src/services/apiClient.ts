@@ -135,6 +135,8 @@ export interface AetherTransport {
   startVoiceSession(): Promise<VoiceStatusResponse>;
   stopVoiceSession(): Promise<VoiceStatusResponse>;
   interruptVoice(): Promise<VoiceStatusResponse>;
+  /** Ends the session and keeps the microphone closed (wake word included) until the user resumes it. */
+  pauseListening?(): Promise<VoiceStatusResponse>;
   getAIUsage?(): Promise<AIUsageResponse>;
   extractDocument?(filename: string, contentBase64: string): Promise<ExtractedDocument>;
   /** Sends document text to Gemini; call only after the user has explicitly consented. */
@@ -728,6 +730,11 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
+  pauseListening: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/pause-listening", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
   stopVoiceSession: () =>
     requestJson<VoiceStatusResponse>("/api/v1/voice/session/stop", {
       method: "POST",
