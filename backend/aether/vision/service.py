@@ -13,6 +13,7 @@ from aether.database.sqlite_store import SQLiteStore
 from aether.tools.ui_automation import classify_sensitive_window
 from aether.vision.analyzer import VisionAnalyzer, extract_error_observations
 from aether.vision.capture import LocalScreenCapture, ScreenCaptureAdapter, decode_uploaded_image
+from aether.vision.foreground import find_user_window
 from aether.vision.models import (
     OBSERVATION_DISCLAIMER,
     OCRResult,
@@ -33,37 +34,9 @@ class VisionSensitiveWindowError(PermissionError):
 
 
 def detect_foreground_window_info() -> tuple[str | None, str | None]:
-    """Return (window_title, process_name) of the active foreground window on Windows (best effort)."""
-    import os
-
-    if os.name != "nt":
-        return None, None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        hwnd = ctypes.windll.user32.GetForegroundWindow()
-        if not hwnd:
-            return None, None
-        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
-        title = ""
-        if length > 0:
-            buf = ctypes.create_unicode_buffer(length + 1)
-            ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
-            title = buf.value
-        pid = wintypes.DWORD(0)
-        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        proc_name: str | None = None
-        if pid.value:
-            try:
-                import psutil  # type: ignore[import-not-found]
-
-                proc_name = psutil.Process(pid.value).name()
-            except Exception:
-                proc_name = None
-        return title or None, proc_name
-    except Exception:
-        return None, None
+    """Return (title, process) of the window the user sees, looking beneath AETHER itself."""
+    window = find_user_window()
+    return (window.title, window.process_name) if window is not None else (None, None)
 
 
 class VisionService:
@@ -175,7 +148,7 @@ class VisionService:
         if not self._ai_engine.is_api_key_configured():
             raise VisionPolicyError(
                 "Wysyłka danych Vision do Gemini API jest zablokowana: skonfiguruj najpierw "
-                "klucz API w Settings → Gemini API."
+                "klucz API w Settings → AI / Gemini."
             )
 
     def _save_screenshot_if_requested(
@@ -241,6 +214,7 @@ class VisionService:
             detected_errors = extract_error_observations(safe_ocr_text)
 
             ai_explanation: str | None = None
+            ai_error: str | None = None
             model_used: str | None = None
             used_cloud = False
 
@@ -274,6 +248,8 @@ class VisionService:
                     image_bytes=capture.image_bytes,
                     mime_type=capture.mime_type,
                 )
+                if not ai_explanation:
+                    ai_error = getattr(self._ai_engine, "last_vision_error", None)
 
             observations, summary, warning = self._analyzer.build_observations(
                 capture=capture,
@@ -282,6 +258,7 @@ class VisionService:
                 mode=mode,
                 prompt=prompt,
                 ai_explanation=ai_explanation,
+                ai_error=ai_error,
             )
             screenshot_saved = self._save_screenshot_if_requested(
                 capture, analysis_id, save_screenshot
@@ -337,16 +314,15 @@ class VisionService:
         detected_errors = extract_error_observations(safe_ocr_text)
 
         ai_explanation: str | None = None
+        ai_error: str | None = None
         model_used: str | None = None
         used_cloud = False
-        if (
-            mode != "ocr_only"
-            and capture.captured
-            and capture.image_bytes
-            and self._ai_engine is not None
-            and hasattr(self._ai_engine, "generate_vision_explanation_sync")
-            and self._ai_engine.is_api_key_configured()
-        ):
+        has_vision_ai = self._ai_engine is not None and hasattr(
+            self._ai_engine, "generate_vision_explanation_sync"
+        )
+        if mode != "ocr_only" and has_vision_ai and not self._ai_engine.is_api_key_configured():
+            ai_error = "Klucz API Gemini nie jest skonfigurowany (Ustawienia → AI / Gemini)."
+        elif mode != "ocr_only" and has_vision_ai and capture.captured and capture.image_bytes:
             sys_prompt = (
                 "Jesteś modułem Screen Vision asystenta AETHER na Windows 11. "
                 "Opisz zwięźle po polsku, co widać na zrzucie ekranu i wyjaśnij ewentualne błędy."
@@ -365,6 +341,8 @@ class VisionService:
                 image_bytes=capture.image_bytes,
                 mime_type=capture.mime_type,
             )
+            if not ai_explanation:
+                ai_error = getattr(self._ai_engine, "last_vision_error", None)
 
         observations, summary, warning = self._analyzer.build_observations(
             capture=capture,
@@ -373,6 +351,7 @@ class VisionService:
             mode=mode,
             prompt=prompt,
             ai_explanation=ai_explanation,
+            ai_error=ai_error,
         )
         response = VisionAnalysisResponse(
             analysis_id=analysis_id,

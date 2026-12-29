@@ -23,7 +23,7 @@ flowchart LR
         Reg["ToolRegistry (Pydantic extra=forbid + Scope + Verifier)"]
         Tasks["TaskManager + Self-Repair (max 1) + Kill-Switch"]
         Voice["VoiceEngine (PTT + Wake Word + Double Clap CPU)"]
-        Holo["HoloDeskService (MediaPipe Hands + OpenCV CPU)"]
+        Camera["CameraPipeline (OpenCV + MediaPipe Hands, CPU): AetherSpace / Hand Steering"]
         Vision["VisionService (mss Screen Vision + R4 Guard)"]
         Plugins["PluginManager + PluginFactory + PluginRunner (python -I)"]
         DB["SQLiteStore (Zadania, Pamięć, Playbooki, Zdarzenia R0-R4)"]
@@ -42,7 +42,7 @@ flowchart LR
     Reg --> Vision --> Gemini
     Reg --> Plugins
     Voice --> DB
-    Holo --> Perm
+    Camera --> Tasks
     Tasks --> DB
 ```
 
@@ -64,7 +64,7 @@ flowchart LR
      2. Zabija działające podprocesy `python -I` Sandboxa (`terminate_active_sandbox_processes()`).
      3. Zamyka aktywne sesje Playwrighta (`abort_active_browser_sessions()`).
      4. Zatrzymuje sesję głosową, przerywa TTS i resetuje detektory wybudzania (`VoiceEngine.emergency_stop()`).
-     5. Zatrzymuje pętlę kamery HoloDesk (`HoloDeskService.stop()`).
+     5. Zwalnia kamerę niezależnie od trybu (`CameraPipeline.stop()`).
      6. Resetuje stan Orba do `idle` i zapisuje zdarzenie audytowe w SQLite.
 
 ---
@@ -107,7 +107,10 @@ sequenceDiagram
 | **Permission Manager** | `aether/core/permissions/` | Egzekwowanie R0–R4, jednorazowe tokeny zdolności, ochrona przed powtórzeniem zgody, sesje zaufane (wyłącznie R2), dziennik zdarzeń bezpieczeństwa. |
 | **Windows Control & UI Auto** | `aether/tools/` | Zarządzanie oknami, procesami (z blokadą R4), audio, schowkiem, plikami, terminalem z allowlisty oraz UI Automation z aliasami PL/EN i denylistą R4. |
 | **Voice & Wake Engine** | `aether/voice/` | Push-to-Talk, Conversation Mode, `DoubleClapDetector` (czysty Python, 150–600 ms), `OpenWakeWordAdapter` (CPU ONNX). |
-| **HoloDesk** | `aether/holodesk/` | `HoloDeskGestureClassifier` (21 landmarks), `OpenCVCameraAdapter` (CPU, 0 MB VRAM), `HoloDeskService` (R2-only `thumbs_up`, blokada R3). |
+| **Documents** | `aether/documents/`, `aether/api/documents.py` | Lokalny odczyt plików w podprocesie, maskowanie sekretów, pytania do Gemini wyłącznie za zgodą R2. |
+| **Camera Pipeline** | `aether/camera/` | Jedyny właściciel kamery: `CameraPipeline` (jeden wątek, przekazanie między trybami, `stop()`), `OpenCVCameraAdapter` (przechwytywanie + 21 landmarks), `HandGestureClassifier`. |
+| **AetherSpace** | `aether/aether_space/`, `apps/desktop/src/aetherspace/` | Scena AR: klatka i punkty dłoni w jednym pakiecie (`GET /api/v1/aether-space/frame?after=`), `AetherSpaceWindowRegistry`, `ArStore` (układ okien w RAM), `HandPointerController` (gesty tylko wewnątrz sceny). |
+| **Hand Steering** | `aether/hand_steering/` | Gesty poza AR (domyślnie wyłączone): mapa gest → akcja bez zatwierdzania i klikania, `WindowsPointer` (tylko przewijanie i ruch), blokada R4. |
 | **Screen Vision** | `aether/vision/` | Jednorazowy zrzut `mss` (ekran lub aktywne okno) + blokada R4 dla okien wrażliwych + analiza w Gemini Vision API. |
 | **Sandbox & Browser** | `aether/sandbox/`, `aether/browser/` | Izolowane skrypty `python -I` (AST + brak sieci + kill-switch tracking) oraz izolowany Playwright z blokadą SSRF R4. |
 | **Plugins & SDK** | `aether/plugins/`, `packages/plugin-sdk/` | `AetherPlugin` / `Param` SDK, walidator AST, SHA-256 tamper detection, `PluginRunner` (`python -I`), `PluginFactoryService`. |

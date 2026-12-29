@@ -1,21 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AetherSpaceView } from "./aetherspace/AetherSpaceView";
+import type { ArContext } from "./aetherspace/registry";
+import { ArStore } from "./aetherspace/store";
+import { createDefaultRegistry } from "./aetherspace/windows";
 import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
+import { DocumentPanel } from "./components/DocumentPanel";
 import { FloatingGlassOrb } from "./components/FloatingGlassOrb";
+import { StopIcon } from "./components/icons";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
+import type { SettingsTabId } from "./components/settings/SettingsSidebar";
 import { SettingsView } from "./components/SettingsView";
 import { TaskTile } from "./components/TaskTile";
 import { VisionObservationCard } from "./components/VisionObservationCard";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
-import { setNativeAutostart, setNativeOrbWindowMode } from "./services/tauriBridge";
+import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64 } from "./services/documentFile";
+import {
+  hideNativeToTray,
+  isTauriRuntime,
+  onNativeEvent,
+  resetNativeOrbPosition,
+  setNativeAutostart,
+  setNativeCommandBarShortcut,
+  setNativeOrbWindowMode,
+  yieldFocusForVision,
+} from "./services/tauriBridge";
 import type {
+  AetherSpaceSettings,
+  AetherSpaceStatus,
   AIStatusResponse,
+  AIUsageResponse,
   AppView,
   ClipboardActionType,
   CommandRouteResponse,
@@ -23,10 +43,12 @@ import type {
   DesktopSettings,
   DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
+  DocumentAction,
+  ExtractedDocument,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
-  HoloDeskSettingsUpdatePayload,
-  HoloDeskStatusResponse,
+  HandSteeringSettingsUpdate,
+  HandSteeringStatus,
   MemoryCategory,
   MemoryListResponse,
   OrbState,
@@ -84,7 +106,10 @@ function getBrowserSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null 
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+
 function cancelBrowserSpeech(): void {
+  activeUtterance = null;
   if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis) {
     try {
       window.speechSynthesis.cancel();
@@ -98,7 +123,8 @@ function speakWithBrowserTts(
   text: string,
   speechRate: number,
   volume: number,
-  voiceId?: string
+  voiceId?: string,
+  onSpeakingChange?: (speaking: boolean) => void
 ): void {
   if (
     typeof window === "undefined" ||
@@ -114,11 +140,44 @@ function speakWithBrowserTts(
     utterance.rate = speechRate;
     utterance.volume = volume;
     utterance.lang = voiceId?.toLowerCase().startsWith("en") ? "en-US" : "pl-PL";
+    activeUtterance = utterance;
+    utterance.onstart = () => {
+      if (activeUtterance === utterance) {
+        onSpeakingChange?.(true);
+      }
+    };
+    utterance.onend = utterance.onerror = () => {
+      // A cancelled utterance reports its end after a newer one has already started.
+      if (activeUtterance === utterance) {
+        activeUtterance = null;
+        onSpeakingChange?.(false);
+      }
+    };
     window.speechSynthesis.speak(utterance);
   } catch {
     // Ignore browser speech synthesis failures when audio output is unavailable.
   }
 }
+
+interface DocumentSession {
+  /** Changes with every loaded file; stale responses are dropped by comparing it. */
+  key: string;
+  filename: string;
+  document: ExtractedDocument | null;
+  busy: "reading" | "asking" | null;
+  answer: string | null;
+  error: string | null;
+}
+
+const MAX_SPOKEN_CHARS = 4000;
+const VOICE_POLL_MS = 800;
+
+function hasDraggedFiles(e: DragEvent): boolean {
+  return Array.from(e.dataTransfer?.types ?? []).includes("Files");
+}
+
+const AR_WINDOWS = createDefaultRegistry();
+const STEERING_POLL_MS = 500;
 
 interface AppProps {
   transport?: AetherTransport;
@@ -131,6 +190,9 @@ const ACTIVE_TASK_STATUSES = new Set<TaskStatus>([
   "running",
   "waiting_for_approval",
 ]);
+
+const VISION_FOCUS_ERROR =
+  "Nie udało się przywrócić okna sprzed kliknięcia Orba, więc blokada R4 nie mogłaby go sprawdzić. Kliknij okno, które chcesz opisać, i spróbuj ponownie.";
 
 function isTaskActive(task: TaskRecord | null): boolean {
   return task !== null && ACTIVE_TASK_STATUSES.has(task.status);
@@ -177,10 +239,10 @@ function getOrbLabel(
   if (streamingAI) {
     return "Gemini API generuje odpowiedź...";
   }
+  if (orbState === "speaking") {
+    return "Mówię...";
+  }
   if (orbState === "listening" && voiceStatus?.session_active) {
-    if (voiceStatus.speaking || voiceStatus.state === "speaking") {
-      return "Mówię...";
-    }
     if (voiceStatus.state === "processing") {
       return "Przetwarzanie mowy...";
     }
@@ -208,6 +270,17 @@ function getOrbLabel(
 
 export default function App({ transport = httpTransport, pollIntervalMs = 250 }: AppProps) {
   const [view, setView] = useState<AppView>("assistant");
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
+  const [aiUsage, setAIUsage] = useState<AIUsageResponse | null>(null);
+  // The backend may already be reading a reply that is still streaming.
+  const [spokenStream, setSpokenStream] = useState<boolean>(false);
+  const [browserSpeaking, setBrowserSpeaking] = useState<boolean>(false);
+  const [documentSession, setDocumentSession] = useState<DocumentSession | null>(null);
+  const [dropActive, setDropActive] = useState<boolean>(false);
+  const documentInputRef = useRef<HTMLInputElement | null>(null);
+  const documentSeqRef = useRef<number>(0);
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
   const [orbState, setOrbState] = useState<OrbState>("thinking");
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -272,13 +345,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   );
   const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null);
   const [updatingDesktopSettings, setUpdatingDesktopSettings] = useState<boolean>(false);
-  const [holodeskStatus, setHoloDeskStatus] = useState<HoloDeskStatusResponse | null>(null);
-  const [updatingHoloDesk, setUpdatingHoloDesk] = useState<boolean>(false);
+  const [aetherSpaceStatus, setAetherSpaceStatus] = useState<AetherSpaceStatus | null>(null);
+  const [handSteeringStatus, setHandSteeringStatus] = useState<HandSteeringStatus | null>(null);
+  const [updatingCamera, setUpdatingCamera] = useState<boolean>(false);
+  // Window layout and drawings outlive the AetherSpace view, but are never written to disk.
+  const [arStore] = useState(() => new ArStore(AR_WINDOWS));
+  // `hash` marks an offer from the system clipboard: only its preview is known here, the backend
+  // reads the full text once the user picks an action.
   const [clipboardOffer, setClipboardOffer] = useState<{
-    text: string;
+    text?: string;
+    hash?: string;
     preview: string;
     charCount: number;
   } | null>(null);
+  const seenClipboardHashRef = useRef<string | null>(null);
+  const [commandBarSignal, setCommandBarSignal] = useState<number>(0);
   const [clipboardBusyAction, setClipboardBusyAction] = useState<ClipboardActionType | null>(null);
   const [clipboardResult, setClipboardResult] = useState<string | null>(null);
   const [clipboardError, setClipboardError] = useState<string | null>(null);
@@ -297,6 +378,69 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   voiceStatusRef.current = voiceStatus;
   const browserRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const browserSttSupported = getBrowserSpeechRecognitionCtor() !== null;
+
+  const stopLocalSpeech = useCallback(() => {
+    cancelBrowserSpeech();
+    setBrowserSpeaking(false);
+  }, []);
+
+  const speakText = useCallback(
+    async (text: string) => {
+      const resp = await transport.speakVoice({
+        text: text.slice(0, MAX_SPOKEN_CHARS),
+        wait: false,
+      });
+      setVoiceStatus(resp.status);
+      if (resp.fallback_to_browser_tts && !resp.interrupted) {
+        speakWithBrowserTts(
+          resp.text,
+          resp.speech_rate,
+          resp.volume,
+          resp.voice_id,
+          setBrowserSpeaking
+        );
+      }
+      return resp;
+    },
+    [transport]
+  );
+
+  const handleSpeak = useCallback(
+    (text: string) => {
+      setCommandError(null);
+      speakText(text).catch((err: unknown) => {
+        setCommandError(
+          err instanceof ApiClientError ? err.message : "Nie udało się odczytać tekstu na głos."
+        );
+      });
+    },
+    [speakText]
+  );
+
+  // Commands given by voice get a spoken reply even after a one-shot session has ended.
+  const lastCommandSpokenRef = useRef<boolean>(false);
+  const wantsSpokenReply = useCallback(() => {
+    const status = voiceStatusRef.current;
+    return Boolean(
+      status?.settings.voice_enabled &&
+        (status.session_active ||
+          status.settings.auto_speak_replies ||
+          lastCommandSpokenRef.current)
+    );
+  }, []);
+  const speakReplyIfWanted = useCallback(
+    async (text: string) => {
+      if (!wantsSpokenReply() || !text.trim()) {
+        return;
+      }
+      try {
+        await speakText(text);
+      } catch {
+        // The written reply stays visible; the engine error is shown in Settings → Głos i Audio.
+      }
+    },
+    [speakText, wantsSpokenReply]
+  );
 
   const stopBrowserRecognition = useCallback(() => {
     const recognition = browserRecognitionRef.current;
@@ -454,6 +598,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [transport]);
 
+  const loadAIUsage = useCallback(async () => {
+    if (transport.getAIUsage) {
+      const usage = await safeOptional(transport.getAIUsage());
+      if (usage) {
+        setAIUsage(usage);
+      }
+    }
+  }, [safeOptional, transport]);
+
   const loadSettings = useCallback(async () => {
     setSettingsLoading(true);
     setSettingsError(null);
@@ -480,6 +633,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         safeOptional(transport.listPlugins()),
         loadPlaybooks(),
         loadPluginCandidates(),
+        loadAIUsage(),
       ]);
       setBackendOnline(true);
       setStatusData(status);
@@ -499,6 +653,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setSettingsLoading(false);
     }
   }, [
+    loadAIUsage,
     loadPlaybooks,
     loadPluginCandidates,
     safeOptional,
@@ -571,10 +726,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }
         });
       }
-      if (typeof transport.getHoloDeskStatus === "function") {
-        void safeOptional(transport.getHoloDeskStatus()).then((hd) => {
-          if (hd) {
-            setHoloDeskStatus(hd);
+      if (transport.getAetherSpaceStatus) {
+        void safeOptional(transport.getAetherSpaceStatus()).then((next) => {
+          if (next) {
+            setAetherSpaceStatus(next);
+          }
+        });
+      }
+      if (transport.getHandSteeringStatus) {
+        void safeOptional(transport.getHandSteeringStatus()).then((next) => {
+          if (next) {
+            setHandSteeringStatus(next);
           }
         });
       }
@@ -592,13 +754,55 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [desktopSettings?.floating_orb_always_on_top]
   );
 
-  const handleTriggerKillSwitch = useCallback(async () => {
+  // Outside Settings nothing else loads these, yet the Orb needs always-on-top, the clipboard
+  // opt-in and the saved shortcut.
+  useEffect(() => {
+    if (
+      !(windowMode === "floating" || isTauriRuntime()) ||
+      !backendOnline ||
+      desktopSettings ||
+      typeof transport.getDesktopSettings !== "function"
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void safeOptional(transport.getDesktopSettings()).then((ds) => {
+      if (!ds || cancelled) {
+        return;
+      }
+      setDesktopSettings(ds);
+      if (ds.command_bar_shortcut) {
+        setNativeCommandBarShortcut(ds.command_bar_shortcut).catch((err: Error) =>
+          setCommandError(err.message)
+        );
+      }
+      if (windowMode === "floating" && !ds.floating_orb_always_on_top) {
+        void setNativeOrbWindowMode(true, false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, desktopSettings, safeOptional, transport, windowMode]);
+
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("aether-floating", windowMode === "floating");
+    return () => document.documentElement.classList.remove("aether-floating");
+  }, [windowMode]);
+
+  const resetAfterKillSwitch = useCallback(() => {
     streamAbortRef.current?.abort();
     stopBrowserRecognition();
-    cancelBrowserSpeech();
+    stopLocalSpeech();
+    setVoiceStatus((prev) => (prev ? { ...prev, speaking: false, state: "idle" } : prev));
+    setHandSteeringStatus((prev) => (prev ? { ...prev, running: false, active_mode: null } : prev));
     setStreamingAI(false);
     setSubmitting(false);
     setCommandError(null);
+  }, [stopBrowserRecognition, stopLocalSpeech]);
+
+  const handleTriggerKillSwitch = useCallback(async () => {
+    resetAfterKillSwitch();
     if (typeof transport.triggerKillSwitch === "function") {
       try {
         await transport.triggerKillSwitch();
@@ -608,7 +812,53 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
     setOrbState("idle");
     void refreshCore();
-  }, [refreshCore, stopBrowserRecognition, transport]);
+  }, [refreshCore, resetAfterKillSwitch, transport]);
+
+  // Native tray menu and global shortcuts. The shell has already performed the native part.
+  const windowModeRef = useRef(windowMode);
+  windowModeRef.current = windowMode;
+  useEffect(() => {
+    const unsubscribers = [
+      onNativeEvent<"full" | "floating">("aether://window-mode", setWindowMode),
+      onNativeEvent<AppView>("aether://navigate", setView),
+      onNativeEvent("aether://command-bar", () => {
+        void (async () => {
+          if (windowModeRef.current !== "floating") {
+            await handleToggleWindowMode("floating");
+          }
+          setCommandBarSignal((prev) => prev + 1);
+        })();
+      }),
+      onNativeEvent("aether://kill-switch", () => {
+        resetAfterKillSwitch();
+        setOrbState("idle");
+        void refreshCore();
+      }),
+      onNativeEvent("aether://pause-listening", () => {
+        stopBrowserRecognition();
+        stopLocalSpeech();
+        setVoiceStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                session_active: false,
+                speaking: false,
+                state: "idle",
+                live_microphone: false,
+                wake_monitor_active: false,
+              }
+            : prev
+        );
+      }),
+    ];
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [
+    handleToggleWindowMode,
+    refreshCore,
+    resetAfterKillSwitch,
+    stopBrowserRecognition,
+    stopLocalSpeech,
+  ]);
 
   // Global Kill-Switch shortcut Ctrl+Alt+F9 (mirrors native Tauri global shortcut in web/dev mode).
   useEffect(() => {
@@ -644,6 +894,41 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     return () => document.removeEventListener("copy", onCopy);
   }, [desktopSettings?.clipboard_quick_actions_enabled]);
 
+  // The desktop Orb also notices text copied in other apps. The probe is local (backend on
+  // 127.0.0.1), returns only a redacted preview, and requires the same opt-in setting.
+  useEffect(() => {
+    if (
+      windowMode !== "floating" ||
+      !isTauriRuntime() ||
+      !desktopSettings?.clipboard_quick_actions_enabled ||
+      typeof transport.monitorClipboard !== "function"
+    ) {
+      return;
+    }
+    const monitorClipboard = transport.monitorClipboard;
+    let cancelled = false;
+    const probe = async () => {
+      const res = await safeOptional(monitorClipboard());
+      if (cancelled || !res || (res.sequence_hash ?? null) === seenClipboardHashRef.current) {
+        return;
+      }
+      seenClipboardHashRef.current = res.sequence_hash ?? null;
+      setClipboardResult(null);
+      setClipboardError(null);
+      setClipboardOffer(
+        res.has_text && res.sequence_hash
+          ? { hash: res.sequence_hash, preview: res.preview ?? "", charCount: res.char_count }
+          : null
+      );
+    };
+    void probe();
+    const timer = window.setInterval(() => void probe(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [desktopSettings?.clipboard_quick_actions_enabled, safeOptional, transport, windowMode]);
+
   const handleRunClipboardQuickAction = useCallback(
     async (action: ClipboardActionType) => {
       if (!clipboardOffer || typeof transport.executeClipboardQuickAction !== "function") {
@@ -652,6 +937,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setClipboardBusyAction(action);
       setClipboardError(null);
       try {
+        // Never send clipboard content other than what the preview showed.
+        if (clipboardOffer.hash && transport.monitorClipboard) {
+          const current = await transport.monitorClipboard();
+          if (current.sequence_hash !== clipboardOffer.hash) {
+            setClipboardError("Zawartość schowka zmieniła się. Sprawdź podgląd i wybierz akcję ponownie.");
+            return;
+          }
+        }
         const res = await transport.executeClipboardQuickAction(action, clipboardOffer.text);
         setClipboardResult(res.result);
       } catch (err) {
@@ -673,40 +966,134 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         return;
       }
       setUpdatingDesktopSettings(true);
+      setSettingsError(null);
       try {
         if (payload.autostart_enabled !== undefined) {
           await setNativeAutostart(payload.autostart_enabled);
         }
-        const updated = await transport.updateDesktopSettings(payload);
-        setDesktopSettings(updated);
+        const previousShortcut = desktopSettings?.command_bar_shortcut;
+        if (payload.command_bar_shortcut) {
+          await setNativeCommandBarShortcut(payload.command_bar_shortcut);
+        }
+        try {
+          setDesktopSettings(await transport.updateDesktopSettings(payload));
+        } catch (err) {
+          if (payload.command_bar_shortcut && previousShortcut) {
+            await setNativeCommandBarShortcut(previousShortcut).catch(() => undefined);
+          }
+          throw err;
+        }
+      } catch (err) {
+        setSettingsError(
+          err instanceof Error && err.message ? err.message : "Nie udało się zapisać ustawienia."
+        );
       } finally {
         setUpdatingDesktopSettings(false);
       }
     },
-    [transport]
+    [desktopSettings?.command_bar_shortcut, transport]
   );
 
-  const handleUpdateHoloDeskSettings = useCallback(
-    async (payload: HoloDeskSettingsUpdatePayload) => {
-      if (typeof transport.updateHoloDeskSettings !== "function") {
-        return;
-      }
-      setUpdatingHoloDesk(true);
-      try {
-        const updated = await transport.updateHoloDeskSettings(payload);
-        setHoloDeskStatus(updated);
-      } finally {
-        setUpdatingHoloDesk(false);
-      }
-    },
-    [transport]
+  const runCameraUpdate = useCallback(async (update: () => Promise<void>) => {
+    setUpdatingCamera(true);
+    setSettingsError(null);
+    try {
+      await update();
+    } catch (err) {
+      setSettingsError(
+        err instanceof ApiClientError ? err.message : "Nie udało się zmienić ustawień kamery."
+      );
+    } finally {
+      setUpdatingCamera(false);
+    }
+  }, []);
+
+  const handleUpdateAetherSpace = useCallback(
+    (payload: Partial<AetherSpaceSettings>) =>
+      runCameraUpdate(async () => {
+        if (transport.updateAetherSpaceSettings) {
+          setAetherSpaceStatus(await transport.updateAetherSpaceSettings(payload));
+        }
+        // The camera choice is shared, so the other card must follow.
+        if (payload.camera_index !== undefined && transport.getHandSteeringStatus) {
+          setHandSteeringStatus(await transport.getHandSteeringStatus());
+        }
+      }),
+    [runCameraUpdate, transport]
   );
+
+  const handleUpdateHandSteering = useCallback(
+    (payload: HandSteeringSettingsUpdate) =>
+      runCameraUpdate(async () => {
+        if (transport.updateHandSteeringSettings) {
+          setHandSteeringStatus(await transport.updateHandSteeringSettings(payload));
+        }
+      }),
+    [runCameraUpdate, transport]
+  );
+
+  const handleToggleHandSteering = useCallback(
+    (enabled: boolean) =>
+      runCameraUpdate(async () => {
+        const next = await (enabled ? transport.startHandSteering : transport.stopHandSteering)?.();
+        if (next) {
+          setHandSteeringStatus(next);
+        }
+      }),
+    [runCameraUpdate, transport]
+  );
+
+  // A reloaded window must notice steering that is still running in the backend.
+  useEffect(() => {
+    if (backendOnline && transport.getHandSteeringStatus) {
+      void safeOptional(transport.getHandSteeringStatus()).then((next) => {
+        if (next) {
+          setHandSteeringStatus((prev) => prev ?? next);
+        }
+      });
+    }
+  }, [backendOnline, safeOptional, transport]);
+
+  const steeringRunning = Boolean(handSteeringStatus?.running);
+  useEffect(() => {
+    if (!steeringRunning || !transport.getHandSteeringStatus) {
+      return;
+    }
+    const getStatus = transport.getHandSteeringStatus;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      const next = await safeOptional(getStatus());
+      if (next && !cancelled) {
+        setHandSteeringStatus(next);
+      }
+    }, STEERING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [safeOptional, steeringRunning, transport]);
+
+  const orbRequests = handSteeringStatus?.orb_requests;
+  const handledOrbRequestsRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const handled = handledOrbRequestsRef.current;
+    handledOrbRequestsRef.current = orbRequests;
+    if (handled !== undefined && orbRequests !== undefined && orbRequests > handled) {
+      void (async () => {
+        if (windowModeRef.current !== "floating") {
+          await handleToggleWindowMode("floating");
+        }
+        setCommandBarSignal((prev) => prev + 1);
+      })();
+    }
+  }, [handleToggleWindowMode, orbRequests]);
 
   const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
   const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
 
-  const handleSubmitCommand = async (command: string) => {
+  const handleSubmitCommand = async (command: string, fromVoice = false) => {
     setCommandError(null);
+    lastCommandSpokenRef.current = fromVoice;
     setCommandHistory((prev) => [command, ...prev.filter((item) => item !== command)].slice(0, 15));
 
     // Routing is decided by the backend planner/AI Engine (single source of truth).
@@ -725,6 +1112,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
 
     const route = routeResponse.route ?? "chat";
+
+    if (route === "navigate" && routeResponse.view) {
+      setSubmitting(false);
+      if (windowModeRef.current === "floating") {
+        await handleToggleWindowMode("full");
+      }
+      setView(routeResponse.view);
+      return;
+    }
 
     if (route === "task") {
       // Tool/task path (all execution, Pydantic validation, and R0–R4 permissions run locally).
@@ -780,6 +1176,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     let streamCompleted = false;
     let hadStreamError = false;
     let completedReplyText = "";
+    let speechHandled = false;
+    const speak = wantsSpokenReply();
+    setSpokenStream(speak);
 
     try {
       await transport.streamAIChat(
@@ -795,6 +1194,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           } else if (ev.event === "done") {
             streamCompleted = true;
             completedReplyText = ev.data.assistant_message.content;
+            speechHandled = Boolean(ev.data.speech_handled);
             setStreamModel(ev.data.model);
             setMessages((prev) => [...prev, ev.data.assistant_message]);
             setStreamingText("");
@@ -804,7 +1204,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             setOrbState("error");
           }
         },
-        controller.signal
+        controller.signal,
+        speak
       );
 
       if (!streamCompleted) {
@@ -813,21 +1214,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           setMessages((prev) => prev.filter((m) => m.id !== rollbackId));
         }
         setStreamingText("");
-      } else if (completedReplyText.trim() && voiceStatusRef.current?.session_active) {
-        try {
-          const speakResp = await transport.speakVoice({ text: completedReplyText });
-          setVoiceStatus(speakResp.status);
-          if (speakResp.fallback_to_browser_tts && !speakResp.interrupted) {
-            speakWithBrowserTts(
-              speakResp.text,
-              speakResp.speech_rate,
-              speakResp.volume,
-              speakResp.voice_id
-            );
-          }
-        } catch {
-          // Keep completed chat response visible even if TTS fails.
+      } else if (speechHandled) {
+        // Pick up the "speaking" state, so that the Orb and Stop follow the rest of the reply.
+        const status = await safeOptional(transport.getVoiceStatus());
+        if (status) {
+          setVoiceStatus(status);
         }
+      } else {
+        await speakReplyIfWanted(completedReplyText);
       }
       setOrbState(hadStreamError ? "error" : "idle");
     } catch (err) {
@@ -844,6 +1238,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setOrbState("error");
     } finally {
       streamAbortRef.current = null;
+      setSpokenStream(false);
       setStreamingAI(false);
       setSubmitting(false);
     }
@@ -980,6 +1375,124 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       );
     }
   };
+
+  const closeDocument = () => {
+    documentSeqRef.current += 1;
+    const documentId = documentSession?.document?.document_id;
+    setDocumentSession(null);
+    if (documentId && transport.forgetDocument) {
+      void safeOptional(transport.forgetDocument(documentId));
+    }
+  };
+
+  const handleOpenDocument = async (file: File) => {
+    closeDocument();
+    const seq = documentSeqRef.current;
+    const session: DocumentSession = {
+      key: `document-${seq}`,
+      filename: file.name,
+      document: null,
+      busy: null,
+      answer: null,
+      error: documentFileError(file),
+    };
+    if (windowModeRef.current === "full" && viewRef.current !== "aetherspace") {
+      setView("assistant");
+    }
+    if (session.error || !transport.extractDocument) {
+      setDocumentSession({
+        ...session,
+        error: session.error ?? "Ten backend nie obsługuje dokumentów.",
+      });
+      return;
+    }
+    setDocumentSession({ ...session, busy: "reading" });
+    let next: DocumentSession;
+    try {
+      const document = await transport.extractDocument(file.name, await readFileAsBase64(file));
+      next = { ...session, document };
+    } catch (err) {
+      next = {
+        ...session,
+        error: err instanceof Error ? err.message : "Nie udało się odczytać pliku.",
+      };
+    }
+    if (documentSeqRef.current === seq) {
+      setDocumentSession(next);
+    } else if (next.document && transport.forgetDocument) {
+      void safeOptional(transport.forgetDocument(next.document.document_id));
+    }
+  };
+
+  // DocumentPanel calls this only after the user ticked the R2 consent for this very file.
+  const handleAskDocument = async (action: DocumentAction, question?: string) => {
+    const current = documentSession;
+    if (!current?.document || !transport.askDocument) {
+      return;
+    }
+    const seq = documentSeqRef.current;
+    lastCommandSpokenRef.current = false;
+    setDocumentSession({ ...current, busy: "asking", error: null, answer: null });
+    try {
+      const { answer } = await transport.askDocument(
+        current.document.document_id,
+        action,
+        question
+      );
+      if (documentSeqRef.current === seq) {
+        setDocumentSession({ ...current, busy: null, error: null, answer });
+        await speakReplyIfWanted(answer);
+      }
+    } catch (err) {
+      if (documentSeqRef.current === seq) {
+        setDocumentSession({
+          ...current,
+          busy: null,
+          answer: null,
+          error: err instanceof Error ? err.message : "Nie udało się zapytać o dokument.",
+        });
+      }
+    }
+  };
+
+  const openDocumentRef = useRef(handleOpenDocument);
+  openDocumentRef.current = handleOpenDocument;
+  useEffect(() => {
+    const onDragOver = (e: DragEvent) => {
+      if (hasDraggedFiles(e)) {
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = "copy";
+        }
+        setDropActive(true);
+      }
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) {
+        setDropActive(false);
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasDraggedFiles(e)) {
+        return;
+      }
+      // Without this WebView2 would navigate to the dropped file.
+      e.preventDefault();
+      setDropActive(false);
+      const file = e.dataTransfer?.files[0];
+      if (file) {
+        void openDocumentRef.current(file);
+      }
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
 
   const handleResumeRecoveredTask = async (taskId: string) => {
     setHandlingRecovery(true);
@@ -1198,6 +1711,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       } catch {
         // Keep test result visible even if secondary status refresh fails.
       }
+      void loadAIUsage();
     } catch (err) {
       const msg =
         err instanceof ApiClientError
@@ -1242,7 +1756,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 } catch {
                   // Continue routing recognized text even if utterance log call fails.
                 }
-                await submitCommandRef.current(transcript);
+                await submitCommandRef.current(transcript, true);
               })();
             }
           }
@@ -1273,7 +1787,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       const selectedVoice = updated.voices.find(
         (v) => v.id === updated.settings.default_voice_id
       );
-      startBrowserRecognitionIfAvailable(selectedVoice?.language ?? "pl-PL");
+      // The backend listens itself when a local microphone and STT are ready.
+      if (!updated.live_microphone) {
+        startBrowserRecognitionIfAvailable(selectedVoice?.language ?? "pl-PL");
+      }
     } catch (err) {
       setCommandError(
         err instanceof ApiClientError
@@ -1289,7 +1806,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setVoiceBusy(true);
     setCommandError(null);
     stopBrowserRecognition();
-    cancelBrowserSpeech();
+    stopLocalSpeech();
     try {
       const updated = await transport.stopVoiceSession();
       setVoiceStatus(updated);
@@ -1302,7 +1819,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setVoiceBusy(false);
     }
-  }, [stopBrowserRecognition, transport]);
+  }, [stopBrowserRecognition, stopLocalSpeech, transport]);
 
   const handleToggleVoiceSession = useCallback(() => {
     if (voiceStatusRef.current?.session_active) {
@@ -1314,7 +1831,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
   const handleInterruptVoice = useCallback(async () => {
     setVoiceBusy(true);
-    cancelBrowserSpeech();
+    stopLocalSpeech();
     try {
       const updated = await transport.interruptVoice();
       setVoiceStatus(updated);
@@ -1328,7 +1845,104 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setVoiceBusy(false);
     }
-  }, [transport]);
+  }, [stopLocalSpeech, transport]);
+
+  const speaking =
+    browserSpeaking || Boolean(voiceStatus?.speaking || voiceStatus?.state === "speaking");
+
+  // Esc silences speech first; only the next Esc closes panels.
+  useEffect(() => {
+    if (!speaking && !spokenStream) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (viewRef.current !== "aetherspace") {
+          e.stopImmediatePropagation(); // in AetherSpace the same key also has to stop the camera
+        }
+        void handleInterruptVoice();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [handleInterruptVoice, speaking, spokenStream]);
+
+  // The microphone, wake word and playback live in the backend; follow them only while in use.
+  const updatingVoiceRef = useRef(updatingVoice);
+  updatingVoiceRef.current = updatingVoice;
+  const followVoice =
+    backendOnline &&
+    Boolean(
+      spokenStream ||
+        voiceStatus?.live_microphone ||
+        voiceStatus?.wake_monitor_active ||
+        voiceStatus?.speaking ||
+        voiceStatus?.state === "speaking"
+    );
+  useEffect(() => {
+    if (!followVoice) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      const next = await safeOptional(transport.getVoiceStatus());
+      if (!cancelled && next && !updatingVoiceRef.current) {
+        setVoiceStatus(next);
+      }
+    }, VOICE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [followVoice, safeOptional, transport]);
+
+  // Each new utterance goes through the normal router, so R0–R4 apply exactly as for typed text.
+  const transcriptSeq = voiceStatus?.transcript_seq;
+  const handledTranscriptRef = useRef<number | null>(null);
+  const commandBusy =
+    submitting || streamingAI || isTaskActive(currentTask) || currentTask?.status === "paused";
+  const commandBusyRef = useRef(commandBusy);
+  commandBusyRef.current = commandBusy;
+  useEffect(() => {
+    if (transcriptSeq === undefined) {
+      return;
+    }
+    const handled = handledTranscriptRef.current;
+    handledTranscriptRef.current = transcriptSeq;
+    const transcript = voiceStatusRef.current?.last_transcript?.trim();
+    if (handled === null || transcriptSeq <= handled || !transcript) {
+      return;
+    }
+    if (commandBusyRef.current) {
+      setCommandError(
+        `Usłyszałem „${transcript}”, ale poprzednie polecenie jeszcze trwa. Powtórz po jego zakończeniu.`
+      );
+    } else {
+      void submitCommandRef.current(transcript, true);
+    }
+  }, [transcriptSeq]);
+
+  const runningTaskIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const finished =
+      currentTask?.status === "completed" && runningTaskIdRef.current === currentTask.id;
+    runningTaskIdRef.current = isTaskActive(currentTask) ? (currentTask?.id ?? null) : null;
+    if (finished && typeof currentTask?.result?.summary === "string") {
+      void speakReplyIfWanted(currentTask.result.summary);
+    }
+  }, [currentTask, speakReplyIfWanted]);
+
+  const handleNewConversation = async () => {
+    streamAbortRef.current?.abort();
+    if (speaking) {
+      void handleInterruptVoice();
+    }
+    closeDocument();
+    setCommandError(null);
+    await handleClearConversation();
+    setAssistantPanelMode("chat");
+  };
 
   const handleUpdateVoiceSettings = useCallback(
     async (payload: VoiceSettingsUpdatePayload) => {
@@ -1337,7 +1951,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setVoiceFeedback(null);
       if (payload.voice_enabled === false) {
         stopBrowserRecognition();
-        cancelBrowserSpeech();
+        stopLocalSpeech();
       }
       try {
         const updated = await transport.updateVoiceSettings(payload);
@@ -1352,7 +1966,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setUpdatingVoice(false);
       }
     },
-    [stopBrowserRecognition, transport]
+    [stopBrowserRecognition, stopLocalSpeech, transport]
   );
 
   const handleTestVoiceSpeak = useCallback(async () => {
@@ -1360,17 +1974,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsError(null);
     setVoiceFeedback(null);
     try {
-      const resp = await transport.speakVoice({
-        text: "Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.",
-      });
-      setVoiceStatus(resp.status);
-      if (resp.fallback_to_browser_tts && !resp.interrupted) {
-        speakWithBrowserTts(resp.text, resp.speech_rate, resp.volume, resp.voice_id);
-      }
+      const resp = await speakText("Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.");
       setVoiceFeedback(
         resp.fallback_to_browser_tts
           ? `Przekazano próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x) do syntezy przeglądarkowej.`
-          : `Odtworzono próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x).`
+          : `Odtwarzam próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x).`
       );
     } catch (err) {
       setSettingsError(
@@ -1381,7 +1989,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     } finally {
       setUpdatingVoice(false);
     }
-  }, [transport]);
+  }, [speakText]);
 
   const handleAnalyzeVision = useCallback(
     async (options?: { mode?: VisionMode; image_base64?: string | null }) => {
@@ -1718,7 +2326,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const voiceDisabled =
     !backendOnline || (voiceStatus !== null && !voiceStatus.settings.voice_enabled);
   const effectiveOrbState: OrbState =
-    voiceSessionActive && orbState === "idle" && !streamingAI && !isTaskActive(currentTask)
+    speaking &&
+    (orbState === "idle" || orbState === "completed") &&
+    !streamingAI &&
+    !isTaskActive(currentTask)
+      ? "speaking"
+      : voiceSessionActive && orbState === "idle" && !streamingAI && !isTaskActive(currentTask)
       ? "listening"
       : orbState;
   const orbLabel = getOrbLabel(
@@ -1731,6 +2344,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const hasChatContent = messages.length > 0 || streamingAI;
   const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
   const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+  const floatingOrbState: OrbState =
+    submitting && effectiveOrbState === "idle" ? "thinking" : effectiveOrbState;
+  const lastMessage = messages[messages.length - 1];
+  const floatingReply =
+    assistantPanelMode === "chat"
+      ? streamingText || (!streamingAI && lastMessage?.role === "assistant" ? lastMessage.content : null)
+      : null;
   const pendingPluginCandidates = (pluginCandidatesData?.candidates ?? []).filter(
     (candidate) => candidate.status === "ready_for_approval"
   );
@@ -1747,8 +2367,175 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     });
   };
 
+  // Sent through the normal router, so the vision tool asks for R2 consent like any other command.
+  const handleDescribeScreen = async () => {
+    if (!(await yieldFocusForVision())) {
+      setCommandError(VISION_FOCUS_ERROR);
+      return;
+    }
+    await handleSubmitCommand("Użyj narzędzia Screen Vision i opisz, co widać teraz na ekranie.");
+  };
+
+  const handleApproveFromOrb = async (approvalId: string) => {
+    if (
+      currentTask?.pending_approval?.tool_name.startsWith("vision.") &&
+      !(await yieldFocusForVision())
+    ) {
+      setCommandError(VISION_FOCUS_ERROR);
+      return;
+    }
+    await handleDecideApproval(approvalId, true);
+  };
+
+  const openAetherSpace = async () => {
+    if (windowModeRef.current === "floating") {
+      await handleToggleWindowMode("full");
+    }
+    setView("aetherspace");
+  };
+
+  const openSettingsTab = (tab: SettingsTabId) => {
+    setSettingsTab(tab);
+    setView("settings");
+  };
+
+  const attachFile = transport.extractDocument
+    ? () => documentInputRef.current?.click()
+    : undefined;
+  const documentInput = (
+    <input
+      ref={documentInputRef}
+      type="file"
+      hidden
+      data-testid="document-file-input"
+      accept={DOCUMENT_EXTENSIONS.join(",")}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) {
+          void handleOpenDocument(file);
+        }
+      }}
+    />
+  );
+  const documentPanel = documentSession && (
+    <DocumentPanel
+      key={documentSession.key}
+      filename={documentSession.filename}
+      document={documentSession.document}
+      busy={documentSession.busy}
+      answer={documentSession.answer}
+      errorMessage={documentSession.error}
+      geminiReady={isGeminiKeyConfigured}
+      onAsk={(action, question) => void handleAskDocument(action, question)}
+      onSpeak={voiceDisabled ? undefined : handleSpeak}
+      onDismiss={closeDocument}
+    />
+  );
+  const autoSpeak = Boolean(voiceStatus?.settings.auto_speak_replies);
+  const taskSummary = currentTask?.result?.summary;
+  const arContext: Omit<ArContext, "transport" | "cameraOn"> = {
+    backendOnline,
+    statusLabel: orbLabel,
+    busy: commandBusy,
+    awaitingApproval: currentTask?.status === "waiting_for_approval",
+    lastReply:
+      assistantPanelMode === "task" && typeof taskSummary === "string"
+        ? taskSummary
+        : streamingText || ([...messages].reverse().find((m) => m.role === "assistant")?.content ?? null),
+    errorMessage: commandError ?? connectionError,
+    model: aiStatus?.selected_model ?? null,
+    geminiReady: isGeminiReady,
+    listening: voiceSessionActive,
+    voiceDisabled: voiceDisabled || voiceBusy,
+    microphoneOn: Boolean(voiceStatus?.live_microphone || voiceStatus?.wake_monitor_active),
+    document: documentSession && {
+      filename: documentSession.filename,
+      preview: documentSession.document?.preview ?? null,
+      busy: documentSession.busy !== null,
+      answer: documentSession.answer,
+      error: documentSession.error,
+    },
+    onSubmitCommand: (command) => void handleSubmitCommand(command),
+    onToggleListening: handleToggleVoiceSession,
+    onSummarizeDocument: () => void handleAskDocument("summarize"),
+    onCloseDocument: closeDocument,
+  };
+
+  if (windowMode === "floating") {
+    return (
+      <main className="flex min-h-screen items-center justify-center text-[#F2F2F5]">
+        {documentInput}
+        <FloatingGlassOrb
+          state={floatingOrbState}
+          label={floatingOrbState === "thinking" && submitting ? "Analizuję polecenie…" : orbLabel}
+          currentTask={showTaskInHud || isTaskActive(currentTask) ? currentTask : null}
+          disabled={!backendOnline || streamingAI || isTaskActive(currentTask)}
+          submitting={submitting}
+          decidingApproval={decidingApproval}
+          replyText={floatingReply}
+          errorMessage={commandError ?? connectionError}
+          commandBarSignal={commandBarSignal}
+          listening={voiceSessionActive}
+          voiceDisabled={voiceDisabled || voiceBusy}
+          visionDisabled={!backendOnline || submitting || streamingAI || isTaskActive(currentTask)}
+          clipboardPanel={
+            clipboardOffer ? (
+              <ClipboardQuickActionsBar
+                preview={clipboardOffer.preview}
+                charCount={clipboardOffer.charCount}
+                busyAction={clipboardBusyAction}
+                resultText={clipboardResult}
+                errorMessage={clipboardError}
+                onRunAction={(action) => void handleRunClipboardQuickAction(action)}
+                onDismiss={() => setClipboardOffer(null)}
+              />
+            ) : null
+          }
+          documentPanel={documentPanel}
+          documentKey={documentSession?.key ?? null}
+          dropActive={dropActive}
+          speaking={speaking}
+          autoSpeak={autoSpeak}
+          onToggleAutoSpeak={
+            voiceStatus && !voiceDisabled
+              ? () => void handleUpdateVoiceSettings({ auto_speak_replies: !autoSpeak })
+              : undefined
+          }
+          onStopSpeaking={() => void handleInterruptVoice()}
+          onSpeak={voiceDisabled ? undefined : handleSpeak}
+          onNewConversation={() => void handleNewConversation()}
+          onAttachFile={attachFile}
+          onSubmitCommand={(command) => handleSubmitCommand(command)}
+          onExpandFullPanel={() => void handleToggleWindowMode("full")}
+          onOpenAetherSpace={() => void openAetherSpace()}
+          onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
+          onToggleListening={handleToggleVoiceSession}
+          onDescribeScreen={() => void handleDescribeScreen()}
+          onHideToTray={isTauriRuntime() ? () => void hideNativeToTray() : undefined}
+          onCancelTask={(id) => void handleCancelTask(id)}
+          onApprove={(approvalId) => void handleApproveFromOrb(approvalId)}
+          onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+        />
+      </main>
+    );
+  }
+
   return (
-    <div className="aether-grid-bg flex min-h-screen flex-col bg-[#0A0B0E] text-[#F2F2F5]">
+    <div
+      className={`flex flex-col bg-[#0A0B0E] text-[#F2F2F5] ${
+        view === "settings" || view === "aetherspace" ? "h-screen overflow-hidden" : "aether-grid-bg min-h-screen"
+      }`}
+    >
+      {documentInput}
+      {dropActive && (
+        <div
+          data-testid="document-drop-overlay"
+          className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-2xl border border-dashed border-[#9275E8] bg-black/70 text-sm"
+        >
+          Upuść plik, aby zapytać o jego treść
+        </div>
+      )}
       <header className="border-b border-white/10 bg-[#0A0B0E]/95 px-4 py-3 backdrop-blur-sm">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -1766,7 +2553,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               <button
                 type="button"
                 data-testid="gemini-hud-indicator"
-                onClick={() => setView("settings")}
+                onClick={() => openSettingsTab("ai")}
                 title="Ustawienia Gemini API — narzędzia i uprawnienia R0–R4 działają lokalnie"
                 className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition ${
                   isGeminiReady
@@ -1805,6 +2592,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             {(
               [
                 { id: "assistant", label: "Assistant" },
+                { id: "aetherspace", label: "AetherSpace" },
                 { id: "activity", label: "Activity" },
                 { id: "settings", label: "Settings" },
               ] as const
@@ -1849,38 +2637,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         </div>
       )}
 
-      <main className="flex flex-1 flex-col items-center justify-center px-4 py-8">
-        {windowMode === "floating" && (
-          <div className="flex w-full flex-col items-center justify-center gap-4">
-            <FloatingGlassOrb
-              state={effectiveOrbState}
-              label={orbLabel}
-              currentTask={currentTask}
-              disabled={!backendOnline || streamingAI}
-              submitting={submitting}
-              decidingApproval={decidingApproval}
-              onSubmitCommand={handleSubmitCommand}
-              onExpandFullPanel={() => void handleToggleWindowMode("full")}
-              onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
-              onCancelTask={(id) => void handleCancelTask(id)}
-              onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
-              onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
-            />
-            {clipboardOffer && (
-              <ClipboardQuickActionsBar
-                preview={clipboardOffer.preview}
-                charCount={clipboardOffer.charCount}
-                busyAction={clipboardBusyAction}
-                resultText={clipboardResult}
-                errorMessage={clipboardError}
-                onRunAction={(action) => void handleRunClipboardQuickAction(action)}
-                onDismiss={() => setClipboardOffer(null)}
-              />
-            )}
-          </div>
-        )}
-
-        {windowMode === "full" && view === "assistant" && (
+      <main
+        className={
+          view === "settings" || view === "aetherspace"
+            ? "flex min-h-0 flex-1"
+            : "flex flex-1 flex-col items-center justify-center px-4 py-8"
+        }
+      >
+        {view === "assistant" && (
           <div className="flex w-full max-w-6xl flex-col items-center gap-6">
             {sessionRecovery?.recoverable_task && (
               <SessionRecoveryCard
@@ -1910,7 +2674,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     errorMessage={pluginFactoryError}
                     onInstall={handleInstallPluginCandidate}
                     onReject={handleRejectPluginCandidate}
-                    onOpenSettings={() => setView("settings")}
+                    onOpenSettings={() => openSettingsTab("plugins")}
                   />
                 ) : null
               }
@@ -1941,7 +2705,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     aiStatus={aiStatus}
                     activeModel={streamModel}
                     streamWarning={streamWarning}
-                    onClear={() => void handleClearConversation()}
+                    onClear={() => void handleNewConversation()}
+                    onSpeak={voiceDisabled ? undefined : handleSpeak}
                     onStopStream={() => {
                       streamAbortRef.current?.abort();
                     }}
@@ -1978,7 +2743,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             <CommandInput
-              onSubmit={handleSubmitCommand}
+              onSubmit={(command) => handleSubmitCommand(command)}
+              onAttachFile={attachFile}
               disabled={
                 !backendOnline ||
                 isTaskActive(currentTask) ||
@@ -1999,6 +2765,20 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               visionDisabled={!backendOnline}
               onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
             />
+
+            {speaking && !voiceSessionActive && (
+              <button
+                type="button"
+                data-testid="stop-speaking-btn"
+                title="Przerwij czytanie (Esc)"
+                onClick={() => void handleInterruptVoice()}
+                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#13151B] px-3 py-1.5 text-xs hover:border-white/30"
+              >
+                <StopIcon /> Przerwij czytanie
+              </button>
+            )}
+
+            {documentPanel && <div className="w-full max-w-xl">{documentPanel}</div>}
 
             {clipboardOffer && (
               <ClipboardQuickActionsBar
@@ -2055,7 +2835,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           </div>
         )}
 
-        {windowMode === "full" && view === "activity" && (
+        {view === "aetherspace" && (
+          <AetherSpaceView
+            transport={transport}
+            store={arStore}
+            registry={AR_WINDOWS}
+            context={arContext}
+            onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
+          />
+        )}
+
+        {view === "activity" && (
           <ActivityView
             tasks={activityTasks}
             securityEvents={securityEvents}
@@ -2067,13 +2857,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           />
         )}
 
-        {windowMode === "full" && view === "settings" && (
+        {view === "settings" && (
           <SettingsView
+            activeTab={settingsTab}
+            onSelectTab={setSettingsTab}
+            aiUsage={aiUsage}
+            speaking={speaking}
+            onEnterFloatingOrb={() => void handleToggleWindowMode("floating")}
+            onResetOrbPosition={
+              isTauriRuntime() ? () => void resetNativeOrbPosition() : undefined
+            }
+            onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
             status={statusData}
             diagnostics={diagnosticsData}
             aiStatus={aiStatus}
             desktopSettings={desktopSettings}
-            holodeskStatus={holodeskStatus}
+            aetherSpaceStatus={aetherSpaceStatus}
+            handSteeringStatus={handSteeringStatus}
             voiceStatus={voiceStatus}
             visionStatus={visionStatus}
             pluginsData={pluginsData}
@@ -2087,7 +2887,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             testingAI={testingAI}
             aiTestResult={aiTestResult}
             updatingDesktopSettings={updatingDesktopSettings}
-            updatingHoloDesk={updatingHoloDesk}
+            updatingCamera={updatingCamera}
             updatingVoice={updatingVoice}
             voiceFeedback={voiceFeedback}
             updatingPlugins={updatingPlugins}
@@ -2107,7 +2907,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onUpdateAIConfig={handleUpdateAIConfig}
             onTestAIConnection={handleTestAIConnection}
             onUpdateDesktopSettings={handleUpdateDesktopSettings}
-            onUpdateHoloDeskSettings={handleUpdateHoloDeskSettings}
+            onUpdateAetherSpace={handleUpdateAetherSpace}
+            onUpdateHandSteering={handleUpdateHandSteering}
+            onToggleHandSteering={handleToggleHandSteering}
+            onOpenAetherSpace={() => void openAetherSpace()}
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
             onInterruptVoice={handleInterruptVoice}

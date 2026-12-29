@@ -1,0 +1,81 @@
+import { vi } from "vitest";
+import type { AetherSpaceFrame, AetherSpaceStatus, HandSteeringStatus, TrackedHand } from "../types/system";
+
+/** jsdom has neither PointerEvent nor a canvas. */
+export function installPointerSupport(): void {
+  class TestPointerEvent extends MouseEvent {
+    readonly pointerId: number;
+    readonly pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+      this.pointerType = init.pointerType ?? "mouse";
+    }
+  }
+  vi.stubGlobal("PointerEvent", TestPointerEvent);
+  HTMLCanvasElement.prototype.getContext = () => null;
+}
+
+export function pointAt(element: Element | null): void {
+  document.elementFromPoint = () => element;
+}
+
+/** A hand whose index fingertip and palm are at the given scene position (scene 1000x500). */
+export function handAt(x: number, y: number, extra: Partial<TrackedHand> = {}): TrackedHand {
+  return {
+    side: "Right",
+    landmarks: Array.from({ length: 21 }, () => [x / 1000, y / 500] as [number, number]),
+    pinch: 1,
+    open_palm: false,
+    ...extra,
+  };
+}
+
+export const frameWith = (...hands: TrackedHand[]): AetherSpaceFrame => ({
+  seq: 1,
+  width: 1000,
+  height: 500,
+  jpeg: "QUJD",
+  hands,
+});
+
+const FEATURE = {
+  running: false,
+  active_mode: null,
+  availability_reason: null,
+  error: null,
+  notice: null,
+  cameras: [{ index: 0, name: "Kamera domyślna (0)", available: true }],
+};
+
+export const SPACE_OFF: AetherSpaceStatus = {
+  ...FEATURE,
+  settings: { camera_index: 0, mirror: true, show_skeleton: true, preview_size: "960x540", preview_fps: 30 },
+};
+export const SPACE_ON: AetherSpaceStatus = { ...SPACE_OFF, running: true, active_mode: "aether_space" };
+
+export const STEERING_OFF: HandSteeringStatus = {
+  ...FEATURE,
+  settings: {
+    camera_index: 0,
+    sensitivity: 0.5,
+    smoothing: 0.6,
+    deadzone: 0.03,
+    cursor_enabled: false,
+    bindings: {
+      open_palm: "pause_resume_task",
+      pinch: "scroll",
+      swipe_left: "pause_listening",
+      swipe_right: "show_orb",
+      thumbs_up: "none",
+      thumbs_down: "deny_approval",
+    },
+  },
+  last_gesture: null,
+  orb_requests: 0,
+};
+export const STEERING_ON: HandSteeringStatus = {
+  ...STEERING_OFF,
+  running: true,
+  active_mode: "hand_steering",
+};

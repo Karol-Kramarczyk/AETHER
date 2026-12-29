@@ -14,13 +14,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from aether import __version__
+from aether.aether_space.service import AetherSpaceService
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.providers.base import AIProvider
 from aether.ai.providers.gemini import GeminiProvider
 from aether.api.ai import router as ai_router
+from aether.api.camera import aether_space_router, hand_steering_router
 from aether.api.commands import router as commands_router
-from aether.api.holodesk import router as holodesk_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.plugins import router as plugins_router
@@ -28,8 +29,12 @@ from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.system import NoOpAutostartAdapter, router as system_router
 from aether.api.tasks import router as tasks_router
 from aether.api.vision import router as vision_router
+from aether.api.documents import DocumentStore
+from aether.api.documents import router as documents_router
 from aether.api.voice import router as voice_router
-from aether.config.logging_setup import configure_logging
+from aether.camera.adapter import CameraAdapter, OpenCVCameraAdapter
+from aether.camera.pipeline import CameraPipeline
+from aether.config.logging_setup import configure_logging, redact_text
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
 from aether.core.diagnostics import collect_diagnostics
@@ -38,7 +43,7 @@ from aether.core.memory.playbooks import PlaybookService
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
-from aether.holodesk.service import HoloDeskService
+from aether.hand_steering.service import HandSteeringService
 from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
@@ -46,6 +51,7 @@ from aether.tools.models import ToolExecutionContext
 from aether.tools.registry import ToolRegistry
 from aether.vision.service import VisionService
 from aether.voice.controller import VoiceEngine
+from aether.voice.neural_tts import NeuralTTSEngine
 
 
 def create_app(
@@ -56,7 +62,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
-    holodesk_service: HoloDeskService | None = None,
+    camera_adapter: CameraAdapter | None = None,
     plugins_dir: Path | None = None,
     plugin_code_generator: PluginCodeGenerator | None = None,
     tool_registry: ToolRegistry | None = None,
@@ -95,10 +101,15 @@ def create_app(
     memory_holder: dict[str, MemoryManager] = {}
     playbook_holder: dict[str, PlaybookService] = {}
     vision_holder: dict[str, VisionService] = {}
+    camera_holder: dict[str, CameraPipeline] = {}
+    ai_holder: dict[str, AIEngine] = {}
     plugin_holder: dict[str, PluginManager] = {}
     plugin_factory_holder: dict[str, PluginFactoryService] = {}
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
+        tts_engine=NeuralTTSEngine(
+            redact=lambda text: ai_holder["engine"].redact_for_cloud(text) if "engine" in ai_holder else redact_text(text)
+        ),
         session_id_provider=lambda: app.state.session_id,
     )
 
@@ -111,6 +122,8 @@ def create_app(
             voice_engine=resolved_voice_engine,
             vision_service=vision_holder.get("service"),
             plugin_manager=plugin_holder.get("manager"),
+            camera_pipeline=camera_holder.get("pipeline"),
+            ai_engine=ai_holder.get("engine"),
         ),
         registry_summary_provider=lambda: resolved_registry.list_tools(tool_context),
         workspace_dir=workspace_dir,
@@ -222,13 +235,22 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
     )
     vision_holder["service"] = resolved_vision_service
-    resolved_holodesk_service = holodesk_service or HoloDeskService(
+    camera_pipeline = CameraPipeline(
         store,
+        adapter=camera_adapter or OpenCVCameraAdapter(models_dir=resolved_settings.data_dir / "models"),
+        session_id_provider=lambda: app.state.session_id,
+    )
+    camera_holder["pipeline"] = camera_pipeline
+    aether_space_service = AetherSpaceService(store, camera_pipeline)
+    hand_steering_service = HandSteeringService(
+        store,
+        camera_pipeline,
         task_manager=task_manager,
         permission_manager=permission_manager,
         voice_engine=resolved_voice_engine,
         session_id_provider=lambda: app.state.session_id,
     )
+    ai_holder["engine"] = ai_engine
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -287,10 +309,15 @@ def create_app(
             resolved_settings.port,
             session_id,
         )
+        ai_engine.bind_event_loop()
+        try:
+            resolved_voice_engine.resume_wake_monitor()
+        except Exception:
+            logger.warning("Wake monitor could not be started")
         try:
             yield
         finally:
-            resolved_holodesk_service.stop()
+            camera_pipeline.stop()
             resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
@@ -318,7 +345,10 @@ def create_app(
     app.state.intent_planner = intent_planner
     app.state.voice_engine = resolved_voice_engine
     app.state.vision_service = resolved_vision_service
-    app.state.holodesk_service = resolved_holodesk_service
+    app.state.camera_pipeline = camera_pipeline
+    app.state.aether_space_service = aether_space_service
+    app.state.hand_steering_service = hand_steering_service
+    app.state.document_store = DocumentStore()
     app.state.autostart_adapter = autostart_adapter or NoOpAutostartAdapter()
     app.state.clipboard_reader = clipboard_reader
     app.state.session_id = "uninitialized"
@@ -341,8 +371,10 @@ def create_app(
     app.include_router(memory_router)
     app.include_router(voice_router)
     app.include_router(vision_router)
-    app.include_router(holodesk_router)
+    app.include_router(aether_space_router)
+    app.include_router(hand_steering_router)
     app.include_router(system_router)
+    app.include_router(documents_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -416,6 +448,8 @@ def create_app(
             voice_engine=resolved_voice_engine,
             vision_service=resolved_vision_service,
             plugin_manager=plugin_manager,
+            camera_pipeline=camera_pipeline,
+            ai_engine=ai_engine,
         )
 
     return app

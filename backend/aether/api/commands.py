@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Literal
 
@@ -22,8 +23,16 @@ router = APIRouter(
 
 _logger = logging.getLogger("aether.ai.routing")
 
-CommandRoute = Literal["task", "chat"]
+CommandRoute = Literal["task", "chat", "navigate"]
 RoutingPath = Literal["llm_router", "deterministic_fallback", "chat"]
+
+# Typed or dictated (local STT writes the name in several ways). Only opens the view: the camera
+# always waits for the user's own click.
+_OPEN_AETHER_SPACE = re.compile(
+    r"^(?:otwórz|otworz|pokaż|pokaz|uruchom|włącz|wlacz|open)\s+"
+    r"(?:(?:a?ether|eter|ejter)[\s-]*(?:space|spejs|spais|speis)|przestrzeń ar|przestrzen ar)\W*$",
+    re.IGNORECASE,
+)
 
 
 class RouteCommandRequest(BaseModel):
@@ -89,6 +98,17 @@ async def route_command(
 
     task_manager: TaskManager = request.app.state.task_manager
     intent_planner: HybridIntentPlanner = request.app.state.intent_planner
+
+    if _OPEN_AETHER_SPACE.match(cleaned):
+        _log_routing_telemetry(
+            started, path="deterministic_fallback", route="navigate", source="ui_navigation"
+        )
+        return {
+            "route": "navigate",
+            "source": "ui_navigation",
+            "view": "aetherspace",
+            "reason": "Otwieram AetherSpace. Kamera pozostaje wyłączona, dopóki jej nie włączysz.",
+        }
 
     # 1. Deterministic fast-path for unambiguous built-in presets & structured commands (0 ms, 0 tokens).
     fast_plan = task_manager.plan_fast_path(cleaned)
@@ -263,7 +283,7 @@ async def route_command(
         "route": "task",
         "source": "offline_fallback",
         "reason": (
-            "Google Gemini API wymaga skonfigurowania klucza w Settings → Gemini API "
+            "Google Gemini API wymaga skonfigurowania klucza w Settings → AI / Gemini "
             "lub jest chwilowo niedostępne; użyto lokalnego planera awaryjnego."
         ),
     }

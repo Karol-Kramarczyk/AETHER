@@ -40,11 +40,15 @@ npm.cmd --prefix apps\desktop ci
 ### Opcjonalne pakiety lokalnych sensorów CPU (0 MB VRAM)
 
 ```cmd
-:: HoloDesk (gesty dłoni z kamery)
-backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe
+:: Mikrofon, rozpoznawanie mowy, Wake Word, OCR, gesty dłoni i czytanie dokumentów
+backend\.venv\Scripts\python.exe -m pip install -e "backend[media]"
+backend\.venv\Scripts\python.exe scripts\media_setup.py
 
-:: Głos + lokalny Wake Word
-backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper
+:: Silnik OCR (program systemowy); język polski: plik pol.traineddata w folderze tessdata
+winget install tesseract-ocr.tesseract
+
+:: Próba na prawdziwym sprzęcie: głośnik, mikrofon, STT, Wake Word, klaśnięcie, OCR, model dłoni (kamera tylko z flagą --camera)
+backend\.venv\Scripts\python.exe scripts\media_diagnostics.py
 ```
 
 ---
@@ -87,7 +91,7 @@ Tauri 2 automatycznie uruchamia backend Pythona w tle bez okna konsoli (`CREATE_
 ## 5. Uruchamianie testów i kontrola jakości
 
 ```cmd
-:: Backend (Pytest — w tym Kill-Switch, Double Clap, HoloDesk, Screen Vision R4, Plugin SDK)
+:: Backend (Pytest — w tym Kill-Switch, Double Clap, AetherSpace / Hand Steering, Screen Vision R4, Plugin SDK)
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 
 :: Frontend (TypeScript, Vitest, produkcyjny build Vite)

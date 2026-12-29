@@ -1,0 +1,138 @@
+import type {
+  CommandBarShortcut,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
+} from "../../types/system";
+import { Card, DANGER_BUTTON, FIELD, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
+
+const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
+  { value: "Ctrl+Alt+O", label: "Ctrl+Alt+O" },
+  { value: "Ctrl+Alt+A", label: "Ctrl+Alt+A" },
+  { value: "Ctrl+Alt+Space", label: "Ctrl+Alt+Space" },
+  { value: "disabled", label: "Wyłączony" },
+];
+
+interface GeneralTabProps {
+  settings: DesktopSettings | null;
+  busy: boolean;
+  onUpdate?: (payload: DesktopSettingsUpdatePayload) => Promise<void> | void;
+  onEnterFloatingOrb?: () => void;
+  onResetOrbPosition?: () => void;
+  onTriggerKillSwitch?: () => void;
+}
+
+export function GeneralTab({
+  settings,
+  busy,
+  onUpdate,
+  onEnterFloatingOrb,
+  onResetOrbPosition,
+  onTriggerKillSwitch,
+}: GeneralTabProps) {
+  const locked = busy || !onUpdate;
+  return (
+    <div data-testid="desktop-native-settings-card" className="space-y-4">
+      <Card title="Uruchamianie">
+        <ToggleRow
+          label="Autostart z Windows 11"
+          description="AETHER uruchomi się w zasobniku systemowym po zalogowaniu."
+          checked={Boolean(settings?.autostart_enabled)}
+          disabled={locked}
+          testId="desktop-autostart-toggle"
+          onChange={(next) => void onUpdate?.({ autostart_enabled: next })}
+        />
+      </Card>
+
+      <Card title="Pływający Orb">
+        <Row
+          label="Tryb pływającej kuli"
+          description="Podwójne kliknięcie Orba wraca do pełnego panelu."
+        >
+          <button
+            type="button"
+            data-testid="settings-enter-orb-btn"
+            disabled={!onEnterFloatingOrb}
+            onClick={onEnterFloatingOrb}
+            className={SECONDARY_BUTTON}
+          >
+            Przełącz na Orba
+          </button>
+        </Row>
+        <ToggleRow
+          label="Zawsze na wierzchu"
+          ariaLabel="Floating Orb zawsze na wierzchu"
+          description="Orb pozostaje nad oknami innych aplikacji."
+          checked={settings?.floating_orb_always_on_top ?? true}
+          disabled={locked}
+          testId="floating-always-on-top-toggle"
+          onChange={(next) => void onUpdate?.({ floating_orb_always_on_top: next })}
+        />
+        <Row
+          label="Pozycja Orba"
+          description="Przeciągnij Orba w dowolne miejsce — pozycja jest zapamiętywana."
+        >
+          <button
+            type="button"
+            data-testid="orb-reset-position-btn"
+            disabled={!onResetOrbPosition}
+            title={onResetOrbPosition ? undefined : "Dostępne w aplikacji desktopowej"}
+            onClick={onResetOrbPosition}
+            className={SECONDARY_BUTTON}
+          >
+            Przywróć domyślną
+          </button>
+        </Row>
+        <Row
+          label="Skrót paska Orba"
+          description="Otwiera pasek poleceń z dowolnego programu."
+        >
+          <select
+            aria-label="Skrót paska Orba"
+            data-testid="command-bar-shortcut-select"
+            value={settings?.command_bar_shortcut ?? "Ctrl+Alt+O"}
+            disabled={locked}
+            onChange={(e) =>
+              void onUpdate?.({ command_bar_shortcut: e.target.value as CommandBarShortcut })
+            }
+            className={FIELD}
+          >
+            {SHORTCUTS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      </Card>
+
+      <Card title="Schowek">
+        <ToggleRow
+          label="Szybkie akcje schowka"
+          ariaLabel="Clipboard Quick Actions"
+          description="Po skopiowaniu tekstu proponuje: popraw, skróć, przetłumacz, wyjaśnij. Do Gemini trafia dopiero po kliknięciu akcji."
+          checked={Boolean(settings?.clipboard_quick_actions_enabled)}
+          disabled={locked}
+          testId="clipboard-quick-actions-toggle"
+          onChange={(next) => void onUpdate?.({ clipboard_quick_actions_enabled: next })}
+        />
+      </Card>
+
+      <Card
+        title="Kill-Switch"
+        description="Natychmiast zatrzymuje zadania, mowę, mikrofon, kamerę i przeglądarkę. Działa z każdego programu."
+      >
+        <Row label={<kbd className="rounded bg-white/8 px-2 py-1 font-mono">Ctrl+Alt+F9</kbd>}>
+          <button
+            type="button"
+            data-testid="settings-kill-switch-btn"
+            disabled={!onTriggerKillSwitch}
+            onClick={onTriggerKillSwitch}
+            className={DANGER_BUTTON}
+          >
+            Zatrzymaj wszystko teraz
+          </button>
+        </Row>
+      </Card>
+    </div>
+  );
+}

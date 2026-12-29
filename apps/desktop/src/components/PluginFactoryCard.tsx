@@ -521,7 +521,7 @@ export function PluginFactoryCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-[#F2F2F5]/70">
               Generacja kodu: <strong className="font-mono text-[#C5B4FA]">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
-              {!geminiConfigured ? " Skonfiguruj klucz w Settings → Gemini API." : ""}
+              {!geminiConfigured ? " Skonfiguruj klucz w Settings → AI / Gemini." : ""}
             </span>
 
             <button

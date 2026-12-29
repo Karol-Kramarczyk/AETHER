@@ -20,6 +20,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Floating Orb: nothing but the sphere may be painted, so WebView2 stays see-through. */
+html.aether-floating,
+html.aether-floating body,
+html.aether-floating #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.aether-orb-panel {
+  scrollbar-width: none;
+}
+
+.aether-orb-panel::-webkit-scrollbar {
+  display: none;
+}
+
 /* Subtle tactical HUD backdrop: deep canvas + restrained central violet focus */
 .aether-grid-bg {
   background-color: #0a0b0e;
@@ -178,6 +194,93 @@ body {
   animation: orb-overdrive-pulse 1.9s ease-in-out infinite;
 }
 
+/* Orb while text-to-speech is playing: a calm, voice-like swell. */
+@keyframes orb-speak {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.035);
+  }
+  65% {
+    transform: scale(1.012);
+  }
+}
+
+.aether-orb-speaking {
+  animation: orb-speak 1.5s ease-in-out infinite;
+}
+
+.aether-settings {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.aether-settings * {
+  scrollbar-color: inherit;
+}
+
+#settings-panel {
+  scrollbar-width: thin;
+}
+
+/* Settings use flat, rounded cards; panels shared with the HUD drop their tactical trim. */
+.aether-settings .aether-tactical-panel,
+.aether-settings .aether-chamfer,
+.aether-settings .aether-chamfer-sm {
+  clip-path: none;
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background-color: #111217;
+  box-shadow: none;
+}
+
+.aether-settings .aether-tactical-panel::before,
+.aether-settings .aether-tactical-panel::after {
+  content: none;
+}
+
+.aether-settings .aether-cut-sm {
+  clip-path: none;
+  border-radius: 8px;
+}
+
+/* AetherSpace: obsidian glass over the camera picture. */
+.aether-ar-glass {
+  background: rgba(11, 12, 16, 0.74);
+  backdrop-filter: blur(14px);
+}
+
+.aether-space button:focus-visible,
+.aether-space .aether-ar-target[data-hand-hover] {
+  outline: 2px solid #9275e8;
+  outline-offset: 1px;
+}
+
+.aether-space section[data-hand-hover],
+.aether-space section:has([data-ar-handle][data-hand-hover]) {
+  border-color: #7b3fe4;
+}
+
+/* Fingertip cursor: the ring closes while pinching and fills while an open palm is held. */
+.aether-hand-cursor {
+  position: absolute;
+  top: -20px;
+  left: -20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(#7b3fe4 calc(var(--hold, 0) * 360deg), rgba(255, 255, 255, 0.75) 0);
+  mask: radial-gradient(circle, #000 4px, transparent 5px 16px, #000 17px);
+  transition: opacity 0.15s;
+}
+
+.aether-hand-cursor[data-pinched="true"] {
+  background: #7b3fe4;
+  mask: radial-gradient(circle, #000 9px, transparent 10px 13px, #000 14px);
+}
+
 .aether-tile-enter {
   animation: tile-slide-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -188,6 +291,7 @@ body {
   .aether-orb-scanner-slow,
   .aether-orb-counter-ring,
   .aether-orb-overdrive,
+  .aether-orb-speaking,
   .aether-tile-enter {
     animation: none;
   }

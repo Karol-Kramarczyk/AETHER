@@ -1,5 +1,8 @@
-import { isTauriRuntime, tauriApiRequest } from "./tauriBridge";
+import { isTauriRuntime, tauriApiRequest, tauriApiStream } from "./tauriBridge";
 import type {
+  AetherSpaceFrameResponse,
+  AetherSpaceSettings,
+  AetherSpaceStatus,
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
@@ -16,8 +19,8 @@ import type {
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
   HealthResponse,
-  HoloDeskSettingsUpdatePayload,
-  HoloDeskStatusResponse,
+  HandSteeringSettingsUpdate,
+  HandSteeringStatus,
   KillSwitchResponse,
   MemoryCategory,
   MemoryEntryRecord,
@@ -38,12 +41,17 @@ import type {
   SecurityEventRecord,
   SessionRecoveryResponse,
   StatusResponse,
+  SystemMetrics,
   TaskRecord,
   TaskStatus,
   TrustedSessionRecord,
   VisionAnalysisResponse,
   VisionAnalyzePayload,
   VisionStatusResponse,
+  AIUsageResponse,
+  DocumentAction,
+  DocumentAnswer,
+  ExtractedDocument,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
   VoiceSpeakResponse,
@@ -81,7 +89,9 @@ export interface AetherTransport {
   streamAIChat(
     message: string,
     onEvent: (event: AIChatStreamEvent) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Let the backend read the reply aloud, sentence by sentence, while it streams. */
+    speak?: boolean
   ): Promise<void>;
   routeCommand(command: string): Promise<CommandRouteResponse>;
   listTools(): Promise<RegisteredToolInfo[]>;
@@ -125,6 +135,15 @@ export interface AetherTransport {
   startVoiceSession(): Promise<VoiceStatusResponse>;
   stopVoiceSession(): Promise<VoiceStatusResponse>;
   interruptVoice(): Promise<VoiceStatusResponse>;
+  getAIUsage?(): Promise<AIUsageResponse>;
+  extractDocument?(filename: string, contentBase64: string): Promise<ExtractedDocument>;
+  /** Sends document text to Gemini; call only after the user has explicitly consented. */
+  askDocument?(
+    documentId: string,
+    action: DocumentAction,
+    question?: string
+  ): Promise<DocumentAnswer>;
+  forgetDocument?(documentId: string): Promise<{ removed: boolean }>;
   speakVoice(payload: VoiceSpeakPayload): Promise<VoiceSpeakResponse>;
   submitVoiceUtterance(payload: VoiceUtterancePayload): Promise<VoiceUtteranceResponse>;
   getVisionStatus(): Promise<VisionStatusResponse>;
@@ -149,10 +168,17 @@ export interface AetherTransport {
     action: ClipboardActionType,
     text?: string
   ): Promise<ClipboardQuickActionResponse>;
-  getHoloDeskStatus?(): Promise<HoloDeskStatusResponse>;
-  updateHoloDeskSettings?(payload: HoloDeskSettingsUpdatePayload): Promise<HoloDeskStatusResponse>;
-  startHoloDesk?(): Promise<HoloDeskStatusResponse>;
-  stopHoloDesk?(): Promise<HoloDeskStatusResponse>;
+  getSystemMetrics?(): Promise<SystemMetrics>;
+  getAetherSpaceStatus?(): Promise<AetherSpaceStatus>;
+  updateAetherSpaceSettings?(payload: Partial<AetherSpaceSettings>): Promise<AetherSpaceStatus>;
+  startAetherSpace?(): Promise<AetherSpaceStatus>;
+  stopAetherSpace?(): Promise<AetherSpaceStatus>;
+  /** Waits for a preview frame newer than `after`. */
+  getAetherSpaceFrame?(after: number): Promise<AetherSpaceFrameResponse>;
+  getHandSteeringStatus?(): Promise<HandSteeringStatus>;
+  updateHandSteeringSettings?(payload: HandSteeringSettingsUpdate): Promise<HandSteeringStatus>;
+  startHandSteering?(): Promise<HandSteeringStatus>;
+  stopHandSteering?(): Promise<HandSteeringStatus>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -242,6 +268,32 @@ function parseSseBlock(block: string): AIChatStreamEvent | null {
   }
   const parsed = JSON.parse(dataLines.join("\n")) as unknown;
   return { event: eventName, data: parsed } as AIChatStreamEvent;
+}
+
+/** Buffers raw SSE text into blank-line separated frames; shared by the fetch and Tauri transports. */
+function createSseFrameReader(onEvent: (event: AIChatStreamEvent) => void) {
+  let buffer = "";
+  const emit = (block: string) => {
+    const parsed = parseSseBlock(block);
+    if (parsed) {
+      onEvent(parsed);
+    }
+  };
+  return {
+    push(text: string) {
+      buffer += text;
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      parts.forEach(emit);
+    },
+    flush() {
+      const trailing = buffer.trim();
+      buffer = "";
+      if (trailing) {
+        emit(trailing);
+      }
+    },
+  };
 }
 
 export function getPlaybooks(): Promise<PlaybookListResponse> {
@@ -416,7 +468,30 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  streamAIChat: async (message, onEvent, signal) => {
+  streamAIChat: async (message, onEvent, signal, speak = false) => {
+    const payload = { message, task_kind: "chat", speak };
+    const frames = createSseFrameReader(onEvent);
+
+    if (isTauriRuntime()) {
+      try {
+        await tauriApiStream(
+          "/api/v1/ai/chat/stream",
+          payload,
+          frames.push,
+          signal
+        );
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Brak połączenia z lokalnym backendem AETHER."
+        );
+      }
+      frames.flush();
+      return;
+    }
+
     let response: Response;
     try {
       response = await fetch("/api/v1/ai/chat/stream", {
@@ -426,7 +501,7 @@ export const httpTransport: AetherTransport = {
           "Content-Type": "application/json",
           "X-Aether-UI": "1",
         },
-        body: JSON.stringify({ message, task_kind: "chat" }),
+        body: JSON.stringify(payload),
         credentials: "omit",
         signal,
       });
@@ -446,7 +521,6 @@ export const httpTransport: AetherTransport = {
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = "";
 
     while (true) {
       let chunk: ReadableStreamReadResult<Uint8Array>;
@@ -462,23 +536,10 @@ export const httpTransport: AetherTransport = {
       if (done) {
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() ?? "";
-      for (const part of parts) {
-        const parsed = parseSseBlock(part);
-        if (parsed) {
-          onEvent(parsed);
-        }
-      }
+      frames.push(decoder.decode(value, { stream: true }));
     }
 
-    if (buffer.trim()) {
-      const trailing = parseSseBlock(buffer.trim());
-      if (trailing) {
-        onEvent(trailing);
-      }
-    }
+    frames.flush();
   },
 
   routeCommand: (command: string) => {
@@ -686,6 +747,32 @@ export const httpTransport: AetherTransport = {
       body: payload,
     }),
 
+  getAIUsage: () =>
+    requestJson<AIUsageResponse>("/api/v1/ai/usage", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  extractDocument: (filename, contentBase64) =>
+    requestJson<ExtractedDocument>("/api/v1/documents/extract", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { filename, content_base64: contentBase64 },
+    }),
+
+  askDocument: (documentId, action, question) =>
+    requestJson<DocumentAnswer>(`/api/v1/documents/${encodeURIComponent(documentId)}/ask`, {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { action, question: question ?? null, consent_cloud: true },
+    }),
+
+  forgetDocument: (documentId) =>
+    requestJson<{ removed: boolean }>(`/api/v1/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+      protectedEndpoint: true,
+    }),
+
   submitVoiceUtterance: (payload) =>
     requestJson<VoiceUtteranceResponse>("/api/v1/voice/utterance", {
       method: "POST",
@@ -791,27 +878,64 @@ export const httpTransport: AetherTransport = {
       body: text !== undefined ? { action, text } : { action },
     }),
 
-  getHoloDeskStatus: () =>
-    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/status", {
+  getSystemMetrics: () =>
+    requestJson<SystemMetrics>("/api/v1/system/metrics", {
       method: "GET",
       protectedEndpoint: true,
     }),
 
-  updateHoloDeskSettings: (payload) =>
-    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/settings", {
+  getAetherSpaceStatus: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateAetherSpaceSettings: (payload) =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/settings", {
       method: "POST",
       protectedEndpoint: true,
       body: payload,
     }),
 
-  startHoloDesk: () =>
-    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/start", {
+  startAetherSpace: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/start", {
       method: "POST",
       protectedEndpoint: true,
     }),
 
-  stopHoloDesk: () =>
-    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/stop", {
+  stopAetherSpace: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/stop", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  getAetherSpaceFrame: (after) =>
+    requestJson<AetherSpaceFrameResponse>(`/api/v1/aether-space/frame?after=${after}`, {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  getHandSteeringStatus: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateHandSteeringSettings: (payload) =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  startHandSteering: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/start", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  stopHandSteering: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/stop", {
       method: "POST",
       protectedEndpoint: true,
     }),

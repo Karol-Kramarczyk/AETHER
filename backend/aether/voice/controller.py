@@ -4,23 +4,29 @@ from __future__ import annotations
 
 import base64
 import binascii
+import queue
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, TypeAlias
 
 from aether.database.sqlite_store import SQLiteStore
 from aether.voice.audio_input import AudioInputAdapter, LocalAudioInput
 from aether.voice.audio_output import AudioOutputAdapter, LocalAudioOutput
 from aether.voice.clap_detector import DoubleClapConfig, DoubleClapDetector
 from aether.voice.models import (
+    TTSResult,
     VoiceSettingsModel,
     VoiceState,
     VoiceStatusResponse,
     WakeEventRecord,
 )
+from aether.voice.segmenter import UtteranceSegmenter, pcm16_to_wav
+from aether.voice.neural_tts import NeuralTTSEngine
+from aether.voice.speech_text import SentenceSplitter
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
-from aether.voice.tts import DEFAULT_VOICE_ID, LocalTTSEngine, TTSEngine
+from aether.voice.tts import DEFAULT_VOICE_ID, TTSEngine
 from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
 
 SETTING_VOICE_ENABLED = "voice.enabled"
@@ -33,7 +39,23 @@ SETTING_WAKE_WORD_ENABLED = "voice.wake_word_enabled"
 SETTING_WAKE_WORD_SENSITIVITY = "voice.wake_word_sensitivity"
 SETTING_DOUBLE_CLAP_ENABLED = "voice.double_clap_enabled"
 SETTING_CLAP_SENSITIVITY = "voice.clap_sensitivity"
+SETTING_AUTO_SPEAK = "voice.auto_speak_replies"
 
+# Ignore the microphone briefly after own speech / wake so AETHER does not hear itself.
+_ECHO_GUARD_SECONDS = 0.35
+# Typical Whisper hallucinations on background noise (never real commands).
+_STT_NOISE_PHRASES: tuple[str, ...] = (
+    "napisy stworzone przez",
+    "amara.org",
+    "dziękuję za uwagę",
+    "dziękuję za obejrzenie",
+    "dziękuje za oglądanie",
+)
+
+MAX_SPOKEN_CHARS = 4000
+_QUEUE_POLL_SECONDS = 0.05
+# Receives the audio (or the error) of one sentence.
+_SynthesisSlot: TypeAlias = "queue.Queue[TTSResult | Exception]"
 MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB upper bound for base64 audio payloads
 
 
@@ -41,13 +63,52 @@ class VoiceStateError(ValueError):
     """Raised when a voice action conflicts with current voice settings or session state."""
 
 
+class SpokenReply:
+    """One spoken reply: text goes in as it is generated, whole sentences are played in order.
+
+    Interrupting (Stop, Esc, Kill-Switch, newer speech) drops the queue and all later text.
+    """
+
+    def __init__(self, engine: VoiceEngine, voice_id: str, speech_rate: float, volume: float) -> None:
+        self.voice_id = voice_id
+        self.speech_rate = speech_rate
+        self.volume = volume
+        self.cancel_event = threading.Event()
+        self.sentences: queue.Queue[str | None] = queue.Queue()
+        self._engine = engine
+        self._splitter = SentenceSplitter()
+        self._text = ""
+
+    def feed(self, delta: str) -> None:
+        delta = delta[: MAX_SPOKEN_CHARS - len(self._text)]
+        if delta and not self.cancel_event.is_set():
+            self._text += delta
+            self._enqueue(self._splitter.push(delta))
+
+    def finish(self) -> None:
+        self._enqueue(self._splitter.flush())
+        self.sentences.put(None)
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+
+    def _enqueue(self, sentences: list[str]) -> None:
+        for sentence in sentences:
+            self.sentences.put(sentence)
+        if sentences:
+            self._engine._speech_queued(self, self._text.strip())
+
+
 class VoiceEngine:
     """Coordinates AudioInput, STT, TTS, AudioOutput, and Conversation Mode safely.
 
     Invariants (README.md §7):
-    - Microphone is strictly OFF on startup and restart (`session_active=False`, `microphone_active=False`).
-    - Wake word is disabled (`wake_word_enabled=False`).
-    - Audio input is opened ONLY during an explicit push-to-talk session.
+    - No voice session is ever active on startup or restart (`session_active=False`, `microphone_active=False`).
+    - Wake Word and Double Clap are disabled by default. Only after the user opts in is the microphone
+      monitored by local CPU detectors (`wake_monitor_active=True`); that audio stays in RAM and is
+      never transcribed or sent anywhere.
+    - Speech is transcribed ONLY during an active session (push-to-talk or a local wake event).
+    - Kill-Switch and "pause listening" also suspend the wake monitor until the user resumes it.
     - Conversation Mode keeps the session listening after each assistant reply until explicitly stopped.
     - Stopping a session or shutting down the backend ALWAYS releases audio input and output resources.
     """
@@ -67,7 +128,7 @@ class VoiceEngine:
         self._store = store
         self._audio_input: AudioInputAdapter = audio_input or LocalAudioInput()
         self._stt_engine: STTEngine = stt_engine or FasterWhisperSTTEngine()
-        self._tts_engine: TTSEngine = tts_engine or LocalTTSEngine()
+        self._tts_engine: TTSEngine = tts_engine or NeuralTTSEngine()
         self._audio_output: AudioOutputAdapter = audio_output or LocalAudioOutput()
         self._wake_word_detector: WakeWordDetector = wake_word_detector or OpenWakeWordAdapter()
         self._clap_detector: DoubleClapDetector = clap_detector or DoubleClapDetector(DoubleClapConfig())
@@ -83,8 +144,18 @@ class VoiceEngine:
         self._last_spoken_text: str | None = None
         self._last_error: str | None = None
         self._active_cancel_event: threading.Event | None = None
+        self._active_speech: SpokenReply | None = None
         self._wake_event_seq: int = 0
         self._last_wake_event: WakeEventRecord | None = None
+        self._transcript_seq: int = 0
+        self._monitor_suspended_reason: str | None = None
+        self._ignore_audio_until: float = 0.0
+        self._segmenter = UtteranceSegmenter()
+        self._cached_settings: VoiceSettingsModel | None = None
+        attach = getattr(self._audio_input, "set_consumer", None)
+        self._live_input = callable(attach)
+        if callable(attach):
+            attach(self._on_audio_chunk)
 
     def _record_event(self, event_type: str, message: str) -> None:
         try:
@@ -143,7 +214,10 @@ class VoiceEngine:
         except ValueError:
             clap_sens = 0.6
 
+        auto_speak = (self._store.get_setting(SETTING_AUTO_SPEAK, "false") or "false").lower() == "true"
+
         return VoiceSettingsModel(
+            auto_speak_replies=auto_speak,
             voice_enabled=voice_enabled,
             default_voice_id=default_voice,
             speech_rate=round(speech_rate, 2),
@@ -181,6 +255,14 @@ class VoiceEngine:
                 last_transcript=self._last_transcript,
                 last_spoken_text=self._last_spoken_text,
                 last_error=self._last_error,
+                transcript_seq=self._transcript_seq,
+                live_microphone=self._live_input and self._microphone_active,
+                wake_monitor_active=self._wake_monitor_active(),
+                wake_monitor_reason=self._monitor_suspended_reason,
+                audio_input_device=getattr(self._audio_input, "device_name", None),
+                audio_input_reason=self._audio_input.availability_reason(),
+                audio_output_device=getattr(self._audio_output, "device_name", None),
+                audio_output_reason=self._audio_output.availability_reason(),
             )
             return status.model_dump()
 
@@ -197,6 +279,7 @@ class VoiceEngine:
         wake_word_sensitivity: float | None = None,
         double_clap_enabled: bool | None = None,
         clap_sensitivity: float | None = None,
+        auto_speak_replies: bool | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
         voices = self._tts_engine.list_voices()
@@ -236,6 +319,8 @@ class VoiceEngine:
                 vol_val = float(volume)
                 self._store.set_setting(SETTING_VOLUME, f"{vol_val:.2f}")
                 self._audio_output.set_volume(vol_val)
+                if self._active_speech is not None:
+                    self._active_speech.volume = vol_val
             if conversation_mode is not None:
                 self._store.set_setting(
                     SETTING_CONVERSATION_MODE, "true" if conversation_mode else "false"
@@ -257,10 +342,18 @@ class VoiceEngine:
                 val = max(0.1, min(1.0, float(clap_sensitivity)))
                 self._store.set_setting(SETTING_CLAP_SENSITIVITY, f"{val:.2f}")
                 self._clap_detector.set_sensitivity(val)
+            if auto_speak_replies is not None:
+                self._store.set_setting(SETTING_AUTO_SPEAK, "true" if auto_speak_replies else "false")
+            if wake_word_enabled or double_clap_enabled:
+                # Explicit opt-in click also resumes a monitor suspended by Kill-Switch.
+                self._monitor_suspended_reason = None
+            self._cached_settings = None
 
         if voice_enabled is False:
             # Disabling voice immediately tears down any active session and releases mic/audio.
             self.stop_session()
+        else:
+            self._sync_wake_monitor()
 
         self._record_event("voice_settings_updated", "Zaktualizowano ustawienia Voice Engine")
         return self.get_status()
@@ -278,6 +371,8 @@ class VoiceEngine:
                 self._state = "listening" if not self._speaking else "speaking"
                 return self.get_status()
 
+            self._monitor_suspended_reason = None
+            self._segmenter.reset()
             mic_started = self._audio_input.start()
             self._session_active = True
             self._session_id = str(uuid.uuid4())
@@ -322,7 +417,113 @@ class VoiceEngine:
                 "voice_session_stopped",
                 "Zakończono sesję głosową i zwolniono zasoby mikrofonu oraz wyjścia audio",
             )
+        self._sync_wake_monitor()
         return self.get_status()
+
+    def _wake_monitor_active(self) -> bool:
+        return self._live_input and not self._session_active and bool(self._audio_input.active)
+
+    def _sync_wake_monitor(self) -> None:
+        """Open the microphone for local wake detection only when opted in; otherwise close it."""
+        if not self._live_input:
+            return
+        with self._lock:
+            if self._session_active:
+                return
+            settings = self._load_settings()
+            wanted = (
+                self._monitor_suspended_reason is None
+                and settings.voice_enabled
+                and (settings.wake_word_enabled or settings.double_clap_enabled)
+            )
+            if wanted:
+                if not self._audio_input.active:
+                    self._clap_detector.reset()
+                    self._wake_word_detector.reset()
+                    self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
+                    self._audio_input.start()
+            elif self._audio_input.active:
+                self._audio_input.release()
+
+    def resume_wake_monitor(self) -> None:
+        """Start opted-in wake detection (called once the backend is ready)."""
+        self._sync_wake_monitor()
+
+    def pause_listening(self) -> dict[str, Any]:
+        """End the session and keep the microphone fully closed until the user resumes listening."""
+        with self._lock:
+            self._monitor_suspended_reason = "Nasłuch wstrzymany przez użytkownika."
+        return self.stop_session()
+
+    def _on_audio_chunk(self, pcm: bytes) -> None:
+        """Handle one live microphone block (called on the capture worker thread)."""
+        with self._lock:
+            if self._speaking:
+                self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
+            if time.monotonic() < self._ignore_audio_until:
+                self._segmenter.reset()
+                return
+            session_id = self._session_id if self._session_active else None
+            settings = self._cached_settings
+            if settings is None:
+                settings = self._cached_settings = self._load_settings()
+
+        if session_id is None:
+            source = self._detect_wake(pcm, settings)
+            if source is not None:
+                with self._lock:
+                    self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
+                self.trigger_wake(source)
+            return
+
+        utterance = self._segmenter.feed(pcm)
+        if utterance is not None:
+            self._transcribe_live(utterance, session_id)
+
+    def _transcribe_live(self, pcm: bytes, session_id: str) -> None:
+        with self._lock:
+            if self._session_id != session_id:
+                return
+            self._state = "processing"
+        text = ""
+        error: str | None = None
+        try:
+            text = self._stt_engine.transcribe(pcm16_to_wav(pcm), mime_type="audio/wav").transcript.strip()
+        except Exception as exc:
+            error = str(exc)
+        lowered = text.lower()
+        if any(phrase in lowered for phrase in _STT_NOISE_PHRASES) or not any(c.isalnum() for c in text):
+            text = ""
+        with self._lock:
+            if self._session_id != session_id:
+                return  # stopped (e.g. Kill-Switch) while transcribing: drop the result
+            if self._state == "processing":
+                self._state = "listening"
+            if error is not None:
+                self._last_error = error
+            if text:
+                self._last_error = None
+                self._last_transcript = text
+                self._transcript_seq += 1
+            finish = bool(text) and not self._load_settings().conversation_mode
+        if finish:
+            self.stop_session()
+
+    def _detect_wake(
+        self, pcm: bytes, settings: VoiceSettingsModel
+    ) -> Literal["wake_word", "double_clap"] | None:
+        if not settings.voice_enabled:
+            return None
+        if settings.double_clap_enabled:
+            self._clap_detector.set_sensitivity(settings.clap_sensitivity)
+            if self._clap_detector.process_pcm16(pcm):
+                return "double_clap"
+        if settings.wake_word_enabled and self._wake_word_detector.detect_pcm16(
+            pcm, sensitivity=settings.wake_word_sensitivity
+        ):
+            self._wake_word_detector.reset()
+            return "wake_word"
+        return None
 
     def interrupt(self) -> dict[str, Any]:
         """Immediately interrupt ongoing speech playback; stay listening in active Conversation Mode."""
@@ -353,8 +554,13 @@ class VoiceEngine:
         voice_id: str | None = None,
         speech_rate: float | None = None,
         volume: float | None = None,
+        wait: bool = True,
     ) -> dict[str, Any]:
-        """Synthesize and play speech (or signal UI browser TTS fallback), returning to listening in Conversation Mode."""
+        """Synthesize and play speech (or signal UI browser TTS fallback), returning to listening in Conversation Mode.
+
+        With ``wait=False`` local playback runs in the background (poll ``speaking`` in the status);
+        any previous speech is interrupted first.
+        """
         cleaned = text.strip()
         if not cleaned:
             raise ValueError("Tekst do odczytania głosowego nie może być pusty.")
@@ -373,62 +579,23 @@ class VoiceEngine:
             if not (0.0 <= effective_vol <= 1.0):
                 raise ValueError("Głośność musi mieścić się w zakresie od 0.0 do 1.0.")
 
-            cancel_event = threading.Event()
-            self._active_cancel_event = cancel_event
+            available = self._tts_engine.capability().available and self._audio_output.device_available
+            speech = self._new_speech(effective_voice, effective_rate, effective_vol)
+            speech.feed(cleaned)
+            speech.finish()
             self._state = "speaking"
             self._speaking = True
-            self._last_spoken_text = cleaned
-            self._last_error = None
 
-        spoken = False
-        interrupted = False
-        fallback_to_browser_tts = False
-
-        try:
-            tts_res = self._tts_engine.synthesize(
-                cleaned,
-                voice_id=effective_voice,
-                speech_rate=effective_rate,
-                volume=effective_vol,
-            )
-            if cancel_event.is_set():
-                interrupted = True
-            elif (
-                tts_res.synthesized
-                and tts_res.audio_bytes
-                and self._audio_output.device_available
-            ):
-                completed = self._audio_output.play(
-                    tts_res.audio_bytes,
-                    sample_rate=tts_res.sample_rate or 22050,
-                    volume=effective_vol,
-                    cancel_event=cancel_event,
-                )
-                interrupted = (not completed) or cancel_event.is_set()
-                spoken = completed and not interrupted
-                fallback_to_browser_tts = False
-            else:
-                interrupted = cancel_event.is_set()
-                spoken = False
-                fallback_to_browser_tts = not interrupted
-        except Exception as exc:
-            with self._lock:
-                self._last_error = str(exc)
-            raise
-        finally:
-            with self._lock:
-                self._speaking = False
-                if self._active_cancel_event is cancel_event:
-                    self._active_cancel_event = None
-                current_settings = self._load_settings()
-                if self._session_active and current_settings.conversation_mode:
-                    self._state = "listening"
-                elif self._session_active:
-                    self._state = "idle"
-                else:
-                    self._state = "idle"
+        started = False
+        spoken = interrupted = fallback_to_browser_tts = False
+        if not wait and available:
+            self._run_in_background(speech)
+            started = True
+        else:
+            spoken, interrupted, fallback_to_browser_tts = self._run_speech(speech)
 
         return {
+            "started": started,
             "spoken": spoken,
             "interrupted": interrupted,
             "fallback_to_browser_tts": fallback_to_browser_tts,
@@ -438,6 +605,154 @@ class VoiceEngine:
             "volume": round(effective_vol, 2),
             "status": self.get_status(),
         }
+
+    def open_reply(self) -> SpokenReply | None:
+        """Start speaking a reply that is still being generated; feed it text as it arrives.
+
+        Returns None when nothing can be played here (the UI may then use the browser voice).
+        """
+        with self._lock:
+            settings = self._load_settings()
+            if not (
+                settings.voice_enabled
+                and self._tts_engine.capability().available
+                and self._audio_output.device_available
+            ):
+                return None
+            speech = self._new_speech(settings.default_voice_id, settings.speech_rate, settings.volume)
+        self._run_in_background(speech)
+        return speech
+
+    def _new_speech(self, voice_id: str, speech_rate: float, volume: float) -> SpokenReply:
+        """Replace whatever is being spoken. Call with the lock held."""
+        if self._active_cancel_event is not None:
+            self._active_cancel_event.set()
+        speech = SpokenReply(self, voice_id, speech_rate, volume)
+        self._active_cancel_event = speech.cancel_event
+        self._active_speech = speech
+        self._speaking = False
+        self._last_error = None
+        return speech
+
+    def _speech_queued(self, speech: SpokenReply, text: str) -> None:
+        with self._lock:
+            if self._active_cancel_event is speech.cancel_event and not speech.cancel_event.is_set():
+                self._state = "speaking"
+                self._speaking = True
+                self._last_spoken_text = text
+
+    def _run_in_background(self, speech: SpokenReply) -> None:
+        def run() -> None:
+            try:
+                self._run_speech(speech)
+            except Exception:
+                pass  # reported through last_error in the status
+
+        threading.Thread(target=run, name="aether-tts", daemon=True).start()
+
+    def _synthesize_ahead(self, speech: SpokenReply, ready: queue.Queue[_SynthesisSlot | None]) -> None:
+        """Prepare a few next sentences at once while the current one plays, so there are no gaps.
+
+        The slots enter ``ready`` in reading order; its size limits how many sentences are in progress.
+        """
+
+        def put(item: _SynthesisSlot | None) -> bool:
+            while not speech.cancel_event.is_set():
+                try:
+                    ready.put(item, timeout=_QUEUE_POLL_SECONDS)
+                    return True
+                except queue.Full:
+                    continue
+            return False
+
+        def synthesize(sentence: str, slot: _SynthesisSlot) -> None:
+            try:
+                slot.put(
+                    self._tts_engine.synthesize(
+                        sentence,
+                        voice_id=speech.voice_id,
+                        speech_rate=speech.speech_rate,
+                        volume=speech.volume,
+                    )
+                )
+            except Exception as exc:
+                slot.put(exc)
+
+        while not speech.cancel_event.is_set():
+            try:
+                sentence = speech.sentences.get(timeout=_QUEUE_POLL_SECONDS)
+            except queue.Empty:
+                continue
+            if sentence is None:
+                put(None)
+                return
+            slot: _SynthesisSlot = queue.Queue(maxsize=1)
+            if put(slot):
+                threading.Thread(
+                    target=synthesize, args=(sentence, slot), name="aether-tts-synth", daemon=True
+                ).start()
+
+    def _run_speech(self, speech: SpokenReply) -> tuple[bool, bool, bool]:
+        """Play all sentences in order; returns (spoken, interrupted, fallback_to_browser_tts)."""
+        cancel_event = speech.cancel_event
+        ready: queue.Queue[_SynthesisSlot | None] = queue.Queue(maxsize=2)
+        slot: _SynthesisSlot | None = None
+        threading.Thread(
+            target=self._synthesize_ahead, args=(speech, ready), name="aether-tts-queue", daemon=True
+        ).start()
+        spoken = False
+        try:
+            while True:
+                if cancel_event.is_set():
+                    return False, True, False
+                try:
+                    if slot is None:
+                        slot = ready.get(timeout=_QUEUE_POLL_SECONDS)
+                        if slot is None:
+                            return spoken, False, False
+                    result = slot.get(timeout=_QUEUE_POLL_SECONDS)
+                except queue.Empty:
+                    continue
+                slot = None
+                if isinstance(result, Exception):
+                    raise result
+                if cancel_event.is_set():
+                    return False, True, False
+                if not (result.synthesized and result.audio_bytes and self._audio_output.device_available):
+                    with self._lock:
+                        self._last_error = self._last_error or "Żaden głos na tym komputerze nie jest teraz dostępny."
+                    return spoken, False, not spoken
+                with self._lock:
+                    volume = speech.volume
+                completed = self._audio_output.play(
+                    result.audio_bytes,
+                    sample_rate=result.sample_rate or 22050,
+                    volume=volume,
+                    cancel_event=cancel_event,
+                )
+                if cancel_event.is_set():
+                    return False, True, False
+                if not completed:
+                    with self._lock:
+                        self._last_error = (
+                            getattr(self._audio_output, "last_error", None)
+                            or "Odtwarzanie mowy nie powiodło się."
+                        )
+                    return spoken, False, not spoken
+                spoken = True
+        except Exception as exc:
+            with self._lock:
+                self._last_error = str(exc)
+            raise
+        finally:
+            cancel_event.set()  # stops the synthesis thread and ignores text that arrives later
+            with self._lock:
+                # A newer utterance may already own the speaking state.
+                if self._active_cancel_event is cancel_event:
+                    self._active_cancel_event = None
+                    self._speaking = False
+                    keep_listening = self._session_active and self._load_settings().conversation_mode
+                    self._state = "listening" if keep_listening else "idle"
 
     def process_utterance(
         self,
@@ -531,30 +846,20 @@ class VoiceEngine:
 
     def process_wake_audio_chunk(self, pcm16_bytes: bytes) -> dict[str, Any]:
         """Evaluate a local 16 kHz mono PCM16 audio chunk against enabled CPU detectors (0 MB VRAM)."""
-        settings = self._load_settings()
-        if not settings.voice_enabled:
+        source = self._detect_wake(pcm16_bytes, self._load_settings())
+        if source is None:
             return {"triggered": False, "source": None, "status": self.get_status()}
-
-        if settings.double_clap_enabled:
-            self._clap_detector.set_sensitivity(settings.clap_sensitivity)
-            if self._clap_detector.process_pcm16(pcm16_bytes):
-                st = self.trigger_wake("double_clap")
-                return {"triggered": True, "source": "double_clap", "status": st}
-
-        if settings.wake_word_enabled:
-            if self._wake_word_detector.detect_pcm16(
-                pcm16_bytes, sensitivity=settings.wake_word_sensitivity
-            ):
-                st = self.trigger_wake("wake_word")
-                return {"triggered": True, "source": "wake_word", "status": st}
-
-        return {"triggered": False, "source": None, "status": self.get_status()}
+        return {"triggered": True, "source": source, "status": self.trigger_wake(source)}
 
     def emergency_stop(self) -> None:
         """Immediate stop invoked by Global Kill-Switch (Ctrl+Alt+F9)."""
+        with self._lock:
+            self._monitor_suspended_reason = (
+                "Nasłuch wstrzymany przez Kill-Switch. Włącz ponownie Wake Word / Double Clap lub mikrofon."
+            )
+        self.stop_session()
         self._clap_detector.reset()
         self._wake_word_detector.reset()
-        self.stop_session()
 
     def shutdown(self) -> None:
         """Called during backend lifespan shutdown to guarantee microphone & audio cleanup."""

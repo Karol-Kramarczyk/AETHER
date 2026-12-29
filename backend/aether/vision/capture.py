@@ -142,7 +142,10 @@ class LocalScreenCapture:
                             import ctypes
                             from ctypes import wintypes
 
-                            hwnd = ctypes.windll.user32.GetForegroundWindow()
+                            from aether.vision.foreground import find_user_window
+
+                            window = find_user_window()
+                            hwnd = window.hwnd if window is not None else 0
                             if hwnd:
                                 rect = wintypes.RECT()
                                 if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):

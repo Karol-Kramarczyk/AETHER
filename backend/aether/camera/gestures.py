@@ -1,4 +1,4 @@
-"""Pure, deterministic 21-landmark hand gesture classifier for AETHER HoloDesk.
+"""Pure, deterministic 21-landmark hand gesture classifier (shared by AetherSpace and Hand Steering).
 
 MediaPipe Hands landmark indices:
 - 0: WRIST
@@ -18,31 +18,62 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Sequence
 
-from aether.holodesk.models import GestureType, HandLandmark
-
-GESTURE_TO_ACTION: dict[GestureType, str | None] = {
-    "none": None,
-    "open_palm": "safe_stop",
-    "pinch": "activate_orb",
-    "swipe_left": "hide_hud",
-    "swipe_right": "show_hud",
-    "thumbs_up": "approve_r2",
-    "thumbs_down": "deny_approval",
-}
-
+from aether.camera.models import GestureType, HandLandmark
 
 def _dist2d(a: HandLandmark, b: HandLandmark) -> float:
     return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def _is_finger_extended(lms: Sequence[HandLandmark], mcp_idx: int, pip_idx: int, tip_idx: int) -> bool:
+    d_tip = _dist2d(lms[0], lms[tip_idx])
+    return d_tip > _dist2d(lms[0], lms[pip_idx]) * 1.12 and d_tip > _dist2d(lms[0], lms[mcp_idx]) * 1.25
+
+
+def _is_finger_curled(lms: Sequence[HandLandmark], mcp_idx: int, pip_idx: int, tip_idx: int) -> bool:
+    d_tip = _dist2d(lms[0], lms[tip_idx])
+    return d_tip <= _dist2d(lms[0], lms[pip_idx]) * 1.02 or d_tip <= _dist2d(lms[0], lms[mcp_idx]) * 1.12
+
+
+def _palm_scale(lms: Sequence[HandLandmark]) -> float:
+    return max(_dist2d(lms[0], lms[9]), 1e-4)
+
+
+def palm_center(lms: Sequence[HandLandmark]) -> tuple[float, float]:
+    """Average of the wrist and the four finger bases."""
+    points = [lms[i] for i in (0, 5, 9, 13, 17)]
+    return sum(p.x for p in points) / 5.0, sum(p.y for p in points) / 5.0
+
+
+def pinch_ratio(lms: Sequence[HandLandmark]) -> float:
+    """Distance between thumb and index tips relative to the palm size (small = pinched)."""
+    return _dist2d(lms[4], lms[8]) / _palm_scale(lms)
+
+
+def is_open_palm(lms: Sequence[HandLandmark]) -> bool:
+    """All four fingers extended and the thumb held away from the index finger (so not a pinch)."""
+    fingers = all(_is_finger_extended(lms, *idx) for idx in ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)))
+    return fingers and _dist2d(lms[4], lms[5]) / _palm_scale(lms) >= 0.35 and pinch_ratio(lms) > 0.5
+
+
+def is_fist(lms: Sequence[HandLandmark]) -> bool:
+    """All four fingers curled; the thumb then rests on the index finger without being a pinch."""
+    return all(_is_finger_curled(lms, *idx) for idx in ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)))
+
+
+def is_pointing(lms: Sequence[HandLandmark]) -> bool:
+    """Index finger extended while the other three fingers are curled."""
+    return _is_finger_extended(lms, 5, 6, 8) and all(
+        _is_finger_curled(lms, *idx) for idx in ((9, 10, 12), (13, 14, 16), (17, 18, 20))
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class ClassificationOutput:
     gesture: GestureType
     confidence: float
-    action: str | None
 
 
-class HoloDeskGestureClassifier:
+class HandGestureClassifier:
     """Stateless-plus-swipe-history classifier for 4 core gesture families (6 discrete gestures)."""
 
     def __init__(
@@ -77,32 +108,6 @@ class HoloDeskGestureClassifier:
         self._palm_history.clear()
         self._last_trigger_ms.clear()
 
-    def _is_finger_extended(
-        self,
-        lms: Sequence[HandLandmark],
-        mcp_idx: int,
-        pip_idx: int,
-        tip_idx: int,
-    ) -> bool:
-        wrist = lms[0]
-        d_tip = _dist2d(wrist, lms[tip_idx])
-        d_pip = _dist2d(wrist, lms[pip_idx])
-        d_mcp = _dist2d(wrist, lms[mcp_idx])
-        return d_tip > d_pip * 1.12 and d_tip > d_mcp * 1.25
-
-    def _is_finger_curled(
-        self,
-        lms: Sequence[HandLandmark],
-        mcp_idx: int,
-        pip_idx: int,
-        tip_idx: int,
-    ) -> bool:
-        wrist = lms[0]
-        d_tip = _dist2d(wrist, lms[tip_idx])
-        d_pip = _dist2d(wrist, lms[pip_idx])
-        d_mcp = _dist2d(wrist, lms[mcp_idx])
-        return d_tip <= d_pip * 1.02 or d_tip <= d_mcp * 1.12
-
     def _check_swipe(self, cx: float, cy: float, timestamp_ms: float) -> GestureType | None:
         self._palm_history.append((timestamp_ms, cx, cy))
         while self._palm_history and (timestamp_ms - self._palm_history[0][0]) > self._swipe_window_ms:
@@ -132,17 +137,12 @@ class HoloDeskGestureClassifier:
         timestamp_ms: float | None = None,
         enforce_cooldown: bool = True,
     ) -> ClassificationOutput:
-        """Classify 21 hand landmarks into one of the supported HoloDesk gestures."""
+        """Classify 21 hand landmarks into one of the supported gestures."""
         if len(landmarks) != 21:
-            return ClassificationOutput(gesture="none", confidence=0.0, action=None)
+            return ClassificationOutput(gesture="none", confidence=0.0)
 
-        wrist = landmarks[0]
-        middle_mcp = landmarks[9]
-        palm_scale = max(_dist2d(wrist, middle_mcp), 1e-4)
-
-        # Palm center (average of wrist + 4 finger MCPs)
-        cx = (landmarks[0].x + landmarks[5].x + landmarks[9].x + landmarks[13].x + landmarks[17].x) / 5.0
-        cy = (landmarks[0].y + landmarks[5].y + landmarks[9].y + landmarks[13].y + landmarks[17].y) / 5.0
+        palm_scale = _palm_scale(landmarks)
+        cx, cy = palm_center(landmarks)
 
         # 1. Temporal swipe detection (when timestamp_ms is provided)
         if timestamp_ms is not None:
@@ -150,18 +150,13 @@ class HoloDeskGestureClassifier:
             if swipe is not None:
                 return self._emit(swipe, 0.90, timestamp_ms, enforce_cooldown)
 
-        index_ext = self._is_finger_extended(landmarks, 5, 6, 8)
-        middle_ext = self._is_finger_extended(landmarks, 9, 10, 12)
-        ring_ext = self._is_finger_extended(landmarks, 13, 14, 16)
-        pinky_ext = self._is_finger_extended(landmarks, 17, 18, 20)
-
-        index_curled = self._is_finger_curled(landmarks, 5, 6, 8)
-        middle_curled = self._is_finger_curled(landmarks, 9, 10, 12)
-        ring_curled = self._is_finger_curled(landmarks, 13, 14, 16)
-        pinky_curled = self._is_finger_curled(landmarks, 17, 18, 20)
+        index_curled = _is_finger_curled(landmarks, 5, 6, 8)
+        middle_curled = _is_finger_curled(landmarks, 9, 10, 12)
+        ring_curled = _is_finger_curled(landmarks, 13, 14, 16)
+        pinky_curled = _is_finger_curled(landmarks, 17, 18, 20)
 
         # 2. Pinch: thumb tip (4) and index tip (8) very close relative to palm scale
-        pinch_dist = _dist2d(landmarks[4], landmarks[8]) / palm_scale
+        pinch_dist = pinch_ratio(landmarks)
         pinch_thr = 0.24 + 0.14 * self._sensitivity  # sens=0.65 -> 0.331
         if pinch_dist <= pinch_thr and not (middle_curled and ring_curled and pinky_curled):
             conf = max(0.65, min(0.99, 1.0 - (pinch_dist / max(pinch_thr * 1.4, 1e-4))))
@@ -178,12 +173,11 @@ class HoloDeskGestureClassifier:
                 gesture: GestureType = "thumbs_up" if dy < 0 else "thumbs_down"
                 return self._emit(gesture, 0.92, timestamp_ms, enforce_cooldown)
 
-        # 4. Open Palm: all 4 fingers extended AND thumb abducted away from index MCP
-        thumb_spread = _dist2d(landmarks[4], landmarks[5]) / palm_scale
-        if index_ext and middle_ext and ring_ext and pinky_ext and thumb_spread >= 0.35:
+        # 4. Open Palm
+        if is_open_palm(landmarks):
             return self._emit("open_palm", 0.94, timestamp_ms, enforce_cooldown)
 
-        return ClassificationOutput(gesture="none", confidence=0.0, action=None)
+        return ClassificationOutput(gesture="none", confidence=0.0)
 
     def _emit(
         self,
@@ -195,10 +189,9 @@ class HoloDeskGestureClassifier:
         if enforce_cooldown and timestamp_ms is not None and gesture != "none":
             prev = self._last_trigger_ms.get(gesture)
             if prev is not None and (timestamp_ms - prev) < self._cooldown_ms:
-                return ClassificationOutput(gesture="none", confidence=0.0, action=None)
+                return ClassificationOutput(gesture="none", confidence=0.0)
             self._last_trigger_ms[gesture] = float(timestamp_ms)
         return ClassificationOutput(
             gesture=gesture,
             confidence=confidence,
-            action=GESTURE_TO_ACTION[gesture],
         )

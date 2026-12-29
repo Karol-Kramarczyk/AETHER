@@ -15,10 +15,13 @@
 - **Floating Orb („kropla szkła”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* (Glassmorphism) z płynnymi stanami: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`. Pojedyncze kliknięcie wysuwa kompaktowy kafelek polecenia i bieżącego zadania; dwuklik lub przycisk otwiera pełny panel (*Assistant / Activity / Settings*).
 - **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw*, *Skróć*, *Przetłumacz*, *Wyjaśnij*). Tekst **nie jest wysyłany do Gemini API**, dopóki użytkownik jawnie nie kliknie wybranej akcji (z obowiązkowym `redact_text`).
 - **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
-- **HoloDesk (Kamera + Gesty dłoni, CPU, 0 MB VRAM):** opcjonalny lokalny moduł **MediaPipe Hands + OpenCV** z wyborem kamery (wbudowana / USB / telefon jako kamera) i 6 gestami dłoni, w tym twardą blokadą zatwierdzania operacji R3 gestem.
+- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
+- **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
+- **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pięcioma pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
+- **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
 - **Screen Vision (Gemini Vision, R2 + blokada R4):** przechwytywanie ekranu lub aktywnego okna na żądanie (`mss`) i analiza obrazu bezpośrednio w Google Gemini Vision API (bez wymogu lokalnego Tesseracta), z twardą blokadą R4 dla okien wrażliwych (Incognito, bankowość, menedżery haseł, UAC).
 - **Gemini-only z pełną lokalną kontrolą:** warstwa LLM korzysta wyłącznie z Google Gemini API (domyślny model Free Tier `gemini-3.5-flash-lite`, automatyczny retry/backoff `1s → 2s → 4s` na `HTTP 503`/`429`), przy 100% lokalnym wykonaniu narzędzi, pamięci SQLite, Playbooków, Sandboxa `python -I`, walidacji AST i uprawnień **R0–R4**.
-- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiastowy, działający z dowolnego okna w Windows 11 skrót awaryjny, który anuluje aktywne zadania, zabija podprocesy Sandboxa i Playwrighta, wyłącza sesję głosową oraz HoloDesk i resetuje Orba do `idle`.
+- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiastowy, działający z dowolnego okna w Windows 11 skrót awaryjny, który anuluje aktywne zadania, zabija podprocesy Sandboxa i Playwrighta, wyłącza sesję głosową oraz kamerę (AetherSpace i Hand Steering) i resetuje Orba do `idle`.
 - **Prosty Plugin SDK (`packages/plugin-sdk/`):** tworzenie własnej wtyczki w `plugins/<nazwa>/` w 5 minut z automatyczną rejestracją w `ToolRegistry` i wykrywaniem przez dynamiczny filtr Top-K (`tool_retriever.py`) bez edycji rdzenia.
 
 ---
@@ -34,9 +37,9 @@ flowchart TD
     Tray -->|"Zero-Secret IPC (Bearer tylko w Rust)"| API["FastAPI Local Backend (127.0.0.1:8765)"]
     Hotkey -->|"POST /api/v1/system/kill-switch"| API
     Sensors -->|"RAM-only Wake Word / Double Clap"| Voice["VoiceEngine (CPU)"]
-    Sensors -->|"RAM-only MediaPipe Hands / OpenCV"| Holo["HoloDeskService (CPU)"]
+    Sensors -->|"RAM-only MediaPipe Hands / OpenCV"| Camera["CameraPipeline: AetherSpace / Hand Steering (CPU)"]
     Voice --> API
-    Holo --> API
+    Camera --> API
 
     API --> Retriever["Dynamiczny filtr Top-K (tool_retriever.py)"]
     Retriever --> Redact["Obowiązkowe maskowanie sekretów (redact_text)"]
@@ -88,11 +91,14 @@ npm.cmd --prefix apps\desktop ci
 Brak poniższych pakietów **nie blokuje** startu ani działania rdzenia AETHER — funkcje zgłaszają czytelny status w *Settings*:
 
 ```cmd
-:: HoloDesk (Kamera + gesty dłoni na CPU)
+:: AetherSpace i Hand Steering (kamera + gesty dłoni na CPU)
 backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe
 
 :: Aktywacja głosowa CPU (Wake Word + mikrofon + lokalny STT)
-backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper
+backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper "av<17"
+
+:: Naturalne głosy Neural (Edge TTS, wymagają internetu; bez pakietu działają głosy Windows)
+backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
 ```
 
 ### 3.4. Konfiguracja klucza Google Gemini API
@@ -122,22 +128,43 @@ backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-
 | **Playbooki** | *„Zapamiętaj procedurę uruchamiania testów”* | `memory.save_playbook` | **R1** | Zapis procedury w SQLite (z blokadą sekretów) |
 | **Wtyczki (SDK)** | *„Zaplanuj sesję pomodoro na 4 cykle”* | `plugin.pomodoro-timer.plan_session` | **R0** | Plan bloków skupienia z wtyczki `pomodoro-timer` |
 | **Fabryka Pluginów** | *„Stwórz nowy plugin do konwersji jednostek”* | `plugins.create_skill` | **R2** | Generacja kodu + AST + testy `python -I` (domyślnie wyłączony) |
-| **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i HoloDesk |
+| **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i kamery |
 
 ---
 
-## 5. Szczegółowa tabela gestów HoloDesk (CPU, 0 MB VRAM)
+## 5. Kamera: AetherSpace i Hand Steering (CPU, 0 MB VRAM)
 
-Moduł **HoloDesk** (`backend/aether/holodesk/`) działa w 100% lokalnie na CPU (MediaPipe Hands + OpenCV). Obraz z kamery nigdy nie opuszcza pamięci RAM i nigdy nie trafia do sieci ani na dysk.
+Oba tryby analizują obraz w 100% lokalnie (MediaPipe Hands + OpenCV). Klatki są tylko w pamięci RAM: nie trafiają do sieci ani na dysk. **Kamera zawsze startuje wyłączona** i włącza ją wyłącznie użytkownik.
 
-| Gest | Kod gestu | Ułożenie dłoni (21 landmarks) | Akcja w AETHER | Ograniczenie bezpieczeństwa |
-|---|---|---|---|---|
-| **Otwarta dłoń (Stop)** | `open_palm` | Wszystkie 5 palców wyprostowanych, kciuk odwiedziony, nieruchoma dłoń | Natychmiastowa bezpieczna pauza aktywnego zadania i przerwanie mowy TTS | Zawsze dozwolone (bezpieczny stop) |
-| **Uszczypnięcie** | `pinch` | Czubek kciuka (`4`) i palca wskazującego (`8`) złączone blisko siebie | Aktywacja / wysunięcie Floating Orba | Wyłącznie nawigacja UI |
-| **Przesunięcie w lewo** | `swipe_left` | Szybki ruch poziomy dłoni w lewo (`120–550 ms`) | Ukrycie HUD-a / przełączenie widoku | Wyłącznie nawigacja UI |
-| **Przesunięcie w prawo** | `swipe_right` | Szybki ruch poziomy dłoni w prawo (`120–550 ms`) | Pokazanie HUD-a / przełączenie widoku | Wyłącznie nawigacja UI |
-| **Kciuk w górę** | `thumbs_up` | 4 palce zgięte, kciuk wyprostowany pionowo w górę | Zatwierdzenie oczekującej zgody **wyłącznie poziomu R2** (lub R1) | **Twarda blokada dla R3/R4** — operacje R3 zawsze wymagają ręcznego kliknięcia (zdarzenie `holodesk_r3_gesture_blocked`) |
-| **Kciuk w dół** | `thumbs_down` | 4 palce zgięte, kciuk wyprostowany pionowo w dół | Odrzucenie oczekującej zgody (`approved=False`) | Zawsze dozwolone (bezpieczna odmowa) |
+Kamerę obsługuje jeden wspólny moduł (`backend/aether/camera/`), więc naraz działa jeden tryb. Włączenie drugiego najpierw zwalnia urządzenie, a aplikacja informuje, który tryb został wyłączony. Kamerę zatrzymują też `Esc` i Kill-Switch (`Ctrl+Alt+F9`), a w AetherSpace dodatkowo opuszczenie widoku, ukrycie okna i 5 sekund bez podglądu.
+
+### AetherSpace — scena AR
+
+Otwierasz ją z górnej nawigacji, z menu Orba, z *Settings → Wzrok i AR* albo poleceniem *„Otwórz AetherSpace”*. Samo otwarcie nie włącza kamery. Każdą czynność można też wykonać myszą.
+
+| Gest | Działanie na scenie |
+|---|---|
+| **Wskazywanie palcem** | Kursor sceny i podświetlenie elementu |
+| **Pinch (kciuk + wskazujący)** | Kliknięcie przycisku, przeciąganie okna za pasek, zmiana rozmiaru za róg, rysowanie na Tablicy |
+| **Pinch obiema dłońmi na jednym oknie** | Zmiana rozmiaru okna |
+| **Otwarta dłoń przez ok. 0,8 s** | Zwinięcie lub rozwinięcie paska okien |
+
+Wysłanie dokumentu do Gemini to zgoda R2, dlatego jego przycisk „Streść” działa tylko po kliknięciu myszą.
+
+### Hand Steering — sterowanie poza AR
+
+Włączasz je w *Settings → Wzrok i AR*; po ponownym uruchomieniu AETHER jest znowu wyłączone. Czułość, wygładzanie, martwą strefę i akcje gestów można zmienić.
+
+| Gest | Kod gestu | Akcja domyślna |
+|---|---|---|
+| **Otwarta dłoń** | `open_palm` | Pauza lub wznowienie zadania |
+| **Pinch** | `pinch` | Przewijanie (trzymaj i przesuwaj) |
+| **Machnięcie w lewo** | `swipe_left` | Wstrzymanie nasłuchu |
+| **Machnięcie w prawo** | `swipe_right` | Pokazanie Orba |
+| **Kciuk w górę** | `thumbs_up` | Brak akcji |
+| **Kciuk w dół** | `thumbs_down` | Odrzucenie oczekującej zgody |
+
+Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie klika. Zgody R2 i R3 zatwierdza się wyłącznie ręcznie. Przewijanie i ruch kursora są zablokowane nad oknami wrażliwymi (R4).
 
 ---
 
@@ -148,13 +175,14 @@ Moduł **HoloDesk** (`backend/aether/holodesk/`) działa w 100% lokalnie na CPU 
 | **R0 — Odczyt** | Status backendu, informacje systemowe, lista procesów, odczyt dozwolonych plików, wtyczki R0 | Automatycznie w dozwolonym zakresie |
 | **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
 | **R2 — Średnie ryzyko** | Zapis plików, terminal z allowlisty, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision | Wymaga jednorazowego potwierdzenia lub aktywnej sesji zaufanej |
-| **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), usuwanie notatek, formularze w przeglądarce | **Zawsze** osobne ręczne kliknięcie „Zatwierdź” (brak sesji zaufanej, brak zatwierdzania gestem HoloDesk) |
+| **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), usuwanie notatek, formularze w przeglądarce | **Zawsze** osobne ręczne kliknięcie „Zatwierdź” (brak sesji zaufanej, brak zatwierdzania gestem) |
 | **R4 — Krytyczne** | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), eskalacja uprawnień | **Bezwarunkowa twarda blokada** |
 
 ### Gwarancje prywatności AETHER 1.0
 - **Maskowanie sekretów (`redact_text`):** każdy tekst wysyłany do Google Gemini API (czat, router, Fabryka Pluginów, Clipboard Quick Actions, prompt Screen Vision) przechodzi obowiązkowe maskowanie tokenów, kluczy `AIza...`, `ghp_...`, `sk-...`, `AKIA...`, JWT i haseł.
 - **Zero sekretów w frontendzie:** w trybie Tauri 2 token sesyjny pozostaje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany po stronie IPC (`aether_api_request`); w trybie Vite dev wstrzykuje go serwer proxy Node.
-- **Zero cichej transmisji:** Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; HoloDesk przetwarza obraz wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu dopóki użytkownik nie kliknie przycisku akcji.
+- **Zero cichej transmisji:** Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu dopóki użytkownik nie kliknie przycisku akcji.
+- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS). Czytanie odpowiedzi jest domyślnie wyłączone, a głosy *(Offline — Windows SAPI5)* nie wysyłają niczego.
 
 Więcej szczegółów w [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -232,6 +260,6 @@ cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 | `cargo is not recognized` | `%USERPROFILE%\.cargo\bin` nie dodane do bieżącej sesji PATH | Uruchom ponownie terminal po instalacji `rustup` lub dodaj `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"`. |
 | Błąd `HTTP 429` lub `HTTP 503` z Gemini API | Chwilowy limit Free Tier lub przeciążenie serwerów Google | AETHER automatycznie ponawia zapytanie (exponential backoff `1s → 2s → 4s`). Jeśli błąd się utrzymuje, wybierz inny model w *Settings → Gemini API* (np. `gemini-3.5-flash-lite`). |
 | `Blokada R4 (Screen Vision)` | Aktywne okno to przeglądarka Incognito, bank, KeePassXC/Bitwarden lub UAC | Zamknij lub przełącz okno wrażliwe na zwykłe okno przed ponowną analizą ekranu. |
-| HoloDesk pokazuje `Niedostępny` | Brak opcjonalnych pakietów `opencv-python` / `mediapipe` lub zajęta kamera | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Settings → HoloDesk*. |
+| AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Settings → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
 | Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Settings → Głos i wybudzanie* (domyślnie `60%`). |
 | Port `8765` jest zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z ikony w System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

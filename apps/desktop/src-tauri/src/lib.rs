@@ -9,7 +9,11 @@
 //! - Global Kill-Switch (`Ctrl+Alt+F9`) active from any Windows window.
 //! - Floating Orb window choreography (`set_orb_window_mode`) & optional Windows Autostart.
 
+mod orb_window;
+
+use orb_window::OrbWindowState;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -18,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, RunEvent, Size, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -36,6 +40,8 @@ pub struct BackendState {
     pub session_token: String,
     pub child: Arc<Mutex<Option<Child>>>,
     pub quitting: Arc<AtomicBool>,
+    /// Streams aborted by the UI; the reader thread drops the connection when it sees its id here.
+    pub cancelled_streams: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Serialize)]
@@ -126,6 +132,14 @@ fn spawn_local_backend(port: u16, session_token: &str) -> Option<Child> {
         return None;
     }
 
+    if std::net::TcpStream::connect((BACKEND_HOST, port)).is_ok() {
+        // The new backend cannot bind, and whoever holds the port has a different session token.
+        eprintln!(
+            "[AETHER] Port {port} jest zajęty (zapewne przez backend z poprzedniej sesji). \
+             API będzie zwracać 401, dopóki ten proces nie zostanie zamknięty."
+        );
+    }
+
     let (python_exe, repo_root) = find_python_executable()?;
     let backend_dir = repo_root.join("backend");
     let mut cmd = Command::new(&python_exe);
@@ -148,7 +162,39 @@ fn spawn_local_backend(port: u16, session_token: &str) -> Option<Child> {
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    cmd.spawn().ok()
+    let child = cmd.spawn().ok()?;
+    #[cfg(target_os = "windows")]
+    kill_with_this_process(&child);
+    Some(child)
+}
+
+/// Tie the backend process tree to this process, so that a crash or Ctrl+C in `tauri dev`
+/// (where no exit handler runs) cannot leave an orphan holding the port with a stale token.
+#[cfg(target_os = "windows")]
+fn kill_with_this_process(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    // SAFETY: plain Win32 calls on handles owned here. The job handle is deliberately never closed:
+    // Windows closes it when this process ends, which is what terminates the backend.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        );
+        AssignProcessToJobObject(job, child.as_raw_handle());
+    }
 }
 
 fn stop_local_backend(child_arc: &Arc<Mutex<Option<Child>>>) {
@@ -179,7 +225,8 @@ fn send_backend_post(backend_url: &str, token: &str, path: &str) -> Result<Strin
     }
 }
 
-#[tauri::command]
+// `async`: a slow backend call must not block the main thread (window drag, tray, shortcuts).
+#[tauri::command(async)]
 fn aether_api_request(
     state: State<'_, BackendState>,
     req: ApiProxyRequest,
@@ -241,6 +288,7 @@ fn aether_api_stream(
     }
     let url = format!("{}{}", state.backend_url, path);
     let token = state.session_token.clone();
+    let cancelled = Arc::clone(&state.cancelled_streams);
 
     std::thread::spawn(move || {
         let resp = ureq::post(&url)
@@ -255,6 +303,9 @@ fn aether_api_stream(
             Ok(r) => {
                 let reader = BufReader::new(r.into_reader());
                 for line_res in reader.lines() {
+                    if take_cancelled(&cancelled, &stream_id) {
+                        return;
+                    }
                     match line_res {
                         Ok(line) => {
                             let _ = app.emit(
@@ -298,7 +349,7 @@ fn aether_api_stream(
                         stream_id,
                         chunk: String::new(),
                         done: true,
-                        error: Some(err.to_string()),
+                        error: Some(describe_stream_error(err)),
                     },
                 );
             }
@@ -308,29 +359,35 @@ fn aether_api_stream(
     Ok(())
 }
 
-#[tauri::command]
-fn set_orb_window_mode(
-    app: AppHandle,
-    floating: bool,
-    always_on_top: bool,
-) -> Result<(), String> {
-    let win = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Main window not found".to_string())?;
-    let _ = win.set_decorations(!floating);
-    let _ = win.set_always_on_top(floating && always_on_top);
-    let target_size = if floating {
-        Size::Logical(LogicalSize::new(380.0, 460.0))
-    } else {
-        Size::Logical(LogicalSize::new(1120.0, 780.0))
-    };
-    let _ = win.set_size(target_size);
-    let _ = win.show();
-    let _ = win.set_focus();
-    Ok(())
+fn take_cancelled(cancelled: &Mutex<HashSet<String>>, stream_id: &str) -> bool {
+    cancelled
+        .lock()
+        .map(|mut set| set.remove(stream_id))
+        .unwrap_or(false)
 }
 
+/// Prefer the backend's own `detail` message over ureq's URL + status text.
+fn describe_stream_error(err: ureq::Error) -> String {
+    match err {
+        ureq::Error::Status(code, resp) => resp
+            .into_string()
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.get("detail")?.as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("HTTP {code}")),
+        ureq::Error::Transport(_) => "Brak połączenia z lokalnym backendem AETHER.".to_string(),
+    }
+}
+
+/// Stop reading an aborted stream, which disconnects from the backend and ends generation there.
 #[tauri::command]
+fn aether_api_stream_cancel(state: State<'_, BackendState>, stream_id: String) {
+    if let Ok(mut set) = state.cancelled_streams.lock() {
+        set.insert(stream_id);
+    }
+}
+
+#[tauri::command(async)]
 fn trigger_native_kill_switch(
     app: AppHandle,
     state: State<'_, BackendState>,
@@ -362,6 +419,69 @@ fn get_windows_autostart(app: AppHandle) -> Result<bool, String> {
     Ok(app.autolaunch().is_enabled().unwrap_or(false))
 }
 
+const DEFAULT_COMMAND_BAR_PRESET: &str = "Ctrl+Alt+O";
+
+/// Global shortcut that opens the Orb command bar (`None` when disabled or taken by another app).
+#[derive(Default)]
+struct CommandBarShortcut(Mutex<Option<Shortcut>>);
+
+impl CommandBarShortcut {
+    fn is_current(&self, shortcut: &Shortcut) -> bool {
+        self.0.lock().map(|cur| cur.as_ref() == Some(shortcut)).unwrap_or(false)
+    }
+}
+
+/// Only fixed presets are accepted, so the UI can never grab an arbitrary system-wide key.
+fn command_bar_preset(preset: &str) -> Result<Option<Shortcut>, String> {
+    let code = match preset {
+        "Ctrl+Alt+O" => Code::KeyO,
+        "Ctrl+Alt+A" => Code::KeyA,
+        "Ctrl+Alt+Space" => Code::Space,
+        "disabled" => return Ok(None),
+        _ => return Err("Nieznany skrót paska Orba.".to_string()),
+    };
+    Ok(Some(Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), code)))
+}
+
+fn apply_command_bar_shortcut(app: &AppHandle, preset: &str) -> Result<(), String> {
+    let wanted = command_bar_preset(preset)?;
+    let state = app.state::<CommandBarShortcut>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    if *current == wanted {
+        return Ok(());
+    }
+    // Register first: when the new shortcut is taken, the old one keeps working.
+    if let Some(new) = wanted {
+        app.global_shortcut().register(new).map_err(|_| {
+            format!("Skrót {preset} jest zajęty przez inny program. Wybierz inny w Ustawieniach.")
+        })?;
+    }
+    if let Some(old) = current.take() {
+        let _ = app.global_shortcut().unregister(old);
+    }
+    *current = wanted;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn set_command_bar_shortcut(app: AppHandle, preset: String) -> Result<(), String> {
+    apply_command_bar_shortcut(&app, &preset)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn only_known_presets_are_accepted() {
+        let presets = ["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space"].map(|p| command_bar_preset(p).unwrap().unwrap());
+        assert!(presets[0] != presets[1] && presets[1] != presets[2]);
+        assert_eq!(command_bar_preset("disabled"), Ok(None));
+        assert!(command_bar_preset("Ctrl+C").is_err());
+        assert!(command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).is_ok());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let port: u16 = std::env::var("AETHER_BACKEND_PORT")
@@ -382,6 +502,7 @@ pub fn run() {
         session_token: session_token.clone(),
         child: Arc::clone(&child_arc),
         quitting: Arc::clone(&quitting),
+        cancelled_streams: Arc::default(),
     };
 
     let tray_child = Arc::clone(&child_arc);
@@ -393,6 +514,8 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .manage(app_state)
+        .manage(OrbWindowState::default())
+        .manage(CommandBarShortcut::default())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
@@ -400,6 +523,12 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed
+                        && app.state::<CommandBarShortcut>().is_current(shortcut)
+                    {
+                        let _ = app.emit("aether://command-bar", true);
+                        return;
+                    }
                     if shortcut == &kill_switch_shortcut
                         && event.state() == ShortcutState::Pressed
                     {
@@ -421,14 +550,27 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             aether_api_request,
             aether_api_stream,
-            set_orb_window_mode,
+            aether_api_stream_cancel,
+            orb_window::set_orb_window_mode,
+            orb_window::set_orb_panel,
+            orb_window::get_orb_placement,
+            orb_window::drag_orb_window,
+            orb_window::hide_to_tray,
+            orb_window::reset_orb_position,
+            orb_window::yield_focus_for_vision,
             trigger_native_kill_switch,
             set_windows_autostart,
             get_windows_autostart,
+            set_command_bar_shortcut,
         ])
         .setup(move |app| {
             // Register global Ctrl+Alt+F9 Kill-Switch across all Windows windows.
             let _ = app.global_shortcut().register(kill_switch_shortcut);
+            // The UI re-applies the preset saved in Settings as soon as it has loaded.
+            if let Err(err) = apply_command_bar_shortcut(app.handle(), DEFAULT_COMMAND_BAR_PRESET) {
+                eprintln!("[AETHER] {err}");
+            }
+            orb_window::start_foreground_tracking();
 
             let item_toggle_orb =
                 MenuItem::with_id(app, "toggle_orb", "Pokaż/Ukryj Orba", true, None::<&str>)?;
@@ -459,42 +601,32 @@ pub fn run() {
                 .tooltip("AETHER 1.0 — Osobisty Asystent AI")
                 .on_menu_event(move |app_handle, event| match event.id().as_ref() {
                     "toggle_orb" => {
-                        if let Some(win) = app_handle.get_webview_window("main") {
-                            if win.is_visible().unwrap_or(false) {
-                                let _ = win.hide();
-                            } else {
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                            }
+                        let orb = app_handle.state::<OrbWindowState>();
+                        let shown = app_handle
+                            .get_webview_window("main")
+                            .is_some_and(|win| win.is_visible().unwrap_or(false));
+                        if shown && orb.is_floating() {
+                            let _ = orb_window::hide_to_tray(app_handle.clone());
+                        } else {
+                            let _ = orb_window::apply_mode(app_handle, true, orb.always_on_top());
+                            let _ = app_handle.emit("aether://window-mode", "floating");
                         }
-                        let _ = app_handle.emit("aether://tray-toggle-orb", true);
                     }
                     "open_panel" => {
-                        if let Some(win) = app_handle.get_webview_window("main") {
-                            let _ = win.set_decorations(true);
-                            let _ = win.set_always_on_top(false);
-                            let _ = win.set_size(Size::Logical(LogicalSize::new(1120.0, 780.0)));
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                        let _ = orb_window::apply_mode(app_handle, false, false);
                         let _ = app_handle.emit("aether://window-mode", "full");
                     }
                     "pause_listening" => {
                         let url = tray_url.clone();
                         let tok = tray_token.clone();
                         std::thread::spawn(move || {
-                            let _ = send_backend_post(&url, &tok, "/api/v1/voice/session/stop");
+                            let _ = send_backend_post(&url, &tok, "/api/v1/voice/pause-listening");
                         });
                         let _ = app_handle.emit("aether://pause-listening", true);
                     }
                     "open_settings" => {
-                        if let Some(win) = app_handle.get_webview_window("main") {
-                            let _ = win.set_decorations(true);
-                            let _ = win.set_always_on_top(false);
-                            let _ = win.set_size(Size::Logical(LogicalSize::new(1120.0, 780.0)));
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                        let _ = orb_window::apply_mode(app_handle, false, false);
+                        let _ = app_handle.emit("aether://window-mode", "full");
                         let _ = app_handle.emit("aether://navigate", "settings");
                     }
                     "quit" => {

@@ -18,6 +18,23 @@ dev = [
   "pytest>=8.3.0,<10.0.0",
 ]
 
+# Local speaker, microphone, OCR, hand gestures and document reading (all CPU, all optional).
+media = [
+  "numpy>=2.0",
+  "sounddevice>=0.5",
+  "edge-tts>=7.4,<8",  # natural online voices; falls back to Windows voices offline
+  "openwakeword>=0.6",
+  "faster-whisper>=1.2,<2.0",
+  "av>=16,<17",  # faster-whisper 1.2 breaks on av 19
+  "pytesseract>=0.3.13",
+  "mediapipe>=1.5,<2.0",  # brings its own OpenCV build
+  "markitdown[pdf,docx]>=0.1.10",
+  "mss>=10",
+  "psutil>=6",
+  "pillow>=11",
+  "pywin32>=308; sys_platform == 'win32'",
+]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["aether*"]

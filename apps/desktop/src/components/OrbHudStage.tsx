@@ -147,9 +147,7 @@ interface HudConnectorSvgProps {
 }
 
 function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
-  const pathD = `M ${coords.x1} ${coords.y1} L ${coords.midX} ${coords.y2} L ${coords.x2} ${coords.y2}`;
-  const originDiamond = `${coords.x1},${coords.y1 - 5} ${coords.x1 + 5},${coords.y1} ${coords.x1},${coords.y1 + 5} ${coords.x1 - 5},${coords.y1}`;
-  const targetDiamond = `${coords.x2},${coords.y2 - 5} ${coords.x2 + 5},${coords.y2} ${coords.x2},${coords.y2 + 5} ${coords.x2 - 5},${coords.y2}`;
+  const pathD = `M ${coords.x1} ${coords.y1} C ${coords.midX} ${coords.y1}, ${coords.midX} ${coords.y2}, ${coords.x2} ${coords.y2}`;
 
   return (
     <svg
@@ -163,56 +161,12 @@ function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
         d={pathD}
         fill="none"
         stroke="#9275E8"
-        strokeWidth="1.5"
-        strokeOpacity="0.72"
-        strokeLinecap="square"
-        strokeLinejoin="miter"
-      />
-      {/* Origin tactical reticle node */}
-      <polygon
-        points={originDiamond}
-        fill="#0A0B0E"
-        stroke="#7B3FE4"
+        strokeOpacity="0.38"
         strokeWidth="1.25"
-        strokeOpacity="0.9"
+        strokeLinecap="round"
       />
-      <circle cx={coords.x1} cy={coords.y1} r="2" fill="#9275E8" />
-      {/* Elbow telemetry micro-node */}
-      <rect
-        x={coords.midX - 2.5}
-        y={coords.y2 - 2.5}
-        width="5"
-        height="5"
-        fill="#0A0B0E"
-        stroke="#9275E8"
-        strokeWidth="1.2"
-      />
-      {/* Target lock reticle endpoint */}
-      <polygon
-        points={targetDiamond}
-        fill="#0A0B0E"
-        stroke="#9275E8"
-        strokeWidth="1.35"
-      />
-      <line
-        x1={coords.x2 - 8}
-        y1={coords.y2}
-        x2={coords.x2 - 5}
-        y2={coords.y2}
-        stroke="#7B3FE4"
-        strokeWidth="1"
-        strokeOpacity="0.75"
-      />
-      <line
-        x1={coords.x2 + 5}
-        y1={coords.y2}
-        x2={coords.x2 + 8}
-        y2={coords.y2}
-        stroke="#7B3FE4"
-        strokeWidth="1"
-        strokeOpacity="0.75"
-      />
-      <circle cx={coords.x2} cy={coords.y2} r="2.2" fill="#C5B4FA" />
+      <circle cx={coords.x1} cy={coords.y1} r="2.2" fill="#9275E8" opacity="0.7" />
+      <circle cx={coords.x2} cy={coords.y2} r="2.5" fill="#C5B4FA" opacity="0.9" />
     </svg>
   );
 }

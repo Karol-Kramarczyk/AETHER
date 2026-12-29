@@ -399,6 +399,7 @@ describe("PlaybookSettingsCard", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByTestId("settings-tab-memory"));
     const card = await screen.findByTestId("playbooks-settings-card");
 
     await waitFor(() => {

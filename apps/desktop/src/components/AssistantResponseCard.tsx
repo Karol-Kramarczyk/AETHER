@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AIStatusResponse, ConversationMessage } from "../types/system";
+import { SpeakerIcon } from "./icons";
 
 interface AssistantResponseCardProps {
   messages: ConversationMessage[];
@@ -11,6 +12,7 @@ interface AssistantResponseCardProps {
   onClear: () => void;
   onStopStream: () => void;
   onDismiss?: () => void;
+  onSpeak?: (text: string) => void;
 }
 
 const DEFAULT_VISIBLE_MESSAGES = 4;
@@ -25,6 +27,7 @@ export function AssistantResponseCard({
   onClear,
   onStopStream,
   onDismiss,
+  onSpeak,
 }: AssistantResponseCardProps) {
   const [showFullHistory, setShowFullHistory] = useState(false);
 
@@ -115,6 +118,18 @@ export function AssistantResponseCard({
               {msg.role === "user" ? "Ty" : `AETHER · Gemini (${msg.model ?? resolvedModel})`}
             </span>
             <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+            {onSpeak && msg.role === "assistant" && (
+              <button
+                type="button"
+                data-testid="speak-message-btn"
+                aria-label="Przeczytaj odpowiedź na głos"
+                title="Przeczytaj na głos"
+                onClick={() => onSpeak(msg.content)}
+                className="mt-1.5 text-[#F2F2F5]/55 transition hover:text-white"
+              >
+                <SpeakerIcon />
+              </button>
+            )}
           </div>
         ))}
 
@@ -170,7 +185,7 @@ export function AssistantResponseCard({
                 onClick={onClear}
                 className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
               >
-                Wyczyść kontekst
+                Nowa rozmowa
               </button>
               {onDismiss && (
                 <button

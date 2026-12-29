@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { PaperclipIcon } from "./icons";
 
 interface CommandInputProps {
   onSubmit: (command: string) => Promise<void> | void;
@@ -16,6 +17,7 @@ interface CommandInputProps {
   visionBusy?: boolean;
   visionDisabled?: boolean;
   onAnalyzeScreen?: () => void;
+  onAttachFile?: () => void;
 }
 
 export function CommandInput({
@@ -34,6 +36,7 @@ export function CommandInput({
   visionBusy = false,
   visionDisabled = false,
   onAnalyzeScreen,
+  onAttachFile,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
@@ -76,7 +79,7 @@ export function CommandInput({
   };
 
   return (
-    <div className="w-full max-w-xl space-y-2.5">
+    <div className="w-full max-w-2xl space-y-2.5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className={`aether-tactical-panel aether-chamfer-sm aether-tactical-focus flex items-center gap-2 border bg-[#13151B] p-2 transition focus-within:border-[#9275E8] ${
@@ -108,10 +111,23 @@ export function CommandInput({
               ? "Oczekiwanie na połączenie z backendem..."
               : geminiReady
                 ? `Wpisz polecenie (Gemini: ${geminiModel ?? "gotowy"} · narzędzia lokalnie)...`
-                : "Wpisz polecenie (lub dodaj klucz w Settings → Gemini API)..."
+                : "Wpisz polecenie (lub dodaj klucz w Settings → AI / Gemini)..."
           }
           className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
+        {onAttachFile && (
+          <button
+            type="button"
+            data-testid="attach-document-btn"
+            aria-label="Zapytaj o plik"
+            title="Zapytaj o plik (TXT, MD, PDF, DOCX, CSV, JSON, LOG) — możesz też upuścić go na okno"
+            disabled={visionDisabled}
+            onClick={onAttachFile}
+            className="shrink-0 p-1.5 text-[#F2F2F5]/65 transition hover:text-white disabled:opacity-45"
+          >
+            <PaperclipIcon />
+          </button>
+        )}
         {onAnalyzeScreen && (
           <button
             type="button"

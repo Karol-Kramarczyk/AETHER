@@ -58,6 +58,9 @@ export default defineConfig(() => {
       host: "127.0.0.1",
       port: UI_PORT,
       strictPort: true,
+      watch: {
+        ignored: ["**/src-tauri/**", "**/src-tauri"],
+      },
       proxy: {
         "/health": {
           target: `http://${BACKEND_HOST}:${BACKEND_PORT}`,

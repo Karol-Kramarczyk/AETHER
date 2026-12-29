@@ -7,6 +7,8 @@ import base64
 import json
 import logging
 import re
+import threading
+from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Iterable, Sequence
 
 import httpx
@@ -95,10 +97,62 @@ class GeminiProvider:
             max(0.0, float(d)) for d in retry_delays
         )[:3]
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
-        self._client = httpx.AsyncClient(
-            transport=transport,
-            timeout=httpx.Timeout(connect=5.0, read=timeout_seconds, write=15.0, pool=5.0),
-        )
+        self._timeout = httpx.Timeout(connect=5.0, read=timeout_seconds, write=15.0, pool=5.0)
+        self._has_custom_transport = transport is not None
+        self._client = httpx.AsyncClient(transport=transport, timeout=self._timeout)
+        self._home_loop: asyncio.AbstractEventLoop | None = None
+        self._usage_lock = threading.Lock()
+        self._usage: dict[str, int] = {
+            "requests": 0,
+            "failed_requests": 0,
+            "prompt_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+        }
+
+    def bind_home_loop(self) -> None:
+        """Remember the loop that owns the shared connection pool."""
+        self._home_loop = asyncio.get_running_loop()
+
+    @asynccontextmanager
+    async def _client_for_current_loop(self) -> AsyncIterator[httpx.AsyncClient]:
+        """Pooled connections belong to one event loop; tools running in worker threads get their own client.
+
+        Reusing the shared client from another loop fails with "bound to a different event loop",
+        which used to break Screen Vision and Plugin Factory right after any normal chat request.
+        """
+        if self._has_custom_transport or self._home_loop in (None, asyncio.get_running_loop()):
+            yield self._client
+            return
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            yield client
+
+    def _count_request(self, *, failed: bool) -> None:
+        with self._usage_lock:
+            self._usage["requests"] += 1
+            if failed:
+                self._usage["failed_requests"] += 1
+
+    def _count_tokens(self, payload: dict[str, Any]) -> None:
+        usage = payload.get("usageMetadata")
+        if not isinstance(usage, dict):
+            return
+
+        def number(key: str) -> int:
+            value = usage.get(key)
+            return value if isinstance(value, int) and value > 0 else 0
+
+        prompt = number("promptTokenCount")
+        output = number("candidatesTokenCount") + number("thoughtsTokenCount")
+        with self._usage_lock:
+            self._usage["prompt_tokens"] += prompt
+            self._usage["output_tokens"] += output
+            self._usage["total_tokens"] += number("totalTokenCount") or prompt + output
+
+    def usage_snapshot(self) -> dict[str, int]:
+        """Counters since backend start; contains numbers only."""
+        with self._usage_lock:
+            return dict(self._usage)
 
     @property
     def name(self) -> str:
@@ -119,7 +173,7 @@ class GeminiProvider:
         key = self._api_key_provider()
         if not key or not key.strip():
             raise ProviderUnavailableError(
-                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API."
+                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini."
             )
         return key.strip()
 
@@ -145,13 +199,13 @@ class GeminiProvider:
         if status_code in (401, 403):
             raise AIProviderError(
                 "Nieprawidłowy lub odrzucony klucz API Google Gemini (HTTP 401/403). "
-                "Sprawdź klucz w Settings → Gemini API."
+                "Sprawdź klucz w Settings → AI / Gemini."
             )
         if status_code == 404:
             if model:
                 raise ModelNotFoundError(
                     f"Model Google Gemini '{model}' nie został znaleziony w Google AI Studio (HTTP 404). "
-                    "Wybierz dostępny model w Settings → Gemini API."
+                    "Wybierz dostępny model w Settings → AI / Gemini."
                 )
             raise AIProviderError("Endpoint Google Gemini API nie został znaleziony (HTTP 404).")
         if status_code == 429:
@@ -238,33 +292,37 @@ class GeminiProvider:
     ) -> httpx.Response:
         """Execute an HTTP request with bounded exponential backoff retry on HTTP 429 and 503."""
         max_attempts = len(self._retry_delays) + 1
-        last_resp: httpx.Response | None = None
-        for attempt in range(max_attempts):
-            kwargs: dict[str, Any] = {
-                "headers": self._auth_headers(api_key),
-            }
-            if json_body is not None:
-                kwargs["json"] = json_body
-            if timeout is not None:
-                kwargs["timeout"] = timeout
+        is_generation = method == "POST"
+        kwargs: dict[str, Any] = {"headers": self._auth_headers(api_key)}
+        if json_body is not None:
+            kwargs["json"] = json_body
+        if timeout is not None:
+            kwargs["timeout"] = timeout
 
-            resp = await self._client.request(method, url, **kwargs)
-            last_resp = resp
-            if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < len(self._retry_delays):
+        async with self._client_for_current_loop() as client:
+            attempt = 0
+            while True:
+                try:
+                    resp = await client.request(method, url, **kwargs)
+                except httpx.HTTPError:
+                    if is_generation:
+                        self._count_request(failed=True)
+                    raise
+                if is_generation:
+                    self._count_request(failed=resp.status_code != 200)
+                if resp.status_code not in _RETRYABLE_STATUS_CODES or attempt >= len(self._retry_delays):
+                    return resp
                 delay = self._retry_delays[attempt]
+                attempt += 1
                 _logger.warning(
                     "Gemini API transient HTTP %d during %s (attempt %d/%d); retrying in %.2fs",
                     resp.status_code,
                     operation_label,
-                    attempt + 1,
+                    attempt,
                     max_attempts,
                     delay,
                 )
                 await asyncio.sleep(delay)
-                continue
-            return resp
-        assert last_resp is not None
-        return last_resp
 
     async def health_check(self) -> ProviderHealth:
         api_key = self._api_key_provider()
@@ -273,7 +331,7 @@ class GeminiProvider:
                 provider=self.name,
                 available=False,
                 base_url=self._base_url,
-                details="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API.",
+                details="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini.",
             )
         cleaned_key = api_key.strip()
         try:
@@ -422,6 +480,7 @@ class GeminiProvider:
         if not isinstance(data, dict):
             raise AIProviderError("Google Gemini API zwróciło nieoczekiwany format odpowiedzi.")
 
+        self._count_tokens(data)
         content, _, eval_count = _extract_gemini_text(data)
         safe_content = self._redact_outbound(content, api_key)
         return GenerateResult(
@@ -453,6 +512,7 @@ class GeminiProvider:
                     headers=self._auth_headers(api_key),
                     json=body,
                 ) as resp:
+                    self._count_request(failed=resp.status_code != 200)
                     if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < len(self._retry_delays):
                         retry_delay = self._retry_delays[attempt]
                         _logger.warning(
@@ -466,6 +526,8 @@ class GeminiProvider:
                     elif resp.status_code != 200:
                         self._raise_for_http_error(resp.status_code, model=clean_model)
                     else:
+                        # Usage is cumulative across chunks: count only the most recent one.
+                        last_usage: dict[str, Any] = {}
                         async for line in resp.aiter_lines():
                             stripped = line.strip()
                             if not stripped or not stripped.startswith("data:"):
@@ -485,6 +547,8 @@ class GeminiProvider:
                                     self._raise_for_http_error(err_code, model=clean_model)
                                 raise AIProviderError("Błąd podczas strumieniowania odpowiedzi Google Gemini.")
 
+                            if "usageMetadata" in chunk_data:
+                                last_usage = chunk_data
                             delta, done, eval_count = _extract_gemini_text(chunk_data)
                             if delta or done:
                                 safe_delta = self._redact_outbound(delta, api_key) if delta else ""
@@ -494,6 +558,7 @@ class GeminiProvider:
                                     done=done,
                                     eval_count=eval_count,
                                 )
+                        self._count_tokens(last_usage)
                         return
 
                 if retry_delay is not None:

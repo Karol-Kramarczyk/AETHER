@@ -433,6 +433,7 @@ describe("PluginFactoryCard", () => {
 
     // Switch to Settings view
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByTestId("settings-tab-plugins"));
 
     const factoryCard = await screen.findByTestId("plugin-factory-settings-card");
     const installBtn = within(factoryCard).getByTestId(
@@ -494,6 +495,7 @@ describe("PluginFactoryCard", () => {
 
     // In Settings, the rejected candidate shows status "Odrzucony".
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByTestId("settings-tab-plugins"));
     const factoryCard = await screen.findByTestId("plugin-factory-settings-card");
     expect(
       within(factoryCard).getByTestId("plugin-candidate-status-cand-csv-01")

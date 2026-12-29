@@ -12,6 +12,7 @@ from aether.voice.models import (
     VoiceState,
     VoiceStatusResponse,
 )
+from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
 from aether.voice.tts import DEFAULT_VOICE_ID, LocalTTSEngine, TTSEngine
 
@@ -24,6 +25,7 @@ __all__ = [
     "LocalAudioInput",
     "LocalAudioOutput",
     "LocalTTSEngine",
+    "NeuralTTSEngine",
     "STTEngine",
     "STTResult",
     "STTUnavailableError",

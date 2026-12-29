@@ -3,12 +3,34 @@
 from __future__ import annotations
 
 import importlib.util
-import tempfile
+import io
+import os
 import threading
-from pathlib import Path
+import wave
 from typing import Any, Protocol
 
 from aether.voice.models import STTResult, VoiceEngineCapability
+
+
+DEFAULT_STT_MODEL = "base"
+_ALLOWED_STT_MODELS: tuple[str, ...] = ("tiny", "base", "small", "medium")
+_WHISPER_SAMPLE_RATE = 16000
+
+
+def resolve_stt_model_size() -> str:
+    """Whisper size from ``AETHER_STT_MODEL`` (tiny/base/small/medium), defaulting to ``base``."""
+    configured = os.environ.get("AETHER_STT_MODEL", "").strip().lower()
+    return configured if configured in _ALLOWED_STT_MODELS else DEFAULT_STT_MODEL
+
+
+def _wav_pcm16_mono_16k(audio_bytes: bytes) -> bytes | None:
+    """Return raw samples when the payload already has Whisper's native format."""
+    try:
+        with wave.open(io.BytesIO(audio_bytes)) as wav:
+            native = (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, _WHISPER_SAMPLE_RATE)
+            return wav.readframes(wav.getnframes()) if native else None
+    except (wave.Error, EOFError):
+        return None
 
 
 class STTUnavailableError(RuntimeError):
@@ -35,8 +57,8 @@ class STTEngine(Protocol):
 class FasterWhisperSTTEngine:
     """Lazy optional faster-whisper adapter (never loads models at backend startup)."""
 
-    def __init__(self, *, model_size: str = "tiny", device: str = "cpu") -> None:
-        self._model_size = model_size
+    def __init__(self, *, model_size: str | None = None, device: str = "cpu") -> None:
+        self._model_size = model_size or resolve_stt_model_size()
         self._device = device
         self._lock = threading.Lock()
         self._model: Any = None
@@ -55,11 +77,25 @@ class FasterWhisperSTTEngine:
                     "lokalne rozpoznawanie audio jest niedostępne (działa tryb transkrypcji tekstowej/UI)."
                 ),
             )
+        location = (
+            "model jest pobrany, działa bez internetu"
+            if self._model is not None or self._model_downloaded()
+            else "model zostanie jednorazowo pobrany z Hugging Face przy pierwszym użyciu"
+        )
         return VoiceEngineCapability(
             name=self.name,
             available=True,
-            reason=f"Lokalny silnik faster-whisper ({self._model_size}, {self._device}) gotowy do ładowania na żądanie.",
+            reason=f"Lokalne rozpoznawanie mowy faster-whisper ({self._model_size}, {self._device}) — {location}.",
         )
+
+    def _model_downloaded(self) -> bool:
+        try:
+            from huggingface_hub import try_to_load_from_cache  # type: ignore[import-not-found]
+
+            cached = try_to_load_from_cache(f"Systran/faster-whisper-{self._model_size}", "model.bin")
+            return isinstance(cached, str)
+        except Exception:
+            return False
 
     def _ensure_model(self) -> Any:
         with self._lock:
@@ -87,27 +123,36 @@ class FasterWhisperSTTEngine:
     ) -> STTResult:
         if not audio_bytes:
             raise ValueError("Przekazany bufor audio jest pusty.")
-        model = self._ensure_model()
-        suffix = ".webm" if "webm" in mime_type.lower() else ".wav"
-        tmp_path: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as fh:
-                fh.write(audio_bytes)
-                tmp_path = Path(fh.name)
-            segments, info = model.transcribe(str(tmp_path), language=language or None)
-            text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
-            prob = getattr(info, "language_probability", None)
-            confidence = float(prob) if isinstance(prob, (int, float)) else None
-            detected_lang = getattr(info, "language", language)
-            return STTResult(
-                transcript=text,
-                engine=self.name,
-                confidence=max(0.0, min(1.0, confidence)) if confidence is not None else None,
-                language=str(detected_lang) if detected_lang else language,
-            )
-        finally:
-            if tmp_path is not None:
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            model = self._ensure_model()
+        except STTUnavailableError:
+            raise
+        except Exception as exc:
+            raise STTUnavailableError(
+                f"Nie udało się załadować modelu mowy '{self._model_size}' (pierwsze użycie wymaga internetu): {exc}"
+            ) from exc
+
+        # Decoded from RAM only; microphone audio is never written to disk.
+        source: Any = io.BytesIO(audio_bytes)
+        pcm = _wav_pcm16_mono_16k(audio_bytes)
+        if pcm is not None:
+            import numpy as np  # type: ignore[import-not-found]
+
+            source = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        segments, info = model.transcribe(
+            source,
+            language=language or None,
+            beam_size=1,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
+        prob = getattr(info, "language_probability", None)
+        confidence = float(prob) if isinstance(prob, (int, float)) else None
+        detected_lang = getattr(info, "language", language)
+        return STTResult(
+            transcript=text,
+            engine=self.name,
+            confidence=max(0.0, min(1.0, confidence)) if confidence is not None else None,
+            language=str(detected_lang) if detected_lang else language,
+        )

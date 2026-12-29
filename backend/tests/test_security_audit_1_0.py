@@ -384,8 +384,14 @@ def test_audit_08_loopback_isolation_auth_host_and_csrf_across_all_phase1_to_5_e
         ("GET", "/api/v1/system/desktop-settings", None),
         ("POST", "/api/v1/system/desktop-settings", {"autostart_enabled": False}),
         ("GET", "/api/v1/system/clipboard/monitor", None),
-        ("GET", "/api/v1/holodesk/status", None),
-        ("POST", "/api/v1/holodesk/settings", {"enabled": False}),
+        ("GET", "/api/v1/system/metrics", None),
+        ("GET", "/api/v1/aether-space/status", None),
+        ("GET", "/api/v1/aether-space/frame", None),
+        ("POST", "/api/v1/aether-space/settings", {"mirror": True}),
+        ("POST", "/api/v1/aether-space/stop", None),
+        ("GET", "/api/v1/hand-steering/status", None),
+        ("POST", "/api/v1/hand-steering/settings", {"sensitivity": 0.5}),
+        ("POST", "/api/v1/hand-steering/stop", None),
     ]
 
     with _make_client(tmp_path) as client:

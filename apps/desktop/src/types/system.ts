@@ -11,7 +11,7 @@ export type OrbState =
   | "completed"
   | "error";
 
-export type AppView = "assistant" | "activity" | "settings";
+export type AppView = "assistant" | "aetherspace" | "activity" | "settings";
 
 export type HudSlot = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
@@ -332,10 +332,14 @@ export type AIProviderId = "gemini";
 
 export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 
+/** Length of chat replies, stored by the backend. */
+export type ResponseStyle = "short" | "normal" | "detailed";
+
 export interface GeminiAIConfigUpdatePayload {
   model?: string;
   api_key?: string | null;
   clear_api_key?: boolean;
+  response_style?: ResponseStyle;
 }
 
 export interface GeminiAITestResult {
@@ -362,6 +366,7 @@ export interface AIStatusResponse {
   warning: string | null;
   privacy_notice?: string | null;
   local_execution_notice?: string | null;
+  response_style?: ResponseStyle;
   capabilities: {
     streaming: boolean;
     local: boolean;
@@ -394,7 +399,8 @@ export interface CommandRouteRequest {
 }
 
 export interface CommandRouteResponse {
-  route?: "task" | "chat";
+  route?: "task" | "chat" | "navigate";
+  view?: AppView;
   message?: string;
   reason?: string;
   source?: string;
@@ -431,6 +437,8 @@ export type AIChatStreamEvent =
         model: string;
         eval_count: number | null;
         provider?: string;
+        /** The backend read this reply aloud (or was interrupted while doing so). */
+        speech_handled?: boolean;
       };
     }
   | {
@@ -448,6 +456,8 @@ export interface VoiceProfile {
   language: string;
   engine: string;
   available: boolean;
+  /** Text read with this voice is sent to an external service. */
+  online?: boolean;
 }
 
 export interface VoiceEngineCapability {
@@ -467,6 +477,7 @@ export interface VoiceSettings {
   wake_word_sensitivity?: number;
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
+  auto_speak_replies?: boolean;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -480,6 +491,7 @@ export interface VoiceSettingsUpdatePayload {
   wake_word_sensitivity?: number;
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
+  auto_speak_replies?: boolean;
 }
 
 export interface WakeEventRecord {
@@ -508,6 +520,15 @@ export interface VoiceStatusResponse {
   last_transcript: string | null;
   last_spoken_text: string | null;
   last_error: string | null;
+  /** Increments with each utterance transcribed from the local microphone. */
+  transcript_seq?: number;
+  live_microphone?: boolean;
+  wake_monitor_active?: boolean;
+  wake_monitor_reason?: string | null;
+  audio_input_device?: string | null;
+  audio_input_reason?: string | null;
+  audio_output_device?: string | null;
+  audio_output_reason?: string | null;
 }
 
 export interface VoiceSpeakPayload {
@@ -515,9 +536,12 @@ export interface VoiceSpeakPayload {
   voice_id?: string;
   speech_rate?: number;
   volume?: number;
+  /** false = play in the background; poll `speaking` in the voice status. */
+  wait?: boolean;
 }
 
 export interface VoiceSpeakResponse {
+  started?: boolean;
   spoken: boolean;
   interrupted: boolean;
   fallback_to_browser_tts: boolean;
@@ -736,11 +760,41 @@ export interface PluginCandidateRejectResponse {
   status: "rejected";
 }
 
+export type CommandBarShortcut = "Ctrl+Alt+O" | "Ctrl+Alt+A" | "Ctrl+Alt+Space" | "disabled";
+
+export interface AIUsageResponse {
+  requests: number;
+  failed_requests: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+export interface ExtractedDocument {
+  document_id: string;
+  filename: string;
+  char_count: number;
+  truncated: boolean;
+  secrets_masked: boolean;
+  preview: string;
+}
+
+export type DocumentAction = "summarize" | "explain" | "key_points" | "question";
+
+export interface DocumentAnswer {
+  document_id: string;
+  filename: string;
+  answer: string;
+  model: string;
+  truncated: boolean;
+}
+
 export interface DesktopSettings {
   autostart_enabled: boolean;
   clipboard_quick_actions_enabled: boolean;
   floating_orb_always_on_top: boolean;
   minimize_to_tray: boolean;
+  command_bar_shortcut?: CommandBarShortcut;
 }
 
 export interface DesktopSettingsUpdatePayload {
@@ -748,6 +802,7 @@ export interface DesktopSettingsUpdatePayload {
   clipboard_quick_actions_enabled?: boolean;
   floating_orb_always_on_top?: boolean;
   minimize_to_tray?: boolean;
+  command_bar_shortcut?: CommandBarShortcut;
 }
 
 export interface KillSwitchResponse {
@@ -757,7 +812,7 @@ export interface KillSwitchResponse {
   killed_sandbox_processes: number;
   aborted_browser_sessions: number;
   voice_stopped: boolean;
-  holodesk_stopped: boolean;
+  camera_stopped: boolean;
   timestamp: string;
 }
 
@@ -778,8 +833,66 @@ export interface ClipboardQuickActionResponse {
   redacted: boolean;
 }
 
-export type HoloDeskGestureType =
-  | "none"
+export interface SystemMetrics {
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  ram_used_gb: number | null;
+  ram_total_gb: number | null;
+  backend_ram_mb: number | null;
+}
+
+/** Only one of these can hold the webcam at a time. */
+export type CameraMode = "aether_space" | "hand_steering";
+
+interface CameraFeatureStatus {
+  running: boolean;
+  active_mode: CameraMode | null;
+  availability_reason: string | null;
+  error: string | null;
+  /** Set when starting this feature took the camera over from the other one. */
+  notice: string | null;
+  cameras: Array<{ index: number; name: string; available: boolean }>;
+}
+
+export type PreviewSize = "640x360" | "960x540" | "1280x720";
+export type PreviewFps = 15 | 24 | 30;
+
+export interface AetherSpaceSettings {
+  camera_index: number;
+  mirror: boolean;
+  show_skeleton: boolean;
+  preview_size: PreviewSize;
+  preview_fps: PreviewFps;
+}
+
+export interface AetherSpaceStatus extends CameraFeatureStatus {
+  settings: AetherSpaceSettings;
+}
+
+export interface TrackedHand {
+  side: string;
+  /** 21 MediaPipe points, normalized to the (unmirrored) picture. */
+  landmarks: Array<[number, number]>;
+  /** Thumb–index distance relative to the palm; null when the hand is a fist. */
+  pinch: number | null;
+  open_palm: boolean;
+}
+
+export interface AetherSpaceFrame {
+  seq: number;
+  width: number;
+  height: number;
+  jpeg: string | null;
+  hands: TrackedHand[];
+}
+
+export interface AetherSpaceFrameResponse {
+  running: boolean;
+  error: string | null;
+  frame: AetherSpaceFrame | null;
+}
+
+export type SteeringGesture =
   | "open_palm"
   | "pinch"
   | "swipe_left"
@@ -787,36 +900,37 @@ export type HoloDeskGestureType =
   | "thumbs_up"
   | "thumbs_down";
 
-export interface HoloDeskSettings {
-  enabled: boolean;
+export type SteeringAction =
+  | "none"
+  | "show_orb"
+  | "scroll"
+  | "pause_resume_task"
+  | "pause_listening"
+  | "interrupt_speech"
+  | "deny_approval";
+
+export interface HandSteeringSettings {
   camera_index: number;
   sensitivity: number;
-  mirror_horizontal: boolean;
+  smoothing: number;
+  deadzone: number;
+  cursor_enabled: boolean;
+  bindings: Record<SteeringGesture, SteeringAction>;
 }
 
-export interface HoloDeskSettingsUpdatePayload {
-  enabled?: boolean;
-  camera_index?: number;
-  sensitivity?: number;
-  mirror_horizontal?: boolean;
-}
+export type HandSteeringSettingsUpdate = Partial<Omit<HandSteeringSettings, "bindings">> & {
+  bindings?: Partial<Record<SteeringGesture, SteeringAction>>;
+};
 
-export interface HoloDeskGestureDetection {
-  gesture: HoloDeskGestureType;
-  confidence: number;
-  action: string | null;
-  blocked_reason?: string | null;
-  timestamp: string;
+export interface HandSteeringStatus extends CameraFeatureStatus {
+  settings: HandSteeringSettings;
+  last_gesture: {
+    gesture: SteeringGesture;
+    confidence: number;
+    action: SteeringAction;
+    blocked_reason: string | null;
+    timestamp: string;
+  } | null;
+  /** Grows by one with every gesture that asks for the Orb. */
+  orb_requests: number;
 }
-
-export interface HoloDeskStatusResponse {
-  enabled: boolean;
-  running: boolean;
-  mediapipe_available: boolean;
-  opencv_available: boolean;
-  availability_reason: string | null;
-  settings: HoloDeskSettings;
-  cameras: Array<{ index: number; name: string; available: boolean }>;
-  last_gesture: HoloDeskGestureDetection | null;
-}
-

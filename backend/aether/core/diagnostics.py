@@ -33,6 +33,9 @@ def _run_probe(cmd: list[str], timeout: float = 2.5) -> tuple[bool, str]:
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             timeout=timeout,
             check=False,
         )
@@ -102,59 +105,115 @@ def check_webview2() -> ToolCheck:
 
 
 def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
-    """Report real microphone, STT, and TTS availability without activating hardware."""
-    if voice_engine is not None:
+    """Report real speaker, microphone, STT, TTS, and wake detectors without activating hardware."""
+    if voice_engine is None:
+        from aether.voice.audio_input import LocalAudioInput
+        from aether.voice.audio_output import LocalAudioOutput
+        from aether.voice.stt import FasterWhisperSTTEngine
+        from aether.voice.neural_tts import NeuralTTSEngine
+        from aether.voice.wake_word import OpenWakeWordAdapter
+
+        audio_in, audio_out = LocalAudioInput(), LocalAudioOutput()
+        status: dict[str, Any] = {
+            "audio_input_available": audio_in.device_available,
+            "audio_input_device": audio_in.device_name,
+            "audio_input_reason": audio_in.availability_reason(),
+            "audio_output_available": audio_out.device_available,
+            "audio_output_device": audio_out.device_name,
+            "audio_output_reason": audio_out.availability_reason(),
+            "stt_engine": FasterWhisperSTTEngine().capability().model_dump(),
+            "tts_engine": NeuralTTSEngine().capability().model_dump(),
+            "wake_word_engine": OpenWakeWordAdapter().capability().model_dump(),
+        }
+    else:
         status = voice_engine.get_status()
-        mic_ok = bool(status.get("audio_input_available"))
-        stt = status.get("stt_engine") or {}
-        tts = status.get("tts_engine") or {}
-        return [
-            ToolCheck(
-                name="voice_microphone",
-                available=mic_ok,
-                details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else "Brak wykrytego sterownika/mikrofonu",
-            ),
-            ToolCheck(
-                name="voice_stt",
-                available=bool(stt.get("available")),
-                version=str(stt.get("name")) if stt.get("available") else None,
-                details=stt.get("reason"),
-            ),
-            ToolCheck(
-                name="voice_tts",
-                available=bool(tts.get("available")),
-                version=str(tts.get("name")) if tts.get("available") else None,
-                details=tts.get("reason"),
-            ),
-        ]
 
-    from aether.voice.audio_input import LocalAudioInput
-    from aether.voice.stt import FasterWhisperSTTEngine
-    from aether.voice.tts import LocalTTSEngine
+    mic_ok = bool(status.get("audio_input_available"))
+    speaker_ok = bool(status.get("audio_output_available"))
+    monitoring = bool(status.get("wake_monitor_active"))
+    mic_state = "nasłuchuje lokalnie wybudzenia" if monitoring else "wyłączony do czasu użycia"
 
-    audio_in = LocalAudioInput()
-    stt_cap = FasterWhisperSTTEngine().capability()
-    tts_cap = LocalTTSEngine().capability()
-    mic_ok = audio_in.device_available
+    def engine_check(name: str, capability: dict[str, Any] | None) -> ToolCheck:
+        cap = capability or {}
+        ok = bool(cap.get("available"))
+        return ToolCheck(
+            name=name,
+            available=ok,
+            version=str(cap.get("name")) if ok else None,
+            details=cap.get("reason"),
+        )
+
+    def opt_in_check(name: str, *, ready: bool, enabled: bool, details: str | None) -> ToolCheck:
+        state = ("włączony" if enabled else "wyłączony") if ready else None
+        return ToolCheck(name=name, available=ready, version=state, details=details)
+
+    wake = status.get("wake_word_engine") or {}
+    paused = status.get("wake_monitor_reason")
     return [
+        ToolCheck(
+            name="voice_speaker",
+            available=speaker_ok,
+            version=status.get("audio_output_device") if speaker_ok else None,
+            details="Domyślny głośnik Windows" if speaker_ok else status.get("audio_output_reason"),
+        ),
+        engine_check("voice_tts", status.get("tts_engine")),
         ToolCheck(
             name="voice_microphone",
             available=mic_ok,
-            details="Mikrofon dostępny (domyślnie wyłączony)" if mic_ok else audio_in.availability_reason(),
+            version=status.get("audio_input_device") if mic_ok else None,
+            details=f"Mikrofon dostępny ({mic_state})"
+            if mic_ok
+            else status.get("audio_input_reason") or "Brak wykrytego sterownika/mikrofonu",
         ),
-        ToolCheck(
-            name="voice_stt",
-            available=stt_cap.available,
-            version=stt_cap.name if stt_cap.available else None,
-            details=stt_cap.reason,
+        engine_check("voice_stt", status.get("stt_engine")),
+        opt_in_check(
+            "wake_word",
+            ready=bool(wake.get("available")) and mic_ok,
+            enabled=bool(status.get("wake_word_enabled")),
+            details=paused or (wake.get("reason") if mic_ok or not wake.get("available") else "Brak mikrofonu"),
         ),
-        ToolCheck(
-            name="voice_tts",
-            available=tts_cap.available,
-            version=tts_cap.name if tts_cap.available else None,
-            details=tts_cap.reason,
+        opt_in_check(
+            "double_clap",
+            ready=mic_ok,
+            enabled=bool(status.get("double_clap_enabled")),
+            details=(paused or "Lokalny detektor CPU, bez dodatkowych pakietów") if mic_ok else "Brak mikrofonu",
         ),
     ]
+
+
+def check_camera(camera_pipeline: Any = None) -> list[ToolCheck]:
+    """Report AetherSpace and Hand Steering readiness without opening the camera."""
+    if camera_pipeline is not None:
+        reason, mode = camera_pipeline.availability_reason(), camera_pipeline.mode
+    else:
+        from aether.camera.adapter import OpenCVCameraAdapter
+
+        reason, mode = OpenCVCameraAdapter().availability_reason(), None
+    return [
+        ToolCheck(
+            name=name,
+            available=reason is None,
+            version=("włączony" if mode == name else "wyłączony") if reason is None else None,
+            details=reason or details,
+        )
+        for name, details in (
+            ("aether_space", "Podgląd i śledzenie dłoni gotowe (CPU). Kamerę włączasz ręcznie."),
+            ("hand_steering", "Gesty poza oknem AR gotowe (CPU). Tryb włączasz ręcznie."),
+        )
+    ]
+
+
+def check_gemini(ai_engine: Any) -> ToolCheck:
+    """Report whether Gemini is configured (no network request, never the key itself)."""
+    configured = bool(ai_engine.is_api_key_configured())
+    return ToolCheck(
+        name="gemini_api",
+        available=configured,
+        version=ai_engine.get_configured_model() if configured else None,
+        details="Klucz API zapisany lokalnie. Połączenie sprawdzisz w AI / Gemini."
+        if configured
+        else "Brak klucza API — dodaj go w Ustawienia → AI / Gemini.",
+    )
 
 
 def check_vision_components(vision_service: Any = None) -> list[ToolCheck]:
@@ -205,6 +264,8 @@ def collect_diagnostics(
     voice_engine: Any = None,
     vision_service: Any = None,
     plugin_manager: Any = None,
+    camera_pipeline: Any = None,
+    ai_engine: Any = None,
 ) -> dict[str, Any]:
     """Collect real, non-fabricated diagnostics about the local environment."""
     npm_exec = "npm.cmd" if os.name == "nt" else "npm"
@@ -231,6 +292,8 @@ def collect_diagnostics(
         check_webview2(),
         *voice_checks,
         *vision_checks,
+        *check_camera(camera_pipeline),
+        *([check_gemini(ai_engine)] if ai_engine is not None else []),
         plugin_check,
     ]
     return {

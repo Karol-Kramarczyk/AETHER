@@ -137,7 +137,7 @@ def test_ai_status_without_api_key_makes_zero_network_calls_and_prompts_settings
         assert data["ready"] is False
         assert data["status"] == "not_configured"
         assert data["selected_model"] == DEFAULT_GEMINI_MODEL
-        assert "Settings → Gemini API" in data["status_message"]
+        assert "Settings → AI / Gemini" in data["status_message"]
         assert "100% lokalnie" in data["local_execution_notice"]
         assert captured == []
 
@@ -148,7 +148,7 @@ def test_ai_status_without_api_key_makes_zero_network_calls_and_prompts_settings
             headers=AUTH_HEADERS,
         )
         assert chat_resp.status_code == 503
-        assert "Settings → Gemini API" in chat_resp.json()["detail"]
+        assert "Settings → AI / Gemini" in chat_resp.json()["detail"]
         assert captured == []
 
 

@@ -5,295 +5,209 @@ interface AetherOrbProps {
   label: string;
 }
 
-interface OrbStatePalette {
-  strokePrimary: string;
-  strokeSecondary: string;
-  ring: string;
-  core: string;
+interface OrbPalette {
+  accent: string;
   glow: string;
-  badge: string;
-  telemetryCode: string;
-  showOrbit: boolean;
+  coreTint: string;
+  ring: string;
+  text: string;
+  active: boolean;
 }
 
-const STATE_STYLES: Record<OrbState, OrbStatePalette> = {
+export const STATE_PALETTES: Record<OrbState, OrbPalette> = {
   sleeping: {
-    strokePrimary: "#6B6E7D",
-    strokeSecondary: "#3D404D",
-    ring: "border-white/20",
-    core: "from-[#45485A]/55 via-[#1F212B]/65 to-[#0A0B0E]",
-    glow: "shadow-[0_0_26px_-8px_rgba(146,117,232,0.22)]",
-    badge: "text-[#F2F2F5]/50",
-    telemetryCode: "SLEEP",
-    showOrbit: false,
+    accent: "#6B6E7D",
+    glow: "rgba(107, 110, 125, 0.16)",
+    coreTint: "rgba(107, 110, 125, 0.22)",
+    ring: "rgba(255, 255, 255, 0.12)",
+    text: "text-[#F2F2F5]/45",
+    active: false,
   },
   idle: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/55",
-    core: "from-[#9275E8]/80 via-[#7B3FE4]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_52px_-6px_rgba(123,63,228,0.52)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "STANDBY",
-    showOrbit: false,
+    accent: "#7B3FE4",
+    glow: "rgba(123, 63, 228, 0.34)",
+    coreTint: "rgba(123, 63, 228, 0.52)",
+    ring: "rgba(158, 130, 240, 0.28)",
+    text: "text-[#F2F2F5]/75",
+    active: false,
   },
   listening: {
-    strokePrimary: "#C5B4FA",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]",
-    core: "from-[#D4C7FC]/95 via-[#7B3FE4]/85 to-[#13151B]",
-    glow: "shadow-[0_0_72px_-4px_rgba(146,117,232,0.85)]",
-    badge: "text-[#D4C7FC]",
-    telemetryCode: "AUDIO LOCK",
-    showOrbit: true,
+    accent: "#A88DF5",
+    glow: "rgba(123, 63, 228, 0.55)",
+    coreTint: "rgba(168, 141, 245, 0.68)",
+    ring: "rgba(197, 180, 250, 0.72)",
+    text: "text-[#DDD2FC]",
+    active: true,
   },
   thinking: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/90",
-    core: "from-[#C5B4FA]/90 via-[#7B3FE4]/80 to-[#13151B]",
-    glow: "shadow-[0_0_68px_-4px_rgba(123,63,228,0.78)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "ANALYZING",
-    showOrbit: true,
+    accent: "#9E82F0",
+    glow: "rgba(123, 63, 228, 0.48)",
+    coreTint: "rgba(158, 130, 240, 0.62)",
+    ring: "rgba(168, 141, 245, 0.68)",
+    text: "text-[#D2C3FB]",
+    active: true,
   },
   planning: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/85",
-    core: "from-[#B59FF5]/85 via-[#7B3FE4]/75 to-[#13151B]",
-    glow: "shadow-[0_0_64px_-4px_rgba(123,63,228,0.72)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "PLANNING",
-    showOrbit: true,
+    accent: "#9275E8",
+    glow: "rgba(123, 63, 228, 0.44)",
+    coreTint: "rgba(146, 117, 232, 0.58)",
+    ring: "rgba(168, 141, 245, 0.6)",
+    text: "text-[#D2C3FB]",
+    active: true,
   },
   executing: {
-    strokePrimary: "#C5B4FA",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]",
-    core: "from-[#D4C7FC]/95 via-[#7B3FE4]/85 to-[#13151B]",
-    glow: "shadow-[0_0_76px_-2px_rgba(123,63,228,0.88)]",
-    badge: "text-[#D4C7FC]",
-    telemetryCode: "EXECUTING",
-    showOrbit: true,
+    accent: "#B8A1F8",
+    glow: "rgba(123, 63, 228, 0.58)",
+    coreTint: "rgba(184, 161, 248, 0.7)",
+    ring: "rgba(197, 180, 250, 0.8)",
+    text: "text-[#E1D8FD]",
+    active: true,
   },
   speaking: {
-    strokePrimary: "#5AC89A",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#5AC89A]/85",
-    core: "from-[#7FDAB3]/90 via-[#7B3FE4]/75 to-[#13151B]",
-    glow: "shadow-[0_0_68px_-4px_rgba(90,200,154,0.7)]",
-    badge: "text-[#BFEFD9]",
-    telemetryCode: "SPEAKING",
-    showOrbit: true,
+    accent: "#5AC89A",
+    glow: "rgba(90, 200, 154, 0.42)",
+    coreTint: "rgba(90, 200, 154, 0.58)",
+    ring: "rgba(127, 218, 179, 0.7)",
+    text: "text-[#BFEFD9]",
+    active: true,
   },
   awaiting_approval: {
-    strokePrimary: "#E5A93C",
-    strokeSecondary: "#B87E1E",
-    ring: "border-[#E5A93C]/85",
-    core: "from-[#F2C97D]/85 via-[#9B6B1E]/65 to-[#0A0B0E]",
-    glow: "shadow-[0_0_58px_-6px_rgba(229,169,60,0.58)]",
-    badge: "text-[#F2C97D]",
-    telemetryCode: "AUTH HOLD",
-    showOrbit: false,
+    accent: "#E5A93C",
+    glow: "rgba(229, 169, 60, 0.38)",
+    coreTint: "rgba(229, 169, 60, 0.52)",
+    ring: "rgba(242, 201, 125, 0.62)",
+    text: "text-[#F2C97D]",
+    active: false,
   },
   paused: {
-    strokePrimary: "#7AA7E8",
-    strokeSecondary: "#4E6FA8",
-    ring: "border-[#7AA7E8]/75",
-    core: "from-[#A7C7F5]/75 via-[#4E6FA8]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_50px_-6px_rgba(122,167,232,0.5)]",
-    badge: "text-[#A7C7F5]",
-    telemetryCode: "PAUSED",
-    showOrbit: false,
+    accent: "#7AA7E8",
+    glow: "rgba(122, 167, 232, 0.34)",
+    coreTint: "rgba(122, 167, 232, 0.48)",
+    ring: "rgba(167, 199, 245, 0.5)",
+    text: "text-[#A7C7F5]",
+    active: false,
   },
   completed: {
-    strokePrimary: "#5AC89A",
-    strokeSecondary: "#3B8F6D",
-    ring: "border-[#5AC89A]/80",
-    core: "from-[#7FDAB3]/80 via-[#3B8F6D]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_56px_-6px_rgba(90,200,154,0.52)]",
-    badge: "text-[#7FDAB3]",
-    telemetryCode: "VERIFIED",
-    showOrbit: false,
+    accent: "#5AC89A",
+    glow: "rgba(90, 200, 154, 0.36)",
+    coreTint: "rgba(90, 200, 154, 0.5)",
+    ring: "rgba(127, 218, 179, 0.55)",
+    text: "text-[#9FE2C4]",
+    active: false,
   },
   error: {
-    strokePrimary: "#E05A6D",
-    strokeSecondary: "#9E2B3D",
-    ring: "border-[#E05A6D]/90",
-    core: "from-[#F4A6B0]/80 via-[#8E2334]/75 to-[#0A0B0E]",
-    glow: "shadow-[0_0_62px_-4px_rgba(224,90,109,0.68)]",
-    badge: "text-[#F4A6B0]",
-    telemetryCode: "ALERT",
-    showOrbit: false,
+    accent: "#E05A6D",
+    glow: "rgba(224, 90, 109, 0.46)",
+    coreTint: "rgba(224, 90, 109, 0.56)",
+    ring: "rgba(244, 166, 176, 0.68)",
+    text: "text-[#F4A6B0]",
+    active: false,
   },
 };
 
 export function AetherOrb({ state, label }: AetherOrbProps) {
-  const palette = STATE_STYLES[state];
-  const isError = state === "error";
-  const activeStroke = palette.strokePrimary;
-  const secondaryStroke = palette.strokeSecondary;
+  const palette = STATE_PALETTES[state];
 
   return (
     <div
-      className="flex flex-col items-center gap-4"
+      className="flex flex-col items-center gap-3.5 select-none"
       data-orb-state={state}
     >
-      <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
-
-        {/* Precision tactical SVG scanner rings, reticle ticks & angular radar arcs */}
-        <svg
-          aria-hidden="true"
-          data-testid="orb-tactical-svg"
-          viewBox="0 0 200 200"
-          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-        >
-          {/* Outer cardinal & diagonal reticle crosshair ticks */}
-          <g data-testid="orb-reticle-ticks" stroke={activeStroke} strokeOpacity={isError ? 0.9 : 0.6}>
-            <line x1="100" y1="2" x2="100" y2="14" strokeWidth="1.6" />
-            <line x1="100" y1="186" x2="100" y2="198" strokeWidth="1.6" />
-            <line x1="2" y1="100" x2="14" y2="100" strokeWidth="1.6" />
-            <line x1="186" y1="100" x2="198" y2="100" strokeWidth="1.6" />
-            <line x1="30" y1="30" x2="38" y2="38" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="170" y1="30" x2="162" y2="38" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="30" y1="170" x2="38" y2="162" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="170" y1="170" x2="162" y2="162" strokeWidth="1.2" strokeOpacity="0.55" />
-          </g>
-
-          {/* Outer segmented angular scanner ring */}
-          <g
-            data-testid="orb-scanner-ring"
-            style={{ transformOrigin: "100px 100px" }}
-            className={
-              palette.showOrbit
-                ? "aether-orb-thinking-ring"
-                : "aether-orb-scanner-slow"
-            }
-          >
-            <circle
-              cx="100"
-              cy="100"
-              r="86"
-              fill="none"
-              stroke={activeStroke}
-              strokeWidth={palette.showOrbit ? "1.8" : "1.2"}
-              strokeOpacity={palette.showOrbit ? "0.9" : "0.45"}
-              strokeDasharray="34 18 10 18"
-            />
-            <polygon
-              points="100,9 104,15 96,15"
-              fill={activeStroke}
-              fillOpacity={palette.showOrbit ? "0.95" : "0.65"}
-            />
-            <polygon
-              points="100,191 104,185 96,185"
-              fill={secondaryStroke}
-              fillOpacity="0.7"
-            />
-          </g>
-
-          {/* Inner counter-rotating radar arc ring */}
-          <g
-            data-testid="orb-radar-arc"
-            style={{ transformOrigin: "100px 100px" }}
-            className={
-              palette.showOrbit ? "aether-orb-counter-ring" : undefined
-            }
-          >
-            <circle
-              cx="100"
-              cy="100"
-              r="75"
-              fill="none"
-              stroke={secondaryStroke}
-              strokeWidth="1.5"
-              strokeOpacity={isError ? "0.85" : palette.showOrbit ? "0.85" : "0.35"}
-              strokeDasharray={isError ? "12 10" : "48 70 24 70"}
-            />
-          </g>
-
-          {/* Crimson tactical alert frame in error state */}
-          {isError && (
-            <polygon
-              data-testid="orb-error-reticle"
-              points="100,24 176,100 100,176 24,100"
-              fill="none"
-              stroke="#E05A6D"
-              strokeWidth="1.2"
-              strokeOpacity="0.65"
-              strokeDasharray="6 6"
-            />
-          )}
-        </svg>
-
-        {/* Precision inner bezel ring */}
+      <div
+        className={`relative flex h-40 w-40 items-center justify-center sm:h-44 sm:w-44 ${
+          state === "speaking" ? "aether-orb-speaking" : ""
+        }`}
+      >
+        {/* Soft ambient aura behind the glass sphere */}
         <div
           aria-hidden="true"
-          className={`absolute inset-6 rounded-full border transition-colors duration-300 ${palette.ring}`}
+          className={`pointer-events-none absolute inset-1 rounded-full blur-2xl transition-all duration-500 ${
+            palette.active ? "scale-105 opacity-100" : "opacity-80"
+          }`}
+          style={{
+            background: `radial-gradient(circle, ${palette.glow} 0%, transparent 72%)`,
+          }}
         />
 
-        {/* High-contrast kinetic arc when actively thinking/listening/executing */}
-        {palette.showOrbit && (
+        {/* Single hairline rotating sheen shown only when actively working */}
+        {palette.active && (
           <div
             aria-hidden="true"
-            className="aether-orb-thinking-ring absolute inset-3 rounded-full border-2 border-transparent border-t-[#9275E8] border-r-[#7B3FE4]/70"
+            className="pointer-events-none absolute inset-2.5 animate-spin rounded-full p-px opacity-85"
+            style={{
+              animationDuration: "3.6s",
+              background: `conic-gradient(from 0deg, transparent 0deg 215deg, ${palette.ring} 320deg, transparent 360deg)`,
+              WebkitMask:
+                "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+              WebkitMaskComposite: "xor",
+              maskComposite: "exclude",
+            }}
           />
         )}
 
-        {/* Central predatory tactical core */}
+        {/* Obsidian liquid-glass sphere */}
         <div
           role="img"
           aria-label={`Kula AETHER — stan: ${label}`}
-          className={`aether-orb-idle relative flex h-28 w-28 items-center justify-center rounded-full border bg-gradient-to-br transition-all duration-300 sm:h-32 sm:w-32 ${
-            isError ? "border-[#E05A6D]/70" : "border-white/15"
-          } ${palette.core} ${palette.glow}`}
+          className="relative flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border transition-all duration-500 sm:h-36 sm:w-36"
+          style={{
+            borderColor: palette.ring,
+            background: `radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.16) 0%, rgba(16, 17, 24, 0.72) 38%, rgba(8, 9, 13, 0.94) 100%)`,
+            boxShadow: `0 18px 46px -14px rgba(0, 0, 0, 0.85), 0 0 42px -10px ${palette.glow}, inset 0 1px 1.5px rgba(255, 255, 255, 0.28), inset 0 -18px 34px rgba(0, 0, 0, 0.68)`,
+          }}
         >
-          {/* Inner faceted tactical reticle overlay */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
-          >
-            <polygon
-              points="50,14 82,32 82,68 50,86 18,68 18,32"
-              fill="none"
-              stroke={activeStroke}
-              strokeWidth="0.9"
-              strokeOpacity="0.65"
-            />
-            <line x1="50" y1="14" x2="50" y2="26" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="50" y1="74" x2="50" y2="86" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="18" y1="50" x2="30" y2="50" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="70" y1="50" x2="82" y2="50" stroke={activeStroke} strokeWidth="0.9" />
-          </svg>
-          <div className="h-10 w-10 rounded-full bg-[#F2F2F5]/15 blur-md" />
+          {/* Internal floating color core */}
           <div
             aria-hidden="true"
-            className={`absolute h-2.5 w-2.5 rotate-45 border ${
-              isError
-                ? "border-[#F4A6B0] bg-[#E05A6D]/60"
-                : "border-[#C5B4FA]/80 bg-[#7B3FE4]/55"
+            className={`absolute -bottom-3 h-24 w-24 rounded-full blur-xl transition-all duration-500 ${
+              palette.active ? "animate-pulse scale-110" : "opacity-85"
             }`}
+            style={{
+              background: `radial-gradient(circle, ${palette.coreTint} 0%, transparent 72%)`,
+            }}
+          />
+
+          {/* Secondary cool depth pool */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-3 rounded-full opacity-55"
+            style={{
+              background: `radial-gradient(circle at 68% 72%, ${palette.coreTint} 0%, transparent 58%)`,
+            }}
+          />
+
+          {/* Soft glass specular highlight (upper-left) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-4 left-5 h-7 w-12 -rotate-24 rounded-full bg-white/22 blur-[3px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-5 left-8 h-2.5 w-3.5 -rotate-24 rounded-full bg-white/55 blur-[0.5px]"
+          />
+
+          {/* Subtle inner rim reflection */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[3px] rounded-full border border-white/10"
           />
         </div>
       </div>
 
-      <div className="text-center">
-        <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-[#F2F2F5]/55">
-          <span>AETHER</span>
-          <span aria-hidden="true" className="text-[#7B3FE4]">
-            //
-          </span>
-          <span
-            data-testid="orb-telemetry-code"
-            className={isError ? "text-[#F4A6B0]" : "text-[#9275E8]"}
-          >
-            {palette.telemetryCode}
-          </span>
-        </div>
+      {/* Minimal status caption */}
+      <div className="inline-flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
+            palette.active ? "animate-pulse" : ""
+          }`}
+          style={{
+            backgroundColor: palette.accent,
+            boxShadow: `0 0 8px ${palette.accent}`,
+          }}
+        />
         <p
-          className={`mt-1 font-mono text-xs font-semibold uppercase tracking-[0.14em] ${palette.badge}`}
+          className={`text-xs font-medium tracking-wide ${palette.text}`}
           data-testid="orb-status-label"
         >
           {label}

@@ -1,0 +1,24 @@
+"""Shared fixtures: tests must never play sound, open the microphone/camera, need Windows voices, or use the network."""
+
+from __future__ import annotations
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_network(*_args: object) -> bytes:
+        raise ConnectionError("Edge TTS jest wyłączone w testach.")
+
+    def no_input() -> None:
+        raise AssertionError("Testy nie mogą sterować prawdziwą myszą.")
+
+    def no_device(_direction: str) -> tuple[None, None, str]:
+        return None, None, "Brak urządzenia audio (testy)."
+
+    monkeypatch.setattr("aether.voice.audio_input.find_default_device", no_device)
+    monkeypatch.setattr("aether.voice.audio_output.find_default_device", no_device)
+    monkeypatch.setattr("aether.voice.tts.LocalTTSEngine._installed_voices", lambda self: [])
+    monkeypatch.setattr("aether.voice.neural_tts.NeuralTTSEngine._fetch_mp3", no_network)
+    monkeypatch.setattr("aether.camera.adapter.OpenCVCameraAdapter.open", lambda self, config: False)
+    monkeypatch.setattr("aether.hand_steering.pointer.WindowsPointer._user32", staticmethod(no_input))

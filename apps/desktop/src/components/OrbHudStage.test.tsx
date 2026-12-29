@@ -17,7 +17,7 @@ describe("OrbHudStage", () => {
     expect(screen.queryByTestId("orb-hud-plugin-factory-slot")).not.toBeInTheDocument();
   });
 
-  it("renders chat bubble inside a HUD slot around the Orb with a single #9275E8 tactical SVG connector and reticle nodes", () => {
+  it("renders chat bubble inside a HUD slot around the Orb with a single #9275E8 SVG connector and two end points", () => {
     render(
       <OrbHudStage
         orb={<div data-testid="mock-orb">Orb</div>}
@@ -41,9 +41,8 @@ describe("OrbHudStage", () => {
     const paths = connector.querySelectorAll("path");
     expect(paths).toHaveLength(1);
     expect(paths[0]).toHaveAttribute("stroke", "#9275E8");
-    // Tactical reticle endpoints (origin + target diamonds) and elbow node
-    expect(connector.querySelectorAll("polygon").length).toBeGreaterThanOrEqual(2);
-    expect(connector.querySelectorAll("rect").length).toBeGreaterThanOrEqual(1);
+    // One dot at each end of the connector.
+    expect(connector.querySelectorAll("circle")).toHaveLength(2);
     expect(screen.queryByTestId("orb-task-connector")).not.toBeInTheDocument();
   });
 
@@ -114,36 +113,23 @@ describe("OrbHudStage", () => {
   });
 });
 
-describe("AetherOrb tactical scanner choreography", () => {
-  it("renders tactical SVG scanner rings, reticle ticks, and state-reactive telemetry across idle, listening, thinking, and error states", () => {
+describe("AetherOrb glass sphere", () => {
+  it("exposes its state and label, and spins only while actively working", () => {
     const { container, rerender } = render(<AetherOrb state="idle" label="Gotowy" />);
 
-    expect(container.querySelector("[data-orb-state='idle']")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-tactical-svg")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-reticle-ticks")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-scanner-slow");
-    expect(screen.getByTestId("orb-radar-arc")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("STANDBY");
-    expect(screen.queryByTestId("orb-error-reticle")).not.toBeInTheDocument();
+    const cases = [
+      { state: "idle", label: "Gotowy", spins: false },
+      { state: "listening", label: "Nasłuchuję...", spins: true },
+      { state: "thinking", label: "Analizowanie...", spins: true },
+      { state: "error", label: "Błąd systemu", spins: false },
+    ] as const;
 
-    // Listening state activates kinetic scanner ring + counter radar arc
-    rerender(<AetherOrb state="listening" label="Nasłuchuję..." />);
-    expect(container.querySelector("[data-orb-state='listening']")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-thinking-ring");
-    expect(screen.getByTestId("orb-radar-arc")).toHaveClass("aether-orb-counter-ring");
-    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("AUDIO LOCK");
-
-    // Thinking state
-    rerender(<AetherOrb state="thinking" label="Analizowanie..." />);
-    expect(container.querySelector("[data-orb-state='thinking']")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-scanner-ring")).toHaveClass("aether-orb-thinking-ring");
-    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("ANALYZING");
-
-    // Error state renders sharp crimson tactical alert reticle
-    rerender(<AetherOrb state="error" label="Błąd systemu" />);
-    expect(container.querySelector("[data-orb-state='error']")).toBeInTheDocument();
-    expect(screen.getByTestId("orb-error-reticle")).toHaveAttribute("stroke", "#E05A6D");
-    expect(screen.getByTestId("orb-telemetry-code")).toHaveTextContent("ALERT");
+    for (const { state, label, spins } of cases) {
+      rerender(<AetherOrb state={state} label={label} />);
+      expect(container.querySelector(`[data-orb-state='${state}']`)).toBeInTheDocument();
+      expect(screen.getByRole("img")).toHaveAccessibleName(`Kula AETHER — stan: ${label}`);
+      expect(screen.getByTestId("orb-status-label")).toHaveTextContent(label);
+      expect(container.querySelectorAll(".animate-spin")).toHaveLength(spins ? 1 : 0);
+    }
   });
 });
-

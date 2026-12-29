@@ -30,6 +30,7 @@ class UpdateVoiceSettingsRequest(BaseModel):
     wake_word_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
     double_clap_enabled: bool | None = None
     clap_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
+    auto_speak_replies: bool | None = None
 
 
 class WakeCheckRequest(BaseModel):
@@ -45,6 +46,7 @@ class VoiceSpeakRequest(BaseModel):
     voice_id: str | None = Field(default=None, min_length=1, max_length=80)
     speech_rate: float | None = Field(default=None, ge=0.5, le=2.0)
     volume: float | None = Field(default=None, ge=0.0, le=1.0)
+    wait: bool = True
 
 
 class VoiceUtteranceRequest(BaseModel):
@@ -83,6 +85,7 @@ def update_voice_settings(
             wake_word_sensitivity=payload.wake_word_sensitivity,
             double_clap_enabled=payload.double_clap_enabled,
             clap_sensitivity=payload.clap_sensitivity,
+            auto_speak_replies=payload.auto_speak_replies,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -128,6 +131,12 @@ def stop_voice_session(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict
     return engine.stop_session()
 
 
+@router.post("/pause-listening")
+def pause_listening(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    """Stop the session and keep the microphone closed (also for wake detection) until resumed."""
+    return engine.pause_listening()
+
+
 @router.post("/interrupt")
 def interrupt_voice_playback(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
     """Immediately interrupt active speech synthesis/playback."""
@@ -146,31 +155,13 @@ def speak_text(
             voice_id=payload.voice_id,
             speech_rate=payload.speech_rate,
             volume=payload.volume,
+            wait=payload.wait,
         )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
-
-
-@router.post("/wake-check")
-def check_wake_audio_chunk(
-    payload: WakeCheckRequest,
-    engine: VoiceEngine = Depends(_get_voice_engine),
-) -> dict[str, Any]:
-    """Process a local 16 kHz mono PCM16 chunk with CPU Wake Word / Double Clap detectors."""
-    import base64
-    import binascii
-
-    try:
-        pcm_bytes = base64.b64decode(payload.audio_pcm16_base64.strip(), validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Nieprawidłowe kodowanie base64 danych audio_pcm16_base64.",
-        ) from exc
-    return engine.process_wake_audio_chunk(pcm_bytes)
 
 
 @router.post("/utterance")
@@ -200,22 +191,3 @@ def process_voice_utterance(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
-
-
-@router.post("/wake-check")
-def check_wake_audio_chunk(
-    payload: WakeCheckRequest,
-    engine: VoiceEngine = Depends(_get_voice_engine),
-) -> dict[str, Any]:
-    """Process a local 16 kHz mono PCM16 chunk with CPU Wake Word / Double Clap detectors."""
-    import base64
-    import binascii
-
-    try:
-        pcm_bytes = base64.b64decode(payload.audio_pcm16_base64.strip(), validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Nieprawidłowe kodowanie base64 danych audio_pcm16_base64.",
-        ) from exc
-    return engine.process_wake_audio_chunk(pcm_bytes)

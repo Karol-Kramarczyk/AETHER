@@ -7,7 +7,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Literal, Protocol
+from typing import Any, Callable, Literal, Protocol, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,10 @@ SETTING_AUTOSTART = "desktop.autostart_enabled"
 SETTING_CLIPBOARD_QUICK_ACTIONS = "desktop.clipboard_quick_actions_enabled"
 SETTING_FLOATING_ALWAYS_ON_TOP = "desktop.floating_orb_always_on_top"
 SETTING_MINIMIZE_TO_TRAY = "desktop.minimize_to_tray"
+SETTING_COMMAND_BAR_SHORTCUT = "desktop.command_bar_shortcut"
+
+CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
+DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
 
 ClipboardActionType = Literal["fix", "shorten", "translate", "explain"]
 
@@ -106,6 +110,7 @@ class DesktopSettingsModel(BaseModel):
     clipboard_quick_actions_enabled: bool = False
     floating_orb_always_on_top: bool = True
     minimize_to_tray: bool = True
+    command_bar_shortcut: CommandBarShortcut = DEFAULT_COMMAND_BAR_SHORTCUT
 
 
 class DesktopSettingsUpdateRequest(BaseModel):
@@ -117,6 +122,7 @@ class DesktopSettingsUpdateRequest(BaseModel):
     clipboard_quick_actions_enabled: bool | None = None
     floating_orb_always_on_top: bool | None = None
     minimize_to_tray: bool | None = None
+    command_bar_shortcut: CommandBarShortcut | None = None
 
 
 class KillSwitchResponse(BaseModel):
@@ -130,7 +136,7 @@ class KillSwitchResponse(BaseModel):
     killed_sandbox_processes: int
     aborted_browser_sessions: int
     voice_stopped: bool
-    holodesk_stopped: bool
+    camera_stopped: bool
     timestamp: str
 
 
@@ -174,6 +180,9 @@ def _read_bool_setting(store: Any, key: str, default: bool) -> bool:
 
 
 def load_desktop_settings(store: Any) -> DesktopSettingsModel:
+    shortcut = store.get_setting(SETTING_COMMAND_BAR_SHORTCUT, DEFAULT_COMMAND_BAR_SHORTCUT)
+    if shortcut not in get_args(CommandBarShortcut):
+        shortcut = DEFAULT_COMMAND_BAR_SHORTCUT
     return DesktopSettingsModel(
         autostart_enabled=_read_bool_setting(store, SETTING_AUTOSTART, False),
         clipboard_quick_actions_enabled=_read_bool_setting(
@@ -183,6 +192,7 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
             store, SETTING_FLOATING_ALWAYS_ON_TOP, True
         ),
         minimize_to_tray=_read_bool_setting(store, SETTING_MINIMIZE_TO_TRAY, True),
+        command_bar_shortcut=shortcut,
     )
 
 
@@ -220,13 +230,15 @@ def _read_local_clipboard_text(request: Request) -> str:
 
 @router.post("/kill-switch", response_model=KillSwitchResponse)
 def trigger_kill_switch(request: Request) -> dict[str, Any]:
-    """Global Kill-Switch (Ctrl+Alt+F9): halt tasks, sandbox, Playwright, voice, HoloDesk, and reset Orb."""
+    """Global Kill-Switch (Ctrl+Alt+F9): halt tasks, sandbox, Playwright, voice, camera, and reset Orb."""
     store = request.app.state.store
     task_manager = request.app.state.task_manager
     voice_engine = request.app.state.voice_engine
-    holodesk_service = getattr(request.app.state, "holodesk_service", None)
     tool_ctx = getattr(request.app.state, "tool_context", None)
 
+    # Covers AetherSpace and Hand Steering alike; the release is confirmed once everything else stopped.
+    camera_pipeline = request.app.state.camera_pipeline
+    camera_pipeline.request_stop()
     cancelled_tasks = task_manager.cancel_all_active_tasks(
         reason="Globalny Kill-Switch (Ctrl+Alt+F9)"
     )
@@ -244,13 +256,7 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
     except Exception:
         voice_stopped = False
 
-    holodesk_stopped = False
-    if holodesk_service is not None and hasattr(holodesk_service, "stop"):
-        try:
-            holodesk_service.stop()
-            holodesk_stopped = True
-        except Exception:
-            holodesk_stopped = False
+    camera_stopped = camera_pipeline.stop()
 
     ts = datetime.now(timezone.utc).isoformat()
     sid = getattr(request.app.state, "session_id", None)
@@ -275,8 +281,37 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
         killed_sandbox_processes=killed_sandbox,
         aborted_browser_sessions=aborted_browsers,
         voice_stopped=voice_stopped,
-        holodesk_stopped=holodesk_stopped,
+        camera_stopped=camera_stopped,
         timestamp=ts,
+    ).model_dump()
+
+
+class SystemMetricsResponse(BaseModel):
+    """Live local load; ``None`` means the value cannot be measured on this computer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cpu_percent: float | None = None
+    ram_percent: float | None = None
+    ram_used_gb: float | None = None
+    ram_total_gb: float | None = None
+    backend_ram_mb: float | None = None
+
+
+@router.get("/metrics", response_model=SystemMetricsResponse)
+def get_system_metrics() -> dict[str, Any]:
+    """Read CPU and RAM load for the AetherSpace system monitor."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+    except ImportError:
+        return SystemMetricsResponse().model_dump()
+    memory = psutil.virtual_memory()
+    return SystemMetricsResponse(
+        cpu_percent=psutil.cpu_percent(interval=0.2),
+        ram_percent=memory.percent,
+        ram_used_gb=round((memory.total - memory.available) / 1024**3, 1),
+        ram_total_gb=round(memory.total / 1024**3, 1),
+        backend_ram_mb=round(psutil.Process().memory_info().rss / 1024**2),
     ).model_dump()
 
 
@@ -314,6 +349,8 @@ def update_desktop_settings(
             SETTING_MINIMIZE_TO_TRAY,
             "true" if payload.minimize_to_tray else "false",
         )
+    if payload.command_bar_shortcut is not None:
+        store.set_setting(SETTING_COMMAND_BAR_SHORTCUT, payload.command_bar_shortcut)
 
     sid = getattr(request.app.state, "session_id", None)
     store.record_event(
@@ -367,7 +404,7 @@ async def execute_clipboard_quick_action(
     if not ai_engine.is_api_key_configured():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API.",
+            detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini.",
         )
 
     safe_text = ai_engine.redact_for_cloud(raw_text[:12000])

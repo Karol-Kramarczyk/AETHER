@@ -1338,9 +1338,9 @@ class TaskManager:
         return cancelled_ids
 
     def pause_active_tasks(
-        self, reason: str = "Wstrzymano gestem HoloDesk (open_palm)"
+        self, reason: str = "Wstrzymano gestem dłoni (Hand Steering)"
     ) -> list[str]:
-        """Safely pause any currently running/pending tasks (used by HoloDesk open_palm)."""
+        """Safely pause any currently running/pending tasks (used by Hand Steering)."""
         paused_ids: list[str] = []
         current = self._store.get_current_task()
         if current and current["status"] in {
@@ -1356,7 +1356,7 @@ class TaskManager:
         if paused_ids:
             sid = self._session_id_provider()
             self._store.record_event(
-                event_type="task_paused_holodesk",
+                event_type="task_paused_gesture",
                 source="aether.tasks",
                 message=f"{reason} (zadania: {', '.join(paused_ids)})",
                 session_id=sid if sid != "uninitialized" else None,

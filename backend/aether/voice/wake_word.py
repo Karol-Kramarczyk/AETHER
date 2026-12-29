@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from pathlib import Path
 from typing import Any, Protocol
 
 from aether.voice.models import VoiceEngineCapability
@@ -19,6 +20,10 @@ class WakeWordDetector(Protocol):
     def detect_pcm16(self, pcm_bytes: bytes, *, sensitivity: float = 0.55) -> bool: ...
 
     def reset(self) -> None: ...
+
+
+WAKE_PHRASES: dict[str, str] = {"hey_jarvis": "Hey Jarvis"}
+_FEATURE_MODELS: tuple[str, ...] = ("melspectrogram.onnx", "embedding_model.onnx")
 
 
 class OpenWakeWordAdapter:
@@ -52,10 +57,29 @@ class OpenWakeWordAdapter:
                 available=False,
                 reason=self._load_error,
             )
+        if self._model is None and not self._models_present():
+            return VoiceEngineCapability(
+                name=self.name,
+                available=False,
+                reason=(
+                    "Pakiet openwakeword jest zainstalowany, ale brakuje plików modelu. Uruchom: "
+                    "backend\\.venv\\Scripts\\python.exe scripts\\media_setup.py"
+                ),
+            )
+        phrase = WAKE_PHRASES.get(self._model_name, self._model_name)
         return VoiceEngineCapability(
             name=self.name,
             available=True,
-            reason=f"Lokalny detektor CPU ({self._model_name}, ONNX, 0 MB VRAM).",
+            reason=f"Lokalny detektor CPU (ONNX, 0 MB VRAM). Powiedz: „{phrase}”.",
+        )
+
+    def _models_present(self) -> bool:
+        spec = importlib.util.find_spec("openwakeword")
+        if spec is None or not spec.origin:
+            return False
+        models_dir = Path(spec.origin).parent / "resources" / "models"
+        return all((models_dir / name).is_file() for name in _FEATURE_MODELS) and any(
+            models_dir.glob(f"{self._model_name}*.onnx")
         )
 
     def _ensure_model(self) -> Any | None:
@@ -84,11 +108,10 @@ class OpenWakeWordAdapter:
         if model is None:
             return False
         try:
-            import array
+            import numpy as np  # type: ignore[import-not-found]
 
-            samples = array.array("h")
             usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
-            samples.frombytes(pcm_bytes[:usable])
+            samples = np.frombuffer(pcm_bytes[:usable], dtype=np.int16)
             scores = model.predict(samples)
             threshold = max(0.15, min(0.95, 1.0 - float(sensitivity) * 0.7))
             if isinstance(scores, dict):

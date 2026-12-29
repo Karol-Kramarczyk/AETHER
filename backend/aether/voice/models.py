@@ -19,6 +19,7 @@ class VoiceProfile(BaseModel):
     language: str = Field(..., min_length=2, max_length=20)
     engine: str = Field(..., min_length=1, max_length=60)
     available: bool = True
+    online: bool = Field(default=False, description="Spoken text is sent to an external service.")
 
 
 class VoiceEngineCapability(BaseModel):
@@ -37,7 +38,7 @@ class VoiceSettingsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     voice_enabled: bool = True
-    default_voice_id: str = "pl-PL-aether-neutral"
+    default_voice_id: str = "pl-PL-MarekNeural"
     speech_rate: float = Field(default=1.0, ge=0.5, le=2.0)
     volume: float = Field(default=0.85, ge=0.0, le=1.0)
     conversation_mode: bool = True
@@ -46,6 +47,7 @@ class VoiceSettingsModel(BaseModel):
     wake_word_sensitivity: float = Field(default=0.55, ge=0.1, le=1.0)
     double_clap_enabled: bool = False
     clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
+    auto_speak_replies: bool = False
 
 
 class WakeEventRecord(BaseModel):
@@ -109,3 +111,11 @@ class VoiceStatusResponse(BaseModel):
     last_transcript: str | None = None
     last_spoken_text: str | None = None
     last_error: str | None = None
+    transcript_seq: int = Field(default=0, ge=0)
+    live_microphone: bool = False
+    wake_monitor_active: bool = False
+    wake_monitor_reason: str | None = None
+    audio_input_device: str | None = None
+    audio_input_reason: str | None = None
+    audio_output_device: str | None = None
+    audio_output_reason: str | None = None
