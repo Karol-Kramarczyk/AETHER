@@ -56,14 +56,14 @@ export function VisionObservationCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-soft">
             Vision · Analiza ekranu
           </p>
           <div
             data-testid="vision-privacy-badges"
             className="mt-1.5 flex flex-wrap items-center gap-1.5"
           >
-            <span className="rounded-[2px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA]">
+            <span className="rounded-[2px] border border-accent/45 bg-accent/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-text">
               Na żądanie
             </span>
             <span className="rounded-[2px] border border-white/15 bg-[#0A0B0E] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80">
@@ -91,7 +91,7 @@ export function VisionObservationCard({
           type="button"
           data-testid="vision-dismiss-btn"
           onClick={onDismiss}
-          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/70 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/70 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
         >
           Ukryj
         </button>
@@ -108,8 +108,8 @@ export function VisionObservationCard({
               onClick={() => onAnalyze({ mode: m.id, image_base64: null })}
               className={`aether-cut-sm border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition disabled:opacity-50 ${
                 result.mode === m.id
-                  ? "border-[#9275E8] bg-[#7B3FE4]/25 text-[#F2F2F5]"
-                  : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/70 hover:border-[#9275E8]/60"
+                  ? "border-accent-soft bg-accent/25 text-[#F2F2F5]"
+                  : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/70 hover:border-accent-soft/60"
               }`}
             >
               {m.label}
@@ -131,7 +131,7 @@ export function VisionObservationCard({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA] transition hover:border-[#9275E8]/70 disabled:opacity-50"
+            className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-text transition hover:border-accent-soft/70 disabled:opacity-50"
           >
             {busy ? "Analizowanie..." : "Analizuj obraz PNG/JPG"}
           </button>
@@ -193,7 +193,7 @@ export function VisionObservationCard({
               </p>
               {err.suggested_steps.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-medium text-[#C5B4FA]">Sugerowane kroki:</p>
+                  <p className="text-[11px] font-medium text-accent-text">Sugerowane kroki:</p>
                   <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/75">
                     {err.suggested_steps.map((step, stepIdx) => (
                       <li key={stepIdx}>{step}</li>
@@ -214,7 +214,7 @@ export function VisionObservationCard({
               data-testid="vision-ocr-toggle"
               aria-expanded={showOcr}
               onClick={() => setShowOcr((prev) => !prev)}
-              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70"
+              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-accent-soft/70"
             >
               {showOcr ? "Ukryj tekst OCR" : "Pokaż tekst OCR"}
             </button>

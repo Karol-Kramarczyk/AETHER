@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import uuid
 from collections import OrderedDict
@@ -51,6 +52,8 @@ class ClipboardAI:
         self._generate = generate
         self._texts: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.Lock()
+        # When on, the consent log keeps the length and a checksum of the text instead of an excerpt.
+        self.private_log: Callable[[], bool] = lambda: False
 
     def hold(self, masked_text: str) -> str:
         """Keep the text in memory only and return a reference for the tool call."""
@@ -147,14 +150,17 @@ def _clipboard_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessm
     if text is None:
         reason = "Akcje na schowku uruchamia się przyciskiem przy skopiowanym tekście."
         return ScopeAssessment(False, "clipboard", ("schowek",), "Brak tekstu.", denial_reason=reason)
-    preview = text if len(text) <= 300 else f"{text[:300]}…"
+    if ctx.clipboard_ai.private_log():
+        shown = f"SHA-256 tekstu: {hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+    else:
+        shown = f"Podgląd: {text if len(text) <= 300 else f'{text[:300]}…'}"
     return ScopeAssessment(
         allowed=True,
         scope_path="clipboard",
         target_resources=("Google Gemini API",),
         expected_effect=(
             f"{CLIPBOARD_ACTION_NAMES[args.action]}: wysłanie {len(text)} znaków ze schowka do Google Gemini. "
-            f"Wykryte sekrety są zamaskowane. Podgląd: {preview}"
+            f"Wykryte sekrety są zamaskowane. {shown}"
         ),
         require_explicit_approval=True,
     )

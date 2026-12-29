@@ -28,7 +28,7 @@ from aether.config.settings import default_data_dir  # noqa: E402
 from aether.database.sqlite_store import SQLiteStore  # noqa: E402
 from aether.voice.audio_input import LocalAudioInput  # noqa: E402
 from aether.voice.audio_output import LocalAudioOutput  # noqa: E402
-from aether.voice.cloud_tts import ElevenLabsTTS, GeminiTTS  # noqa: E402
+from aether.voice.cloud_tts import CloudTTSError, ElevenLabsTTS, GeminiTTS  # noqa: E402
 from aether.voice.controller import VoiceEngine  # noqa: E402
 from aether.voice.neural_tts import NeuralTTSEngine  # noqa: E402
 from aether.voice.piper_tts_engine import PiperTTS  # noqa: E402
@@ -37,6 +37,7 @@ from aether.voice.standby import WAKE_PROMPT, recognize_wake_phrase  # noqa: E40
 from aether.voice.stt import FasterWhisperSTTEngine  # noqa: E402
 from aether.voice.tts import LocalTTSEngine  # noqa: E402
 from aether.voice.tts_router import TTSRouter  # noqa: E402
+from aether.voice.xtts_local import XttsLocalTTS  # noqa: E402
 
 results: list[tuple[str, str, str]] = []
 
@@ -111,7 +112,8 @@ def check_tts_engines(store: SQLiteStore, online: bool) -> None:
     data_dir = Path(os.environ.get("AETHER_DATA_DIR") or default_data_dir())
     secret = SecretStore(data_dir / "secrets").get_secret
     tts = TTSRouter(
-        gemini=GeminiTTS(store, secret), elevenlabs=ElevenLabsTTS(store, secret), piper=PiperTTS(data_dir / "models" / "piper")
+        gemini=GeminiTTS(store, secret), elevenlabs=ElevenLabsTTS(store, secret),
+        piper=PiperTTS(data_dir / "models" / "piper"), xtts=XttsLocalTTS(store),
     )
 
     def speak(module: str, voice_id: str, engine: str) -> None:
@@ -129,6 +131,12 @@ def check_tts_engines(store: SQLiteStore, online: bool) -> None:
     else:
         speak("Piper (offline)", f"piper:{installed[0]}", "piper")
 
+    clone = tts.xtts.status()
+    if not clone["online"]:
+        report("Lokalny klon XTTS-v2 (offline)", None, f"opcjonalny; serwer {clone['url']} jest wyłączony")
+    else:
+        speak("Lokalny klon XTTS-v2 (offline)", tts.xtts.voice_id, tts.xtts.id)
+
     if not tts.gemini.has_key():
         report("Gemini TTS (chmura)", None, tts.gemini.missing())
     elif online:
@@ -139,7 +147,10 @@ def check_tts_engines(store: SQLiteStore, online: bool) -> None:
     if not tts.elevenlabs.has_key():
         report("ElevenLabs (chmura)", None, "opcjonalny; brak klucza")
     elif online:
-        report("ElevenLabs (chmura)", True, f"głosy na koncie: {len(tts.elevenlabs.discover_voices())}")
+        try:
+            report("ElevenLabs (chmura)", True, f"głosy na koncie: {len(tts.elevenlabs.discover_voices())}")
+        except CloudTTSError as exc:
+            report("ElevenLabs (chmura)", False, str(exc))
 
 
 def check_standby_recognition() -> None:

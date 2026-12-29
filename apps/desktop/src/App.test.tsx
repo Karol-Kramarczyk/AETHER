@@ -736,7 +736,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-ai"));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const modelSelect = await screen.findByTestId("gemini-model-select");
     fireEvent.change(modelSelect, { target: { value: "gemini-2.5-pro" } });
 
@@ -819,7 +819,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-permissions"));
+    fireEvent.click(await screen.findByTestId("settings-tab-permissions"));
     await waitFor(() => {
       expect(screen.getByTestId("tool-registry-card")).toBeInTheDocument();
       expect(screen.getByText("notes.save")).toBeInTheDocument();
@@ -869,7 +869,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-permissions"));
+    fireEvent.click(await screen.findByTestId("settings-tab-permissions"));
     const tsBtn = await screen.findByRole("button", { name: "Uruchom sesję zaufaną" });
     fireEvent.click(tsBtn);
 
@@ -1079,7 +1079,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-memory"));
+    fireEvent.click(await screen.findByTestId("settings-tab-memory"));
     await waitFor(() => {
       expect(screen.getByTestId("memory-manager-card")).toBeInTheDocument();
       expect(screen.getByText("Styl raportów")).toBeInTheDocument();
@@ -1110,7 +1110,7 @@ describe("AETHER Stage 3 App", () => {
     });
   });
 
-  it("renders AI chat bubble inside OrbHudStage slot with a single #9275E8 SVG connector and no duplicate outside HUD", async () => {
+  it("renders AI chat bubble inside OrbHudStage slot with a single accent SVG connector and no duplicate outside HUD", async () => {
     const transport = makeTransport({
       getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_READY),
       routeCommand: vi.fn().mockResolvedValue({ route: "chat", reason: "LLM chat" }),
@@ -1180,7 +1180,7 @@ describe("AETHER Stage 3 App", () => {
     expect(connector).toHaveAttribute("data-slot", chatSlot);
     const paths = connector.querySelectorAll("path");
     expect(paths).toHaveLength(1);
-    expect(paths[0]).toHaveAttribute("stroke", "#9275E8");
+    expect(paths[0]).toHaveAttribute("stroke", "var(--color-accent-soft)");
     expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
 
     // Model & provider metadata + user/assistant content displayed cleanly inside HUD bubble.
@@ -1266,7 +1266,7 @@ describe("AETHER Stage 3 App", () => {
     expect(screen.getByTestId("command-gemini-status-bar")).toHaveTextContent("Wymagany klucz w Settings");
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-ai"));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const geminiCard = await screen.findByTestId("gemini-ai-settings-card");
     expect(within(geminiCard).getByTestId("gemini-key-status")).toHaveTextContent("Brak klucza");
     expect(within(geminiCard).getByTestId("gemini-security-notice")).toBeInTheDocument();
@@ -1318,7 +1318,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-ai"));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     await screen.findByTestId("gemini-ai-settings-card");
 
     // 1. Save API key via password input and confirm input clears immediately & nothing touches localStorage.
@@ -1602,14 +1602,14 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-ai"));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     // Shortcut is ignored when focused inside a password input (API key field).
     const passwordInput = await screen.findByTestId("gemini-api-key-input");
     passwordInput.focus();
     fireEvent.keyDown(passwordInput, { ctrlKey: true, shiftKey: true, code: "Space", key: " " });
     expect(transport.startVoiceSession).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("settings-tab-voice"));
+    fireEvent.click(await screen.findByTestId("settings-tab-voice"));
     const voiceCard = await screen.findByTestId("voice-settings-card");
 
     // Honest diagnostics badges shown for Audio Input, STT, TTS.
@@ -1733,7 +1733,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-vision"));
+    fireEvent.click(await screen.findByTestId("settings-tab-vision"));
     const visionSettingsCard = await screen.findByTestId("vision-settings-card");
 
     expect(within(visionSettingsCard).getByTestId("vision-diag-capture")).toHaveTextContent(
@@ -1812,7 +1812,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-plugins"));
+    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
     const pluginsCard = await screen.findByTestId("plugins-settings-card");
     expect(within(pluginsCard).getByTestId("plugins-isolation-notice")).toHaveTextContent(
       "python -I"
@@ -1931,7 +1931,7 @@ describe("AETHER Stage 3 App", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-plugins"));
+    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
     const pluginsCard = await screen.findByTestId("plugins-settings-card");
 
     expect(within(pluginsCard).getByTestId("plugin-status-unsafe-plugin")).toHaveTextContent(
@@ -2037,7 +2037,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     render(<App transport={transport} />);
     await waitUntilReady();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(screen.getByTestId("settings-tab-vision"));
+    fireEvent.click(await screen.findByTestId("settings-tab-vision"));
     const badge = await screen.findByTestId("hand-steering-status-badge");
     expect(badge).toHaveTextContent("Wyłączone");
     expect(startHandSteering).not.toHaveBeenCalled();
@@ -2066,7 +2066,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     expect(screen.getByTestId("usage-requests")).toHaveTextContent("3");
     expect(screen.queryByTestId("voice-settings-card")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("settings-tab-voice"));
+    fireEvent.click(await screen.findByTestId("settings-tab-voice"));
     expect(screen.queryByTestId("gemini-ai-settings-card")).not.toBeInTheDocument();
     expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Głos i Audio");
   });
@@ -2091,14 +2091,14 @@ describe("Settings tabs, spoken replies and documents", () => {
     await waitUntilReady();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
-    fireEvent.click(screen.getByTestId("settings-tab-ai"));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const style = await screen.findByTestId<HTMLSelectElement>("gemini-response-style-select");
     expect(style.value).toBe("short");
     fireEvent.change(style, { target: { value: "detailed" } });
     await waitFor(() => expect(style.value).toBe("detailed"));
     expect(updateAIConfig).toHaveBeenCalledWith({ response_style: "detailed" });
 
-    fireEvent.click(screen.getByTestId("settings-tab-voice"));
+    fireEvent.click(await screen.findByTestId("settings-tab-voice"));
     const label = await screen.findByTestId("voice-privacy-label");
     expect(label).toHaveTextContent("Wysyła czytany tekst do usługi Microsoft");
     fireEvent.change(screen.getByTestId("voice-default-select"), {
@@ -2425,6 +2425,98 @@ describe("Settings tabs, spoken replies and documents", () => {
   });
 });
 
+describe("assistant features in the app", () => {
+  const ready = async () =>
+    waitFor(() => expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy"));
+  const send = (value: string) => {
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.submit(input.closest("form")!);
+  };
+
+  it("copies text from the screen with /ocr and never asks the router or Gemini", async () => {
+    const transport = makeTransport({
+      copyRegionText: vi.fn().mockResolvedValue({ cancelled: false, text: "Faktura\n12,50 zł" }),
+      routeCommand: vi.fn(),
+      analyzeVision: vi.fn(),
+    });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    await ready();
+    send("/ocr");
+    expect(await screen.findByTestId("command-notice")).toHaveTextContent("Faktura 12,50 zł");
+    expect(transport.routeCommand).not.toHaveBeenCalled();
+    expect(transport.analyzeVision).not.toHaveBeenCalled();
+  });
+
+  it("searches the user's files with /ask-docs, and with the switch for ordinary text", async () => {
+    const done = { ...RUNNING_TASK, id: "ask-1", status: "completed" } as TaskRecord;
+    const askKnowledge = vi.fn().mockResolvedValue(done);
+    const routeCommand = vi.fn().mockResolvedValue({ route: "task" });
+    render(<App transport={makeTransport({ askKnowledge, routeCommand })} pollIntervalMs={50} />);
+    await ready();
+    send("/ask-docs kiedy jest egzamin");
+    await waitFor(() => expect(askKnowledge).toHaveBeenCalledWith("kiedy jest egzamin"));
+    const toggle = screen.getByTestId("search-files-toggle");
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(screen.getByLabelText("Polecenie dla AETHER")).toBeEnabled());
+    send("gdzie jest plan lekcji");
+    await waitFor(() => expect(askKnowledge).toHaveBeenLastCalledWith("gdzie jest plan lekcji"));
+    expect(routeCommand).not.toHaveBeenCalled();
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("turns the microphone on only for /voice-note and closes the note with the Kill-Switch", async () => {
+    const recording = { state: "recording", seconds: 1, max_seconds: 60, text: "", error: null };
+    const startVoiceNote = vi.fn().mockResolvedValue(recording);
+    const transport = makeTransport({ startVoiceNote, getVoiceNote: vi.fn().mockResolvedValue(recording) });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    await ready();
+    expect(startVoiceNote).not.toHaveBeenCalled();
+    send("/voice-note");
+    expect(await screen.findByText("Nagrywam 1 / 60 s")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F9", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(screen.queryByTestId("voice-note-panel")).not.toBeInTheDocument());
+  });
+
+  it("keeps bubbles hidden during Do Not Disturb and shows them under the bell", async () => {
+    const now = Date.now() / 1000;
+    const due = { id: "r1", kind: "timer" as const, text: "herbata", created_at: now, due_at: now, status: "due", late: false };
+    const dnd = { active: true, manual: true, rule: null };
+    const transport = makeTransport({
+      getReminders: vi.fn().mockResolvedValue({ now, active: [], due: [due], unread: 1, dnd }),
+      getNotifications: vi.fn().mockResolvedValue({
+        items: [{ id: 1, kind: "timer", text: "Timer: herbata", created_at: now, read: false }],
+        unread: 1,
+        dnd,
+      }),
+    });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    const bell = await screen.findByRole("button", {
+      name: "Powiadomienia, nieprzeczytane: 1, nie przeszkadzać włączone",
+    });
+    expect(screen.queryByTestId("due-reminders")).not.toBeInTheDocument();
+    fireEvent.click(bell);
+    expect(await screen.findByTestId("notification")).toHaveTextContent("Timer: herbata");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("notifications-panel")).not.toBeInTheDocument());
+  });
+
+  it("applies the saved accent to the whole window", async () => {
+    const settings = {
+      autostart_enabled: false,
+      floating_orb_always_on_top: true,
+      clipboard_quick_actions_enabled: false,
+      minimize_to_tray: true,
+      accent: "ice",
+    } as DesktopSettings;
+    render(<App transport={makeTransport({ getDesktopSettings: vi.fn().mockResolvedValue(settings) })} />);
+    await waitFor(() => expect(document.documentElement.dataset.accent).toBe("ice"));
+    expect(window.localStorage).toHaveLength(0);
+  });
+});
+
 describe("Ctrl+K palette and slash commands in the app", () => {
   const ready = async () =>
     waitFor(() => expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy"));
@@ -2480,6 +2572,6 @@ describe("Ctrl+K palette and slash commands in the app", () => {
     expect(await screen.findByText("Inne zadanie jeszcze trwa.")).toBeInTheDocument();
     expect(transport.runScene).toHaveBeenCalledWith("s1");
     send("/plugin text-utils");
-    expect(await screen.findByTestId("command-palette")).toHaveTextContent("jest wyłączona");
+    expect(await within(await screen.findByTestId("command-palette")).findByText(/jest wyłączona/)).toBeInTheDocument();
   });
 });

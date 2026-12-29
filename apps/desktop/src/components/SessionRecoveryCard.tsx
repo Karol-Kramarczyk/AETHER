@@ -19,11 +19,11 @@ export function SessionRecoveryCard({
     <section
       aria-label="Odzyskiwanie poprzedniej sesji"
       data-testid="session-recovery-prompt"
-      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-[#7B3FE4]/60 bg-[#13151B] p-4 text-xs"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-accent/60 bg-[#13151B] p-4 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-soft">
             Poprzednia sesja · Wznowienie zadania
           </p>
           <h2 className="mt-1 text-sm font-semibold text-[#F2F2F5]">
@@ -43,7 +43,7 @@ export function SessionRecoveryCard({
           <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.08em]">
             <span>
               Gałąź Git:{" "}
-              <strong className="text-[#C5B4FA]">
+              <strong className="text-accent-text">
                 {environmentCheck.git_branch ?? "brak repozytorium"}
               </strong>
             </span>
@@ -78,7 +78,7 @@ export function SessionRecoveryCard({
           data-testid="recovery-resume-btn"
           disabled={busy || (environmentCheck !== null && !environmentCheck.ready_to_resume)}
           onClick={() => onResume(task.id)}
-          className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+          className="aether-cut-sm bg-accent px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
         >
           {busy ? "Weryfikacja..." : "Wznów zadanie"}
         </button>

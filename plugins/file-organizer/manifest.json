@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0",
+  "id": "file-organizer",
+  "name": "Porządki w plikach",
+  "version": "1.0.0",
+  "description": "Podgląd porządków w wybranym folderze: grupy według typu lub daty i identyczne kopie. Przenosi dopiero po zgodzie, nigdy nie usuwa.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files",
+    "move_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "files.preview",
+      "files.move",
+      "files.undo"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "preview",
+      "title": "Podgląd porządków",
+      "short_description": "Pokazuje, co gdzie by trafiło. Niczego nie zmienia.",
+      "examples": [
+        "uporządkuj folder"
+      ],
+      "tags": [
+        "porządek",
+        "duplikaty",
+        "pliki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Folder z ustawień",
+            "default": ""
+          },
+          "by": {
+            "type": "string",
+            "description": "Grupowanie",
+            "default": "type",
+            "enum": [
+              "type",
+              "date"
+            ]
+          },
+          "collect_duplicates": {
+            "type": "boolean",
+            "description": "Kopie do folderu Duplikaty",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "move",
+      "title": "Przenieś według podglądu",
+      "short_description": "Przenosi pliki dokładnie tak, jak w podglądzie. Wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "przenieś",
+        "pliki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator podglądu"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R2"
+    },
+    {
+      "name": "undo",
+      "title": "Cofnij przeniesienie",
+      "short_description": "Przenosi pliki z ostatnich porządków z powrotem. Wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "cofnij",
+        "pliki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator przeniesienia"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R2"
+    }
+  ],
+  "category": "productivity",
+  "icon": "folder"
+}

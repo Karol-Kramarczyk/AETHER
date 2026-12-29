@@ -21,7 +21,7 @@ import { STATE_PALETTES } from "./AetherOrb";
 import { MutedIcon, NewChatIcon, PaperclipIcon, SpeakerIcon, StopIcon } from "./icons";
 import { SlashSuggestions } from "./SlashSuggestions";
 
-export type OrbPanel = "bar" | "menu" | "clipboard" | "timers";
+export type OrbPanel = "bar" | "menu" | "clipboard" | "timers" | "notifications" | "widget";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -51,6 +51,20 @@ export interface FloatingGlassOrbProps {
   /** A new `seq` opens the given panel. */
   panelRequest?: { panel: OrbPanel; seq: number } | null;
   onCaptureRegion?: () => void;
+  /** Copies text from a chosen part of the screen. */
+  onReadScreenText?: () => void;
+  onVoiceNote?: () => void;
+  /** The microphone records a note, so the panel must stay in sight. */
+  holdOpen?: boolean;
+  notificationsPanel?: ReactNode | null;
+  unreadCount?: number;
+  /** Status widget: one line under the sphere, given only when the user turned it on. */
+  renderWidgetPill?: ((open: () => void) => ReactNode) | null;
+  widgetPanel?: ReactNode | null;
+  widgetEnabled?: boolean;
+  onToggleWidget?: () => void;
+  /** Quick follow-ups under the latest reply. */
+  chips?: ReactNode;
   onOpenPalette?: () => void;
   /** Running timers and reminders. */
   timersPanel?: ReactNode | null;
@@ -95,7 +109,7 @@ const RESTING_STATES = new Set<OrbState>(["sleeping", "idle", "paused", "complet
 const ACTIVE_TASK_STATUSES = ["pending", "planning", "running", "waiting_for_approval", "paused"];
 const FINISHED_TASK_STATUSES = ["completed", "failed"];
 /** Tools whose full text belongs on the tile, not only the summary. */
-const CONTENT_TOOL = /^(clipboard\.ai_action|system\.brief|plugin\..+)$/;
+const CONTENT_TOOL = /^(knowledge\.ask|clipboard\.ai_action|system\.brief|plugin\..+)$/;
 
 const MENU_ITEM_CLASS =
   "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#F2F2F5]/85 transition hover:bg-white/8 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent";
@@ -120,6 +134,16 @@ export function FloatingGlassOrb({
   clipboardHistoryPanel = null,
   panelRequest = null,
   onCaptureRegion,
+  onReadScreenText,
+  onVoiceNote,
+  holdOpen = false,
+  notificationsPanel = null,
+  unreadCount = 0,
+  renderWidgetPill = null,
+  widgetPanel = null,
+  widgetEnabled = false,
+  onToggleWidget,
+  chips,
   onOpenPalette,
   timersPanel = null,
   timerCount = 0,
@@ -250,12 +274,14 @@ export function FloatingGlassOrb({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("blur", closePanel);
+    if (!holdOpen) {
+      window.addEventListener("blur", closePanel);
+    }
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", closePanel);
     };
-  }, [closePanel, panelOpen]);
+  }, [closePanel, holdOpen, panelOpen]);
 
   const handledSignalRef = useRef(0);
   useEffect(() => {
@@ -361,7 +387,9 @@ export function FloatingGlassOrb({
       return;
     }
     if (panelOpen) {
-      closePanel();
+      if (!holdOpen) {
+        closePanel();
+      }
     } else {
       openPanel("bar");
     }
@@ -396,7 +424,7 @@ export function FloatingGlassOrb({
       style={native ? undefined : { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
       className={`select-none ${native ? "fixed inset-0" : "relative h-[180px] w-[180px]"}`}
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !holdOpen) {
           closePanel();
         }
       }}
@@ -474,6 +502,7 @@ export function FloatingGlassOrb({
             {label}
           </span>
         </button>
+        {!panelOpen && renderWidgetPill?.(() => openPanel("widget"))}
         {clipboardPanel && (
           <span
             data-testid="floating-orb-clipboard-dot"
@@ -537,6 +566,28 @@ export function FloatingGlassOrb({
                   Zaznacz obszar ekranu
                 </button>
               )}
+              {onReadScreenText && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={visionDisabled}
+                  onClick={runAndClose(onReadScreenText)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Kopiuj tekst z ekranu <span className="opacity-60">/ocr</span>
+                </button>
+              )}
+              {onVoiceNote && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={voiceDisabled}
+                  onClick={runAndClose(onVoiceNote)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Notatka głosowa <span className="opacity-60">do 60 s</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -555,6 +606,29 @@ export function FloatingGlassOrb({
                 >
                   Timery i przypomnienia
                   {timerCount > 0 && <span className="tabular-nums opacity-60">{timerCount}</span>}
+                </button>
+              )}
+              {notificationsPanel && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => openPanel("notifications")}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Powiadomienia
+                  {unreadCount > 0 && <span className="tabular-nums opacity-60">{unreadCount}</span>}
+                </button>
+              )}
+              {onToggleWidget && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={widgetEnabled}
+                  onClick={runAndClose(onToggleWidget)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Widżet statusu
+                  <span className={widgetEnabled ? "text-[#7FDAB3]" : "opacity-60"}>{widgetEnabled ? "wł." : "wył."}</span>
                 </button>
               )}
               <button
@@ -610,6 +684,10 @@ export function FloatingGlassOrb({
 
           {panel === "timers" && timersPanel}
 
+          {panel === "notifications" && notificationsPanel}
+
+          {panel === "widget" && widgetPanel}
+
           {panel === "clipboard" &&
             (clipboardPanel || clipboardHistoryPanel ? (
               <>
@@ -662,7 +740,7 @@ export function FloatingGlassOrb({
                     aria-pressed={autoSpeak}
                     title={autoSpeak ? "Czytanie odpowiedzi: włączone" : "Czytanie odpowiedzi: wyłączone"}
                     onClick={onToggleAutoSpeak}
-                    className={`${ICON_BUTTON_CLASS} ${autoSpeak ? "text-[#C5B4FA]" : ""}`}
+                    className={`${ICON_BUTTON_CLASS} ${autoSpeak ? "text-accent-text" : ""}`}
                   >
                     {autoSpeak ? <SpeakerIcon /> : <MutedIcon />}
                   </button>
@@ -743,6 +821,7 @@ export function FloatingGlassOrb({
                   )}
                 </div>
               )}
+              {replyText && chips}
 
               {currentTask && (
                 <div

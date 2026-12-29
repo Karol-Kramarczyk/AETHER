@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AIStatusResponse, ConversationMessage } from "../types/system";
 import { SpeakerIcon } from "./icons";
 
@@ -13,6 +13,8 @@ interface AssistantResponseCardProps {
   onStopStream: () => void;
   onDismiss?: () => void;
   onSpeak?: (text: string) => void;
+  /** Quick follow-ups shown under the latest reply. */
+  chips?: ReactNode;
 }
 
 const DEFAULT_VISIBLE_MESSAGES = 4;
@@ -28,6 +30,7 @@ export function AssistantResponseCard({
   onStopStream,
   onDismiss,
   onSpeak,
+  chips,
 }: AssistantResponseCardProps) {
   const [showFullHistory, setShowFullHistory] = useState(false);
 
@@ -59,12 +62,12 @@ export function AssistantResponseCard({
       aria-label="Odpowiedź AI (Google Gemini)"
       data-testid="ai-conversation-card"
       className={`aether-tile-enter aether-tactical-panel aether-chamfer w-full border bg-[#13151B] p-5 transition-colors ${
-        streaming ? "border-[#9275E8]/70" : "border-white/15"
+        streaming ? "border-accent-soft/70" : "border-white/15"
       }`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-soft">
             Rozmowa AI · Google Gemini
           </p>
           <h2
@@ -85,8 +88,8 @@ export function AssistantResponseCard({
             data-testid="chat-status-badge"
             className={`rounded-[2px] border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${
               streaming
-                ? "border-[#9275E8]/70 bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                : "border-[#7B3FE4]/40 bg-[#7B3FE4]/15 text-[#C5B4FA]"
+                ? "border-accent-soft/70 bg-accent/25 text-accent-pale"
+                : "border-accent/40 bg-accent/15 text-accent-text"
             }`}
           >
             {streaming ? "Strumień · Gemini" : "Gemini API"}
@@ -111,7 +114,7 @@ export function AssistantResponseCard({
             className={`rounded-[3px] border border-l-2 px-3.5 py-2.5 ${
               msg.role === "user"
                 ? "border-white/10 border-l-white/30 bg-[#0A0B0E] text-[#F2F2F5]/85"
-                : "border-[#7B3FE4]/35 border-l-[#9275E8] bg-[#181A22] text-[#F2F2F5]"
+                : "border-accent/35 border-l-accent-soft bg-[#181A22] text-[#F2F2F5]"
             }`}
           >
             <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#F2F2F5]/50">
@@ -136,9 +139,9 @@ export function AssistantResponseCard({
         {streaming && (
           <div
             data-testid="ai-streaming-bubble"
-            className="rounded-[3px] border border-[#9275E8]/55 border-l-2 border-l-[#9275E8] bg-[#181A22] px-3.5 py-2.5 text-[#F2F2F5]"
+            className="rounded-[3px] border border-accent-soft/55 border-l-2 border-l-accent-soft bg-[#181A22] px-3.5 py-2.5 text-[#F2F2F5]"
           >
-            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#C5B4FA]">
+            <span className="mb-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-accent-text">
               AETHER · Gemini ({resolvedModel} · strumień)
             </span>
             <p className="whitespace-pre-wrap leading-relaxed">
@@ -148,6 +151,8 @@ export function AssistantResponseCard({
         )}
       </div>
 
+      {!streaming && chips && <div className="mt-3">{chips}</div>}
+
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
         <div className="flex items-center gap-2">
           {hasHiddenHistory ? (
@@ -156,7 +161,7 @@ export function AssistantResponseCard({
               data-testid="chat-history-toggle"
               onClick={() => setShowFullHistory((prev) => !prev)}
               aria-expanded={showFullHistory}
-              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
             >
               {showFullHistory
                 ? "Pokaż ostatnie"
@@ -183,7 +188,7 @@ export function AssistantResponseCard({
               <button
                 type="button"
                 onClick={onClear}
-                className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
               >
                 Nowa rozmowa
               </button>
@@ -192,7 +197,7 @@ export function AssistantResponseCard({
                   type="button"
                   data-testid="dismiss-chat-btn"
                   onClick={onDismiss}
-                  className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/65 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                  className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/65 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
                 >
                   Ukryj
                 </button>

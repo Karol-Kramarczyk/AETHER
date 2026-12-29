@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 9
+CURRENT_SCHEMA_VERSION = 10
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -35,6 +35,7 @@ class SQLiteStore:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
+        self.on_r4_block: Callable[[str], object] | None = None
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=5.0)
@@ -107,6 +108,8 @@ class SQLiteStore:
                 self._migrate_to_v8(conn)
             if version < 9:
                 self._migrate_to_v9(conn)
+            if version < 10:
+                self._migrate_to_v10(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -466,6 +469,88 @@ class SQLiteStore:
                 scramble TEXT NOT NULL,
                 solved_at REAL NOT NULL,
                 in_session INTEGER NOT NULL DEFAULT 1
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', '9', ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (_utc_now_iso(),),
+        )
+
+    def _migrate_to_v10(self, conn: sqlite3.Connection) -> None:
+        """Add the document index, notifications, daily counters, flashcards, habits and Markdown documents."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS kb_files (
+                id INTEGER PRIMARY KEY,
+                path TEXT NOT NULL UNIQUE,
+                mtime_ns INTEGER NOT NULL,
+                size INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS kb_chunks (
+                id INTEGER PRIMARY KEY,
+                file_id INTEGER NOT NULL,
+                line INTEGER NOT NULL,
+                text TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_kb_chunks_file ON kb_chunks(file_id);
+            CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(words, tokenize = 'unicode61');
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                read INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS usage_daily (
+                day TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, kind, name)
+            );
+            CREATE TABLE IF NOT EXISTS flashcards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                deck TEXT NOT NULL,
+                front TEXT NOT NULL,
+                back TEXT NOT NULL,
+                ease REAL NOT NULL DEFAULT 2.5,
+                interval_days REAL NOT NULL DEFAULT 0,
+                due_at REAL NOT NULL DEFAULT 0,
+                reps INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (deck, front)
+            );
+            CREATE INDEX IF NOT EXISTS idx_flashcards_due ON flashcards(deck, due_at);
+            CREATE TABLE IF NOT EXISTS flashcard_days (
+                day TEXT PRIMARY KEY,
+                reviews INTEGER NOT NULL DEFAULT 0,
+                remembered INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS habits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS habit_days (
+                habit_id INTEGER NOT NULL,
+                day TEXT NOT NULL,
+                PRIMARY KEY (habit_id, day)
+            );
+            CREATE TABLE IF NOT EXISTS markdown_docs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
             );
             """
         )
@@ -1728,7 +1813,10 @@ class SQLiteStore:
                 """,
                 (session_id, task_id, step_id, tool_name, risk_level, decision, reason, now),
             )
-            return int(cursor.lastrowid or 0)
+            event_id = int(cursor.lastrowid or 0)
+        if decision == "blocked_r4" and self.on_r4_block is not None:
+            self.on_r4_block(reason)
+        return event_id
 
     def list_security_events(self, limit: int = 50) -> list[dict[str, Any]]:
         """Return recent security/permission audit decisions ordered newest first."""

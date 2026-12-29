@@ -1,4 +1,7 @@
-export const DOCUMENT_EXTENSIONS = [".txt", ".md", ".pdf", ".docx", ".csv", ".json", ".log"];
+const TEXT_EXTENSIONS = [".txt", ".md", ".pdf", ".docx", ".csv", ".json", ".log"];
+const CODE_EXTENSIONS = [".py", ".js", ".ts", ".tsx", ".rs", ".cpp", ".c", ".html", ".css", ".sql"];
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+export const DOCUMENT_EXTENSIONS = [...TEXT_EXTENSIONS, ...CODE_EXTENSIONS, ...IMAGE_EXTENSIONS];
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 /** Quick client-side check; the backend validates again, including blocked secret files. */

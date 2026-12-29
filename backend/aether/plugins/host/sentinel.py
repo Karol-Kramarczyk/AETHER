@@ -114,6 +114,7 @@ class SentinelMonitor:
     ) -> None:
         self._config = config
         self._muted = muted
+        self.on_alert: Callable[[str], object] = lambda _text: None
         self._clock = clock
         self._over_since: dict[str, float] = {}
         self._last_alert: dict[str, float] = {}
@@ -164,6 +165,8 @@ class SentinelMonitor:
             created.append({"id": uuid.uuid4().hex, "kind": kind.split(":")[0], "text": text, "at": time.time()})
         with self._lock:
             self._alerts.extend(created)
+        for alert in created:
+            self.on_alert(alert["text"])
         return created
 
     # -- background thread -------------------------------------------------------------------

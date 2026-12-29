@@ -1,0 +1,135 @@
+{
+  "schema_version": "1.0",
+  "id": "http-scratchpad",
+  "name": "Brudnopis HTTP",
+  "version": "1.0.0",
+  "description": "Wysyła pojedyncze żądania HTTP i pokazuje status, nagłówki, czas i JSON. Metody zmieniające dane wymagają zgody.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "network"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "http.prepare",
+      "http.fetch",
+      "http.send"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "prepare",
+      "title": "Przygotuj żądanie",
+      "short_description": "Sprawdza żądanie i trzyma je w pamięci. Niczego nie wysyła.",
+      "examples": [],
+      "tags": [
+        "http",
+        "api",
+        "żądanie"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "Metoda",
+            "default": "GET",
+            "enum": [
+              "GET",
+              "HEAD",
+              "OPTIONS",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Adres"
+          },
+          "headers": {
+            "type": "string",
+            "description": "Nagłówki, po jednym w wierszu",
+            "default": ""
+          },
+          "body": {
+            "type": "string",
+            "description": "Treść",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ]
+      },
+      "sample_args": {
+        "url": "https://example.com"
+      }
+    },
+    {
+      "name": "fetch",
+      "title": "Pobierz",
+      "short_description": "Wysyła przygotowane żądanie GET, HEAD lub OPTIONS.",
+      "examples": [],
+      "tags": [
+        "http",
+        "get"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator żądania"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "send",
+      "title": "Wyślij dane",
+      "short_description": "Wysyła przygotowane żądanie POST, PUT, PATCH lub DELETE. Wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "http",
+        "post"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator żądania"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R2"
+    }
+  ],
+  "category": "dev",
+  "icon": "send"
+}

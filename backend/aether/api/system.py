@@ -35,6 +35,11 @@ SETTING_MINIMIZE_TO_TRAY = "desktop.minimize_to_tray"
 SETTING_COMMAND_BAR_SHORTCUT = "desktop.command_bar_shortcut"
 SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
 
+SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
+SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
+SETTING_ACCENT = "desktop.accent"
+
+Accent = Literal["violet", "ice", "emerald", "graphite"]
 CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
 DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
 
@@ -96,6 +101,9 @@ class DesktopSettingsModel(BaseModel):
     minimize_to_tray: bool = True
     command_bar_shortcut: CommandBarShortcut = DEFAULT_COMMAND_BAR_SHORTCUT
     clipboard_history_enabled: bool = False
+    clipboard_private_log: bool = False
+    orb_widget_enabled: bool = False
+    accent: Accent = "violet"
 
 
 class DesktopSettingsUpdateRequest(BaseModel):
@@ -109,6 +117,9 @@ class DesktopSettingsUpdateRequest(BaseModel):
     minimize_to_tray: bool | None = None
     command_bar_shortcut: CommandBarShortcut | None = None
     clipboard_history_enabled: bool | None = None
+    clipboard_private_log: bool | None = None
+    orb_widget_enabled: bool | None = None
+    accent: Accent | None = None
 
 
 class KillSwitchResponse(BaseModel):
@@ -159,6 +170,7 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
     shortcut = store.get_setting(SETTING_COMMAND_BAR_SHORTCUT, DEFAULT_COMMAND_BAR_SHORTCUT)
     if shortcut not in get_args(CommandBarShortcut):
         shortcut = DEFAULT_COMMAND_BAR_SHORTCUT
+    accent = store.get_setting(SETTING_ACCENT, "violet")
     return DesktopSettingsModel(
         autostart_enabled=_read_bool_setting(store, SETTING_AUTOSTART, False),
         clipboard_quick_actions_enabled=_read_bool_setting(
@@ -170,6 +182,9 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         minimize_to_tray=_read_bool_setting(store, SETTING_MINIMIZE_TO_TRAY, True),
         command_bar_shortcut=shortcut,
         clipboard_history_enabled=_read_bool_setting(store, SETTING_CLIPBOARD_HISTORY, False),
+        clipboard_private_log=_read_bool_setting(store, SETTING_CLIPBOARD_PRIVATE_LOG, False),
+        orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
+        accent=accent if accent in get_args(Accent) else "violet",
     )
 
 
@@ -331,6 +346,13 @@ def update_desktop_settings(
         )
     if payload.command_bar_shortcut is not None:
         store.set_setting(SETTING_COMMAND_BAR_SHORTCUT, payload.command_bar_shortcut)
+    for key, value in (
+        (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log), (SETTING_ORB_WIDGET, payload.orb_widget_enabled)
+    ):  # fmt: skip
+        if value is not None:
+            store.set_setting(key, "true" if value else "false")
+    if payload.accent is not None:
+        store.set_setting(SETTING_ACCENT, payload.accent)
     history: ClipboardHistory | None = request.app.state.clipboard_history
     if payload.clipboard_history_enabled is not None and history is not None:
         store.set_setting(SETTING_CLIPBOARD_HISTORY, "true" if payload.clipboard_history_enabled else "false")

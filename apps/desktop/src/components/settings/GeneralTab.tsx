@@ -1,8 +1,11 @@
+import type { AetherTransport } from "../../services/apiClient";
 import type {
   CommandBarShortcut,
   DesktopSettings,
   DesktopSettingsUpdatePayload,
 } from "../../types/system";
+import { AccentPicker } from "./AccentPicker";
+import { BackupCard } from "./BackupCard";
 import { Card, DANGER_BUTTON, FIELD, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
 
 const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
@@ -13,6 +16,8 @@ const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
 ];
 
 interface GeneralTabProps {
+  transport?: AetherTransport;
+  onImported?: () => void;
   settings: DesktopSettings | null;
   busy: boolean;
   onUpdate?: (payload: DesktopSettingsUpdatePayload) => Promise<void> | void;
@@ -23,6 +28,8 @@ interface GeneralTabProps {
 }
 
 export function GeneralTab({
+  transport,
+  onImported,
   settings,
   busy,
   onUpdate,
@@ -42,6 +49,14 @@ export function GeneralTab({
           disabled={locked}
           testId="desktop-autostart-toggle"
           onChange={(next) => void onUpdate?.({ autostart_enabled: next })}
+        />
+      </Card>
+
+      <Card title="Akcent" description="Kolor przycisków, zaznaczeń i Orba.">
+        <AccentPicker
+          value={settings?.accent ?? "violet"}
+          disabled={locked}
+          onChange={(accent) => void onUpdate?.({ accent })}
         />
       </Card>
 
@@ -68,6 +83,14 @@ export function GeneralTab({
           disabled={locked}
           testId="floating-always-on-top-toggle"
           onChange={(next) => void onUpdate?.({ floating_orb_always_on_top: next })}
+        />
+        <ToggleRow
+          label="Widżet statusu pod Orbem"
+          description="Jedna linia: najbliższy timer, procesor i RAM. Po kliknięciu także multimedia i „Nie przeszkadzać”."
+          checked={Boolean(settings?.orb_widget_enabled)}
+          disabled={locked}
+          testId="orb-widget-toggle"
+          onChange={(next) => void onUpdate?.({ orb_widget_enabled: next })}
         />
         <Row
           label="Pozycja Orba"
@@ -125,6 +148,14 @@ export function GeneralTab({
           testId="clipboard-history-toggle"
           onChange={(next) => void onUpdate?.({ clipboard_history_enabled: next })}
         />
+        <ToggleRow
+          label="Prywatny dziennik zgód schowka"
+          description="W dzienniku zgód R2 zostaje tylko nazwa akcji i liczba znaków, bez fragmentu tekstu. Zgoda dalej jest wymagana."
+          checked={Boolean(settings?.clipboard_private_log)}
+          disabled={locked}
+          testId="clipboard-private-log-toggle"
+          onChange={(next) => void onUpdate?.({ clipboard_private_log: next })}
+        />
         {settings?.clipboard_history_enabled && onClearClipboardHistory && (
           <button
             type="button"
@@ -137,6 +168,8 @@ export function GeneralTab({
           </button>
         )}
       </Card>
+
+      {transport?.exportBackup && <BackupCard transport={transport} onImported={onImported} />}
 
       <Card
         title="Kill-Switch"

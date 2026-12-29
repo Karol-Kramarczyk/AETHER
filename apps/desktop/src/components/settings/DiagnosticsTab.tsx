@@ -1,5 +1,7 @@
+import type { AetherTransport } from "../../services/apiClient";
 import type { DiagnosticsResponse, StatusResponse } from "../../types/system";
 import { Badge, Card, DataList } from "./ui";
+import { UsageCard } from "./UsageCard";
 
 const MODULES: Record<string, string> = {
   gemini_api: "Gemini API",
@@ -26,6 +28,7 @@ const ENVIRONMENT: Record<string, string> = {
 };
 
 interface DiagnosticsTabProps {
+  transport?: AetherTransport;
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
 }
@@ -64,7 +67,7 @@ function ToolTable({ caption, rows }: { caption: string; rows: Array<[string, To
   );
 }
 
-export function DiagnosticsTab({ status, diagnostics }: DiagnosticsTabProps) {
+export function DiagnosticsTab({ transport, status, diagnostics }: DiagnosticsTabProps) {
   const byName = new Map(diagnostics?.tools.map((tool) => [tool.name, tool]));
   const modules = Object.entries(MODULES).flatMap(([name, label]): Array<[string, Tool]> => {
     const tool = byName.get(name);
@@ -76,6 +79,7 @@ export function DiagnosticsTab({ status, diagnostics }: DiagnosticsTabProps) {
 
   return (
     <div className="space-y-4">
+      {transport?.getUsageStats && <UsageCard transport={transport} />}
       <Card
         title="Backend AETHER"
         badge={<Badge health={status ? "ok" : "warn"}>{status ? "Działa" : "Brak połączenia"}</Badge>}

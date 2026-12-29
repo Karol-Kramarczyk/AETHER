@@ -160,13 +160,13 @@ function HudConnectorSvg({ testId, slot, coords }: HudConnectorSvgProps) {
       <path
         d={pathD}
         fill="none"
-        stroke="#9275E8"
+        stroke="var(--color-accent-soft)"
         strokeOpacity="0.38"
         strokeWidth="1.25"
         strokeLinecap="round"
       />
-      <circle cx={coords.x1} cy={coords.y1} r="2.2" fill="#9275E8" opacity="0.7" />
-      <circle cx={coords.x2} cy={coords.y2} r="2.5" fill="#C5B4FA" opacity="0.9" />
+      <circle cx={coords.x1} cy={coords.y1} r="2.2" fill="var(--color-accent-soft)" opacity="0.7" />
+      <circle cx={coords.x2} cy={coords.y2} r="2.5" fill="var(--color-accent-text)" opacity="0.9" />
     </svg>
   );
 }

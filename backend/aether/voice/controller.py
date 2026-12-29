@@ -28,12 +28,13 @@ from aether.voice.models import (
     VoiceStatusResponse,
     WakeEventRecord,
 )
+from aether.voice.note import VoiceNote
 from aether.voice.segmenter import UtteranceSegmenter, pcm16_to_wav
 from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.speech_text import SentenceSplitter
 from aether.voice.standby import WAKE_PROMPT, HeardPhrase, StandbyListener
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
-from aether.voice.tts import DEFAULT_VOICE_ID, TTSEngine
+from aether.voice.tts import DEFAULT_VOICE_ID, SPEECH_CANCEL, TTSEngine
 from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
 
 SETTING_VOICE_ENABLED = "voice.enabled"
@@ -188,6 +189,7 @@ class VoiceEngine:
         self._standby_enabled = False
         self._standby_last: HeardPhrase | None = None
         self._standby_test: threading.Event | None = None
+        self.note = VoiceNote(self._transcribe_note, self._sync_wake_monitor)
         self._return_to_standby_at: float | None = None
         attach = getattr(self._audio_input, "set_consumer", None)
         self._live_input = callable(attach)
@@ -442,6 +444,7 @@ class VoiceEngine:
                 return self.get_status()
 
             self._monitor_suspended_reason = None
+            self.note.discard()
             self._segmenter.reset()
             mic_started = self._audio_input.start()
             self._session_active = True
@@ -459,6 +462,7 @@ class VoiceEngine:
 
     def stop_session(self) -> dict[str, Any]:
         """End any active voice session, interrupt playback, and release all audio resources."""
+        self.note.discard()
         with self._lock:
             was_active = self._session_active
             self._return_to_standby_at = None
@@ -506,7 +510,7 @@ class VoiceEngine:
                 self._monitor_suspended_reason is None
                 and settings.voice_enabled
                 and (settings.wake_word_enabled or settings.double_clap_enabled or self._standby_enabled)
-            ) or self._standby_test is not None
+            ) or self._standby_test is not None or self.note.recording
             if wanted:
                 if not self._audio_input.active:
                     self._clap_detector.reset()
@@ -635,6 +639,38 @@ class VoiceEngine:
             heard=(last.text or None) if last else None, matched=bool(last and last.matched), message=message
         ).model_dump()
 
+    # -- one dictated note -------------------------------------------------------------------
+
+    def start_note(self) -> dict[str, Any]:
+        """Record a note (at most a minute). It never becomes a command and is kept only in memory."""
+        with self._lock:
+            if not self._load_settings().voice_enabled:
+                raise VoiceStateError("Tryb głosowy jest wyłączony w Ustawieniach.")
+            if not self._stt_engine.capability().available:
+                raise VoiceStateError(self._stt_engine.capability().reason or "Rozpoznawanie mowy jest niedostępne.")
+        if self.note.view()["state"] in {"recording", "transcribing"}:
+            raise VoiceStateError("Notatka głosowa już jest nagrywana.")
+        self.stop_session()  # also silences a reply that is being read, so it does not end up in the note
+        with self._lock:
+            self._monitor_suspended_reason = None
+            self.note.begin()
+            started = self._audio_input.active or self._audio_input.start()
+        if self._live_input and not started:
+            self.note.discard()
+            self._sync_wake_monitor()
+            raise VoiceStateError("Nie udało się uruchomić mikrofonu.")
+        self._record_event("voice_note_started", "Rozpoczęto notatkę głosową (dźwięk tylko w pamięci)")
+        return self.note.view()
+
+    def _transcribe_note(self, wav: bytes) -> str:
+        text = self._stt_engine.transcribe(wav, mime_type="audio/wav").transcript.strip()
+        return "" if any(phrase in text.lower() for phrase in _STT_NOISE_PHRASES) else text
+
+    def discard_note(self) -> dict[str, Any]:
+        if self.note.discard():
+            self._sync_wake_monitor()
+        return self.note.view()
+
     def _transcribe_wake(self, pcm: bytes) -> str:
         return self._stt_engine.transcribe(
             pcm16_to_wav(pcm), mime_type="audio/wav", wake_prompt=WAKE_PROMPT
@@ -685,6 +721,10 @@ class VoiceEngine:
 
     def _on_audio_chunk(self, pcm: bytes) -> None:
         """Handle one live microphone block (called on the capture worker thread)."""
+        if self.note.recording:
+            self._microphone_meter.push(loudness(pcm))
+            self.note.feed(pcm)
+            return
         with self._lock:
             if self._speaking:
                 self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
@@ -911,6 +951,7 @@ class VoiceEngine:
             return False
 
         def synthesize(sentence: str, slot: _SynthesisSlot) -> None:
+            SPEECH_CANCEL.set(speech.cancel_event)  # this thread has its own context
             try:
                 slot.put(
                     self._tts_engine.synthesize(
@@ -960,10 +1001,10 @@ class VoiceEngine:
                 except queue.Empty:
                     continue
                 slot = None
-                if isinstance(result, Exception):
-                    raise result
                 if cancel_event.is_set():
                     return False, True, False
+                if isinstance(result, Exception):
+                    raise result
                 if not (result.synthesized and result.audio_bytes and self._audio_output.device_available):
                     with self._lock:
                         self._last_error = self._last_error or "Żaden głos na tym komputerze nie jest teraz dostępny."

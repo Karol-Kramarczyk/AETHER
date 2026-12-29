@@ -1,0 +1,181 @@
+{
+  "schema_version": "1.0",
+  "id": "markdown-studio",
+  "name": "Studio Markdown",
+  "version": "1.0.0",
+  "description": "Edytor Markdown z podglądem, spisem treści i licznikiem słów. Dokumenty są w lokalnej bazie, eksport do .md.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "markdown.list",
+      "markdown.open",
+      "markdown.save",
+      "markdown.trash",
+      "markdown.export"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "list",
+      "title": "Dokumenty",
+      "short_description": "Pokazuje zapisane dokumenty.",
+      "examples": [
+        "pokaż dokumenty markdown"
+      ],
+      "tags": [
+        "markdown",
+        "dokumenty"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "trash": {
+            "type": "boolean",
+            "description": "Pokaż kosz",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "open",
+      "title": "Otwórz dokument",
+      "short_description": "Zwraca treść dokumentu.",
+      "examples": [],
+      "tags": [
+        "markdown",
+        "otwórz"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "doc_id": {
+            "type": "integer",
+            "description": "Numer dokumentu",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "doc_id"
+        ]
+      },
+      "sample_args": {
+        "doc_id": 1
+      }
+    },
+    {
+      "name": "save",
+      "title": "Zapisz dokument",
+      "short_description": "Zapisuje nowy albo zmieniony dokument.",
+      "examples": [],
+      "tags": [
+        "markdown",
+        "zapisz"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Tytuł",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "description": "Treść"
+          },
+          "doc_id": {
+            "type": "integer",
+            "description": "Numer zmienianego dokumentu",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "content"
+        ]
+      },
+      "sample_args": {
+        "content": "# Przykład"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "trash",
+      "title": "Kosz",
+      "short_description": "Przenosi dokument do kosza albo go przywraca.",
+      "examples": [],
+      "tags": [
+        "markdown",
+        "usuń"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "doc_id": {
+            "type": "integer",
+            "description": "Numer dokumentu",
+            "minimum": 1
+          },
+          "restore": {
+            "type": "boolean",
+            "description": "Przywróć",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "doc_id"
+        ]
+      },
+      "sample_args": {
+        "doc_id": 1
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "export",
+      "title": "Eksport do .md",
+      "short_description": "Zapisuje dokument jako nowy plik w folderze roboczym AETHER-a.",
+      "examples": [],
+      "tags": [
+        "markdown",
+        "eksport"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "doc_id": {
+            "type": "integer",
+            "description": "Numer dokumentu",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "doc_id"
+        ]
+      },
+      "sample_args": {
+        "doc_id": 1
+      },
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "markdown"
+}

@@ -53,7 +53,7 @@ export function ClipboardHistoryList({
         <p className="leading-relaxed text-[#F2F2F5]/60">
           Historia schowka jest wyłączona. Włączysz ją w Settings → Ogólne i Orb.{" "}
           {onOpenSettings && (
-            <button type="button" onClick={onOpenSettings} className="text-[#C5B4FA] hover:underline">
+            <button type="button" onClick={onOpenSettings} className="text-accent-text hover:underline">
               Otwórz ustawienia
             </button>
           )}

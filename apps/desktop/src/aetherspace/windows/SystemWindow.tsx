@@ -15,7 +15,7 @@ function Meter({ label, percent, detail }: { label: string; percent: number | nu
       </p>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
         <div
-          className="h-full rounded-full bg-[#7B3FE4] transition-[width] duration-500"
+          className="h-full rounded-full bg-accent transition-[width] duration-500"
           style={{ width: `${percent ?? 0}%` }}
         />
       </div>

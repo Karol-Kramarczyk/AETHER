@@ -4,7 +4,8 @@ import { fold } from "./text";
 export type SlashAction =
   /** Sent through the ordinary command router. */
   | { type: "command"; command: string }
-  | { type: "clip" | "space" | "new" | "export" }
+  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" }
+  | { type: "ask-docs"; question: string }
   | { type: "voice"; effect: VoiceEffect }
   | { type: "style"; style: ResponseStyle }
   | { type: "run"; name: string }
@@ -28,11 +29,14 @@ export interface SlashSuggestion {
 const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "timer", args: "<czas> [opis]", hint: "Timer, np. /timer 10m herbata" },
   { name: "clip", hint: "Historia schowka" },
+  { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
+  { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
   { name: "brief", hint: "Szybki raport dnia" },
   { name: "space", hint: "Otwórz AetherSpace" },
   { name: "new", hint: "Nowa rozmowa" },
   { name: "export", hint: "Zapisz bieżącą rozmowę jako .md" },
   { name: "voice", args: "<tryb>", hint: "Efekt głosu" },
+  { name: "voice-note", hint: "Nagraj notatkę głosową, do 60 s" },
   { name: "style", args: "<styl>", hint: "Długość odpowiedzi" },
   { name: "run", args: "<scena>", hint: "Uruchom scenę lub układ okien" },
   { name: "plugin", args: "<id> [akcja]", hint: "Otwórz wtyczkę" },
@@ -116,10 +120,14 @@ export function parseSlash(input: string): SlashAction | null {
     }
     case "brief":
       return { type: "command", command: "szybki raport" };
+    case "ask-docs":
+      return args ? { type: name, question: args } : error("Podaj pytanie, np. /ask-docs kiedy jest sprawdzian z fizyki?");
     case "clip":
     case "space":
     case "new":
     case "export":
+    case "ocr":
+    case "voice-note":
       return { type: name };
     case "voice": {
       const effect = args && VOICE_EFFECTS.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));

@@ -43,7 +43,7 @@ export function TasksWindow({ store }: ArWindowProps) {
               <span
                 aria-hidden="true"
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-base ${
-                  task.done ? "border-[#7B3FE4] bg-[#7B3FE4]" : "border-white/35"
+                  task.done ? "border-accent bg-accent" : "border-white/35"
                 }`}
               >
                 {task.done && "✓"}

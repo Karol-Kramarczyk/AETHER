@@ -196,6 +196,13 @@ class VisionService:
             )
         return capture, ocr
 
+    def read_text(self, image_base64: str) -> dict[str, Any]:
+        """Local OCR of a picture the user dropped in; ``raw_text`` is for checks only and must not be shown."""
+        _capture, ocr = self._run_capture_and_ocr(image_base64=image_base64, target="screen")
+        return {
+            "available": ocr.available, "reason": ocr.reason, "raw_text": ocr.text, "text": redact_text(ocr.text).strip()
+        }  # fmt: skip
+
     async def analyze(
         self,
         *,

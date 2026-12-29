@@ -87,13 +87,15 @@ describe("CommandPalette", () => {
   it("searches conversations and memory, and sends anything else as a command", async () => {
     const opened = { conversation: { id: "c1" }, messages: [] };
     const { onOpenConversation, onSubmitCommand } = setup({
-      listConversations: vi.fn().mockResolvedValue({
-        current_id: null,
-        conversations: [{ id: "c1", title: "Plan ogrodu", created_at: "", updated_at: "2026-12-06T10:00:00Z", message_count: 2 }],
-      }),
+      searchEverything: vi.fn().mockResolvedValue([
+        { kind: "conversation", id: "c1", title: "Plan ogrodu", detail: "…posadzić pomidory…" },
+        { kind: "document", id: "ogrod.md:4", title: "ogrod.md:4", detail: "grządki", path: "C:\\Dom\\ogrod.md", line: 4 },
+      ]),
       openConversation: vi.fn().mockResolvedValue(opened),
     });
     type("ogrod");
+    expect(await screen.findByRole("option", { name: /ogrod\.md:4/ })).toBeInTheDocument();
+    expect(screen.getByText("Moje pliki")).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: /Plan ogrodu/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /Wyślij do AETHER/ }));
     await waitFor(() => expect(onSubmitCommand).toHaveBeenCalledWith("ogrod"));

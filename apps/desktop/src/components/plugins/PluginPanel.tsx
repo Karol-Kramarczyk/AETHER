@@ -1,13 +1,31 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { SECONDARY_BUTTON } from "../settings/ui";
-import { CubePanel } from "./CubePanel";
-import { FocusPanel } from "./FocusPanel";
-import { GenericPanel } from "./GenericPanel";
-import { MetronomePanel } from "./MetronomePanel";
-import { NotesPanel } from "./NotesPanel";
 import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginIcon } from "./pluginInfo";
 import type { PluginPanelProps } from "./usePluginTool";
+
+type PanelProps = PluginPanelProps & { initialTool?: string; initialQuery?: string };
+
+// Loaded when a plugin is opened, so that they do not slow down the start of AETHER.
+const GenericPanel = lazy(async () => ({ default: (await import("./GenericPanel")).GenericPanel }));
+const PANELS: Record<string, React.LazyExoticComponent<React.ComponentType<PanelProps>>> = {
+  "metronome-studio": lazy(async () => ({ default: (await import("./MetronomePanel")).MetronomePanel })),
+  "speed-scramble": lazy(async () => ({ default: (await import("./CubePanel")).CubePanel })),
+  "notes-quickpad": lazy(async () => ({ default: (await import("./NotesPanel")).NotesPanel })),
+  "focus-tracker": lazy(async () => ({ default: (await import("./FocusPanel")).FocusPanel })),
+  "net-pulse": lazy(async () => ({ default: (await import("./NetPulsePanel")).NetPulsePanel })),
+  "sqlite-inspector": lazy(async () => ({ default: (await import("./SqlitePanel")).SqlitePanel })),
+  "file-organizer": lazy(async () => ({ default: (await import("./FileOrganizerPanel")).FileOrganizerPanel })),
+  "qr-barcode-lab": lazy(async () => ({ default: (await import("./QrPanel")).QrPanel })),
+  "music-chord-lab": lazy(async () => ({ default: (await import("./ChordPanel")).ChordPanel })),
+  "gcode-inspector": lazy(async () => ({ default: (await import("./GcodePanel")).GcodePanel })),
+  "flashcard-deck": lazy(async () => ({ default: (await import("./FlashcardsPanel")).FlashcardsPanel })),
+  "http-scratchpad": lazy(async () => ({ default: (await import("./HttpPanel")).HttpPanel })),
+  "habit-streak": lazy(async () => ({ default: (await import("./HabitsPanel")).HabitsPanel })),
+  "regex-log-tailer": lazy(async () => ({ default: (await import("./LogPanel")).LogPanel })),
+  "cron-date-lab": lazy(async () => ({ default: (await import("./DatesPanel")).DatesPanel })),
+  "markdown-studio": lazy(async () => ({ default: (await import("./MarkdownPanel")).MarkdownPanel })),
+};
 
 interface Props extends PluginPanelProps {
   /** Action named by the user, e.g. in "/plugin git-pulse pulse". */
@@ -21,6 +39,7 @@ export function PluginPanel({ tool, query, onClose, ...props }: Props) {
   const [configOpen, setConfigOpen] = useState(false);
   // Remounts the panel so that it picks up new settings.
   const [version, setVersion] = useState(0);
+  const Panel = PANELS[plugin.id] ?? GenericPanel;
   return (
     <section
       aria-label={plugin.name}
@@ -28,7 +47,7 @@ export function PluginPanel({ tool, query, onClose, ...props }: Props) {
       className="space-y-4 text-xs text-[#F2F2F5]"
     >
       <header className="flex items-center gap-2">
-        <span className="text-[#C5B4FA]">
+        <span className="text-accent-text">
           <PluginIcon name={plugin.icon} />
         </span>
         <h2 className="mr-auto text-sm font-semibold">{plugin.name}</h2>
@@ -56,17 +75,9 @@ export function PluginPanel({ tool, query, onClose, ...props }: Props) {
         />
       )}
       <div key={version}>
-        {plugin.id === "metronome-studio" ? (
-          <MetronomePanel {...props} />
-        ) : plugin.id === "speed-scramble" ? (
-          <CubePanel {...props} />
-        ) : plugin.id === "notes-quickpad" ? (
-          <NotesPanel {...props} initialQuery={query} />
-        ) : plugin.id === "focus-tracker" ? (
-          <FocusPanel {...props} />
-        ) : (
-          <GenericPanel {...props} initialTool={tool} />
-        )}
+        <Suspense fallback={<p role="status">Otwieram…</p>}>
+          <Panel {...props} initialTool={tool} initialQuery={query} />
+        </Suspense>
       </div>
     </section>
   );

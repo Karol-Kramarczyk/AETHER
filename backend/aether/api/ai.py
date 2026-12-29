@@ -226,7 +226,7 @@ async def chat_stream(
         speech = None
         completed = False
         try:
-            if payload.speak:
+            if payload.speak and not request.app.state.window_context.quiet():
                 speech = await run_in_threadpool(request.app.state.voice_engine.open_reply)
             yield _format_sse(first_event["event"], first_event["data"])
             async for item in stream_iter:

@@ -112,7 +112,7 @@ export function MemorySettingsCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
+          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-soft">
             Pamięć lokalna AETHER (Etap 7)
           </h2>
           <p className="mt-1 text-[#F2F2F5]/70">
@@ -124,7 +124,7 @@ export function MemorySettingsCard({
           data-testid="refresh-memory-btn"
           disabled={busy}
           onClick={() => void onRefreshProbes()}
-          className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+          className="aether-cut-sm border border-accent/60 bg-accent/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
         >
           Odśwież system i projekt
         </button>
@@ -147,8 +147,8 @@ export function MemorySettingsCard({
               onClick={() => handleTabChange(tab.id)}
               className={`aether-cut-sm px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] tabular-nums transition ${
                 activeTab === tab.id
-                  ? "bg-[#7B3FE4] text-[#F2F2F5]"
-                  : "border border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/75 hover:border-[#9275E8]/60"
+                  ? "bg-accent text-on-accent"
+                  : "border border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/75 hover:border-accent-soft/60"
               }`}
             >
               {tab.label}
@@ -176,12 +176,12 @@ export function MemorySettingsCard({
           onChange={(e) => setSearchQuery(e.target.value)}
           aria-label="Szukaj w pamięci i zadaniach"
           placeholder="Szukaj we wspomnieniach, projektach i wcześniejszych zadaniach..."
-          className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#0A0B0E] px-3 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+          className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#0A0B0E] px-3 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
         />
         <button
           type="submit"
           disabled={busy}
-          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 hover:border-[#9275E8]/70 disabled:opacity-50"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 hover:border-accent-soft/70 disabled:opacity-50"
         >
           Szukaj
         </button>
@@ -198,7 +198,7 @@ export function MemorySettingsCard({
             onChange={(e) => setNewKey(e.target.value)}
             aria-label="Klucz wpisu pamięci"
             placeholder="Klucz (np. styl_raportow)"
-            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
           />
           <input
             type="text"
@@ -206,7 +206,7 @@ export function MemorySettingsCard({
             onChange={(e) => setNewTitle(e.target.value)}
             aria-label="Tytuł wpisu pamięci"
             placeholder="Tytuł preferencji"
-            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
           />
           <div className="flex gap-2">
             <input
@@ -215,12 +215,12 @@ export function MemorySettingsCard({
               onChange={(e) => setNewContent(e.target.value)}
               aria-label="Treść wpisu pamięci"
               placeholder="Treść (bez haseł i tokenów)"
-              className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+              className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy || !newKey.trim() || !newTitle.trim() || !newContent.trim()}
-              className="aether-cut-sm shrink-0 bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-40"
+              className="aether-cut-sm shrink-0 bg-accent px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-40"
             >
               Dodaj
             </button>
@@ -244,7 +244,7 @@ export function MemorySettingsCard({
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-[2px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#C5B4FA]">
+                    <span className="rounded-[2px] border border-accent/45 bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-accent-text">
                       {CATEGORY_LABELS[entry.category]}
                     </span>
                     <span className="font-medium text-[#F2F2F5]">{entry.title}</span>
@@ -270,7 +270,7 @@ export function MemorySettingsCard({
                         type="button"
                         disabled={busy}
                         onClick={() => startEdit(entry)}
-                        className="text-[#C5B4FA] hover:underline disabled:opacity-40"
+                        className="text-accent-text hover:underline disabled:opacity-40"
                       >
                         Edytuj
                       </button>
@@ -308,7 +308,7 @@ export function MemorySettingsCard({
                           type="checkbox"
                           checked={editConfirmed}
                           onChange={(e) => setEditConfirmed(e.target.checked)}
-                          className="accent-[#7B3FE4]"
+                          className="accent-accent"
                         />
                         Informacja potwierdzona
                       </label>
@@ -324,7 +324,7 @@ export function MemorySettingsCard({
                           type="button"
                           disabled={busy}
                           onClick={() => void saveEdit(entry.id)}
-                          className="aether-cut-sm bg-[#7B3FE4] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[#F2F2F5]"
+                          className="aether-cut-sm bg-accent px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-on-accent"
                         >
                           Zapisz
                         </button>

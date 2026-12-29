@@ -22,8 +22,8 @@ const FILTERS: Array<{ key: TaskStatus | "all"; label: string }> = [
 
 const STATUS_BADGE: Record<TaskStatus, string> = {
   pending: "bg-white/10 text-[#F2F2F5]/80",
-  planning: "bg-[#9275E8]/20 text-[#C5B4FA]",
-  running: "bg-[#9275E8]/25 text-[#D4C7FC]",
+  planning: "bg-accent-soft/20 text-accent-text",
+  running: "bg-accent-soft/25 text-accent-pale",
   waiting_for_approval: "bg-[#E5A93C]/20 text-[#F2C97D]",
   paused: "bg-[#7AA7E8]/20 text-[#A7C7F5]",
   completed: "bg-[#5AC89A]/20 text-[#7FDAB3]",
@@ -41,7 +41,7 @@ function decisionBadgeStyle(decision: string): string {
   if (decision.startsWith("allowed") || decision === "approval_granted") {
     return "bg-[#5AC89A]/20 text-[#7FDAB3]";
   }
-  return "bg-[#9275E8]/20 text-[#C5B4FA]";
+  return "bg-accent-soft/20 text-accent-text";
 }
 
 function formatDuration(startedAt: string | null, completedAt: string | null): string {
@@ -85,7 +85,7 @@ export function ActivityView({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+          className="aether-cut-sm border border-accent/60 bg-accent/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
         >
           {loading ? "Ładowanie..." : "Odśwież"}
         </button>
@@ -98,7 +98,7 @@ export function ActivityView({
             onClick={() => setSection("tasks")}
             className={`aether-cut-sm px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] tabular-nums transition ${
               section === "tasks"
-                ? "bg-[#7B3FE4]/30 text-[#F2F2F5]"
+                ? "bg-accent/30 text-[#F2F2F5]"
                 : "text-[#F2F2F5]/60 hover:text-[#F2F2F5]"
             }`}
           >
@@ -109,7 +109,7 @@ export function ActivityView({
             onClick={() => setSection("security")}
             className={`aether-cut-sm px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] tabular-nums transition ${
               section === "security"
-                ? "bg-[#7B3FE4]/30 text-[#F2F2F5]"
+                ? "bg-accent/30 text-[#F2F2F5]"
                 : "text-[#F2F2F5]/60 hover:text-[#F2F2F5]"
             }`}
           >
@@ -126,8 +126,8 @@ export function ActivityView({
                 onClick={() => onFilterChange(f.key)}
                 className={`aether-cut-sm px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition ${
                   activeFilter === f.key
-                    ? "bg-[#7B3FE4] text-[#F2F2F5]"
-                    : "border border-white/15 bg-[#13151B] text-[#F2F2F5]/75 hover:border-[#9275E8]/60"
+                    ? "bg-accent text-on-accent"
+                    : "border border-white/15 bg-[#13151B] text-[#F2F2F5]/75 hover:border-accent-soft/60"
                 }`}
               >
                 {f.label}
@@ -191,7 +191,7 @@ export function ActivityView({
                     <button
                       type="button"
                       onClick={() => setExpandedId(isOpen ? null : task.id)}
-                      className="text-[#C5B4FA] hover:underline"
+                      className="text-accent-text hover:underline"
                     >
                       {isOpen ? "Ukryj szczegóły" : "Szczegóły"}
                     </button>
@@ -246,7 +246,7 @@ export function ActivityView({
                       {ev.decision}
                     </span>
                     {ev.risk_level && (
-                      <span className="rounded-[2px] border border-[#7B3FE4]/50 bg-[#0A0B0E] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#C5B4FA]">
+                      <span className="rounded-[2px] border border-accent/50 bg-[#0A0B0E] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent-text">
                         {ev.risk_level}
                       </span>
                     )}

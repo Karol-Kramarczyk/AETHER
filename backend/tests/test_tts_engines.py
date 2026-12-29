@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from aether.api.server import create_app
 from aether.config.settings import load_settings
 from aether.database.sqlite_store import SQLiteStore
-from aether.voice.cloud_tts import ElevenLabsTTS, GeminiTTS, change_tempo
+from aether.voice.cloud_tts import CloudTTSError, ElevenLabsTTS, GeminiTTS, change_tempo
 from aether.voice.controller import VoiceEngine
 from aether.voice.models import TTSResult, VoiceEngineCapability, VoiceProfile
 from aether.voice.piper_tts_engine import PiperTTS
@@ -173,6 +173,8 @@ def test_failure_reads_the_same_sentence_locally_without_leaking_the_key(
     rig.answer = answer
     rig.router.gemini.set_model("gemini-y-flash-tts")
     logging.getLogger("aether").propagate = True
+    told: list[str] = []
+    rig.router.on_fallback = told.append
     with caplog.at_level(logging.DEBUG):
         assert rig.speak("Pierwsze zdanie.", "gemini:Kore").engine == "windows-sapi"
         rig.speak("Drugie zdanie.", "gemini:Kore")
@@ -180,8 +182,19 @@ def test_failure_reads_the_same_sentence_locally_without_leaking_the_key(
     # An outage is not retried for every sentence.
     assert len(rig.requests) == (2 if failure == "silent" else 1)
     assert "Gemini TTS" in caplog.text
+    assert told and all("Gemini TTS" in text and KEYS["gemini_api_key"] not in text for text in told)
     assert KEYS["gemini_api_key"] not in caplog.text
     assert KEYS["gemini_api_key"] not in str(rig.router.engines())
+
+
+@pytest.mark.parametrize("body", [{"detail": {"code": "invalid_api_key"}}, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}])
+def test_rejected_key_is_named_even_when_the_service_answers_400(rig: Rig, body: dict[str, object]) -> None:
+    rig.answer = lambda _request: httpx.Response(400, json=body)
+    with pytest.raises(CloudTTSError, match="klucz API odrzucony"):
+        rig.router.elevenlabs.discover_voices()
+    rig.answer = lambda _request: httpx.Response(400, json={"detail": "inny błąd"})
+    with pytest.raises(CloudTTSError, match="HTTP 400"):
+        rig.router.elevenlabs.discover_voices()
 
 
 def test_missing_key_never_touches_the_network(rig: Rig) -> None:

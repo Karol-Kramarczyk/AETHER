@@ -17,7 +17,7 @@ describe("OrbHudStage", () => {
     expect(screen.queryByTestId("orb-hud-plugin-factory-slot")).not.toBeInTheDocument();
   });
 
-  it("renders chat bubble inside a HUD slot around the Orb with a single #9275E8 SVG connector and two end points", () => {
+  it("renders chat bubble inside a HUD slot around the Orb with a single accent SVG connector and two end points", () => {
     render(
       <OrbHudStage
         orb={<div data-testid="mock-orb">Orb</div>}
@@ -40,7 +40,7 @@ describe("OrbHudStage", () => {
     expect(connector).toHaveAttribute("data-slot", "top-left");
     const paths = connector.querySelectorAll("path");
     expect(paths).toHaveLength(1);
-    expect(paths[0]).toHaveAttribute("stroke", "#9275E8");
+    expect(paths[0]).toHaveAttribute("stroke", "var(--color-accent-soft)");
     // One dot at each end of the connector.
     expect(connector.querySelectorAll("circle")).toHaveLength(2);
     expect(screen.queryByTestId("orb-task-connector")).not.toBeInTheDocument();
@@ -69,8 +69,8 @@ describe("OrbHudStage", () => {
 
     const taskConnector = within(stage).getByTestId("orb-task-connector");
     const chatConnector = within(stage).getByTestId("orb-chat-connector");
-    expect(taskConnector.querySelector("path")).toHaveAttribute("stroke", "#9275E8");
-    expect(chatConnector.querySelector("path")).toHaveAttribute("stroke", "#9275E8");
+    expect(taskConnector.querySelector("path")).toHaveAttribute("stroke", "var(--color-accent-soft)");
+    expect(chatConnector.querySelector("path")).toHaveAttribute("stroke", "var(--color-accent-soft)");
 
     expect(within(stage).getByTestId("mock-task-tile")).toBeInTheDocument();
     expect(within(stage).getByTestId("mock-chat-bubble")).toBeInTheDocument();

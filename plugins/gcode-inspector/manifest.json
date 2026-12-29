@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0",
+  "id": "gcode-inspector",
+  "name": "Inspektor G-code",
+  "version": "1.0.0",
+  "description": "Wymiary, warstwy, czas, filament i temperatury z pliku G-code oraz ostrzeżenie, gdy wydruk wychodzi poza stół.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "gcode.files",
+      "gcode.inspect",
+      "gcode.layer"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "files",
+      "title": "Pliki G-code",
+      "short_description": "Pokazuje pliki z folderu w ustawieniach.",
+      "examples": [
+        "pokaż pliki gcode"
+      ],
+      "tags": [
+        "gcode",
+        "druk 3d"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "inspect",
+      "title": "Sprawdź plik",
+      "short_description": "Analizuje wybrany plik i porównuje go z obszarem roboczym.",
+      "examples": [],
+      "tags": [
+        "gcode",
+        "wydruk",
+        "warstwy"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nazwa pliku"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "sample_args": {
+        "name": "przyklad.gcode"
+      }
+    },
+    {
+      "name": "layer",
+      "title": "Podgląd warstwy",
+      "short_description": "Zwraca ścieżki jednej warstwy do narysowania.",
+      "examples": [],
+      "tags": [
+        "warstwa",
+        "podgląd"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nazwa pliku"
+          },
+          "number": {
+            "type": "integer",
+            "description": "Numer warstwy",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "number"
+        ]
+      },
+      "sample_args": {
+        "name": "przyklad.gcode",
+        "number": 1
+      }
+    }
+  ],
+  "category": "hobby",
+  "icon": "layers"
+}

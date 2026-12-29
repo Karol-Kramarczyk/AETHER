@@ -508,7 +508,7 @@ export function AetherSpaceView({
               data-testid="aetherspace-start-btn"
               disabled={!context.backendOnline || !transport.startAetherSpace}
               onClick={() => void startCamera()}
-              className="flex h-12 items-center gap-2.5 rounded-xl bg-[#7B3FE4] px-6 text-sm font-medium transition hover:bg-[#8B55EA] disabled:opacity-40"
+              className="flex h-12 items-center gap-2.5 rounded-xl bg-accent text-on-accent px-6 text-sm font-medium transition hover:bg-accent-hover disabled:opacity-40"
             >
               <CameraIcon /> Włącz kamerę
             </button>
@@ -664,8 +664,8 @@ export function AetherSpaceView({
                   data-ar-magnet=""
                   data-testid={`ar-dock-${id}`}
                   onClick={() => store.toggle(id)}
-                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-white/15 hover:text-white data-hand-hover:bg-[#7B3FE4]/60 data-hand-hover:text-white ${
-                    open ? "bg-[#7B3FE4]/35 text-white" : "text-white/75"
+                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-white/15 hover:text-white data-hand-hover:bg-accent/60 data-hand-hover:text-white ${
+                    open ? "bg-accent/35 text-white" : "text-white/75"
                   }`}
                 >
                   <span className="scale-125">
@@ -729,7 +729,7 @@ export function AetherSpaceView({
           <circle
             r="32"
             fill="none"
-            stroke="#7B3FE4"
+            stroke="var(--color-accent)"
             strokeWidth="5"
             strokeLinecap="round"
             strokeDasharray={RING}

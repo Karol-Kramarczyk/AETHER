@@ -60,6 +60,18 @@ _RSS = re.compile(r"^(?:co nowego w rss|(?:pokaz|sprawdz|odswiez) (?:moje )?(?:r
 _RSS_SUMMARY = re.compile(r"^(?:stresc|podsumuj) (?:moje )?(?:rss|kanaly(?: rss)?|wiadomosci rss)$")
 _SYSTEM = re.compile(r"^(?:co obciaza (?:komputer|system|procesor|pamiec)|(?:pokaz |sprawdz )?(?:obciazenie|stan) (?:komputera|systemu))$")
 _METRONOME = re.compile(r"^(?:wlacz |uruchom |ustaw )?metronom(?: na)? (?P<bpm>\d{2,3})(?: bpm)?$")
+_NETWORK = re.compile(r"^(?:jaki mam (?:adres )?ip|(?:sprawdz|pokaz) (?:siec|polaczenie|internet)|moj adres ip)$")
+_PING = re.compile(r"^(?:zmierz |sprawdz )(?:ping|opoznienie|opoznienia)$")
+_STUDY = re.compile(r"^(?:ucz mnie(?: z)? fiszek|(?:zacznij |rozpocznij )?(?:nauke|powtorke|nauka|powtorka) fiszek|przepytaj mnie)$")
+_CARDS = re.compile(r"^(?:ile mam fiszek(?: do powtorki)?|(?:pokaz )?(?:moje )?(?:fiszki|talie))$")
+_HABITS = re.compile(r"^(?:pokaz )?(?:moje )?nawyki$")
+_HABIT_DONE = re.compile(r"^odhacz(?: nawyk)?\s*:?\s+(?P<name>\S.{0,59})$")
+_HABIT_ADD = re.compile(r"^dodaj nawyk\s*:?\s+(?P<name>\S.{0,59})$")
+_QR = re.compile(r"^(?:zrob|utworz|stworz|wygeneruj) (?:kod )?qr (?:z |dla |do )?(?P<text>\S.*)$", re.DOTALL)
+_CHORD = re.compile(r"^(?:pokaz |zagraj )?akord (?P<root>[a-h](?:#|is)?)[ -]?(?P<kind>dur|mol|7|maj7|sus2|sus4|dim|aug)?$")
+_CRON = re.compile(r"^(?:sprawdz |kiedy ruszy )?cron(?:a)?\s+(?P<text>@\w+|\S+(?: \S+){4})$")
+_DAYS_UNTIL = re.compile(r"^ile dni (?:zostalo )?do (?P<date>\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})$")
+_GCODE = re.compile(r"^(?:pokaz )?(?:moje )?pliki g-?code$")
 _EVENTS = {"2 na 2": "2x2", "3 na 3": "3x3", "pyraminx": "Pyraminx", "megaminx": "Megaminx"}
 
 
@@ -151,4 +163,32 @@ class PluginCommands:
             return step("system-sentinel", "snapshot", "Stan systemu")
         if match := _METRONOME.match(plain):
             return step("metronome-studio", "beat_plan", "Metronom", {"bpm": int(match["bpm"])})
+        if _NETWORK.match(plain):
+            return step("net-pulse", "status", "Połączenie sieciowe")
+        if _PING.match(plain):
+            return step("net-pulse", "measure", "Opóźnienie sieci")
+        if _STUDY.match(plain):
+            return step("flashcard-deck", "study", "Fiszki")
+        if _CARDS.match(plain):
+            return step("flashcard-deck", "overview", "Fiszki")
+        if _HABITS.match(plain):
+            return step("habit-streak", "overview", "Nawyki")
+        if match := _HABIT_DONE.match(plain):
+            return step("habit-streak", "check", "Nawyk", {"name": original(match, "name")}, mutates=True)
+        if match := _HABIT_ADD.match(plain):
+            name = original(match, "name")
+            return None if looks_like_secret(name) else step("habit-streak", "add", "Nowy nawyk", {"name": name}, mutates=True)
+        if match := _QR.match(text):
+            content = original(match, "text")
+            return None if looks_like_secret(content) else step("qr-barcode-lab", "encode", "Kod QR", {"content": content})
+        if match := _CHORD.match(plain):
+            root = match["root"].replace("is", "#").upper()
+            root = {"H": "B", "H#": "C", "B#": "C", "E#": "F"}.get(root, root)
+            return step("music-chord-lab", "chord", "Akord", {"root": root, "quality": match["kind"] or "dur"})
+        if match := _CRON.match(plain):
+            return step("cron-date-lab", "cron", "Cron", {"expression": match["text"]})
+        if match := _DAYS_UNTIL.match(plain):
+            return step("cron-date-lab", "difference", "Różnica dat", {"end": match["date"]})
+        if _GCODE.match(plain):
+            return step("gcode-inspector", "files", "Pliki G-code")
         return None

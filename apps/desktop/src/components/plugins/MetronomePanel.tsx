@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../services/errors";
-import { onNativeEvent } from "../../services/tauriBridge";
 import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, SliderField, ToggleRow } from "../settings/ui";
 import { addTap, beatsIn, clampBpm, MAX_BPM, METERS, MetronomeEngine, MIN_BPM, savedRhythm, type Meter } from "./metronome";
 import { Notice } from "./pluginInfo";
 import type { PluginPanelProps } from "./usePluginTool";
+import { useStopAudio } from "./useStopAudio";
 
 export function MetronomePanel({ plugin, transport }: PluginPanelProps) {
   const [engine] = useState(() => new MetronomeEngine());
@@ -37,6 +37,7 @@ export function MetronomePanel({ plugin, transport }: PluginPanelProps) {
     };
   }, [plugin.id, transport]);
 
+  useStopAudio(running, () => setRunning(false));
   useEffect(() => {
     if (!running) {
       return;
@@ -47,18 +48,8 @@ export function MetronomePanel({ plugin, transport }: PluginPanelProps) {
       frame = requestAnimationFrame(follow);
     };
     follow();
-    const stop = () => setRunning(false);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || (e.key === "F9" && e.ctrlKey && e.altKey)) {
-        stop();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    const unsubscribe = onNativeEvent("aether://kill-switch", stop);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onKeyDown, true);
-      unsubscribe();
       engine.stop();
       setBeat(null);
     };
@@ -95,7 +86,7 @@ export function MetronomePanel({ plugin, transport }: PluginPanelProps) {
           <span
             key={index}
             className={`rounded-full ${index === 0 && accent ? "h-6 w-6" : "h-4 w-4"} ${
-              beat === index ? (index === 0 && accent ? "bg-white" : "bg-[#7B3FE4]") : "bg-white/12"
+              beat === index ? (index === 0 && accent ? "bg-white" : "bg-accent") : "bg-white/12"
             }`}
           />
         ))}

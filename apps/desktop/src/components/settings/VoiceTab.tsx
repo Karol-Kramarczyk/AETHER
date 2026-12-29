@@ -3,6 +3,7 @@ import { VOICE_EFFECTS } from "../../services/slashCommands";
 import type { VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
 import { StandbyCard } from "./StandbyCard";
 import { TtsEnginesCard } from "./TtsEnginesCard";
+import { XttsCard } from "./XttsCard";
 import {
   Badge,
   Card,
@@ -147,7 +148,7 @@ export function VoiceTab({
           >
             Stop
           </button>
-          {speaking && <span className="text-[#C5B4FA]">Mówię…</span>}
+          {speaking && <span className="text-accent-text">Mówię…</span>}
         </div>
         {feedback && (
           <p data-testid="voice-feedback-banner" className="text-[#F2F2F5]/70">
@@ -177,7 +178,7 @@ export function VoiceTab({
               onClick={() => void onUpdate?.({ voice_effect: item.id })}
               className={`rounded-lg border p-3 text-left transition disabled:opacity-60 ${
                 effect === item.id
-                  ? "border-[#7B3FE4] bg-[#7B3FE4]/15"
+                  ? "border-accent bg-accent/15"
                   : "border-white/10 bg-white/4 hover:border-white/25"
               }`}
             >
@@ -196,6 +197,10 @@ export function VoiceTab({
           Przetestuj efekt
         </button>
       </Card>
+
+      {transport && onVoiceStatus && (
+        <XttsCard transport={transport} onVoiceStatus={onVoiceStatus} />
+      )}
 
       {transport && onVoicesChanged && (
         <TtsEnginesCard transport={transport} onVoicesChanged={onVoicesChanged} />

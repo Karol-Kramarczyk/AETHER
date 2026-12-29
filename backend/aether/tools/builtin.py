@@ -23,6 +23,7 @@ from aether.core.memory.playbooks import build_playbook_tools
 from aether.plugins.factory import build_plugin_factory_tools
 from aether.sandbox.tool import build_sandbox_tools
 from aether.core.brief import build_brief_tool
+from aether.core.knowledge import build_knowledge_tool
 from aether.core.workspaces import build_workspace_tool
 from aether.tools.daily import build_daily_tools
 from aether.tools.deep_windows import build_deep_windows_tools
@@ -806,6 +807,7 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(daily_spec)
     registry.register(build_brief_tool())
     registry.register(build_workspace_tool())
+    registry.register(build_knowledge_tool())
     for ui_spec in build_ui_automation_tools():
         registry.register(ui_spec)
     for browser_spec in build_browser_tools():

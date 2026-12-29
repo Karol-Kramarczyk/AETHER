@@ -1,10 +1,24 @@
 import { useState, type FormEvent } from "react";
+import { errorText } from "../services/errors";
 import type { DocumentAction, ExtractedDocument } from "../types/system";
+import { CopyButton } from "./plugins/ResultView";
 
-const ACTIONS: Array<{ action: Exclude<DocumentAction, "question">; label: string }> = [
+type QuickAction = { action: Exclude<DocumentAction, "question">; label: string };
+
+const TEXT_ACTIONS: QuickAction[] = [
   { action: "summarize", label: "Streść" },
   { action: "explain", label: "Wyjaśnij" },
   { action: "key_points", label: "Kluczowe punkty" },
+];
+const CODE_ACTIONS: QuickAction[] = [
+  { action: "explain", label: "Wyjaśnij" },
+  { action: "find_bugs", label: "Znajdź błędy" },
+  { action: "simplify", label: "Przerób / uprość" },
+  { action: "summarize", label: "Streść" },
+];
+const IMAGE_ACTIONS: QuickAction[] = [
+  { action: "summarize", label: "Opisz obraz" },
+  { action: "explain", label: "Wyjaśnij" },
 ];
 
 const ACTION_CLASS =
@@ -19,6 +33,8 @@ export interface DocumentPanelProps {
   geminiReady: boolean;
   onAsk: (action: DocumentAction, question?: string) => void;
   onSpeak?: (text: string) => void;
+  /** Local text recognition of a dropped picture; nothing is sent. */
+  onReadImage?: () => Promise<string>;
   onDismiss: () => void;
 }
 
@@ -32,11 +48,29 @@ export function DocumentPanel({
   geminiReady,
   onAsk,
   onSpeak,
+  onReadImage,
   onDismiss,
 }: DocumentPanelProps) {
   const [consent, setConsent] = useState(false);
   const [question, setQuestion] = useState("");
+  const [reading, setReading] = useState(false);
+  const [localText, setLocalText] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
   const locked = !consent || !geminiReady || busy !== null;
+  const image = document?.kind === "image";
+  const actions = image ? IMAGE_ACTIONS : document?.kind === "code" ? CODE_ACTIONS : TEXT_ACTIONS;
+
+  const readLocally = async () => {
+    setReading(true);
+    setLocalError(null);
+    try {
+      setLocalText(await onReadImage!());
+    } catch (err) {
+      setLocalError(errorText(err, "Nie udało się odczytać tekstu z obrazu."));
+    } finally {
+      setReading(false);
+    }
+  };
 
   const handleQuestion = (e: FormEvent) => {
     e.preventDefault();
@@ -59,7 +93,9 @@ export function DocumentPanel({
           </p>
           {document && (
             <p className="text-[11px] text-[#F2F2F5]/55">
-              {document.char_count.toLocaleString("pl-PL")} znaków
+              {image
+                ? `Obraz ${document.width} × ${document.height} px · tylko w pamięci`
+                : `${document.char_count.toLocaleString("pl-PL")} znaków`}
               {document.truncated && " · wczytano tylko początek pliku"}
               {document.secrets_masked && " · zamaskowano sekrety"}
             </p>
@@ -80,22 +116,54 @@ export function DocumentPanel({
 
       {document && (
         <>
-          <p
-            data-testid="document-preview"
-            className="line-clamp-2 break-words text-[11px] text-[#F2F2F5]/55"
-          >
-            {document.preview}
-          </p>
+          {image ? (
+            onReadImage && (
+              <>
+                <button
+                  type="button"
+                  data-testid="document-ocr-btn"
+                  disabled={reading}
+                  onClick={() => void readLocally()}
+                  className={ACTION_CLASS}
+                >
+                  {reading ? "Czytam…" : "Odczytaj tekst lokalnie"}
+                </button>
+                {localText && (
+                  <>
+                    <pre
+                      data-testid="document-ocr-text"
+                      className="max-h-40 overflow-auto rounded-md bg-black/30 p-2 font-mono text-[11px] whitespace-pre-wrap select-text"
+                    >
+                      {localText}
+                    </pre>
+                    <CopyButton key={localText} text={localText} />
+                  </>
+                )}
+                {localError && (
+                  <p role="alert" className="text-[#F2C97D]">
+                    {localError}
+                  </p>
+                )}
+              </>
+            )
+          ) : (
+            <p
+              data-testid="document-preview"
+              className="line-clamp-2 break-words text-[11px] text-[#F2F2F5]/55"
+            >
+              {document.preview}
+            </p>
+          )}
           <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#F2C97D]">
             <input
               type="checkbox"
               data-testid="document-consent"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
-              className="mt-0.5 accent-[#7B3FE4]"
+              className="mt-0.5 accent-accent"
             />
-            Zgadzam się wysłać tekst tego pliku do Google Gemini (R2). Bez zgody nic nie opuszcza
-            komputera.
+            Zgadzam się wysłać {image ? "ten obraz" : "tekst tego pliku"} do Google Gemini (R2). Bez zgody
+            nic nie opuszcza komputera.
           </label>
           {!geminiReady && (
             <p className="text-[11px] text-[#F2F2F5]/60">
@@ -103,7 +171,7 @@ export function DocumentPanel({
             </p>
           )}
           <div className="flex flex-wrap gap-1.5">
-            {ACTIONS.map(({ action, label }) => (
+            {actions.map(({ action, label }) => (
               <button
                 key={action}
                 type="button"
@@ -125,7 +193,7 @@ export function DocumentPanel({
               maxLength={1000}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Własne pytanie o plik…"
-              className="min-w-0 flex-1 rounded-md border border-white/12 bg-black/30 px-2 py-1.5 placeholder:text-[#F2F2F5]/40 focus:border-[#7B3FE4] focus:outline-none"
+              className="min-w-0 flex-1 rounded-md border border-white/12 bg-black/30 px-2 py-1.5 placeholder:text-[#F2F2F5]/40 focus:border-accent focus:outline-none"
             />
             <button type="submit" disabled={locked || !question.trim()} className={ACTION_CLASS}>
               Zapytaj
@@ -152,7 +220,7 @@ export function DocumentPanel({
             <button
               type="button"
               onClick={() => onSpeak(answer)}
-              className="mt-1.5 text-[11px] text-[#C5B4FA] hover:text-white"
+              className="mt-1.5 text-[11px] text-accent-text hover:text-white"
             >
               Przeczytaj na głos
             </button>

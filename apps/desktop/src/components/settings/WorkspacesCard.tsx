@@ -142,7 +142,7 @@ export function WorkspacesCard({
         </div>
         <div className="flex flex-wrap gap-4 text-[#F2F2F5]/75">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={volume} onChange={(e) => setVolume(e.target.checked)} className="accent-[#7B3FE4]" />
+            <input type="checkbox" checked={volume} onChange={(e) => setVolume(e.target.checked)} className="accent-accent" />
             Zapamiętaj głośność
           </label>
           <label className="flex items-center gap-2">
@@ -150,7 +150,7 @@ export function WorkspacesCard({
               type="checkbox"
               checked={preferences}
               onChange={(e) => setPreferences(e.target.checked)}
-              className="accent-[#7B3FE4]"
+              className="accent-accent"
             />
             Zapamiętaj styl odpowiedzi i głos
           </label>

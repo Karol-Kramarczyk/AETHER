@@ -53,7 +53,7 @@ function ArgField({
           type="checkbox"
           checked={Boolean(value)}
           onChange={(e) => onChange(e.target.checked)}
-          className="h-4 w-4 accent-[#7B3FE4]"
+          className="h-4 w-4 accent-accent"
         />
         {label}
       </label>

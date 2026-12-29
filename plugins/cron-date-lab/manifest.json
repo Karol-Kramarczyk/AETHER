@@ -1,0 +1,177 @@
+{
+  "schema_version": "1.0",
+  "id": "cron-date-lab",
+  "name": "Daty i cron",
+  "version": "1.0.0",
+  "description": "Różnice dat, dni robocze z polskimi świętami, odliczanie, strefy czasowe i najbliższe uruchomienia cron. Bez sieci.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "difference",
+      "title": "Różnica dat",
+      "short_description": "Liczy dni, tygodnie i dni robocze między dwiema datami.",
+      "examples": [
+        "ile dni od 2026-01-01 do 2026-12-24"
+      ],
+      "tags": [
+        "data",
+        "różnica",
+        "dni robocze"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "Od (RRRR-MM-DD; puste = dziś)",
+            "default": "dziś"
+          },
+          "end": {
+            "type": "string",
+            "description": "Do (RRRR-MM-DD; puste = dziś)",
+            "default": "dziś"
+          },
+          "polish_holidays": {
+            "type": "boolean",
+            "description": "Pomiń polskie święta",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {
+        "start": "2026-01-01",
+        "end": "2026-12-31"
+      }
+    },
+    {
+      "name": "add_workdays",
+      "title": "Dodaj dni robocze",
+      "short_description": "Podaje datę po podanej liczbie dni roboczych.",
+      "examples": [],
+      "tags": [
+        "dni robocze",
+        "termin"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "Od (RRRR-MM-DD; puste = dziś)",
+            "default": "dziś"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Dni robocze",
+            "minimum": -2000,
+            "maximum": 2000
+          },
+          "polish_holidays": {
+            "type": "boolean",
+            "description": "Pomiń polskie święta",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "count"
+        ]
+      },
+      "sample_args": {
+        "start": "2026-01-01",
+        "count": 10
+      }
+    },
+    {
+      "name": "convert_time",
+      "title": "Strefy czasowe",
+      "short_description": "Przelicza godzinę między strefami czasowymi.",
+      "examples": [
+        "która jest godzina w America/New_York"
+      ],
+      "tags": [
+        "strefa",
+        "czas",
+        "godzina"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "description": "RRRR-MM-DD GG:MM albo GG:MM; puste = teraz",
+            "default": "teraz"
+          },
+          "from_zone": {
+            "type": "string",
+            "description": "Ze strefy",
+            "default": "Europe/Warsaw"
+          },
+          "to_zone": {
+            "type": "string",
+            "description": "Do strefy",
+            "default": "UTC"
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "cron",
+      "title": "Harmonogram cron",
+      "short_description": "Sprawdza wyrażenie cron i podaje najbliższe uruchomienia.",
+      "examples": [
+        "sprawdź cron 0 9 * * 1-5"
+      ],
+      "tags": [
+        "cron",
+        "harmonogram"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "Wyrażenie, np. 0 9 * * 1-5"
+          },
+          "zone_name": {
+            "type": "string",
+            "description": "Strefa czasowa",
+            "default": "Europe/Warsaw"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Liczba uruchomień",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "expression"
+        ]
+      },
+      "sample_args": {
+        "expression": "0 9 * * 1-5"
+      }
+    }
+  ],
+  "category": "dev",
+  "icon": "calendar"
+}

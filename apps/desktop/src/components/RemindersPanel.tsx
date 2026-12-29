@@ -115,7 +115,7 @@ export function DueReminders({
       {due.map((item) => (
         <li
           key={item.id}
-          className="flex items-center justify-between gap-3 rounded-lg bg-[#7B3FE4]/25 px-3 py-2"
+          className="flex items-center justify-between gap-3 rounded-lg bg-accent/25 px-3 py-2"
         >
           <span className="min-w-0">
             <strong>{item.kind === "timer" ? "Koniec czasu" : "Przypomnienie"}</strong>

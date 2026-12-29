@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0",
+  "id": "music-chord-lab",
+  "name": "Akordy i skale",
+  "version": "1.0.0",
+  "description": "Akordy, skale i progresje na klawiaturze dwóch oktaw z kołem kwintowym i dźwiękiem. Działa bez sieci.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "chord",
+      "title": "Akord",
+      "short_description": "Podaje dźwięki akordu durowego, molowego, septymowego, zawieszonego, zmniejszonego lub zwiększonego.",
+      "examples": [
+        "pokaż akord C dur"
+      ],
+      "tags": [
+        "akord",
+        "muzyka",
+        "pianino"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "description": "Dźwięk podstawowy",
+            "default": "C",
+            "enum": [
+              "C",
+              "C#",
+              "D",
+              "D#",
+              "E",
+              "F",
+              "F#",
+              "G",
+              "G#",
+              "A",
+              "A#",
+              "B"
+            ]
+          },
+          "quality": {
+            "type": "string",
+            "description": "Rodzaj",
+            "default": "dur",
+            "enum": [
+              "dur",
+              "mol",
+              "7",
+              "maj7",
+              "sus2",
+              "sus4",
+              "dim",
+              "aug"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "scale",
+      "title": "Skala",
+      "short_description": "Podaje dźwięki skali od wybranego dźwięku.",
+      "examples": [
+        "pokaż skalę A molową naturalną"
+      ],
+      "tags": [
+        "skala",
+        "gama",
+        "muzyka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "description": "Dźwięk podstawowy",
+            "default": "C",
+            "enum": [
+              "C",
+              "C#",
+              "D",
+              "D#",
+              "E",
+              "F",
+              "F#",
+              "G",
+              "G#",
+              "A",
+              "A#",
+              "B"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Skala",
+            "default": "durowa",
+            "enum": [
+              "durowa",
+              "molowa naturalna",
+              "molowa harmoniczna",
+              "pentatonika durowa",
+              "pentatonika molowa",
+              "bluesowa",
+              "dorycka",
+              "miksolidyjska"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "progression",
+      "title": "Progresja",
+      "short_description": "Podaje akordy popularnej progresji w wybranej tonacji.",
+      "examples": [],
+      "tags": [
+        "progresja",
+        "akordy",
+        "tonacja"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "description": "Dźwięk podstawowy",
+            "default": "C",
+            "enum": [
+              "C",
+              "C#",
+              "D",
+              "D#",
+              "E",
+              "F",
+              "F#",
+              "G",
+              "G#",
+              "A",
+              "A#",
+              "B"
+            ]
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Progresja",
+            "default": "I–V–vi–IV",
+            "enum": [
+              "I–V–vi–IV",
+              "I–IV–V–I",
+              "ii–V–I",
+              "vi–IV–I–V",
+              "i–VI–III–VII"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "circle",
+      "title": "Koło kwintowe",
+      "short_description": "Tonacje durowe z równoległymi molowymi i liczbą znaków.",
+      "examples": [],
+      "tags": [
+        "koło kwintowe",
+        "tonacje"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "hobby",
+  "icon": "music"
+}

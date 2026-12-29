@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0",
+  "id": "regex-log-tailer",
+  "name": "Podgląd logów",
+  "version": "1.0.0",
+  "description": "Końcówka pliku z ustawień z kolorami poziomów, filtrem tekstowym lub regex i licznikiem błędów. Sekrety są ukryte.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "log.tail"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "tail",
+      "title": "Końcówka logu",
+      "short_description": "Pokazuje ostatnie wiersze, które pasują do filtra.",
+      "examples": [
+        "pokaż błędy z logu"
+      ],
+      "tags": [
+        "log",
+        "błędy",
+        "regex"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Plik z ustawień",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "description": "Szukany tekst lub wzorzec",
+            "default": ""
+          },
+          "regex": {
+            "type": "boolean",
+            "description": "To wyrażenie regularne",
+            "default": false
+          },
+          "level": {
+            "type": "string",
+            "description": "Tylko poziom",
+            "default": "",
+            "enum": [
+              "",
+              "DEBUG",
+              "INFO",
+              "WARN",
+              "ERROR"
+            ]
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Liczba wierszy",
+            "default": 200,
+            "minimum": 10,
+            "maximum": 500
+          },
+          "minutes": {
+            "type": "integer",
+            "description": "Okno licznika błędów (min)",
+            "default": 60,
+            "minimum": 1,
+            "maximum": 10080
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "dev",
+  "icon": "scroll"
+}

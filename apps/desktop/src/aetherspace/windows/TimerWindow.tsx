@@ -41,7 +41,7 @@ export function TimerWindow({ store }: ArWindowProps) {
             aria-pressed={timer.mode === mode}
             onClick={() => store.setTimerMode(mode)}
             className={`${AR_BUTTON} flex-1 px-2 whitespace-nowrap ${
-              timer.mode === mode ? "border-[#7B3FE4] bg-[#7B3FE4]/30" : ""
+              timer.mode === mode ? "border-accent bg-accent/30" : ""
             }`}
           >
             {label}
@@ -61,7 +61,7 @@ export function TimerWindow({ store }: ArWindowProps) {
         </p>
         {timer.mode !== "stopwatch" && (
           <div className="mx-auto mt-2 h-1 w-4/5 overflow-hidden rounded-full bg-white/12">
-            <div className="h-full bg-[#7B3FE4]" style={{ width: `${view.progress * 100}%` }} />
+            <div className="h-full bg-accent" style={{ width: `${view.progress * 100}%` }} />
           </div>
         )}
         <p role="status" className="mt-1 h-4 text-xs text-white/70">

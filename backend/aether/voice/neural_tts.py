@@ -82,6 +82,7 @@ class NeuralTTSEngine:
         self._redact = redact
         self._offline_until = 0.0
         self._timeouts_in_a_row = 0
+        self.on_fallback: Callable[[str], None] = lambda _text: None
         self.last_first_chunk_seconds: float | None = None
 
     @staticmethod
@@ -177,6 +178,8 @@ class NeuralTTSEngine:
                 if not isinstance(exc, TimeoutError) or self._timeouts_in_a_row >= 2:
                     self._timeouts_in_a_row = 0
                     self._offline_until = time.monotonic() + _RETRY_AFTER_SECONDS
+                if self._paused():
+                    self.on_fallback("Głos online jest niedostępny. Przez chwilę czyta głos Windows.")
                 _logger.warning(
                     "Edge TTS niedostępny (%s) — %s.",
                     type(exc).__name__,

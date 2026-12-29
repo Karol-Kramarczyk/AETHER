@@ -184,3 +184,27 @@ export const GridIcon = () => (
     <path d="M4 4h5v5H4V4ZM11 4h5v5h-5V4ZM4 11h5v5H4v-5ZM11 11h5v5h-5v-5Z" />
   </Icon>
 );
+
+export const BellIcon = () => (
+  <Icon>
+    <path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13L5 13.5ZM8.5 17h3" />
+  </Icon>
+);
+
+export const PreviousIcon = () => (
+  <Icon>
+    <path d="M15 5v10l-7-5 7-5ZM5.5 5v10" />
+  </Icon>
+);
+
+export const NextIcon = () => (
+  <Icon>
+    <path d="M5 5v10l7-5-7-5ZM14.5 5v10" />
+  </Icon>
+);
+
+export const PlayPauseIcon = ({ playing }: { playing: boolean }) => (
+  <Icon>
+    <path d={playing ? "M7 5v10M13 5v10" : "M6.5 4.5v11l9-5.5-9-5.5Z"} />
+  </Icon>
+);

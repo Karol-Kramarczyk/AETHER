@@ -16,14 +16,20 @@
 - **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw tekst*, *Przetłumacz (PL ↔ EN)*, *Wyjaśnij błąd kodu*, *Streść*). Wybrana akcja staje się zadaniem i **wysyła tekst do Gemini API dopiero po zgodzie R2** na kafelku (z obowiązkowym `redact_text`).
 - **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
 - **Tryb uśpienia «Hej AETHER» (domyślnie wyłączony):** lokalny detektor energii wycina krótkie wypowiedzi (do 2,5 s), a `faster-whisper` na CPU sprawdza, czy zaczynają się od „Hej AETHER”. Po wybudzeniu AETHER słucha polecenia przez 8 s i wraca do uśpienia. Przełączniki, autostart i *Testuj wybudzanie* są w *Settings → Głos i Audio*, a skrót także w menu Orba i zasobnika.
-- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu). Każdy silnik ma w Settings oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
+- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu), a także **lokalny klon XTTS-v2** (offline; własny serwer użytkownika pod `http://127.0.0.1:8770`, którego AETHER nie uruchamia ani nie instaluje). Każdy silnik ma w Settings oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
 - **Obsługa komputera (Computer Control):** okna, strony, multimedia (R1) oraz mysz, pisanie, skróty i pliki w wybranym katalogu (R2). Plan wieloetapowy widać na kafelku zadania; można go wstrzymać, przerwać (`Ctrl+Alt+F9` lub mysz w róg ekranu) albo tylko obejrzeć w trybie **Dry Run**. Okna wrażliwe (R4) są sprawdzane przed każdym zdarzeniem myszy i klawiatury.
 - **Timery, sceny i historia rozmów:** przypomnienia z powiadomieniem Orba i głosem, sceny z bezpiecznych kroków R0/R1 (*Settings → Automatyzacje*) oraz przeszukiwalna historia rozmów z eksportem do `.md`. Wszystko w lokalnym SQLite.
-- **Paleta `Ctrl+K` i komendy `/`:** jedno pole do widoków, ustawień, wtyczek, scen oraz wyszukiwania w rozmowach, pamięci, notatkach i playbookach. Komendy `/` działają też w pasku Orba.
+- **Paleta `Ctrl+K` i komendy `/`:** jedno pole do widoków, ustawień, wtyczek, scen oraz wyszukiwania w rozmowach, pamięci, notatkach, fiszkach, schowku, playbookach i wskazanych plikach. Komendy `/` działają też w pasku Orba.
 - **Efekty głosu i pierścień Orba:** *Naturalny*, *Asystent AI*, *Lekki robot* lub *Radio / Taktyczny* (przetwarzanie w `numpy` na CPU, *Settings → Głos i Audio*). Pierścień wokół Orba pokazuje rzeczywistą głośność mowy, a łuk — czas do końca timera.
 - **Historia schowka (domyślnie wyłączona):** 20 ostatnich tekstów, tylko w pamięci RAM, bez haseł, kluczy i tekstów z okien wrażliwych.
 - **Wycinek ekranu, szybki raport i układy okien:** zaznaczony obszar odczytuje lokalny OCR albo Gemini (R2); `/brief` podsumowuje dzień z lokalnych danych; *Automatyzacje → Układy okien* zapisują i przywracają otwarte programy.
-- **Katalog 12 wbudowanych wtyczek:** domyślnie wyłączonych, włączanych w *Settings → Wtyczki* po sprawdzeniu i akceptacji uprawnień ([lista](#wbudowane-wtyczki)).
+- **Własne pliki i `/ask-docs`:** foldery wskazane w *Settings → Pamięć i Playbooki* są indeksowane lokalnie (SQLite FTS5). Odpowiedź podaje źródła `plik:linia`, a fragmenty trafiają do Gemini dopiero po zgodzie R2. Przełącznik *Szukaj w moich plikach* przy polu czatu robi to samo bez komendy.
+- **Obrazy i kod przez upuszczenie:** obraz odczytuje lokalny OCR albo opisuje Gemini (R2); dla kodu są akcje *Wyjaśnij*, *Znajdź błędy*, *Przerób / uprość* i *Streść* (R2).
+- **`/ocr` i `/voice-note`:** tekst z zaznaczonego fragmentu ekranu trafia do schowka bez internetu. Notatkę do 60 s zamienia na tekst lokalny `faster-whisper`; potem można ją zapisać, zamienić w przypomnienie albo wysłać do czatu.
+- **Powiadomienia i „Nie przeszkadzać”:** dzwonek zbiera timery, ostrzeżenia, blokady R4 i awarie głosu. Tryb ciszy włącza się ręcznie albo regułą aktywnego okna (*Settings → Automatyzacje*).
+- **Pod odpowiedzią:** *Skróć*, *Wyjaśnij prościej*, *Przykład kodu*, *Czytaj*, *Zapisz do notatek*, a gdy działa Ollama, także *Porównaj z lokalnym*.
+- **Widżet Orba, akcenty, statystyki i kopia danych:** wszystko w *Settings*; widżet jest domyślnie wyłączony, a kopia nie zawiera kluczy, tokenów, rozmów ani dzienników.
+- **Katalog 24 wbudowanych wtyczek (i 3 starszych):** domyślnie wyłączonych, włączanych w *Settings → Wtyczki* po sprawdzeniu i akceptacji uprawnień ([lista](#wbudowane-wtyczki)).
 - **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
 - **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument, Kalkulator, Zadania, Podgląd 3D), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
 - **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
@@ -151,6 +157,8 @@ backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
 |---|---|
 | `/timer <czas> [opis]` | Timer, np. `/timer 10m`; z opisem tworzy przypomnienie (`/timer 10m herbata`) |
 | `/clip` · `/brief` | Historia schowka · szybki raport dnia |
+| `/ask-docs <pytanie>` | Pytanie do własnych plików i notatek (R2) |
+| `/ocr` · `/voice-note` | Tekst z ekranu do schowka · notatka głosowa |
 | `/space` · `/new` · `/export` | AetherSpace · nowa rozmowa · zapis rozmowy do `.md` |
 | `/voice <tryb>` | Efekt głosu |
 | `/style <krotki\|normalny\|szczegolowy>` | Długość odpowiedzi |
@@ -215,7 +223,7 @@ Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie kli
 - **Maskowanie sekretów (`redact_text`):** każdy tekst wysyłany do Google Gemini API (czat, router, Fabryka Pluginów, Clipboard Quick Actions, prompt Screen Vision) przechodzi obowiązkowe maskowanie tokenów, kluczy `AIza...`, `ghp_...`, `sk-...`, `AKIA...`, JWT i haseł.
 - **Zero sekretów w frontendzie:** w trybie Tauri 2 token sesyjny pozostaje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany po stronie IPC (`aether_api_request`); w trybie Vite dev wstrzykuje go serwer proxy Node.
 - **Zero cichej transmisji:** tryb uśpienia, Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu bez zgody R2.
-- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Windows SAPI5 i Piper nie wysyłają niczego.
+- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Windows SAPI5 i Piper nie wysyłają niczego. Lokalny klon XTTS-v2 dostaje tekst wyłącznie przez `127.0.0.1`.
 
 Więcej szczegółów w [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -262,20 +270,13 @@ Zobacz pełny przewodnik w [docs/PLUGINS.md](docs/PLUGINS.md) oraz wzorcową wty
 
 Wszystkie są domyślnie wyłączone. *Settings → Wtyczki → Sprawdź i włącz…* uruchamia walidację i testy, pokazuje uprawnienia i czeka na akceptację. Włączona wtyczka działa z `Ctrl+K`, przez `/plugin` i w rozmowie.
 
-| ID | Kategoria | Co robi | Ryzyko |
-|---|---|---|---|
-| `git-pulse` | Deweloperskie | Gałąź, zmiany i ostatnie commity wskazanych repozytoriów | R0 |
-| `dev-ports` | Deweloperskie | Zajęte porty TCP i zamykanie procesu | R0, zamykanie R2 |
-| `text-dev-toolkit` | Deweloperskie | JSON, Base64, URL, SHA-256, regex, czas Unix, licznik tekstu | R0 |
-| `unit-color-calc` | Deweloperskie | Jednostki, kolory, bezpieczny kalkulator | R0 |
-| `weather-openmeteo` | Sieć | Pogoda i prognoza z Open-Meteo, bez klucza | R1, sieć |
-| `system-sentinel` | System | Obciążenie komputera i rzadkie ostrzeżenia przy Orbie | R0 |
-| `notes-quickpad` | Produktywność | Notatki z tagami, koszem i eksportem `.md` | R0, zapis R1 |
-| `focus-tracker` | Produktywność | Sesje skupienia i statystyki | R0, start i stop R1 |
-| `metronome-studio` | Hobby i Studio | Metronom z Tap Tempo | R0 |
-| `klipper-monitor` | Hobby i Studio | Stan drukarki 3D z Moonrakera, wyłącznie odczyt | R1, sieć domowa |
-| `speed-scramble` | Hobby i Studio | Mieszania i timer speedcubingu, Ao5 i Ao12 | R0, zapis R1 |
-| `rss-digest` | Sieć | Nagłówki z wybranych kanałów i streszczenie | R1, Gemini R2 |
+- **Deweloperskie:** `git-pulse`, `dev-ports`, `text-dev-toolkit`, `unit-color-calc`, **`sqlite-inspector`**, **`http-scratchpad`**, **`regex-log-tailer`**, **`cron-date-lab`**
+- **Produktywność:** `notes-quickpad`, `focus-tracker`, **`file-organizer`**, **`qr-barcode-lab`**, **`flashcard-deck`**, **`habit-streak`**, **`markdown-studio`**
+- **Hobby i Studio:** `metronome-studio`, `klipper-monitor`, `speed-scramble`, **`music-chord-lab`**, **`gcode-inspector`**
+- **Sieć:** `weather-openmeteo`, `rss-digest`, **`net-pulse`**
+- **System:** `system-sentinel`
+
+Pogrubiono 12 najnowszych. Opisy i poziomy ryzyka wszystkich 24 wtyczek są w [docs/PLUGINS.md](docs/PLUGINS.md#5-katalog-wbudowanych-wtyczek).
 
 ---
 

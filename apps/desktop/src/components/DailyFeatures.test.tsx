@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiClientError, type AetherTransport } from "../services/apiClient";
-import type { Scene, TaskRecord, TTSOverview, VoiceStatusResponse } from "../types/system";
+import type { Scene, TaskRecord, TTSOverview, VoiceStatusResponse, XttsStatus } from "../types/system";
 import { ConversationHistory } from "./ConversationHistory";
 import { FloatingGlassOrb } from "./FloatingGlassOrb";
 import { DueReminders, remainingLabel, RemindersPanel } from "./RemindersPanel";
@@ -10,6 +10,7 @@ import { ComputerControlCard } from "./settings/ComputerControlCard";
 import { PermissionsTab } from "./settings/PermissionsTab";
 import { StandbyCard } from "./settings/StandbyCard";
 import { TtsEnginesCard } from "./settings/TtsEnginesCard";
+import { XttsCard } from "./settings/XttsCard";
 import { TaskTile } from "./TaskTile";
 
 const asTransport = (methods: Partial<AetherTransport>) => methods as AetherTransport;
@@ -140,6 +141,57 @@ describe("TtsEnginesCard", () => {
     expect(updateTTS).toHaveBeenCalledWith({ elevenlabs_api_key: "test-key", elevenlabs_voice_id: "v1" });
     expect(key.placeholder).toBe("Klucz zapisany");
     expect(window.localStorage.length).toBe(0);
+  });
+});
+
+describe("XttsCard", () => {
+  const clone = (changes: Partial<XttsStatus> = {}): XttsStatus => ({
+    url: "http://127.0.0.1:8770",
+    language: "pl",
+    voice: "custom_ref.wav",
+    voices: ["custom_ref.wav", "druga.wav"],
+    online: true,
+    device: "cuda",
+    model_loaded: true,
+    ...changes,
+  });
+
+  const setup = async (state: XttsStatus) => {
+    const updateXtts = vi.fn(async (changes: Partial<XttsStatus>) => ({ ...state, ...changes }));
+    const speakVoice = vi.fn().mockResolvedValue({ status: voice() });
+    const getTTS = vi.fn();
+    const onVoiceStatus = vi.fn();
+    const methods = { getXtts: vi.fn().mockResolvedValue(state), updateXtts, speakVoice, getTTS };
+    render(<XttsCard transport={asTransport(methods)} onVoiceStatus={onVoiceStatus} />);
+    await waitFor(() => expect(screen.getByLabelText("Adres serwera")).toBeEnabled());
+    return { updateXtts, speakVoice, getTTS, onVoiceStatus };
+  };
+
+  it("shows the state, saves the sample and speaks with the clone without asking cloud engines", async () => {
+    const { updateXtts, speakVoice, getTTS, onVoiceStatus } = await setup(clone());
+    expect(screen.getByRole("heading")).toHaveTextContent("Lokalny klon (XTTS-v2 — offline)");
+    expect(screen.getByTestId("xtts-badge")).toHaveTextContent("online · cuda · model gotowy");
+    fireEvent.change(screen.getByLabelText("Próbka głosu"), { target: { value: "druga.wav" } });
+    await waitFor(() => expect(updateXtts).toHaveBeenCalledWith({ voice: "druga.wav" }));
+    const button = screen.getByRole("button", { name: "Powiedz testowe zdanie" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(onVoiceStatus).toHaveBeenCalled());
+    expect(speakVoice).toHaveBeenCalledWith(
+      expect.objectContaining({ voice_id: "xtts_local:clone", wait: false })
+    );
+    expect(getTTS).not.toHaveBeenCalled();
+  });
+
+  it("says that the server is off and shows why an address was refused", async () => {
+    const { updateXtts } = await setup(clone({ online: false, device: null, model_loaded: false }));
+    expect(screen.getByTestId("xtts-badge")).toHaveTextContent("wyłączony");
+    fireEvent.click(screen.getByRole("button", { name: "Powiedz testowe zdanie" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("zapasowy głos lokalny");
+    updateXtts.mockRejectedValueOnce(new ApiClientError("Adres musi wskazywać ten komputer", 422));
+    fireEvent.change(screen.getByLabelText("Adres serwera"), { target: { value: "http://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz i sprawdź" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("ten komputer");
   });
 });
 

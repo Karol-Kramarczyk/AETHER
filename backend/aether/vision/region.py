@@ -66,6 +66,10 @@ class RegionPicker:
         if process is not None:
             process.kill()
 
+    def forget(self) -> None:
+        with self._lock:
+            self._held = {}
+
     def _choose(self) -> Rect | None:
         with self._lock:
             if self._process is not None:

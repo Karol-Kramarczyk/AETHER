@@ -112,7 +112,10 @@ class CloudTTS:
         try:
             with self._client.stream(method, url, headers=self._headers(key), **options) as response:
                 if response.status_code != 200:
-                    raise self._http_error(response.status_code)
+                    status = response.status_code
+                    if status == 400 and re.search(rb"invalid_api_key|api_key_invalid", response.read(), re.IGNORECASE):
+                        status = 401  # both services answer 400 to a key they do not know
+                    raise self._http_error(status)
                 body = bytearray()
                 for chunk in response.iter_bytes():
                     body += chunk

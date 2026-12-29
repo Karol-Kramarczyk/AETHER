@@ -106,4 +106,39 @@ SDK automatycznie generuje poprawny plik `manifest.json` z:
 
 Zobacz gotowy przykład [plugins/pomodoro-timer/plugin.py](../plugins/pomodoro-timer/plugin.py) oraz [plugins/pomodoro-timer/manifest.json](../plugins/pomodoro-timer/manifest.json), oferujący narzędzia `plan_session` i `estimate_cycles` poziomu **R0**.
 
-Pozostałe wbudowane wtyczki opisuje [README.md](../README.md#wbudowane-wtyczki). Te, które korzystają z systemu, bazy lub sieci, używają usług hosta zadeklarowanych w `permissions.host_services`; ich lista jest zamknięta i niedostępna dla własnych wtyczek.
+Wbudowane wtyczki, które korzystają z systemu, bazy lub sieci, używają usług hosta zadeklarowanych w `permissions.host_services`; ich lista jest zamknięta i niedostępna dla własnych wtyczek.
+
+---
+
+## 5. Katalog wbudowanych wtyczek
+
+Wszystkie 24 są domyślnie wyłączone. Po włączeniu działają w *Settings → Wtyczki*, w `Ctrl+K`, przez `/plugin <id>` i w rozmowie. Foldery, pliki i adresy podaje się w ustawieniach wtyczki; model AI nie może ich zmienić.
+
+| ID | Kategoria | Co robi | Ryzyko |
+|---|---|---|---|
+| `git-pulse` | Deweloperskie | Gałąź, zmiany i ostatnie commity wskazanych repozytoriów | R0 |
+| `dev-ports` | Deweloperskie | Zajęte porty TCP i zamykanie procesu | R0, zamykanie R2 |
+| `text-dev-toolkit` | Deweloperskie | JSON, Base64, URL, SHA-256, regex, czas Unix, licznik tekstu | R0 |
+| `unit-color-calc` | Deweloperskie | Jednostki, kolory, bezpieczny kalkulator | R0 |
+| `weather-openmeteo` | Sieć | Pogoda i prognoza z Open-Meteo, bez klucza | R1, sieć |
+| `system-sentinel` | System | Obciążenie komputera i rzadkie ostrzeżenia przy Orbie | R0 |
+| `notes-quickpad` | Produktywność | Notatki z tagami, koszem i eksportem `.md` | R0, zapis R1 |
+| `focus-tracker` | Produktywność | Sesje skupienia i statystyki | R0, start i stop R1 |
+| `metronome-studio` | Hobby i Studio | Metronom z Tap Tempo | R0 |
+| `klipper-monitor` | Hobby i Studio | Stan drukarki 3D z Moonrakera, wyłącznie odczyt | R1, sieć domowa |
+| `speed-scramble` | Hobby i Studio | Mieszania i timer speedcubingu, Ao5 i Ao12 | R0, zapis R1 |
+| `rss-digest` | Sieć | Nagłówki z wybranych kanałów i streszczenie | R1, Gemini R2 |
+| `net-pulse` | Sieć | Karty sieciowe oraz czas DNS i połączenia z hostami z ustawień | R0, pomiar R1 (sieć) |
+| `sqlite-inspector` | Deweloperskie | Tabele i zapytania `SELECT` w bazach z ustawień | R0, tylko odczyt |
+| `file-organizer` | Produktywność | Podgląd porządków w folderze, duplikaty, przeniesienie i cofnięcie | R0, przeniesienie i cofnięcie R2 |
+| `qr-barcode-lab` | Produktywność | Kody QR (tekst, Wi-Fi, wizytówka) i EAN-13, kopiowanie i zapis | R0, zapis R1 |
+| `music-chord-lab` | Hobby i Studio | Akordy, skale, progresje i koło kwintowe z dźwiękiem Web Audio | R0 |
+| `gcode-inspector` | Hobby i Studio | Czas, filament, wymiary, podgląd warstw i ostrzeżenie o klipsach stołu | R0, tylko odczyt |
+| `flashcard-deck` | Produktywność | Fiszki z powtórkami w odstępach, import CSV i Markdown | R0, zmiany R1 |
+| `http-scratchpad` | Deweloperskie | Pojedyncze żądania HTTP z nagłówkami, czasem i JSON | GET R1, zmieniające dane R2 (sieć) |
+| `habit-streak` | Produktywność | Nawyki, passy i kalendarz | R0, zmiany R1 |
+| `regex-log-tailer` | Deweloperskie | Koniec pliku logu z filtrem, regex i licznikiem błędów | R0, tylko odczyt |
+| `cron-date-lab` | Deweloperskie | Różnice dat, dni robocze, strefy, cron i odliczanie | R0 |
+| `markdown-studio` | Produktywność | Edytor Markdown z podglądem, spisem treści i eksportem | R0, zapis R1 |
+
+Trzy starsze przykłady też mają kategorie: `pomodoro-timer` i `workspace-notes` są w *Produktywności*, a `text-utils` w *Deweloperskich*.

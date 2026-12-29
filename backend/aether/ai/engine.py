@@ -109,6 +109,8 @@ class AIEngine:
         self._provider = provider
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._memory_context_provider = memory_context_provider
+        # A window rule may change the length of replies for a while without touching the saved setting.
+        self.style_override: Callable[[], ResponseStyle | None] = lambda: None
         self._default_model = default_model or DEFAULT_GEMINI_MODEL
         self._secret_store = secret_store
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
@@ -625,7 +627,8 @@ class AIEngine:
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
-        system_content = build_chat_system_prompt(self.get_response_style(), memory_context=memory)
+        system_content = build_chat_system_prompt(
+            self.style_override() or self.get_response_style(), memory_context=memory)
 
         prompt_messages: list[ChatMessage] = [
             ChatMessage(role="system", content=self.redact_for_cloud(system_content)),

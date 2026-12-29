@@ -428,8 +428,11 @@ export interface RemindersResponse {
   now: number;
   active: ReminderItem[];
   due: ReminderItem[];
-  /** Rare warnings of the optional system monitor. */
+  /** Rare warnings of the optional system monitor and the reminder during a focus session. */
   alerts?: SystemAlert[];
+  /** Unread entries in the notification center. */
+  unread?: number;
+  dnd?: DndStatus;
 }
 
 export interface SystemAlert {
@@ -643,6 +646,19 @@ export interface TTSConfigPayload {
   clear_elevenlabs_api_key?: boolean;
   elevenlabs_voice_id?: string;
 }
+
+/** The user's own XTTS-v2 server on this computer; `online: false` only means it is not running. */
+export interface XttsStatus {
+  url: string;
+  language: "pl" | "en";
+  voice: string;
+  voices: string[];
+  online: boolean;
+  device: "cuda" | "cpu" | null;
+  model_loaded: boolean;
+}
+
+export type XttsConfigPayload = Partial<Pick<XttsStatus, "url" | "language" | "voice">>;
 
 export interface WakeEventRecord {
   seq: number;
@@ -963,9 +979,18 @@ export interface ExtractedDocument {
   truncated: boolean;
   secrets_masked: boolean;
   preview: string;
+  kind?: "text" | "code" | "image";
+  width?: number;
+  height?: number;
 }
 
-export type DocumentAction = "summarize" | "explain" | "key_points" | "question";
+export type DocumentAction =
+  | "summarize"
+  | "explain"
+  | "key_points"
+  | "find_bugs"
+  | "simplify"
+  | "question";
 
 export interface DocumentAnswer {
   document_id: string;
@@ -982,7 +1007,13 @@ export interface DesktopSettings {
   floating_orb_always_on_top: boolean;
   minimize_to_tray: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  accent?: AccentId;
+  orb_widget_enabled?: boolean;
+  /** Approvals of clipboard actions are logged without any part of the text. */
+  clipboard_private_log?: boolean;
 }
+
+export type AccentId = "violet" | "ice" | "emerald" | "graphite";
 
 export interface DesktopSettingsUpdatePayload {
   autostart_enabled?: boolean;
@@ -991,6 +1022,9 @@ export interface DesktopSettingsUpdatePayload {
   floating_orb_always_on_top?: boolean;
   minimize_to_tray?: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  accent?: AccentId;
+  orb_widget_enabled?: boolean;
+  clipboard_private_log?: boolean;
 }
 
 export interface KillSwitchResponse {
@@ -1115,3 +1149,97 @@ export interface HandSteeringStatus extends CameraFeatureStatus {
   /** Grows by one with every gesture that asks for the Orb. */
   orb_requests: number;
 }
+
+export interface DndStatus {
+  active: boolean;
+  /** Switched on by hand. */
+  manual: boolean;
+  /** Window rule that keeps it on, in words. */
+  rule: string | null;
+}
+
+export type NotificationKind = "system" | "timer" | "voice" | "security" | "focus";
+
+export interface NotificationItem {
+  id: number | string;
+  kind: NotificationKind;
+  text: string;
+  created_at: number;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unread: number;
+  dnd: DndStatus;
+}
+
+export interface ContextRule {
+  process: string;
+  title: string;
+  fullscreen: boolean;
+  dnd: boolean;
+  response_style: ResponseStyle | null;
+}
+
+export interface KnowledgeStatus {
+  folders: Array<{ path: string; files: number; available: boolean }>;
+  files: number;
+  chunks: number;
+  scanned_at: number | null;
+  /** Notes of the Notes Quickpad plugin take part in searching. */
+  notes: boolean;
+  indexing: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+}
+
+export type SearchKind = "conversation" | "note" | "flashcard" | "clipboard" | "document";
+
+export interface SearchResult {
+  kind: SearchKind;
+  id: string;
+  title: string;
+  detail: string;
+  path?: string | null;
+  line?: number;
+}
+
+export interface MediaInfo {
+  available: boolean;
+  title: string | null;
+  artist: string | null;
+  playing: boolean;
+}
+
+export interface OrbWidgetData {
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  media: MediaInfo;
+  dnd: DndStatus;
+}
+
+export type MediaAction = "play_pause" | "next" | "previous";
+
+export interface VoiceNote {
+  state: "idle" | "recording" | "transcribing" | "ready" | "error";
+  seconds: number;
+  max_seconds: number;
+  text: string;
+  error: string | null;
+}
+
+export interface UsageStats {
+  days: Array<{ day: string; requests: number; tokens: number; focus_minutes: number }>;
+  top: Array<{ name: string; title?: string; uses: number }>;
+}
+
+export interface LocalAnswer {
+  model: string;
+  answer: string;
+  seconds: number;
+}
+
+/** Number of items by kind, e.g. `{ notes: 3 }`. */
+export type BackupCounts = Record<string, number>;

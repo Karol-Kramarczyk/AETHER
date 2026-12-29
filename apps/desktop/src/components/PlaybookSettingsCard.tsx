@@ -31,7 +31,7 @@ export function PlaybookSettingsCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
+          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-accent-soft">
             Playbooks · Pamięć Proceduralna ({totalCount})
           </h2>
           <p className="mt-1 text-[#F2F2F5]/70">
@@ -46,7 +46,7 @@ export function PlaybookSettingsCard({
             data-testid="playbooks-refresh-btn"
             disabled={loading || busy}
             onClick={() => void onRefresh()}
-            className="aether-cut-sm shrink-0 border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+            className="aether-cut-sm shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież playbooki"}
           </button>

@@ -8,8 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aether.api.security import require_session_token
-from aether.core.permissions.manager import PermissionDecisionKind
-from aether.core.tasks.computer_commands import single_step_plan
+from aether.api.tool_runs import run_or_submit
 from aether.core.tasks.manager import TaskConflictError
 from aether.plugins.factory import (
     PluginFactoryConflictError,
@@ -21,7 +20,7 @@ from aether.plugins.factory import (
 )
 from aether.plugins.host import CONFIG_MODELS, HostServices
 from aether.plugins.manager import PluginManager, PluginNotFoundError, PluginPolicyError
-from aether.tools.models import RiskLevel, ToolError, UnknownToolError, max_risk_level
+from aether.tools.models import ToolError, UnknownToolError
 
 router = APIRouter(
     prefix="/api/v1/plugins",
@@ -195,24 +194,8 @@ class PluginRunRequest(BaseModel):
 @router.post("/{plugin_id}/run")
 def run_plugin_tool(plugin_id: str, payload: PluginRunRequest, request: Request) -> dict[str, Any]:
     """Return ``{result}`` for R0/R1 tools; anything that needs consent becomes an ordinary task: ``{task}``."""
-    state = request.app.state
-    name = f"plugin.{plugin_id}.{payload.tool}"
     try:
-        spec, _args, scope = state.tool_registry.validate_and_assess(name, payload.args, state.tool_context)
-        risk = max_risk_level(spec.risk_level, scope.effective_risk_level)
-        direct = risk is RiskLevel.R0 or (risk is RiskLevel.R1 and state.permission_manager.get_r1_auto_allow())
-        if direct and not scope.require_explicit_approval:
-            granted = state.permission_manager.evaluate_and_authorize(
-                tool_name=name, raw_args=payload.args, ctx=state.tool_context, task_id=None, step_id=None
-            )
-            if granted.decision is PermissionDecisionKind.ALLOW:
-                result = state.tool_registry.execute(
-                    granted.spec, granted.parsed_args, state.tool_context, auth_token=granted.auth_token,
-                    verify_token=state.permission_manager.verify_and_burn_token,
-                )  # fmt: skip
-                return {"result": result}
-        plan = single_step_plan(spec.title, name, payload.args)
-        return {"task": state.task_manager.submit_command(plan.title, resolved_plan=plan)}
+        return run_or_submit(request.app.state, f"plugin.{plugin_id}.{payload.tool}", payload.args)
     except UnknownToolError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Najpierw włącz tę wtyczkę.") from exc
     except TaskConflictError as exc:

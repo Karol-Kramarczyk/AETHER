@@ -27,8 +27,12 @@ def _scenes(request: Request) -> SceneService:
 @router.get("/reminders")
 def list_reminders(request: Request, service: ReminderService = Depends(_reminders)) -> dict[str, Any]:
     """Running timers, fired ones that still wait to be dismissed and warnings from the system monitor."""
-    alerts = request.app.state.host_services.monitor.alerts()
-    return {"now": time.time(), "active": service.active(), "due": service.due(), "alerts": alerts}
+    context = request.app.state.window_context
+    alerts = request.app.state.host_services.monitor.alerts() + context.alerts()
+    return {
+        "now": time.time(), "active": service.active(), "due": service.due(), "alerts": alerts,
+        "unread": request.app.state.notifications.unread(), "dnd": context.dnd(),
+    }  # fmt: skip
 
 
 @router.delete("/alerts/{alert_id}")
@@ -36,6 +40,7 @@ def dismiss_alert(
     alert_id: str, request: Request, service: ReminderService = Depends(_reminders)
 ) -> dict[str, Any]:
     request.app.state.host_services.monitor.dismiss(alert_id)
+    request.app.state.window_context.dismiss(alert_id)
     return list_reminders(request, service)
 
 

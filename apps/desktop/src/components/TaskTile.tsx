@@ -33,8 +33,8 @@ const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
 
 const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
   pending: "bg-white/10 text-[#F2F2F5]/80",
-  planning: "bg-[#9275E8]/20 text-[#C5B4FA]",
-  running: "bg-[#9275E8]/25 text-[#D4C7FC]",
+  planning: "bg-accent-soft/20 text-accent-text",
+  running: "bg-accent-soft/25 text-accent-pale",
   waiting_for_approval: "bg-[#E5A93C]/20 text-[#F2C97D]",
   paused: "bg-[#7AA7E8]/20 text-[#A7C7F5]",
   completed: "bg-[#5AC89A]/20 text-[#7FDAB3]",
@@ -79,7 +79,7 @@ function stepTextColor(status: StepStatus): string {
     case "completed":
       return "text-[#7FDAB3]";
     case "running":
-      return "text-[#C5B4FA] font-medium";
+      return "text-accent-text font-medium";
     case "ready":
       return "text-[#F2F2F5]/90";
     case "waiting_for_approval":
@@ -174,7 +174,7 @@ export function TaskTile({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-soft">
             Bieżące zadanie
           </p>
           <h2 className="mt-0.5 text-base font-semibold text-[#F2F2F5]">{task.title}</h2>
@@ -192,14 +192,14 @@ export function TaskTile({
       </div>
 
       {task.current_step && (
-        <div className="mt-3 rounded-[3px] border border-[#7B3FE4]/40 border-l-2 border-l-[#9275E8] bg-[#0A0B0E] px-3 py-2 text-xs">
+        <div className="mt-3 rounded-[3px] border border-accent/40 border-l-2 border-l-accent-soft bg-[#0A0B0E] px-3 py-2 text-xs">
           <div>
             <span className="font-mono text-[11px] tabular-nums text-[#F2F2F5]/55">
               {task.status === "paused"
                 ? `Następny krok po wznowieniu (${task.current_step.step_index + 1}/${totalSteps}): `
                 : `Aktualny krok (${task.current_step.step_index + 1}/${totalSteps}): `}
             </span>
-            <span className="font-medium text-[#C5B4FA]">{task.current_step.title}</span>
+            <span className="font-medium text-accent-text">{task.current_step.title}</span>
           </div>
           {task.current_step.intent && (
             <p className="mt-0.5 text-[11px] text-[#F2F2F5]/55">{task.current_step.intent}</p>
@@ -243,7 +243,7 @@ export function TaskTile({
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-[1px] border border-white/10 bg-[#0A0B0E]">
               <div
-                className="h-full bg-gradient-to-r from-[#7B3FE4] to-[#9275E8] transition-all duration-300"
+                className="h-full bg-gradient-to-r from-accent to-accent-soft transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -296,7 +296,7 @@ export function TaskTile({
                 <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
                   Zasoby:{" "}
                 </dt>
-                <dd className="inline break-all font-mono text-[11px] text-[#C5B4FA]">
+                <dd className="inline break-all font-mono text-[11px] text-accent-text">
                   {task.pending_approval.target_resources.join(", ")}
                 </dd>
               </div>
@@ -330,7 +330,7 @@ export function TaskTile({
                 data-testid="approve-button"
                 disabled={decidingApproval}
                 onClick={() => onApprove(task.pending_approval!.id)}
-                className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+                className="aether-cut-sm bg-accent px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
               >
                 {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
               </button>
@@ -430,7 +430,7 @@ export function TaskTile({
 
           {task.error_report.tool_name && (
             <p className="text-[11px] text-[#F2F2F5]/65">
-              Narzędzie: <code className="text-[#C5B4FA]">{task.error_report.tool_name}</code>
+              Narzędzie: <code className="text-accent-text">{task.error_report.tool_name}</code>
             </p>
           )}
 
@@ -475,7 +475,7 @@ export function TaskTile({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
         >
           {expanded ? "Zwiń szczegóły" : "Szczegóły"}
         </button>
@@ -499,7 +499,7 @@ export function TaskTile({
               data-testid="resume-task-btn"
               disabled={resuming || cancelling}
               onClick={() => onResume(task.id)}
-              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+              className="aether-cut-sm bg-accent px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
             >
               {resuming ? "Wznawianie..." : "Wznów"}
             </button>
@@ -557,7 +557,7 @@ export function TaskTile({
               {step.tool_name && (
                 <p className="text-[11px] text-[#F2F2F5]/60">
                   <strong className="text-[#F2F2F5]/80">Wykonanie:</strong>{" "}
-                  <code className="text-[#C5B4FA]">{step.tool_name}</code>
+                  <code className="text-accent-text">{step.tool_name}</code>
                 </p>
               )}
               {step.success_condition && (
@@ -581,7 +581,7 @@ export function TaskTile({
                 </p>
               )}
               {step.result && (
-                <pre className="mt-1 overflow-x-auto rounded-[2px] border border-white/10 bg-[#13151B] p-2 font-mono text-[11px] text-[#C5B4FA]">
+                <pre className="mt-1 overflow-x-auto rounded-[2px] border border-white/10 bg-[#13151B] p-2 font-mono text-[11px] text-accent-text">
                   {JSON.stringify(step.result, null, 2)}
                 </pre>
               )}

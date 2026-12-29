@@ -1,0 +1,152 @@
+{
+  "schema_version": "1.0",
+  "id": "habit-streak",
+  "name": "Nawyki",
+  "version": "1.0.0",
+  "description": "Codzienne nawyki z mapą aktywności, bieżącą i najdłuższą passą. Wszystko w lokalnej bazie.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "habits.overview",
+      "habits.add",
+      "habits.check",
+      "habits.archive"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "overview",
+      "title": "Moje nawyki",
+      "short_description": "Pokazuje nawyki, passy i mapę aktywności.",
+      "examples": [
+        "pokaż nawyki"
+      ],
+      "tags": [
+        "nawyki",
+        "passa"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "add",
+      "title": "Dodaj nawyk",
+      "short_description": "Dodaje codzienny nawyk.",
+      "examples": [
+        "dodaj nawyk czytanie"
+      ],
+      "tags": [
+        "nawyk",
+        "dodaj"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nazwa"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "sample_args": {
+        "name": "Czytanie"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "check",
+      "title": "Odhacz nawyk",
+      "short_description": "Odhacza nawyk na dziś albo na podany dzień.",
+      "examples": [
+        "odhacz nawyk czytanie"
+      ],
+      "tags": [
+        "nawyk",
+        "odhacz"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "habit_id": {
+            "type": "integer",
+            "description": "Numer nawyku",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Nazwa, gdy nie podano numeru",
+            "default": ""
+          },
+          "day": {
+            "type": "string",
+            "description": "Dzień RRRR-MM-DD; pusty = dziś"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Zrobione",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {
+        "name": "Czytanie"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "archive",
+      "title": "Ukryj nawyk",
+      "short_description": "Ukrywa nawyk z zachowaniem historii albo go przywraca.",
+      "examples": [],
+      "tags": [
+        "nawyk",
+        "ukryj"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "habit_id": {
+            "type": "integer",
+            "description": "Numer nawyku",
+            "minimum": 1
+          },
+          "restore": {
+            "type": "boolean",
+            "description": "Przywróć",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "habit_id"
+        ]
+      },
+      "sample_args": {
+        "habit_id": 1
+      },
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "flame"
+}

@@ -118,7 +118,7 @@ export function SandboxScriptApproval({
     <div
       data-testid="approval-prompt"
       data-approval-kind="sandbox-script"
-      className="mt-4 space-y-3 rounded-[3px] border border-[#7B3FE4]/60 border-l-2 border-l-[#9275E8] bg-[#181A22] p-3.5 text-xs text-[#F2F2F5]"
+      className="mt-4 space-y-3 rounded-[3px] border border-accent/60 border-l-2 border-l-accent-soft bg-[#181A22] p-3.5 text-xs text-[#F2F2F5]"
     >
       {/* Header & security badges */}
       <div className="space-y-2">
@@ -138,11 +138,11 @@ export function SandboxScriptApproval({
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             data-testid="sandbox-isolation-badge"
-            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#7B3FE4]/55 bg-[#7B3FE4]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC]"
+            className="inline-flex items-center gap-1.5 rounded-[2px] border border-accent/55 bg-accent/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale"
           >
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 rotate-45 bg-[#9275E8]"
+              className="h-1.5 w-1.5 rotate-45 bg-accent-soft"
             />
             Python -I Sandbox · brak sieci
           </span>
@@ -155,8 +155,8 @@ export function SandboxScriptApproval({
       </div>
 
       {/* Mandatory 2-line summary */}
-      <div className="rounded-[3px] border border-[#7B3FE4]/35 bg-[#0A0B0E] px-3 py-2">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
+      <div className="rounded-[3px] border border-accent/35 bg-[#0A0B0E] px-3 py-2">
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-soft">
           Podsumowanie działania
         </p>
         <div
@@ -172,17 +172,17 @@ export function SandboxScriptApproval({
       </div>
 
       {/* Collapsible full code preview */}
-      <div className="overflow-hidden rounded-[3px] border border-[#7B3FE4]/40 bg-[#0A0B0E]">
+      <div className="overflow-hidden rounded-[3px] border border-accent/40 bg-[#0A0B0E]">
         <button
           type="button"
           data-testid="sandbox-code-toggle"
           aria-expanded={codeExpanded}
           aria-controls={previewId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 bg-[#13151B] px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/90 transition hover:bg-[#7B3FE4]/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#9275E8]"
+          className="flex w-full items-center justify-between gap-2 bg-[#13151B] px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/90 transition hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-soft"
         >
           <span className="flex items-center gap-2">
-            <span className="font-mono text-[#9275E8]" aria-hidden="true">
+            <span className="font-mono text-accent-soft" aria-hidden="true">
               {codeExpanded ? "▾" : "▸"}
             </span>
             <span>
@@ -192,7 +192,7 @@ export function SandboxScriptApproval({
               </span>
             </span>
           </span>
-          <span className="text-[#C5B4FA]">
+          <span className="text-accent-text">
             {codeExpanded ? "Zwiń kod" : "Rozwiń kod"}
           </span>
         </button>
@@ -201,7 +201,7 @@ export function SandboxScriptApproval({
           <pre
             id={previewId}
             data-testid="sandbox-code-preview"
-            className="max-h-60 overflow-auto whitespace-normal border-t border-[#7B3FE4]/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] leading-5 text-[#F2F2F5]"
+            className="max-h-60 overflow-auto whitespace-normal border-t border-accent/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] leading-5 text-[#F2F2F5]"
           >
             {codeLines.length > 0 ? (
               <code className="block min-w-max">
@@ -213,7 +213,7 @@ export function SandboxScriptApproval({
                   >
                     <span
                       aria-hidden="true"
-                      className="w-7 shrink-0 select-none text-right tabular-nums text-[#9275E8]/65"
+                      className="w-7 shrink-0 select-none text-right tabular-nums text-accent-soft/65"
                     >
                       {index + 1}
                     </span>
@@ -238,7 +238,7 @@ export function SandboxScriptApproval({
           </dt>
           <dd
             data-testid="sandbox-target-resources"
-            className="inline break-all font-mono text-[#C5B4FA]"
+            className="inline break-all font-mono text-accent-text"
           >
             {resourcesDisplay}
           </dd>
@@ -274,7 +274,7 @@ export function SandboxScriptApproval({
           data-testid="approve-button"
           disabled={decidingApproval}
           onClick={() => onApprove(approval.id)}
-          className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+          className="aether-cut-sm bg-accent px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
         >
           {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
         </button>

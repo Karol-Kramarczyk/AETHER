@@ -21,7 +21,7 @@ export function HudWindow({ context }: ArWindowProps) {
         <span
           aria-hidden="true"
           className={`h-2 w-2 shrink-0 rounded-full ${
-            context.backendOnline ? "bg-[#7B3FE4]" : "bg-[#E05A6D]"
+            context.backendOnline ? "bg-accent" : "bg-[#E05A6D]"
           }`}
         />
         {context.statusLabel}

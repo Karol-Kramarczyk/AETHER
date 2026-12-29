@@ -57,7 +57,7 @@ describe("parseSlash", () => {
 
 describe("suggestSlash", () => {
   it("lists all commands and narrows them down", () => {
-    expect(suggestSlash("/", context)).toHaveLength(10);
+    expect(suggestSlash("/", context)).toHaveLength(13);
     expect(suggestSlash("/s", context).map((item) => item.value)).toEqual(["/space", "/style"]);
     expect(suggestSlash("zwykły tekst", context)).toEqual([]);
   });

@@ -23,9 +23,16 @@ MAX_EXTRACTED_CHARS = 60_000
 _MAX_UNPACKED_DOCX_BYTES = 80 * 1024 * 1024
 _WORKER_TIMEOUT_SECONDS = 35
 
-TEXT_EXTENSIONS = frozenset({".txt", ".md", ".csv", ".json", ".log"})
+CODE_EXTENSIONS = frozenset(
+    {".py", ".js", ".jsx", ".ts", ".tsx", ".rs", ".cpp", ".cc", ".c", ".h", ".hpp", ".html", ".css", ".sql"}
+)
+IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+TEXT_EXTENSIONS = frozenset({".txt", ".md", ".csv", ".json", ".log"}) | CODE_EXTENSIONS
 BINARY_EXTENSIONS = frozenset({".pdf", ".docx"})
 SUPPORTED_EXTENSIONS = TEXT_EXTENSIONS | BINARY_EXTENSIONS
+
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_IMAGE_SIDE = 2560
 
 _SECRET_NAME_RE = re.compile(
     r"(?:^|[\W_])(?:credentials?|secrets?|passwords?|passwd|has[lł]a|tokens?|"
@@ -148,3 +155,36 @@ def extract_document(filename: str, data: bytes) -> ExtractedDocument:
     if not text:
         raise DocumentError("Dokument nie zawiera tekstu (np. jest to skan bez warstwy tekstowej).")
     return ExtractedDocument(name, text[:MAX_EXTRACTED_CHARS], len(text) > MAX_EXTRACTED_CHARS)
+
+
+@dataclass(frozen=True, slots=True)
+class DroppedImage:
+    filename: str
+    png: bytes
+    width: int
+    height: int
+
+
+def read_image(filename: str, data: bytes) -> DroppedImage:
+    """Decode a dropped picture and write it again as PNG in memory, without EXIF (place, device) and extra data."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    name = Path(filename.replace("\\", "/")).name
+    assert_not_secret(name)
+    if Path(name).suffix.lower() not in IMAGE_EXTENSIONS:
+        raise DocumentError(f"Obsługiwane obrazy: {', '.join(sorted(IMAGE_EXTENSIONS))}.")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise DocumentError("Obraz przekracza limit 10 MB.")
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP")) as opened:
+            if opened.width * opened.height > MAX_IMAGE_PIXELS:
+                raise DocumentError("Obraz ma za dużą rozdzielczość (limit 40 megapikseli).")
+            picture = ImageOps.exif_transpose(opened).convert("RGB")
+    except DocumentError:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise DocumentError("Nie udało się odczytać obrazu.") from exc
+    picture.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+    output = io.BytesIO()
+    picture.save(output, "PNG")
+    return DroppedImage(name, output.getvalue(), picture.width, picture.height)

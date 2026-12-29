@@ -56,6 +56,11 @@ class PluginPolicyError(ValueError):
     """Raised when a plugin lifecycle action violates validation, test, acceptance, or tamper rules."""
 
 
+# The three oldest plugins have no category in their manifests. Writing one there would change the accepted SHA-256
+# and switch off a plugin the user already trusts, so the catalogue adds it here.
+_CATEGORY_OF_OLD_PLUGINS = {"pomodoro-timer": "productivity", "text-utils": "dev", "workspace-notes": "productivity"}
+
+
 def _build_dynamic_args_model(plugin_id: str, tool: PluginToolManifest) -> type[BaseModel]:
     """Build a strict Pydantic BaseModel (extra='forbid') from a plugin tool's JSON args_schema."""
     schema = tool.args_schema if isinstance(tool.args_schema, dict) else {}
@@ -388,7 +393,7 @@ class PluginManager:
             author=manifest.author if manifest else str(raw_data.get("author") or "nieznany"),
             description=manifest.description if manifest else str(raw_data.get("description") or "Niepoprawny manifest pluginu."),
             entrypoint=manifest.entrypoint if manifest else str(raw_data.get("entrypoint") or ""),
-            category=manifest.category if manifest else None,
+            category=(manifest.category or _CATEGORY_OF_OLD_PLUGINS.get(manifest.id)) if manifest else None,
             icon=manifest.icon if manifest else None,
             has_config=manifest is not None and plugin_id in CONFIG_MODELS,
             risk_level=manifest.risk_level if manifest else str(raw_data.get("risk_level") or "R4"),

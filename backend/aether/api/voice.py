@@ -17,6 +17,7 @@ from aether.voice.controller import VoiceEngine, VoiceStateError
 from aether.voice.dsp import VoiceEffect
 from aether.voice.stt import STTUnavailableError
 from aether.voice.tts_router import TTSRouter
+from aether.voice.xtts_local import Language, XttsLocalTTS
 
 router = APIRouter(
     prefix="/api/v1/voice",
@@ -80,6 +81,32 @@ def _get_voice_engine(request: Request) -> VoiceEngine:
 def get_voice_status(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
     """Return current Voice Engine session state, settings, voices, and honest hardware readiness."""
     return engine.get_status()
+
+
+@router.get("/note")
+def get_voice_note(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    """State of the dictated note; the text is kept in memory only."""
+    return engine.note.view()
+
+
+@router.post("/note/start")
+def start_voice_note(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    try:
+        return engine.start_note()
+    except VoiceStateError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/note/stop")
+def stop_voice_note(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    """End the recording and transcribe it locally in the background."""
+    engine.note.finish()
+    return engine.note.view()
+
+
+@router.delete("/note")
+def discard_voice_note(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    return engine.discard_note()
 
 
 _LEVEL_INTERVAL_SECONDS = 0.06
@@ -178,6 +205,14 @@ class TTSConfigRequest(BaseModel):
     elevenlabs_voice_id: str | None = Field(default=None, max_length=64)
 
 
+class XttsConfigRequest(BaseModel):
+    """Settings of the user's own voice server on this computer."""
+
+    url: str | None = Field(default=None, max_length=100)
+    language: Language | None = None
+    voice: str | None = Field(default=None, max_length=120)
+
+
 class PiperDownloadRequest(BaseModel):
     voice: str = Field(..., min_length=1, max_length=80)
 
@@ -265,6 +300,37 @@ def download_piper_voice(payload: PiperDownloadRequest, tts: TTSRouter = Depends
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return _tts_overview(tts)
+
+
+def _get_xtts(tts: TTSRouter = Depends(_get_tts)) -> XttsLocalTTS:
+    if tts.xtts is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lokalny klon głosu nie jest dostępny.")
+    return tts.xtts
+
+
+def _xtts_status(tts: TTSRouter, xtts: XttsLocalTTS) -> dict[str, Any]:
+    found = xtts.status()
+    if found["online"]:
+        tts.retry_now(xtts.id)  # the server was started after a failure
+    return found
+
+
+@router.get("/tts/xtts")
+def get_xtts(tts: TTSRouter = Depends(_get_tts), xtts: XttsLocalTTS = Depends(_get_xtts)) -> dict[str, Any]:
+    """Settings and state of the local clone; ``online: false`` only means that the user has not started it."""
+    return _xtts_status(tts, xtts)
+
+
+@router.post("/tts/xtts")
+def update_xtts(
+    payload: XttsConfigRequest, tts: TTSRouter = Depends(_get_tts), xtts: XttsLocalTTS = Depends(_get_xtts)
+) -> dict[str, Any]:
+    try:
+        xtts.configure(url=payload.url, language=payload.language, voice=payload.voice)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    tts.retry_now(xtts.id)
+    return _xtts_status(tts, xtts)
 
 
 @router.post("/pause-listening")

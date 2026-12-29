@@ -22,6 +22,9 @@ interface CommandInputProps {
   visionDisabled?: boolean;
   onAnalyzeScreen?: () => void;
   onAttachFile?: () => void;
+  /** Questions go to the local index of the user's files instead of the ordinary chat. */
+  searchFiles?: boolean;
+  onToggleSearchFiles?: () => void;
   /** Used to complete scene and plugin names in "/" commands. */
   transport?: AetherTransport;
 }
@@ -44,6 +47,8 @@ export function CommandInput({
   visionDisabled = false,
   onAnalyzeScreen,
   onAttachFile,
+  searchFiles = false,
+  onToggleSearchFiles,
   transport,
 }: CommandInputProps) {
   const [value, setValue] = useState("");
@@ -97,15 +102,15 @@ export function CommandInput({
     <div className="w-full max-w-2xl space-y-2.5">
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className={`aether-tactical-panel aether-chamfer-sm aether-tactical-focus flex items-center gap-2 border bg-[#13151B] p-2 transition focus-within:border-[#9275E8] ${
+        className={`aether-tactical-panel aether-chamfer-sm aether-tactical-focus flex items-center gap-2 border bg-[#13151B] p-2 transition focus-within:border-accent-soft ${
           voiceSessionActive
-            ? "border-[#9275E8]/85 shadow-[0_0_24px_-8px_rgba(123,63,228,0.75)]"
+            ? "border-accent-soft/85 shadow-[0_0_24px_-8px_color-mix(in_srgb,_var(--color-accent)_75%,_transparent)]"
             : "border-white/15"
         }`}
       >
         <span
           aria-hidden="true"
-          className="pl-2 font-mono text-xs font-bold text-[#9275E8] select-none"
+          className="pl-2 font-mono text-xs font-bold text-accent-soft select-none"
         >
           &gt;_
         </span>
@@ -124,6 +129,8 @@ export function CommandInput({
           placeholder={
             disabled
               ? "Oczekiwanie na połączenie z backendem..."
+              : searchFiles
+                ? "Zapytaj o swoje pliki i notatki..."
               : geminiReady
                 ? `Wpisz polecenie (Gemini: ${geminiModel ?? "gotowy"} · narzędzia lokalnie)...`
                 : "Wpisz polecenie (lub dodaj klucz w Settings → AI / Gemini)..."
@@ -135,7 +142,7 @@ export function CommandInput({
             type="button"
             data-testid="attach-document-btn"
             aria-label="Zapytaj o plik"
-            title="Zapytaj o plik (TXT, MD, PDF, DOCX, CSV, JSON, LOG) — możesz też upuścić go na okno"
+            title="Zapytaj o dokument, kod lub obraz — możesz też upuścić plik na okno"
             disabled={visionDisabled}
             onClick={onAttachFile}
             className="shrink-0 p-1.5 text-[#F2F2F5]/65 transition hover:text-white disabled:opacity-45"
@@ -151,7 +158,7 @@ export function CommandInput({
             title="Analizuj ekran na żądanie — lokalnie, bez nagrywania w tle"
             disabled={visionDisabled || visionBusy}
             onClick={onAnalyzeScreen}
-            className="aether-cut-sm inline-flex shrink-0 items-center gap-1.5 border border-white/15 bg-[#0A0B0E] px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5] disabled:cursor-not-allowed disabled:opacity-45"
+            className="aether-cut-sm inline-flex shrink-0 items-center gap-1.5 border border-white/15 bg-[#0A0B0E] px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-accent-soft/70 hover:text-[#F2F2F5] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <svg
               aria-hidden="true"
@@ -199,8 +206,8 @@ export function CommandInput({
             onClick={onToggleVoiceSession}
             className={`aether-cut-sm inline-flex shrink-0 items-center gap-1.5 border px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition disabled:cursor-not-allowed disabled:opacity-45 ${
               voiceSessionActive
-                ? "border-[#9275E8] bg-[#7B3FE4]/25 text-[#D4C7FC] hover:bg-[#7B3FE4]/35"
-                : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/80 hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+                ? "border-accent-soft bg-accent/25 text-accent-pale hover:bg-accent/35"
+                : "border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/80 hover:border-accent-soft/70 hover:text-[#F2F2F5]"
             }`}
           >
             <svg
@@ -231,7 +238,7 @@ export function CommandInput({
         <button
           type="submit"
           disabled={!canSubmit}
-          className="aether-cut-sm shrink-0 bg-[#7B3FE4] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/35"
+          className="aether-cut-sm shrink-0 bg-accent px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/35"
         >
           {submitting ? "Wysyłanie..." : "Wykonaj"}
         </button>
@@ -244,7 +251,7 @@ export function CommandInput({
         data-testid="command-gemini-status-bar"
         className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-white/10 bg-[#13151B]/80 px-3 py-1.5 text-[11px] text-[#F2F2F5]/75"
       >
-        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C5B4FA]">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-text">
           <span
             className={`h-1.5 w-1.5 rotate-45 ${
               geminiReady ? "bg-[#5AC89A]" : "bg-[#E5A93C]"
@@ -254,9 +261,25 @@ export function CommandInput({
             ? `Gemini API · ${geminiModel ?? "Połączono"}`
             : "Gemini API · Wymagany klucz w Settings"}
         </span>
-        <span className="text-[#F2F2F5]/60">
-          Wykonywanie narzędzi i kontrola R0–R4 odbywa się lokalnie.
-        </span>
+        {onToggleSearchFiles ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={searchFiles}
+            data-testid="search-files-toggle"
+            title="Pytania trafiają do Twoich folderów i notatek; fragmenty wychodzą do Gemini dopiero po zgodzie R2"
+            onClick={onToggleSearchFiles}
+            className={`rounded-full border px-2.5 py-0.5 transition ${
+              searchFiles ? "border-accent-soft bg-accent/25 text-white" : "border-white/15 text-[#F2F2F5]/65 hover:text-white"
+            }`}
+          >
+            Szukaj w moich plikach
+          </button>
+        ) : (
+          <span className="text-[#F2F2F5]/60">
+            Wykonywanie narzędzi i kontrola R0–R4 odbywa się lokalnie.
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#F2F2F5]/50">
@@ -275,7 +298,7 @@ export function CommandInput({
               type="button"
               disabled={disabled || submitting}
               onClick={() => setValue(suggestion)}
-              className="rounded-[2px] border border-[#7B3FE4]/40 bg-[#13151B] px-2 py-0.5 text-[11px] text-[#C5B4FA] transition hover:border-[#9275E8] hover:bg-[#7B3FE4]/20 disabled:opacity-40"
+              className="rounded-[2px] border border-accent/40 bg-[#13151B] px-2 py-0.5 text-[11px] text-accent-text transition hover:border-accent-soft hover:bg-accent/20 disabled:opacity-40"
             >
               {suggestion}
             </button>

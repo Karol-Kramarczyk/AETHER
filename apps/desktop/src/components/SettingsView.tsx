@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import type {
   AIStatusResponse,
@@ -26,19 +27,22 @@ import type {
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
 } from "../types/system";
-import { MemorySettingsCard } from "./MemorySettingsCard";
-import { PlaybookSettingsCard } from "./PlaybookSettingsCard";
-import { PluginFactoryCard } from "./PluginFactoryCard";
-import { PluginSettingsCard } from "./PluginSettingsCard";
-import { AutomationTab } from "./settings/AutomationTab";
-import { DiagnosticsTab } from "./settings/DiagnosticsTab";
-import { GeminiTab } from "./settings/GeminiTab";
 import { GeneralTab } from "./settings/GeneralTab";
-import { PermissionsTab } from "./settings/PermissionsTab";
 import { SETTINGS_TABS, SettingsSidebar, type SettingsTabId } from "./settings/SettingsSidebar";
 import { SECONDARY_BUTTON, type Health } from "./settings/ui";
-import { VisionTab } from "./settings/VisionTab";
-import { VoiceTab } from "./settings/VoiceTab";
+
+// Each tab is loaded when it is first opened.
+const AutomationTab = lazy(async () => ({ default: (await import("./settings/AutomationTab")).AutomationTab }));
+const DiagnosticsTab = lazy(async () => ({ default: (await import("./settings/DiagnosticsTab")).DiagnosticsTab }));
+const GeminiTab = lazy(async () => ({ default: (await import("./settings/GeminiTab")).GeminiTab }));
+const KnowledgeCard = lazy(async () => ({ default: (await import("./settings/KnowledgeCard")).KnowledgeCard }));
+const MemorySettingsCard = lazy(async () => ({ default: (await import("./MemorySettingsCard")).MemorySettingsCard }));
+const PermissionsTab = lazy(async () => ({ default: (await import("./settings/PermissionsTab")).PermissionsTab }));
+const PlaybookSettingsCard = lazy(async () => ({ default: (await import("./PlaybookSettingsCard")).PlaybookSettingsCard }));
+const PluginFactoryCard = lazy(async () => ({ default: (await import("./PluginFactoryCard")).PluginFactoryCard }));
+const PluginSettingsCard = lazy(async () => ({ default: (await import("./PluginSettingsCard")).PluginSettingsCard }));
+const VisionTab = lazy(async () => ({ default: (await import("./settings/VisionTab")).VisionTab }));
+const VoiceTab = lazy(async () => ({ default: (await import("./settings/VoiceTab")).VoiceTab }));
 
 interface SettingsViewProps {
   /** Used by self-contained cards: standby, speech engines, computer control and automations. */
@@ -48,6 +52,8 @@ interface SettingsViewProps {
   onTaskStarted?: (task: TaskRecord) => void;
   onCaptureRegion?: () => void;
   onClearClipboardHistory?: () => Promise<void> | void;
+  /** Data from a backup file has been added. */
+  onImported?: () => void;
   onPreparePlugin?: (pluginId: string) => Promise<void> | void;
   onAcceptAndEnablePlugin?: (pluginId: string) => Promise<void> | void;
   onVoiceStatus?: (status: VoiceStatusResponse) => void;
@@ -145,6 +151,7 @@ export function SettingsView({
   onRemoveReminder,
   onTaskStarted,
   onCaptureRegion,
+  onImported,
   onClearClipboardHistory,
   onPreparePlugin,
   onAcceptAndEnablePlugin,
@@ -277,8 +284,11 @@ export function SettingsView({
             </p>
           )}
 
+          <Suspense fallback={<p role="status">Wczytuję…</p>}>
           {tab.id === "general" && (
             <GeneralTab
+              transport={transport}
+              onImported={onImported}
               settings={desktopSettings}
               busy={updatingDesktopSettings}
               onUpdate={onUpdateDesktopSettings}
@@ -336,6 +346,7 @@ export function SettingsView({
           )}
           {tab.id === "memory" && (
             <>
+              {transport?.getKnowledge && <KnowledgeCard transport={transport} />}
               <MemorySettingsCard
                 memoryData={memoryData}
                 busy={updatingMemory}
@@ -416,8 +427,9 @@ export function SettingsView({
             </>
           )}
           {tab.id === "diagnostics" && (
-            <DiagnosticsTab status={status} diagnostics={diagnostics} />
+            <DiagnosticsTab transport={transport} status={status} diagnostics={diagnostics} />
           )}
+          </Suspense>
         </div>
       </div>
     </section>

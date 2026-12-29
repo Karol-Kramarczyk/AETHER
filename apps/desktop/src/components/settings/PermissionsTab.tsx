@@ -104,7 +104,7 @@ export function PermissionsTab({
                   type="checkbox"
                   checked={withComputer}
                   onChange={(e) => setWithComputer(e.target.checked)}
-                  className="accent-[#7B3FE4]"
+                  className="accent-accent"
                 />
                 Także mysz, pisanie, skróty i pliki
               </label>

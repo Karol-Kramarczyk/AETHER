@@ -62,10 +62,21 @@ import type {
   VisionMode,
   VisionStatusResponse,
   AIUsageResponse,
+  BackupCounts,
+  ContextRule,
+  DndStatus,
   DocumentAction,
   DocumentAnswer,
   ExtractedDocument,
+  KnowledgeStatus,
+  LocalAnswer,
+  MediaAction,
+  NotificationsResponse,
+  OrbWidgetData,
+  SearchResult,
+  UsageStats,
   VoiceLevel,
+  VoiceNote,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
   VoiceSpeakResponse,
@@ -73,6 +84,8 @@ import type {
   VoiceUtterancePayload,
   VoiceUtteranceResponse,
   Workspace,
+  XttsConfigPayload,
+  XttsStatus,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -217,6 +230,8 @@ export interface AetherTransport {
   setStandby?(enabled: boolean | null): Promise<VoiceStatusResponse>;
   testStandby?(): Promise<StandbyTestResult>;
   getTTS?(): Promise<TTSOverview>;
+  getXtts?(): Promise<XttsStatus>;
+  updateXtts?(payload: XttsConfigPayload): Promise<XttsStatus>;
   updateTTS?(payload: TTSConfigPayload): Promise<TTSOverview>;
   findGeminiTTSModels?(): Promise<TTSOverview>;
   findElevenLabsVoices?(): Promise<TTSOverview>;
@@ -250,6 +265,33 @@ export interface AetherTransport {
   updateHandSteeringSettings?(payload: HandSteeringSettingsUpdate): Promise<HandSteeringStatus>;
   startHandSteering?(): Promise<HandSteeringStatus>;
   stopHandSteering?(): Promise<HandSteeringStatus>;
+  getKnowledge?(): Promise<KnowledgeStatus>;
+  setKnowledgeFolders?(folders: string[]): Promise<KnowledgeStatus>;
+  refreshKnowledge?(): Promise<KnowledgeStatus>;
+  /** Fragments are chosen locally; the returned task waits for R2 consent before Gemini sees them. */
+  askKnowledge?(question: string): Promise<TaskRecord>;
+  getNotifications?(): Promise<NotificationsResponse>;
+  readNotifications?(): Promise<NotificationsResponse>;
+  clearNotifications?(): Promise<NotificationsResponse>;
+  setDnd?(enabled: boolean): Promise<DndStatus>;
+  getContextRules?(): Promise<ContextRule[]>;
+  saveContextRules?(rules: ContextRule[]): Promise<ContextRule[]>;
+  getOrbWidget?(): Promise<OrbWidgetData>;
+  controlMedia?(action: MediaAction): Promise<PluginRunResponse>;
+  /** Opens the overlay of region capture and puts the recognized text on the clipboard, all offline. */
+  copyRegionText?(): Promise<{ cancelled: boolean; text: string; copied: boolean }>;
+  getVoiceNote?(): Promise<VoiceNote>;
+  startVoiceNote?(): Promise<VoiceNote>;
+  stopVoiceNote?(): Promise<VoiceNote>;
+  discardVoiceNote?(): Promise<VoiceNote>;
+  readDocumentImage?(documentId: string): Promise<{ text: string }>;
+  getLocalModels?(): Promise<string[]>;
+  compareWithLocal?(question: string): Promise<LocalAnswer>;
+  searchEverything?(query: string): Promise<SearchResult[]>;
+  getUsageStats?(): Promise<UsageStats>;
+  exportBackup?(): Promise<{ path: string; counts: BackupCounts }>;
+  previewBackup?(content: string): Promise<BackupCounts>;
+  importBackup?(content: string): Promise<{ added: BackupCounts; skipped: number }>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -1048,6 +1090,8 @@ export const httpTransport: AetherTransport = {
   testStandby: () => send("POST", "/api/v1/voice/standby/test"),
 
   getTTS: () => send("GET", "/api/v1/voice/tts"),
+  getXtts: () => send("GET", "/api/v1/voice/tts/xtts"),
+  updateXtts: (payload) => send("POST", "/api/v1/voice/tts/xtts", payload),
   updateTTS: (payload) => send("POST", "/api/v1/voice/tts/config", payload),
   findGeminiTTSModels: () => send("POST", "/api/v1/voice/tts/gemini/models"),
   findElevenLabsVoices: () => send("POST", "/api/v1/voice/tts/elevenlabs/voices"),
@@ -1146,4 +1190,40 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
     }),
+
+  getKnowledge: () => send("GET", "/api/v1/knowledge"),
+  setKnowledgeFolders: (folders) => send("PUT", "/api/v1/knowledge/folders", { folders }),
+  refreshKnowledge: () => send("POST", "/api/v1/knowledge/refresh"),
+  askKnowledge: async (question) =>
+    (await send<{ task: TaskRecord }>("POST", "/api/v1/knowledge/ask", { question })).task,
+
+  getNotifications: () => send("GET", "/api/v1/notifications"),
+  readNotifications: () => send("POST", "/api/v1/notifications/read"),
+  clearNotifications: () => send("DELETE", "/api/v1/notifications"),
+  setDnd: (enabled) => send("PUT", "/api/v1/notifications/dnd", { enabled }),
+  getContextRules: async () => (await send<{ rules: ContextRule[] }>("GET", "/api/v1/context-rules")).rules,
+  saveContextRules: async (rules) =>
+    (await send<{ rules: ContextRule[] }>("PUT", "/api/v1/context-rules", { rules })).rules,
+
+  getOrbWidget: () => send("GET", "/api/v1/system/widget"),
+  controlMedia: (action) => send("POST", "/api/v1/system/media", { action }),
+  copyRegionText: () => send("POST", "/api/v1/vision/region/clipboard"),
+
+  getVoiceNote: () => send("GET", "/api/v1/voice/note"),
+  startVoiceNote: () => send("POST", "/api/v1/voice/note/start"),
+  stopVoiceNote: () => send("POST", "/api/v1/voice/note/stop"),
+  discardVoiceNote: () => send("DELETE", "/api/v1/voice/note"),
+
+  readDocumentImage: (documentId) =>
+    send("POST", `/api/v1/documents/${encodeURIComponent(documentId)}/ocr`),
+  getLocalModels: async () => (await send<{ models: string[] }>("GET", "/api/v1/ai/local")).models,
+  compareWithLocal: (question) => send("POST", "/api/v1/ai/local/compare", { question }),
+  searchEverything: async (query) =>
+    (await send<{ results: SearchResult[] }>("GET", `/api/v1/search?q=${encodeURIComponent(query)}`)).results,
+  getUsageStats: () => send("GET", "/api/v1/system/usage-stats"),
+
+  exportBackup: () => send("POST", "/api/v1/backup/export"),
+  previewBackup: async (content) =>
+    (await send<{ counts: BackupCounts }>("POST", "/api/v1/backup/preview", { content })).counts,
+  importBackup: (content) => send("POST", "/api/v1/backup/import", { content }),
 };

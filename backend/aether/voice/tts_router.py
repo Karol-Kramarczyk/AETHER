@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -14,7 +15,8 @@ from aether.voice.models import TTSResult, VoiceEngineCapability, VoiceProfile
 from aether.voice.neural_tts import ENGINE_NAME as EDGE_ENGINE
 from aether.voice.neural_tts import NEURAL_SAMPLE_RATE, NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
-from aether.voice.tts import TTSEngine
+from aether.voice.tts import SpeechCancelled, TTSEngine
+from aether.voice.xtts_local import XttsLocalTTS
 
 _logger = logging.getLogger("aether.voice.tts_router")
 _LOCAL_VOICE = "pl-PL-aether-calm"
@@ -44,14 +46,21 @@ class TTSRouter:
         gemini: GeminiTTS | None = None,
         elevenlabs: ElevenLabsTTS | None = None,
         piper: PiperTTS | None = None,
+        xtts: XttsLocalTTS | None = None,
     ) -> None:
         self._base: TTSEngine = base or NeuralTTSEngine()
         self.gemini = gemini
         self.elevenlabs = elevenlabs
         self.piper = piper
+        self.xtts = xtts
         self._cloud: dict[str, CloudTTS] = {engine.id: engine for engine in (gemini, elevenlabs) if engine}
         self._lock = threading.Lock()
         self._paused: dict[str, tuple[float, str]] = {}
+        self.on_fallback: Callable[[str], None] = lambda _text: None
+
+    @property
+    def base(self) -> TTSEngine:
+        return self._base
 
     @property
     def name(self) -> str:
@@ -65,7 +74,7 @@ class TTSRouter:
 
     def list_voices(self) -> list[VoiceProfile]:
         voices = self._base.list_voices()
-        for engine in (self.piper, self.gemini, self.elevenlabs):
+        for engine in (self.piper, self.xtts, self.gemini, self.elevenlabs):
             if engine:
                 voices += engine.voices()
         return voices
@@ -152,8 +161,14 @@ class TTSRouter:
             return self._base.synthesize(text, voice_id=voice_id, speech_rate=speech_rate, volume=volume)
         if engine_id == "piper":
             return self._speak_locally(text, voice, speech_rate, volume)
-        engine = self._cloud.get(engine_id)
-        if engine and engine.configured() and self.problem(engine_id) is None:
+        engine: XttsLocalTTS | CloudTTS | None
+        if engine_id == XttsLocalTTS.id:
+            engine = self.xtts
+        else:
+            engine = self._cloud.get(engine_id)
+            if engine and not engine.configured():
+                engine = None
+        if engine and self.problem(engine_id) is None:
             try:
                 pcm = change_tempo(engine.synthesize(text, voice), speech_rate)
                 if pcm:
@@ -161,10 +176,13 @@ class TTSRouter:
                         text, voice_id, speech_rate, volume,
                         engine=engine_id, sample_rate=NEURAL_SAMPLE_RATE, audio_bytes=pcm,
                     )
+            except SpeechCancelled:
+                raise
             except CloudTTSError as exc:
                 with self._lock:
                     self._paused[engine_id] = (time.monotonic() + exc.pause_seconds, str(exc))
                 _logger.warning("%s Czyta głos lokalny.", exc)
+                self.on_fallback(f"{exc} Czyta głos lokalny.")
             except Exception as exc:
                 _logger.warning("%s: %s. To zdanie czyta głos lokalny.", engine.label, type(exc).__name__)
         return self._speak_locally(text, None, speech_rate, volume)

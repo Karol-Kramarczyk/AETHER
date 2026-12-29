@@ -27,11 +27,11 @@ export function ClipboardQuickActionsBar({
   return (
     <div
       data-testid="clipboard-quick-actions-bar"
-      className="w-full max-w-xl rounded-xl border border-[#9275E8]/45 bg-[#191A20]/95 p-3 text-xs text-[#F2F2F5] shadow-[0_14px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className="w-full max-w-xl rounded-xl border border-accent-soft/45 bg-[#191A20]/95 p-3 text-xs text-[#F2F2F5] shadow-[0_14px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C5B4FA]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-text">
             Schowek ({charCount} zn.)
           </p>
           <p className="mt-0.5 truncate text-[11px] text-[#F2F2F5]/65">
@@ -57,7 +57,7 @@ export function ClipboardQuickActionsBar({
             data-testid={`clipboard-action-${item.id}`}
             disabled={busyAction !== null}
             onClick={() => onRunAction(item.id)}
-            className="aether-cut-sm border border-[#7B3FE4]/55 bg-[#7B3FE4]/20 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#E1D8FE] transition hover:bg-[#7B3FE4]/35 disabled:opacity-45"
+            className="aether-cut-sm border border-accent/55 bg-accent/20 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#E1D8FE] transition hover:bg-accent/35 disabled:opacity-45"
           >
             {busyAction === item.id ? "Przygotowuję…" : item.label}
           </button>

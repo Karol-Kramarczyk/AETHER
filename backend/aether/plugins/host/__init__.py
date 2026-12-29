@@ -5,23 +5,35 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 
 from aether.browser.ssrf import default_dns_resolver
 from aether.core.reminders import ReminderService
 from aether.database.sqlite_store import SQLiteStore
-from aether.plugins.host import dev_ports, git_pulse, klipper, rss, sentinel
+from aether.plugins.host import dev_ports, git_pulse, klipper, net_pulse, qr_files, rss, sentinel
 from aether.plugins.host.cube import CubeService
+from aether.plugins.host.file_organizer import FileOrganizer
+from aether.plugins.host.flashcards import FlashcardService
 from aether.plugins.host.focus import FocusService
+from aether.plugins.host.gcode import GcodeInspector
+from aether.plugins.host.habits import HabitService
+from aether.plugins.host.http_scratchpad import HttpScratchpad
+from aether.plugins.host.log_tailer import SUFFIXES as LOG_SUFFIXES
+from aether.plugins.host.log_tailer import LogTailer
+from aether.plugins.host.markdown_docs import MarkdownService
 from aether.plugins.host.netguard import client, fetch_public, lan_address_problem, public_url_problem
 from aether.plugins.host.notes import NotesService
+from aether.plugins.host.sqlite_inspector import SUFFIXES as SQLITE_SUFFIXES
+from aether.plugins.host.sqlite_inspector import SqliteInspector
 from aether.plugins.host.weather import WeatherService
 from aether.plugins.host_api import HOST_SERVICES
 from aether.tools.models import RISK_LEVEL_ORDER, RiskLevel, ToolExecutionError
+from aether.tools.user_paths import file_problem, folder_problem, resolve_local
 
 _CONFIG_PREFIX = "plugins.config."
 CubeEvent = Literal["2x2", "3x3", "Pyraminx", "Megaminx"]
@@ -65,6 +77,14 @@ class FocusConfig(_Strict):
     minutes: int = Field(default=25, ge=1, le=240, title="Domyślna długość (min)")
     break_minutes: int = Field(default=5, ge=0, le=60, title="Przerwa po sesji (min, 0 = bez)")
     mute_notifications: bool = Field(default=False, title="Podczas skupienia nie pokazuj ostrzeżeń o systemie")
+    distractors: list[str] = Field(
+        default=[], max_length=30, title="Rozpraszacze: programy (steam.exe) lub słowa z tytułu okna (jeden w wierszu)"
+    )
+
+    @field_validator("distractors")
+    @classmethod
+    def _check(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(item.strip()[:80] for item in value if item.strip()))
 
 
 class KlipperConfig(_Strict):
@@ -98,10 +118,115 @@ class RssConfig(_Strict):
         return urls
 
 
+def _paths(value: list[str], problem: Callable[[str], str | None]) -> list[str]:
+    """Checked and written the way Windows spells them."""
+    found: list[str] = []
+    for raw in value:
+        if not raw.strip():
+            continue
+        if reason := problem(raw):
+            raise ValueError(f"{raw[:160]}: {reason}")
+        path = str(resolve_local(raw))
+        if path not in found:
+            found.append(path)
+    return found
+
+
+def _protected(info: ValidationInfo) -> tuple[Path, ...]:
+    return (info.context or {}).get("protected", ())
+
+
+class NetPulseConfig(_Strict):
+    hosts: list[str] = Field(
+        default=["one.one.one.one:443", "dns.google:443"], max_length=10, title="Hosty (nazwa:port; porty 443, 80 lub 53)"
+    )
+
+    @field_validator("hosts")
+    @classmethod
+    def _check(cls, value: list[str]) -> list[str]:
+        found = []
+        for item in value:
+            if not item.strip():
+                continue
+            try:
+                host, port = net_pulse.parse_host(item)
+            except ValueError as exc:
+                raise ValueError(f"{item[:80]}: {exc}") from exc
+            # One port for each host, so that the list cannot become a port scan.
+            if host in {entry.rsplit(":", 1)[0] for entry in found}:
+                raise ValueError(f"{host}: ten host już jest na liście")
+            found.append(f"{host}:{port}")
+        return found
+
+
+class SqliteConfig(_Strict):
+    databases: list[str] = Field(default=[], max_length=10, title="Pliki baz SQLite (pełna ścieżka, jeden w wierszu)")
+
+    @field_validator("databases")
+    @classmethod
+    def _check(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        return _paths(value, lambda raw: file_problem(raw, SQLITE_SUFFIXES, _protected(info)))
+
+
+class OrganizerConfig(_Strict):
+    folders: list[str] = Field(default=[], max_length=10, title="Foldery do porządkowania (pełna ścieżka, jeden w wierszu)")
+
+    @field_validator("folders")
+    @classmethod
+    def _check(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        return _paths(value, lambda raw: folder_problem(raw, _protected(info)))
+
+
+class GcodeConfig(_Strict):
+    folder: str = Field(default="", max_length=300, title="Folder z plikami G-code")
+    bed_x: int = Field(default=220, ge=50, le=1000, title="Stół X (mm)")
+    bed_y: int = Field(default=220, ge=50, le=1000, title="Stół Y (mm)")
+    height: int = Field(default=250, ge=50, le=1000, title="Wysokość Z (mm)")
+    clip_margin: int = Field(default=10, ge=0, le=60, title="Strefa klipsów przy Y_max (mm, 0 = bez)")
+
+    @field_validator("folder")
+    @classmethod
+    def _check(cls, value: str, info: ValidationInfo) -> str:
+        return next(iter(_paths([value], lambda raw: folder_problem(raw, _protected(info)))), "")
+
+
+class HttpConfig(_Strict):
+    allow_local: bool = Field(default=False, title="Pozwól na adresy tego komputera i sieci domowej (poza portami AETHER-a)")
+
+
+class LogConfig(_Strict):
+    files: list[str] = Field(default=[], max_length=10, title="Pliki .log lub .txt (pełna ścieżka, jeden w wierszu)")
+
+    @field_validator("files")
+    @classmethod
+    def _check(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        return _paths(value, lambda raw: file_problem(raw, LOG_SUFFIXES, _protected(info)))
+
+
+class EventsConfig(_Strict):
+    events: list[str] = Field(default=[], max_length=20, title="Odliczanie: data i nazwa (2027-06-25 Wakacje, jedno w wierszu)")
+
+    @field_validator("events")
+    @classmethod
+    def _check(cls, value: list[str]) -> list[str]:
+        found = []
+        for item in value:
+            if not item.strip():
+                continue
+            day, _, name = item.strip().partition(" ")
+            try:
+                found.append(f"{date.fromisoformat(day).isoformat()} {' '.join(name.split())[:60] or 'Wydarzenie'}")
+            except ValueError as exc:
+                raise ValueError(f"{item[:80]}: zacznij od daty RRRR-MM-DD") from exc
+        return found
+
+
 CONFIG_MODELS: dict[str, type[_Strict]] = {
     "git-pulse": GitPulseConfig, "weather-openmeteo": WeatherConfig, "system-sentinel": SentinelConfig,
     "focus-tracker": FocusConfig, "klipper-monitor": KlipperConfig, "metronome-studio": MetronomeConfig,
-    "rss-digest": RssConfig,
+    "rss-digest": RssConfig, "net-pulse": NetPulseConfig, "sqlite-inspector": SqliteConfig,
+    "file-organizer": OrganizerConfig, "gcode-inspector": GcodeConfig, "http-scratchpad": HttpConfig,
+    "regex-log-tailer": LogConfig, "cron-date-lab": EventsConfig,
 }  # fmt: skip
 
 
@@ -167,6 +292,115 @@ class _CubeUndo(_CubeSession):
     whole_session: bool = False
 
 
+class _Database(_Strict):
+    database: str = Field(default="", max_length=400)
+
+
+class _Query(_Strict):
+    database: str = Field(..., max_length=400)
+    sql: str = Field(..., min_length=1, max_length=4000)
+
+
+class _Preview(_Strict):
+    folder: str = Field(default="", max_length=400)
+    by: Literal["type", "date"] = "type"
+    collect_duplicates: bool = False
+
+
+class _Ref(_Strict):
+    ref: str = Field(..., pattern=r"^[0-9a-f]{32}$")
+
+
+class _Code(_Strict):
+    rows: list[str] = Field(..., min_length=1, max_length=200)
+
+
+class _GcodeFile(_Strict):
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class _GcodeLayer(_GcodeFile):
+    number: int = Field(..., ge=1, le=100000)
+
+
+class _Deck(_Strict):
+    deck: str = Field(default="", max_length=60)
+
+
+class _CardSearch(_Deck):
+    query: str = Field(default="", max_length=200)
+
+
+class _CardReview(_Strict):
+    card_id: int = Field(..., ge=1)
+    grade: Literal["again", "hard", "good", "easy"]
+
+
+class _CardSave(_Deck):
+    front: str = Field(..., max_length=2000)
+    back: str = Field(..., max_length=2000)
+    card_id: int | None = Field(default=None, ge=1)
+
+
+class _CardId(_Strict):
+    card_id: int = Field(..., ge=1)
+
+
+class _CardImport(_Deck):
+    text: str = Field(..., max_length=40000)
+    format: Literal["csv", "markdown"] = "csv"
+
+
+class _Request(_Strict):
+    method: Literal["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"] = "GET"
+    url: str = Field(..., min_length=1, max_length=2000)
+    headers: str = Field(default="", max_length=8000)
+    body: str = Field(default="", max_length=20000)
+
+
+class _HabitName(_Strict):
+    name: str = Field(..., min_length=1, max_length=60)
+
+
+class _HabitCheck(_Strict):
+    habit_id: int | None = Field(default=None, ge=1)
+    name: str = Field(default="", max_length=60)
+    day: date | None = None
+    done: bool = True
+
+
+class _HabitArchive(_Strict):
+    habit_id: int = Field(..., ge=1)
+    restore: bool = False
+
+
+class _Log(_Strict):
+    file: str = Field(default="", max_length=400)
+    text: str = Field(default="", max_length=200)
+    regex: bool = False
+    level: Literal["", "DEBUG", "INFO", "WARN", "ERROR"] = ""
+    lines: int = Field(default=200, ge=10, le=500)
+    minutes: int = Field(default=60, ge=1, le=10080)
+
+
+class _Trash(_Strict):
+    trash: bool = False
+
+
+class _DocId(_Strict):
+    doc_id: int = Field(..., ge=1)
+
+
+class _DocTrash(_DocId):
+    restore: bool = False
+
+
+class _DocSave(_Strict):
+    title: str = Field(default="", max_length=200)
+    content: str = Field(..., max_length=40000)
+    doc_id: int | None = Field(default=None, ge=1)
+
+
 class HostServices:
     """Runs a declared service with validated arguments and keeps the settings of the built-in plugins."""
 
@@ -180,6 +414,8 @@ class HostServices:
         transport: httpx.BaseTransport | None = None,
         dns_resolver: Callable[[str], list[str]] | None = None,
         sentinel_enabled: Callable[[], bool] = lambda: False,
+        protected: tuple[Path, ...] = (),
+        own_ports: Callable[[], set[int]] = set,
     ) -> None:
         self._store = store
         self._generate = generate_text
@@ -190,6 +426,16 @@ class HostServices:
         self.notes = NotesService(store, export_dir)
         self.focus = FocusService(store, reminders)
         self.cube = CubeService(store)
+        self.protected = tuple(path.resolve() for path in protected)
+        self.net = net_pulse.NetPulse(self._resolver)
+        self.sqlite = SqliteInspector(self.protected)
+        self.files = FileOrganizer(self.protected)
+        self.gcode = GcodeInspector(self.protected)
+        self.cards = FlashcardService(store)
+        self.requests = HttpScratchpad(self.http, self._resolver, own_ports)
+        self.habits = HabitService(store)
+        self.logs = LogTailer(self.protected)
+        self.markdown = MarkdownService(store, export_dir)
 
         def monitor_config() -> BaseModel | None:
             config = self.config("system-sentinel") if sentinel_enabled() else None
@@ -219,6 +465,50 @@ class HostServices:
             "cube.session": (_CubeSession, lambda a: self.cube.session(a.event)),
             "rss.fetch": (_None, lambda _a: self._feeds()),
             "rss.summary": (_None, self._feed_summary),
+            "net.status": (_None, lambda _a: net_pulse.interfaces()),
+            "net.measure": (_None, lambda _a: self.net.measure(self.config("net-pulse").hosts)),
+            "sqlite.tables": (_Database, lambda a: self.sqlite.tables(self.config("sqlite-inspector").databases, a.database)),
+            "sqlite.query": (
+                _Query, lambda a: self.sqlite.query(self.config("sqlite-inspector").databases, a.database, a.sql)
+            ),
+            "files.preview": (
+                _Preview,
+                lambda a: self.files.preview(self.config("file-organizer").folders, a.folder, a.by, a.collect_duplicates),
+            ),
+            "files.move": (_Ref, lambda a: self.files.move(a.ref)),
+            "files.undo": (_Ref, lambda a: self.files.undo(a.ref)),
+            "qr.save": (_Code, lambda a: qr_files.save(export_dir / "kody", a.rows)),
+            "gcode.files": (_None, lambda _a: self.gcode.files(self.config("gcode-inspector").folder)),
+            "gcode.inspect": (_GcodeFile, self._gcode),
+            "gcode.layer": (_GcodeLayer, lambda a: self.gcode.layer(self.config("gcode-inspector").folder, a.name, a.number)),
+            "cards.overview": (_None, lambda _a: self.cards.overview()),
+            "cards.study": (_Deck, lambda a: self.cards.study(a.deck)),
+            "cards.search": (_CardSearch, lambda a: self.cards.search(a.query, a.deck)),
+            "cards.review": (_CardReview, lambda a: self.cards.review(a.card_id, a.grade)),
+            "cards.save": (_CardSave, lambda a: self.cards.save(a.deck, a.front, a.back, a.card_id)),
+            "cards.remove": (_CardId, lambda a: self.cards.remove(a.card_id)),
+            "cards.import": (_CardImport, lambda a: self.cards.import_cards(a.deck, a.text, a.format)),
+            "http.prepare": (
+                _Request,
+                lambda a: self.requests.prepare(a.method, a.url, a.headers, a.body, self.config("http-scratchpad").allow_local),
+            ),
+            "http.fetch": (_Ref, lambda a: self._request(a.ref, changes_data=False)),
+            "http.send": (_Ref, lambda a: self._request(a.ref, changes_data=True)),
+            "habits.overview": (_None, lambda _a: self.habits.overview()),
+            "habits.add": (_HabitName, lambda a: self.habits.add(a.name)),
+            "habits.check": (_HabitCheck, lambda a: self.habits.check(a.habit_id, a.name, a.day, a.done)),
+            "habits.archive": (_HabitArchive, lambda a: self.habits.archive(a.habit_id, a.restore)),
+            "log.tail": (
+                _Log,
+                lambda a: self.logs.tail(
+                    self.config("regex-log-tailer").files, a.file, a.text, a.regex, a.level, a.lines, a.minutes
+                ),
+            ),
+            "markdown.list": (_Trash, lambda a: self.markdown.list(a.trash)),
+            "markdown.open": (_DocId, lambda a: self.markdown.open(a.doc_id)),
+            "markdown.save": (_DocSave, lambda a: self.markdown.save(a.title, a.content, a.doc_id)),
+            "markdown.trash": (_DocTrash, lambda a: self.markdown.trash(a.doc_id, a.restore)),
+            "markdown.export": (_DocId, lambda a: self.markdown.export(a.doc_id)),
         }
 
     def call(self, plugin_id: str, name: str, params: dict[str, Any], granted: RiskLevel) -> dict[str, Any]:
@@ -254,7 +544,7 @@ class HostServices:
         return model.model_construct(**(model().model_dump() | known))
 
     def save_config(self, plugin_id: str, values: dict[str, Any]) -> Any:
-        config = CONFIG_MODELS[plugin_id].model_validate(values)
+        config = CONFIG_MODELS[plugin_id].model_validate(values, context={"protected": self.protected})
         with self._lock:
             self._store.set_setting(f"{_CONFIG_PREFIX}{plugin_id}", config.model_dump_json())
         return config
@@ -286,6 +576,16 @@ class HostServices:
         text, model = self._generate(rss.SUMMARY_PROMPT, rss.as_prompt(items))
         return {"content": text, "model": model, "item_count": len(items), "summary": text}
 
+    def _gcode(self, args: _GcodeFile) -> dict[str, Any]:
+        config = self.config("gcode-inspector")
+        return self.gcode.inspect(
+            config.folder, args.name, bed_x=config.bed_x, bed_y=config.bed_y, height=config.height,
+            clip_margin=config.clip_margin,
+        )  # fmt: skip
+
+    def _request(self, ref: str, *, changes_data: bool) -> dict[str, Any]:
+        return self.requests.run(ref, self.config("http-scratchpad").allow_local, changes_data=changes_data)
+
     # -- consent texts -----------------------------------------------------------------------
 
     def consent(self, plugin_id: str, tool: str, args: dict[str, Any]) -> tuple[str, str | None]:
@@ -297,4 +597,10 @@ class HostServices:
         if (plugin_id, tool) == ("rss-digest", "summarize"):
             count = len(self.config("rss-digest").feeds)
             return f"Pobranie wpisów z {count} kanałów i wysłanie tytułów oraz skrótów do Google Gemini.", None
+        describe = {
+            ("file-organizer", "move"): self.files.describe, ("file-organizer", "undo"): self.files.describe_undo,
+            ("http-scratchpad", "send"): self.requests.describe,
+        }.get((plugin_id, tool))  # fmt: skip
+        if describe is not None:
+            return describe(args["ref"]), None
         return "", None

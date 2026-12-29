@@ -31,7 +31,7 @@ const CANDIDATE_STATUS_LABEL: Record<PluginCandidateStatus, string> = {
 };
 
 const CANDIDATE_STATUS_STYLE: Record<PluginCandidateStatus, string> = {
-  ready_for_approval: "bg-[#9275E8]/25 text-[#D4C7FC] ring-1 ring-[#9275E8]/45",
+  ready_for_approval: "bg-accent-soft/25 text-accent-pale ring-1 ring-accent-soft/45",
   installed: "bg-[#5AC89A]/20 text-[#7FDAB3] ring-1 ring-[#5AC89A]/35",
   rejected: "bg-white/10 text-[#F2F2F5]/65",
   failed: "bg-[#E05A6D]/20 text-[#F4A6B0] ring-1 ring-[#E05A6D]/40",
@@ -48,7 +48,7 @@ function getRiskBadgeStyle(riskLevel: string): string {
       return "border border-[#7AA7E8]/40 bg-[#7AA7E8]/15 text-[#A7C7F5]";
     case "R0":
     default:
-      return "border border-[#9275E8]/40 bg-[#9275E8]/20 text-[#C5B4FA]";
+      return "border border-accent-soft/40 bg-accent-soft/20 text-accent-text";
   }
 }
 
@@ -102,7 +102,7 @@ function CandidateItem({
             >
               {candidate.name}
             </h3>
-            <code className="rounded-[2px] border border-white/10 bg-[#13151B] px-1.5 py-0.5 font-mono text-[10px] text-[#C5B4FA]">
+            <code className="rounded-[2px] border border-white/10 bg-[#13151B] px-1.5 py-0.5 font-mono text-[10px] text-accent-text">
               {candidate.plugin_id}
             </code>
             <span
@@ -169,9 +169,9 @@ function CandidateItem({
       {!candidate.enabled && (
         <p
           data-testid={`plugin-candidate-disabled-notice-${candidate.candidate_id}`}
-          className="rounded-[3px] border border-[#7B3FE4]/35 border-l-2 border-l-[#9275E8] bg-[#13151B] px-2.5 py-1.5 text-[11px] text-[#F2F2F5]/75"
+          className="rounded-[3px] border border-accent/35 border-l-2 border-l-accent-soft bg-[#13151B] px-2.5 py-1.5 text-[11px] text-[#F2F2F5]/75"
         >
-          <strong className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#C5B4FA]">
+          <strong className="font-mono text-[10px] uppercase tracking-[0.1em] text-accent-text">
             Domyślnie wyłączony (brak auto-aktywacji):
           </strong>{" "}
           {candidate.status === "installed"
@@ -199,15 +199,15 @@ function CandidateItem({
           aria-expanded={codeExpanded}
           aria-controls={codePanelId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:bg-[#7B3FE4]/15"
+          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:bg-accent/15"
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="font-mono text-[#9275E8]">
+            <span aria-hidden="true" className="font-mono text-accent-soft">
               {codeExpanded ? "▾" : "▸"}
             </span>
             <span>Podgląd kodu i manifestu</span>
           </span>
-          <span className="text-[#C5B4FA]">{codeExpanded ? "Zwiń kod" : "Rozwiń kod"}</span>
+          <span className="text-accent-text">{codeExpanded ? "Zwiń kod" : "Rozwiń kod"}</span>
         </button>
 
         {codeExpanded && (
@@ -219,7 +219,7 @@ function CandidateItem({
                 onClick={() => setActiveTab("code")}
                 className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                   activeTab === "code"
-                    ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                    ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
                     : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                 }`}
               >
@@ -232,7 +232,7 @@ function CandidateItem({
                   onClick={() => setActiveTab("tests")}
                   className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "tests"
-                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                      ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
                       : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                   }`}
                 >
@@ -246,7 +246,7 @@ function CandidateItem({
                   onClick={() => setActiveTab("manifest")}
                   className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "manifest"
-                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
+                      ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
                       : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
                   }`}
                 >
@@ -273,7 +273,7 @@ function CandidateItem({
             data-testid={`plugin-candidate-attempts-toggle-${candidate.candidate_id}`}
             aria-expanded={attemptsExpanded}
             onClick={() => setAttemptsExpanded((prev) => !prev)}
-            className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/60 transition hover:text-[#C5B4FA]"
+            className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/60 transition hover:text-accent-text"
           >
             {attemptsExpanded ? "▾ Ukryj" : "▸ Pokaż"} przebieg pętli naprawczej (
             {candidate.attempts.length})
@@ -327,7 +327,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-install-btn-${candidate.candidate_id}`}
               disabled={busy || !canInstall}
               onClick={() => void onInstall(candidate.candidate_id)}
-              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
+              className="aether-cut-sm bg-accent px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
             >
               {isCurrentAction ? "Przetwarzanie..." : "Zainstaluj / Akceptuj"}
             </button>
@@ -379,13 +379,13 @@ export function PluginFactoryCard({
       <section
         data-testid="plugin-factory-hud-card"
         aria-label="Kandydat pluginu gotowy do akceptacji"
-        className="aether-tile-enter aether-tactical-panel aether-chamfer w-full space-y-3 border border-[#7B3FE4]/70 bg-[#13151B] p-4 text-xs text-[#F2F2F5]"
+        className="aether-tile-enter aether-tactical-panel aether-chamfer w-full space-y-3 border border-accent/70 bg-[#13151B] p-4 text-xs text-[#F2F2F5]"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#7B3FE4]/60 bg-[#7B3FE4]/25 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#D4C7FC]">
-                <span aria-hidden="true" className="h-1.5 w-1.5 rotate-45 bg-[#C5B4FA]" />
+              <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-accent/60 bg-accent/25 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] tabular-nums text-accent-pale">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rotate-45 bg-accent-text" />
                 Fabryka Pluginów · Akceptacja ({pendingCandidates.length})
               </span>
             </div>
@@ -399,7 +399,7 @@ export function PluginFactoryCard({
               type="button"
               data-testid="plugin-factory-hud-open-settings-btn"
               onClick={onOpenSettings}
-              className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/75 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+              className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/75 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
             >
               Settings
             </button>
@@ -465,7 +465,7 @@ export function PluginFactoryCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
+          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-accent-soft">
             Self-Healing Plugin Factory ({totalCount})
           </h2>
           <p className="mt-1 text-[#F2F2F5]/75">
@@ -481,7 +481,7 @@ export function PluginFactoryCard({
             data-testid="plugin-factory-refresh-btn"
             disabled={loading || generating || actionCandidateId !== null}
             onClick={() => void onRefresh()}
-            className="aether-cut-sm shrink-0 border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+            className="aether-cut-sm shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież kandydatów"}
           </button>
@@ -504,7 +504,7 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-goal-input"
               disabled={generating}
               placeholder="Opisz cel nowego pluginu (np. narzędzie do podsumowania plików CSV)..."
-              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none disabled:opacity-50"
             />
             <input
               type="text"
@@ -514,13 +514,13 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-name-input"
               disabled={generating}
               placeholder="Nazwa (opcjonalnie)"
-              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none disabled:opacity-50"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] text-[#F2F2F5]/70">
-              Generacja kodu: <strong className="font-mono text-[#C5B4FA]">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
+              Generacja kodu: <strong className="font-mono text-accent-text">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
               {!geminiConfigured ? " Skonfiguruj klucz w Settings → AI / Gemini." : ""}
             </span>
 
@@ -528,7 +528,7 @@ export function PluginFactoryCard({
               type="submit"
               data-testid="plugin-factory-generate-btn"
               disabled={generating || !goalInput.trim()}
-              className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:opacity-45"
+              className="aether-cut-sm bg-accent px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-45"
             >
               {generating ? "Generowanie i testy..." : "Generuj plugin"}
             </button>

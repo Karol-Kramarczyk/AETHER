@@ -49,6 +49,11 @@ class FocusService:
     def running(self) -> bool:
         return self._settle() is not None
 
+    def active_label(self) -> str | None:
+        """Label of the running session (possibly empty); None when no session is running."""
+        row = self._settle()
+        return row["label"] if row else None
+
     def start(self, minutes: int, label: str = "", break_minutes: int = 0) -> dict[str, Any]:
         if self._settle() is not None:
             raise ToolExecutionError("Sesja skupienia już trwa.")

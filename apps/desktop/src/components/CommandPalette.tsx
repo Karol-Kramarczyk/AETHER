@@ -5,16 +5,16 @@ import { suggestSlash } from "../services/slashCommands";
 import { fold } from "../services/text";
 import type {
   AppView,
-  ClipboardHistoryEntry,
   ConversationResponse,
   PlaybookItem,
   PluginRecord,
   Scene,
+  SearchKind,
+  SearchResult,
   TaskRecord,
   Workspace,
 } from "../types/system";
 import { ClipboardHistoryList } from "./ClipboardHistoryList";
-import type { NoteItem } from "./plugins/NotesPanel";
 import { PluginPanel } from "./plugins/PluginPanel";
 import { SETTINGS_TABS, type SettingsTabId } from "./settings/SettingsSidebar";
 import { SECONDARY_BUTTON } from "./settings/ui";
@@ -22,6 +22,14 @@ import { SECONDARY_BUTTON } from "./settings/ui";
 const SEARCH_DELAY_MS = 200;
 const MIN_SEARCH_CHARS = 2;
 const PER_GROUP = 6;
+
+const SEARCH_GROUPS: Record<SearchKind, string> = {
+  conversation: "Rozmowy",
+  note: "Notatki",
+  flashcard: "Fiszki",
+  clipboard: "Schowek",
+  document: "Moje pliki",
+};
 
 export type PaletteView =
   | { kind: "search" }
@@ -85,7 +93,6 @@ export function CommandPalette({
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [playbooks, setPlaybooks] = useState<PlaybookItem[]>([]);
-  const [clipboard, setClipboard] = useState<ClipboardHistoryEntry[]>([]);
   const [found, setFound] = useState<Found>({ query: "", items: [] });
   const listRef = useRef<HTMLUListElement | null>(null);
   const previousFocusRef = useRef<Element | null>(null);
@@ -110,18 +117,32 @@ export function CommandPalette({
     void load(transport.getScenes?.(), setScenes);
     void load(transport.getWorkspaces?.(), setWorkspaces);
     void load(transport.getPlaybooks?.(), (data) => setPlaybooks(data.playbooks));
-    void load(transport.getClipboardHistory?.(), (data) => setClipboard(data.entries));
     return () => {
       cancelled = true;
     };
   }, [transport]);
 
   const enabled = useMemo(() => (plugins ?? []).filter((plugin) => plugin.enabled), [plugins]);
-  const notesOn = enabled.some((plugin) => plugin.id === "notes-quickpad");
   const text = query.trim();
   const slash = query.startsWith("/");
 
-  // Conversations, memory and notes are searched in the backend.
+  /** What Enter does with a result of the deep search. */
+  const openResult = (item: SearchResult): Pick<PaletteItem, "keepOpen" | "run"> => {
+    switch (item.kind) {
+      case "conversation":
+        return { run: async () => onOpenConversation(await transport.openConversation!(item.id)) };
+      case "note":
+        return { keepOpen: true, run: () => setView({ kind: "plugin", id: "notes-quickpad", query: text }) };
+      case "flashcard":
+        return { keepOpen: true, run: () => setView({ kind: "plugin", id: "flashcard-deck", query: text }) };
+      case "clipboard":
+        return { run: () => transport.copyFromClipboardHistory!(item.id) };
+      case "document":
+        return { run: () => navigator.clipboard.writeText(`${item.path}:${item.line}`) };
+    }
+  };
+
+  // Conversations, notes, flashcards, the clipboard, files and memory are searched in the backend.
   useEffect(() => {
     if (slash || text.length < MIN_SEARCH_CHARS) {
       setFound({ query: "", items: [] });
@@ -130,25 +151,22 @@ export function CommandPalette({
     let stale = false;
     const timer = window.setTimeout(async () => {
       const quiet = <T,>(request: Promise<T> | undefined) => request?.catch(() => null) ?? Promise.resolve(null);
-      const [conversations, memories, notes] = await Promise.all([
-        quiet(transport.listConversations?.(text)),
+      const [results, memories] = await Promise.all([
+        quiet(transport.searchEverything?.(text)),
         quiet(transport.listMemories(undefined, text)),
-        quiet(notesOn ? transport.runPluginTool?.("notes-quickpad", "search", { query: text }) : undefined),
       ]);
       if (stale) {
         return;
       }
-      const noteItems =
-        notes && "result" in notes && Array.isArray(notes.result.notes) ? (notes.result.notes as NoteItem[]) : [];
       setFound({
         query: text,
         items: [
-          ...(conversations?.conversations ?? []).slice(0, PER_GROUP).map((item) => ({
-            id: `conversation-${item.id}`,
-            group: "Rozmowy",
+          ...(results ?? []).map((item) => ({
+            id: `${item.kind}-${item.id}`,
+            group: SEARCH_GROUPS[item.kind],
             label: item.title,
-            hint: new Date(item.updated_at).toLocaleDateString("pl-PL"),
-            run: async () => onOpenConversation(await transport.openConversation!(item.id)),
+            hint: item.kind === "document" ? `kopiuj plik:linia · ${item.detail}` : item.detail,
+            ...openResult(item),
           })),
           ...(memories?.entries ?? []).slice(0, PER_GROUP).map((item) => ({
             id: `memory-${item.id}`,
@@ -156,14 +174,6 @@ export function CommandPalette({
             label: item.title,
             hint: item.content.slice(0, 60),
             run: () => onSearchMemory(text),
-          })),
-          ...noteItems.slice(0, PER_GROUP).map((note) => ({
-            id: `note-${note.id}`,
-            group: "Notatki",
-            label: note.content.split("\n")[0].slice(0, 80),
-            hint: note.tags.map((tag) => `#${tag}`).join(" "),
-            keepOpen: true,
-            run: () => setView({ kind: "plugin", id: "notes-quickpad", query: text }),
           })),
         ],
       });
@@ -173,7 +183,7 @@ export function CommandPalette({
       window.clearTimeout(timer);
     };
     // Callbacks from the parent change on every render and must not restart the search.
-  }, [notesOn, slash, text, transport]);
+  }, [slash, text, transport]);
 
   const fixedItems: PaletteItem[] = [
     { id: "space", group: "Przejdź do", label: "AetherSpace", keywords: "ar przestrzen kamera", run: () => onNavigate("aetherspace") },
@@ -184,6 +194,15 @@ export function CommandPalette({
       : []),
     { id: "new", group: "Akcje", label: "Nowa rozmowa", keywords: "new czat wyczysc", run: onNewConversation },
     { id: "brief", group: "Akcje", label: "Szybki raport", hint: "/brief", keywords: "raport dnia sesji", run: () => onSubmitCommand("/brief") },
+    ...(transport.copyRegionText
+      ? [{ id: "ocr", group: "Akcje", label: "Kopiuj tekst z ekranu", hint: "/ocr", keywords: "ocr tesseract obszar", run: () => onSubmitCommand("/ocr") }]
+      : []),
+    ...(transport.startVoiceNote
+      ? [{ id: "voice-note", group: "Akcje", label: "Notatka głosowa", hint: "/voice-note", keywords: "nagraj dyktuj mikrofon", run: () => onSubmitCommand("/voice-note") }]
+      : []),
+    ...(enabled.some((plugin) => plugin.id === "flashcard-deck")
+      ? [{ id: "study", group: "Akcje", label: "Powtórz fiszki", hint: "Znowu / Trudne / Dobrze / Łatwo", keywords: "nauka powtorka talia", keepOpen: true, run: () => setView({ kind: "plugin", id: "flashcard-deck", tool: "study" }) }]
+      : []),
     ...(onCaptureRegion
       ? [{ id: "region", group: "Akcje", label: "Zaznacz obszar ekranu", hint: "OCR lub Gemini (R2)", keywords: "wycinek zrzut screenshot ocr", run: onCaptureRegion }]
       : []),
@@ -224,13 +243,6 @@ export function CommandPalette({
   ];
   // These would flood the list before anything is typed.
   const searchOnlyItems: PaletteItem[] = [
-    ...clipboard.map((entry) => ({
-      id: `clipboard-${entry.id}`,
-      group: "Schowek",
-      label: entry.preview.slice(0, 90),
-      hint: "kopiuj",
-      run: () => transport.copyFromClipboardHistory!(entry.id),
-    })),
     ...playbooks.map((item) => ({
       id: `playbook-${item.id}`,
       group: "Playbooki",
@@ -390,7 +402,7 @@ export function CommandPalette({
                     onMouseMove={() => setIndex(position)}
                     onClick={() => void choose(item)}
                     className={`flex w-full items-baseline justify-between gap-4 rounded-lg px-3 py-2 text-left ${
-                      position === selected ? "bg-[#7B3FE4]/30" : ""
+                      position === selected ? "bg-accent/30" : ""
                     }`}
                   >
                     <span className="min-w-0 truncate">{item.label}</span>

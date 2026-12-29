@@ -39,6 +39,8 @@ class ComputerControl:
         self.on_failsafe: Callable[[str], object] = lambda _reason: None
         self.on_blocked: Callable[[str], object] = lambda _reason: None
         self._epoch = 0
+        # Epoch ended by the screen corner; whoever notices the stop first gives the right reason.
+        self._corner_epoch = -1
         self._targets: dict[str, int] = {}
 
     def emergency_stop(self) -> None:
@@ -61,6 +63,7 @@ class ComputerControl:
         return any(left <= x < right and top <= y < bottom for left, top, right, bottom in self.backend.monitors())
 
     def failsafe(self) -> None:
+        self._corner_epoch = self._epoch
         self.emergency_stop()
         self.on_failsafe(FAILSAFE_REASON)
 
@@ -155,7 +158,8 @@ class Run:
 
     def _alive(self) -> tuple[int, int]:
         if self._control._epoch != self._epoch:
-            raise ComputerStopped("Działanie zostało zatrzymane.")
+            corner = self._control._corner_epoch == self._epoch
+            raise ComputerStopped(FAILSAFE_REASON if corner else "Działanie zostało zatrzymane.")
         cursor = self._backend.cursor()
         if self._control.in_corner(cursor):
             self._control.failsafe()

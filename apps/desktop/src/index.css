@@ -1,5 +1,42 @@
 @import "tailwindcss";
 
+/* The accent is chosen in Settings → Ogólne i Orb and kept in the backend; App sets `data-accent`. */
+@theme static {
+  --color-accent: #7b3fe4;
+  --color-accent-hover: #8b55ea;
+  --color-accent-soft: #9275e8;
+  --color-accent-text: #c5b4fa;
+  --color-accent-pale: #d4c7fc;
+  --color-on-accent: #ffffff;
+}
+
+:root[data-accent="ice"] {
+  --color-accent: #5b9bd5;
+  --color-accent-hover: #74abdc;
+  --color-accent-soft: #7fb2df;
+  --color-accent-text: #aed0ee;
+  --color-accent-pale: #cbe0f4;
+  --color-on-accent: #0a0b0e;
+}
+
+:root[data-accent="emerald"] {
+  --color-accent: #45b084;
+  --color-accent-hover: #5dbd95;
+  --color-accent-soft: #6ac29f;
+  --color-accent-text: #a5dcc6;
+  --color-accent-pale: #c5e9da;
+  --color-on-accent: #0a0b0e;
+}
+
+:root[data-accent="graphite"] {
+  --color-accent: #8a8f9c;
+  --color-accent-hover: #9ca1ad;
+  --color-accent-soft: #a3a8b3;
+  --color-accent-text: #ccd0d8;
+  --color-accent-pale: #e0e3e8;
+  --color-on-accent: #0a0b0e;
+}
+
 :root {
   color-scheme: dark;
   --aether-bg: #0a0b0e;
@@ -7,8 +44,6 @@
   --aether-surface: #13151b;
   --aether-surface-elevated: #181a22;
   --aether-text: #f2f2f5;
-  --aether-accent: #9275e8;
-  --aether-accent-electric: #7b3fe4;
   --aether-border: rgba(242, 242, 245, 0.12);
 }
 
@@ -36,14 +71,11 @@ html.aether-floating #root {
   display: none;
 }
 
-/* Subtle tactical HUD backdrop: deep canvas + restrained central violet focus */
-.aether-grid-bg {
+/* Subtle tactical HUD backdrop: deep canvas + a restrained glow of the accent */
+.aether-backdrop {
   background-color: #0a0b0e;
   background-image:
-    radial-gradient(circle at 50% 34%, rgba(123, 63, 228, 0.12) 0%, rgba(10, 11, 14, 0) 56%),
-    linear-gradient(rgba(146, 117, 232, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(146, 117, 232, 0.032) 1px, transparent 1px);
-  background-size: 100% 100%, 40px 40px, 40px 40px;
+    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--color-accent) 12%, transparent) 0%, rgba(10, 11, 14, 0) 56%);
 }
 
 /* Aggressive chamfered / beveled tactical geometry */
@@ -80,12 +112,12 @@ html.aether-floating #root {
   );
 }
 
-/* Precision 1px bordered tactical panel with violet corner reticle brackets */
+/* Precision 1px bordered tactical panel with accent corner reticle brackets */
 .aether-tactical-panel {
   position: relative;
   border-radius: 2px;
   box-shadow:
-    inset 0 1px 0 rgba(146, 117, 232, 0.14),
+    inset 0 1px 0 color-mix(in srgb, var(--color-accent-soft) 14%, transparent),
     0 14px 36px -18px rgba(0, 0, 0, 0.85);
 }
 
@@ -103,22 +135,22 @@ html.aether-floating #root {
 .aether-tactical-panel::before {
   top: -1px;
   right: -1px;
-  border-top: 2px solid rgba(146, 117, 232, 0.8);
-  border-right: 2px solid rgba(146, 117, 232, 0.8);
+  border-top: 2px solid color-mix(in srgb, var(--color-accent-soft) 80%, transparent);
+  border-right: 2px solid color-mix(in srgb, var(--color-accent-soft) 80%, transparent);
 }
 
 .aether-tactical-panel::after {
   bottom: -1px;
   left: -1px;
-  border-bottom: 2px solid rgba(123, 63, 228, 0.75);
-  border-left: 2px solid rgba(123, 63, 228, 0.75);
+  border-bottom: 2px solid color-mix(in srgb, var(--color-accent) 75%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--color-accent) 75%, transparent);
 }
 
 .aether-tactical-focus:focus-within {
   box-shadow:
-    0 0 0 1px rgba(123, 63, 228, 0.55),
-    0 0 26px -10px rgba(123, 63, 228, 0.75),
-    inset 0 1px 0 rgba(146, 117, 232, 0.2);
+    0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent),
+    0 0 26px -10px color-mix(in srgb, var(--color-accent) 75%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--color-accent-soft) 20%, transparent);
 }
 
 @keyframes orb-breathe {
@@ -253,25 +285,25 @@ html.aether-floating #root {
 
 .aether-space button:focus-visible,
 .aether-space .aether-ar-target[data-hand-hover] {
-  outline: 2px solid #9275e8;
+  outline: 2px solid var(--color-accent-soft);
   outline-offset: 1px;
 }
 
 .aether-space section[data-hand-hover],
 .aether-space section:has([data-ar-handle][data-hand-hover]) {
-  border-color: #7b3fe4;
+  border-color: var(--color-accent);
 }
 
 .aether-ar-segment {
   background: rgba(255, 255, 255, 0.05);
 }
 .aether-ar-segment[aria-pressed="true"] {
-  background: rgba(123, 63, 228, 0.4);
+  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 .aether-ar-segment:not(:disabled):hover,
 .aether-ar-segment:focus-visible,
 .aether-ar-segment[data-hand-hover] {
-  background: rgba(123, 63, 228, 0.75);
+  background: color-mix(in srgb, var(--color-accent) 75%, transparent);
 }
 
 .aether-ar-radial {
@@ -297,7 +329,7 @@ html.aether-floating #root {
   width: 56px;
   height: 56px;
   margin: -28px 0 0 -28px;
-  border: 3px solid #7b3fe4;
+  border: 3px solid var(--color-accent);
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
@@ -318,7 +350,7 @@ html.aether-floating #root {
 }
 
 .aether-hand-cursor[data-pinched="true"] {
-  background: #7b3fe4;
+  background: var(--color-accent);
   mask: radial-gradient(circle, #000 9px, transparent 10px 13px, #000 14px);
 }
 

@@ -6,6 +6,7 @@ import importlib.util
 import math
 import os
 import threading
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -14,6 +15,14 @@ from aether.voice.models import TTSResult, VoiceEngineCapability, VoiceProfile
 DEFAULT_VOICE_ID = "pl-PL-MarekNeural"
 OFFLINE_LABEL = "(Offline — Windows SAPI5)"
 TTS_SAMPLE_RATE = 22050
+
+# Set by the caller of ``synthesize``; an engine whose sentences wait for each other stops waiting when it is set.
+SPEECH_CANCEL: ContextVar[threading.Event | None] = ContextVar("speech_cancel", default=None)
+
+
+class SpeechCancelled(RuntimeError):
+    """The speech was stopped, so no other voice may read the sentence."""
+
 
 _BASE_VOICE_PROFILES: tuple[tuple[str, str, str], ...] = (
     ("pl-PL-aether-neutral", "Polski żeński", "pl-PL"),

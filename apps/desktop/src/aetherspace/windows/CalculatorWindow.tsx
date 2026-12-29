@@ -48,9 +48,9 @@ export function CalculatorWindow({ store }: ArWindowProps) {
                 key === "0" ? "col-span-2" : ""
               } ${
                 key === "="
-                  ? "bg-[#7B3FE4] hover:bg-[#8B55EA]"
+                  ? "bg-accent text-on-accent hover:bg-accent-hover"
                   : isOperator
-                    ? "bg-[#7B3FE4]/25 hover:bg-[#7B3FE4]/45 aria-pressed:bg-[#7B3FE4]/70"
+                    ? "bg-accent/25 hover:bg-accent/45 aria-pressed:bg-accent/70"
                     : "bg-white/8 hover:bg-white/15"
               }`}
             >

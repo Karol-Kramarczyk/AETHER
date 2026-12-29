@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 
 export const PRIMARY_BUTTON =
-  "rounded-lg bg-[#7B3FE4] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#8B55EA] disabled:opacity-45";
+  "rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-hover disabled:opacity-45";
 export const SECONDARY_BUTTON =
   "rounded-lg border border-white/12 bg-white/5 px-3.5 py-2 text-xs font-medium text-[#F2F2F5]/90 transition hover:border-white/25 hover:bg-white/10 disabled:opacity-45";
 export const DANGER_BUTTON =
   "rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/10 px-3.5 py-2 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-45";
 export const FIELD =
-  "rounded-lg border border-white/12 bg-[#0B0C10] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#7B3FE4] focus:outline-none disabled:opacity-50";
+  "rounded-lg border border-white/12 bg-[#0B0C10] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent focus:outline-none disabled:opacity-50";
 
 export type Health = "ok" | "warn" | "off";
 
@@ -128,8 +128,8 @@ export function ToggleRow({
         data-testid={testId}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 items-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7B3FE4] disabled:opacity-45 ${
-          checked ? "bg-[#7B3FE4]" : "bg-white/15"
+        className={`relative inline-flex h-6 w-11 items-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-45 ${
+          checked ? "bg-accent" : "bg-white/15"
         }`}
       >
         <span
@@ -190,7 +190,7 @@ export function SliderField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[#7B3FE4]"
+        className="w-full accent-accent"
       />
     </div>
   );

@@ -102,6 +102,9 @@ class GeminiProvider:
         self._client = httpx.AsyncClient(transport=transport, timeout=self._timeout)
         self._home_loop: asyncio.AbstractEventLoop | None = None
         self._usage_lock = threading.Lock()
+        # Daily statistics: called for every generation request and for its token counts.
+        self.on_request: Callable[[], None] = lambda: None
+        self.on_tokens: Callable[[int, int], None] = lambda _prompt, _output: None
         self._usage: dict[str, int] = {
             "requests": 0,
             "failed_requests": 0,
@@ -132,6 +135,7 @@ class GeminiProvider:
             self._usage["requests"] += 1
             if failed:
                 self._usage["failed_requests"] += 1
+        self.on_request()
 
     def _count_tokens(self, payload: dict[str, Any]) -> None:
         usage = payload.get("usageMetadata")
@@ -148,6 +152,7 @@ class GeminiProvider:
             self._usage["prompt_tokens"] += prompt
             self._usage["output_tokens"] += output
             self._usage["total_tokens"] += number("totalTokenCount") or prompt + output
+        self.on_tokens(prompt, output)
 
     def usage_snapshot(self) -> dict[str, int]:
         """Counters since backend start; contains numbers only."""

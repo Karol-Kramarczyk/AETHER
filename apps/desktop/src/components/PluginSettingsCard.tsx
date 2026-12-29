@@ -122,11 +122,11 @@ function PluginCard({
     <article
       data-testid={`plugin-item-${plugin.id}`}
       className={`flex flex-col gap-3 rounded-xl border bg-[#111217] p-4 ${
-        plugin.enabled ? "border-[#7B3FE4]/45" : "border-white/8"
+        plugin.enabled ? "border-accent/45" : "border-white/8"
       } ${panelOpen || guideOpen ? "sm:col-span-2" : ""}`}
     >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 text-[#C5B4FA]">
+        <span className="mt-0.5 text-accent-text">
           <PluginIcon name={plugin.icon} />
         </span>
         <h3 className="min-w-0 flex-1 text-sm font-semibold">{plugin.name}</h3>
@@ -265,7 +265,7 @@ function PluginCard({
             <ul className="mt-1 space-y-1 text-[#F2F2F5]/70">
               {plugin.tools.map((tool) => (
                 <li key={tool.name}>
-                  <code className="text-[#C5B4FA]">{tool.name}</code>
+                  <code className="text-accent-text">{tool.name}</code>
                   {tool.risk_level && ` (${tool.risk_level})`}: {tool.short_description ?? tool.description}
                 </li>
               ))}

@@ -3,6 +3,7 @@ import type { AetherTransport } from "../../services/apiClient";
 import { errorText } from "../../services/errors";
 import type { RemindersResponse, Scene, SceneStep, TaskRecord } from "../../types/system";
 import { RemindersPanel } from "../RemindersPanel";
+import { ContextRulesCard } from "./ContextRulesCard";
 import { describeStep, kindOf, newStep, STEP_KINDS } from "./sceneSteps";
 import { Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./ui";
 import { WorkspacesCard } from "./WorkspacesCard";
@@ -287,6 +288,8 @@ export function AutomationTab({
       </Card>
 
       {transport.getWorkspaces && <WorkspacesCard transport={transport} onTaskStarted={onTaskStarted} />}
+
+      {transport.getContextRules && <ContextRulesCard transport={transport} />}
 
       <Card title="Timery i przypomnienia">
         <RemindersPanel reminders={reminders} onRemove={onRemoveReminder} />

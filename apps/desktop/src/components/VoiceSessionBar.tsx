@@ -40,7 +40,7 @@ export function VoiceSessionBar({
       aria-label="Aktywna sesja głosowa"
       data-testid="voice-session-bar"
       data-voice-state={voiceStatus.state}
-      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-[#7B3FE4]/65 bg-[#13151B] px-4 py-3 text-xs"
+      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-accent/65 bg-[#13151B] px-4 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -48,8 +48,8 @@ export function VoiceSessionBar({
             aria-hidden="true"
             className={`h-2.5 w-2.5 shrink-0 rotate-45 ${
               voiceStatus.speaking
-                ? "bg-[#D4C7FC] shadow-[0_0_12px_#9275E8]"
-                : "bg-[#9275E8] shadow-[0_0_12px_#7B3FE4]"
+                ? "bg-accent-pale shadow-[0_0_12px_var(--color-accent-soft)]"
+                : "bg-accent-soft shadow-[0_0_12px_var(--color-accent)]"
             }`}
           />
           <div className="min-w-0">
@@ -107,7 +107,7 @@ export function VoiceSessionBar({
           <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
             Ostatnia wypowiedź:{" "}
           </span>
-          <span className="text-[#C5B4FA]">„{voiceStatus.last_transcript}”</span>
+          <span className="text-accent-text">„{voiceStatus.last_transcript}”</span>
         </p>
       )}
     </section>

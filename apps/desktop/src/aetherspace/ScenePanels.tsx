@@ -43,7 +43,7 @@ function DimmerSlider({ store }: { store: ArStore }) {
         <span className="relative h-1.5 w-full rounded-full bg-white/15">
           <span
             style={{ width: `${(dimmer / MAX_DIMMER) * 100}%` }}
-            className="absolute inset-y-0 left-0 rounded-full bg-[#7B3FE4]"
+            className="absolute inset-y-0 left-0 rounded-full bg-accent"
           />
           <span
             style={{ left: `${(dimmer / MAX_DIMMER) * 100}%` }}
@@ -134,7 +134,7 @@ export function ViewPanel({ store, camera, disabled, onChangeCamera }: ViewPanel
           {item.label}
           <span
             aria-hidden="true"
-            className={`h-6 w-10 rounded-full p-1 transition ${item.on ? "bg-[#7B3FE4]" : "bg-white/20"}`}
+            className={`h-6 w-10 rounded-full p-1 transition ${item.on ? "bg-accent" : "bg-white/20"}`}
           >
             <span className={`block h-4 w-4 rounded-full bg-white transition ${item.on ? "translate-x-4" : ""}`} />
           </span>

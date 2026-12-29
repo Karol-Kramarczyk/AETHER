@@ -5,7 +5,7 @@ export const SETTINGS_TABS = [
   {
     id: "general",
     label: "Ogólne i Orb",
-    description: "Autostart, pływający Orb, skróty globalne, schowek i jego historia i awaryjne zatrzymanie.",
+    description: "Autostart, kolor akcentu, pływający Orb, skróty, schowek, kopia danych i awaryjne zatrzymanie.",
   },
   {
     id: "ai",
@@ -25,12 +25,12 @@ export const SETTINGS_TABS = [
   {
     id: "automation",
     label: "Automatyzacje",
-    description: "Sceny i układy okien uruchamiane jednym kliknięciem lub głosem oraz aktywne timery.",
+    description: "Sceny, układy okien, reguły aktywnego okna i aktywne timery.",
   },
   {
     id: "memory",
     label: "Pamięć i Playbooki",
-    description: "Co AETHER zapamiętał i jakich procedur się nauczył.",
+    description: "Przeszukiwane foldery, zapamiętane informacje i wyuczone procedury.",
   },
   {
     id: "permissions",
@@ -45,7 +45,7 @@ export const SETTINGS_TABS = [
   {
     id: "diagnostics",
     label: "Diagnostyka",
-    description: "Rzeczywisty stan modułów, backendu i środowiska.",
+    description: "Użycie w ostatnich dniach oraz stan modułów, backendu i środowiska.",
   },
 ] as const;
 
@@ -101,7 +101,7 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
               tabIndex={selected ? 0 : -1}
               data-testid={`settings-tab-${tab.id}`}
               onClick={() => onSelect(tab.id)}
-              className={`relative flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-[#7B3FE4] ${
+              className={`relative flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-accent ${
                 selected
                   ? "bg-white/8 font-medium text-white"
                   : "text-[#F2F2F5]/65 hover:bg-white/4 hover:text-[#F2F2F5]"
@@ -110,7 +110,7 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
               {selected && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-[#7B3FE4] md:inset-x-auto md:inset-y-2 md:left-0 md:h-auto md:w-[3px]"
+                  className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent md:inset-x-auto md:inset-y-2 md:left-0 md:h-auto md:w-[3px]"
                 />
               )}
               {tab.label}

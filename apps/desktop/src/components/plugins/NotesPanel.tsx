@@ -141,7 +141,7 @@ export function NotesPanel({ initialQuery = "", ...props }: PluginPanelProps & {
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1">
               {note.tags.map((item) => (
-                <button key={item} type="button" onClick={() => setTag(item)} className="text-[11px] text-[#C5B4FA] hover:underline">
+                <button key={item} type="button" onClick={() => setTag(item)} className="text-[11px] text-accent-text hover:underline">
                   #{item}
                 </button>
               ))}

@@ -71,7 +71,7 @@ export function OrbRings({
       if (ring) {
         ring.style.transform = `scale(${(1.03 + level * 0.22).toFixed(3)})`;
         ring.style.opacity = (0.3 + level * 0.7).toFixed(2);
-        ring.style.boxShadow = `0 0 ${Math.round(6 + level * 26)}px rgba(123, 63, 228, ${(0.25 + level * 0.65).toFixed(2)})`;
+        ring.style.boxShadow = `0 0 ${Math.round(6 + level * 26)}px color-mix(in srgb, var(--color-accent) ${Math.round(25 + level * 65)}%, transparent)`;
       }
     };
     const open = async () => {
@@ -115,8 +115,8 @@ export function OrbRings({
           ref={ringRef}
           data-testid="orb-audio-ring"
           data-live={follow}
-          className="absolute inset-0 rounded-full border border-[#A88DF5] transition-[transform,opacity,box-shadow] duration-75 ease-linear"
-          style={{ transform: "scale(1.06)", opacity: 0.55, boxShadow: "0 0 12px rgba(123, 63, 228, 0.5)" }}
+          className="absolute inset-0 rounded-full border border-accent-soft transition-[transform,opacity,box-shadow] duration-75 ease-linear"
+          style={{ transform: "scale(1.06)", opacity: 0.55, boxShadow: "0 0 12px color-mix(in srgb, var(--color-accent) 50%, transparent)" }}
         />
       )}
       {share !== null && (
@@ -131,7 +131,7 @@ export function OrbRings({
             cy="50"
             r="50"
             fill="none"
-            stroke="#7B3FE4"
+            stroke="var(--color-accent)"
             strokeWidth="1.8"
             strokeLinecap="round"
             pathLength={1}

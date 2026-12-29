@@ -118,7 +118,7 @@ export function FocusPanel(props: PluginPanelProps) {
                 <span className="text-[#F2F2F5]/70 tabular-nums">{day.minutes || ""}</span>
                 <span
                   aria-hidden="true"
-                  className="w-full max-w-10 rounded-t bg-[#7B3FE4]"
+                  className="w-full max-w-10 rounded-t bg-accent"
                   style={{ height: `${Math.max(2, (day.minutes / longest) * 72)}px`, opacity: day.minutes ? 1 : 0.25 }}
                 />
                 <span className="text-[#F2F2F5]/55">{day.day}</span>
