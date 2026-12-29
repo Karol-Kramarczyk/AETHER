@@ -20,10 +20,12 @@ from aether.ai.providers.base import AIProvider
 from aether.ai.providers.gemini import GeminiProvider
 from aether.api.ai import router as ai_router
 from aether.api.commands import router as commands_router
+from aether.api.holodesk import router as holodesk_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
 from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
+from aether.api.system import NoOpAutostartAdapter, router as system_router
 from aether.api.tasks import router as tasks_router
 from aether.api.vision import router as vision_router
 from aether.api.voice import router as voice_router
@@ -36,6 +38,7 @@ from aether.core.memory.playbooks import PlaybookService
 from aether.core.permissions.manager import PermissionManager
 from aether.core.tasks.manager import TaskManager
 from aether.database.sqlite_store import SQLiteStore
+from aether.holodesk.service import HoloDeskService
 from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
@@ -53,6 +56,7 @@ def create_app(
     secret_store: SecretStore | None = None,
     voice_engine: VoiceEngine | None = None,
     vision_service: VisionService | None = None,
+    holodesk_service: HoloDeskService | None = None,
     plugins_dir: Path | None = None,
     plugin_code_generator: PluginCodeGenerator | None = None,
     tool_registry: ToolRegistry | None = None,
@@ -62,6 +66,8 @@ def create_app(
     browser_adapter: Any | None = None,
     browser_allowed_private_hosts: frozenset[str] | tuple[str, ...] = (),
     browser_dns_resolver: Any | None = None,
+    autostart_adapter: Any | None = None,
+    clipboard_reader: Callable[[], str] | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -133,9 +139,10 @@ def create_app(
             goal=goal,
             plugin_name=name,
         ).model_dump(),
-        vision_analyze_provider=lambda mode, prompt: vision_holder["service"].analyze_sync_for_tool(
-            mode=mode, prompt=prompt
-        ),
+        vision_analyze_provider=lambda mode, prompt, target="screen": vision_holder[
+            "service"
+        ].analyze_sync_for_tool(mode=mode, prompt=prompt, target=target),
+        vision_foreground_window_provider=lambda: vision_holder["service"].get_foreground_window(),
         deep_windows_adapter=deep_windows_adapter,
         ui_automation_adapter=ui_automation_adapter,
         browser_adapter=browser_adapter,
@@ -215,6 +222,13 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
     )
     vision_holder["service"] = resolved_vision_service
+    resolved_holodesk_service = holodesk_service or HoloDeskService(
+        store,
+        task_manager=task_manager,
+        permission_manager=permission_manager,
+        voice_engine=resolved_voice_engine,
+        session_id_provider=lambda: app.state.session_id,
+    )
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -276,6 +290,7 @@ def create_app(
         try:
             yield
         finally:
+            resolved_holodesk_service.stop()
             resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
@@ -303,6 +318,9 @@ def create_app(
     app.state.intent_planner = intent_planner
     app.state.voice_engine = resolved_voice_engine
     app.state.vision_service = resolved_vision_service
+    app.state.holodesk_service = resolved_holodesk_service
+    app.state.autostart_adapter = autostart_adapter or NoOpAutostartAdapter()
+    app.state.clipboard_reader = clipboard_reader
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 
@@ -323,6 +341,8 @@ def create_app(
     app.include_router(memory_router)
     app.include_router(voice_router)
     app.include_router(vision_router)
+    app.include_router(holodesk_router)
+    app.include_router(system_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

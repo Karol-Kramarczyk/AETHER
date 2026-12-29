@@ -24,4 +24,4 @@ include = ["aether*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "../packages/plugin-sdk"]

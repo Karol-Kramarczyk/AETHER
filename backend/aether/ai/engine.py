@@ -409,28 +409,61 @@ class AIEngine:
         user_prompt: str,
         *,
         allow_cloud: bool = False,
+        image_bytes: bytes | None = None,
+        mime_type: str = "image/png",
     ) -> tuple[str | None, str | None, bool]:
-        """Generate a concise Vision OCR explanation strictly respecting allow_cloud.
+        """Generate a Vision explanation via Google Gemini Vision API when allow_cloud=True.
 
-        - When ``allow_cloud=False`` (default), NEVER transmits Vision data to Gemini API.
-        - When ``allow_cloud=True`` and Gemini key is configured, sends redacted OCR text to Gemini.
+        - When ``allow_cloud=False``, NEVER transmits Vision data to Gemini API.
+        - When ``allow_cloud=True`` and Gemini key is configured, sends inline PNG/JPEG image
+          (when provided) + redacted prompt directly to Gemini Vision API (no Tesseract required).
         Returns ``(text, model_used, used_cloud)``.
         """
         if not allow_cloud or not self.is_api_key_configured():
             return None, None, False
         try:
             model = self.get_configured_model()
+            images = ((mime_type or "image/png", image_bytes),) if image_bytes else ()
             result = await self._provider.generate(
                 [
                     ChatMessage(role="system", content=self.redact_for_cloud(system_prompt)),
-                    ChatMessage(role="user", content=self.redact_for_cloud(user_prompt)),
+                    ChatMessage(
+                        role="user",
+                        content=self.redact_for_cloud(user_prompt),
+                        images=images,
+                    ),
                 ],
                 model=model,
-                options=GenerationOptions(temperature=0.2, extra={"max_output_tokens": 220}),
+                options=GenerationOptions(temperature=0.2, extra={"max_output_tokens": 512}),
             )
             return result.content.strip() or None, model, True
         except (AIProviderError, TimeoutError, ValueError, RuntimeError):
             return None, None, False
+
+    def generate_vision_explanation_sync(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        image_bytes: bytes | None = None,
+        mime_type: str = "image/png",
+    ) -> tuple[str | None, str | None, bool]:
+        """Synchronous bridge for ToolRegistry worker threads to invoke Gemini Vision API."""
+        import asyncio
+
+        coro = self.generate_vision_explanation(
+            system_prompt,
+            user_prompt,
+            allow_cloud=True,
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+        )
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        return future.result(timeout=45.0)
 
     def get_current_conversation(self, conversation_id: str = DEFAULT_CONVERSATION_ID) -> dict[str, Any]:
         """Load persisted conversation messages from SQLite."""

@@ -1,15 +1,24 @@
+import { isTauriRuntime, tauriApiRequest } from "./tauriBridge";
 import type {
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
+  ClipboardActionType,
+  ClipboardMonitorResponse,
+  ClipboardQuickActionResponse,
   CommandRouteRequest,
   CommandRouteResponse,
   ConversationResponse,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
   EnvironmentResumeCheck,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
   HealthResponse,
+  HoloDeskSettingsUpdatePayload,
+  HoloDeskStatusResponse,
+  KillSwitchResponse,
   MemoryCategory,
   MemoryEntryRecord,
   MemoryListResponse,
@@ -132,6 +141,18 @@ export interface AetherTransport {
   generatePluginCandidate?(payload: PluginFactoryGeneratePayload): Promise<PluginCandidate>;
   installPluginCandidate?(candidateId: string): Promise<PluginCandidateInstallResponse>;
   rejectPluginCandidate?(candidateId: string): Promise<PluginCandidateRejectResponse>;
+  triggerKillSwitch?(): Promise<KillSwitchResponse>;
+  getDesktopSettings?(): Promise<DesktopSettings>;
+  updateDesktopSettings?(payload: DesktopSettingsUpdatePayload): Promise<DesktopSettings>;
+  monitorClipboard?(): Promise<ClipboardMonitorResponse>;
+  executeClipboardQuickAction?(
+    action: ClipboardActionType,
+    text?: string
+  ): Promise<ClipboardQuickActionResponse>;
+  getHoloDeskStatus?(): Promise<HoloDeskStatusResponse>;
+  updateHoloDeskSettings?(payload: HoloDeskSettingsUpdatePayload): Promise<HoloDeskStatusResponse>;
+  startHoloDesk?(): Promise<HoloDeskStatusResponse>;
+  stopHoloDesk?(): Promise<HoloDeskStatusResponse>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -155,6 +176,28 @@ async function requestJson<T>(
     body?: unknown;
   }
 ): Promise<T> {
+  if (isTauriRuntime()) {
+    let proxyResp: { status: number; body: string };
+    try {
+      proxyResp = await tauriApiRequest(options.method, url, options.body);
+    } catch {
+      throw new ApiClientError("Brak połączenia z lokalnym backendem AETHER.");
+    }
+    if (proxyResp.status < 200 || proxyResp.status >= 300) {
+      let detail = `HTTP ${proxyResp.status}`;
+      try {
+        const parsed = JSON.parse(proxyResp.body) as { detail?: string };
+        if (parsed.detail) {
+          detail = parsed.detail;
+        }
+      } catch {
+        // Preserve HTTP status detail
+      }
+      throw new ApiClientError(detail, proxyResp.status);
+    }
+    return JSON.parse(proxyResp.body) as T;
+  }
+
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
@@ -715,4 +758,61 @@ export const httpTransport: AetherTransport = {
   generatePluginCandidate,
   installPluginCandidate,
   rejectPluginCandidate,
+
+  triggerKillSwitch: () =>
+    requestJson<KillSwitchResponse>("/api/v1/system/kill-switch", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  getDesktopSettings: () =>
+    requestJson<DesktopSettings>("/api/v1/system/desktop-settings", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateDesktopSettings: (payload) =>
+    requestJson<DesktopSettings>("/api/v1/system/desktop-settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  monitorClipboard: () =>
+    requestJson<ClipboardMonitorResponse>("/api/v1/system/clipboard/monitor", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  executeClipboardQuickAction: (action, text) =>
+    requestJson<ClipboardQuickActionResponse>("/api/v1/system/clipboard/quick-action", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: text !== undefined ? { action, text } : { action },
+    }),
+
+  getHoloDeskStatus: () =>
+    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateHoloDeskSettings: (payload) =>
+    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  startHoloDesk: () =>
+    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/start", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  stopHoloDesk: () =>
+    requestJson<HoloDeskStatusResponse>("/api/v1/holodesk/stop", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
 };

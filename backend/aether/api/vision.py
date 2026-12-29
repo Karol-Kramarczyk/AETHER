@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from aether.api.security import require_session_token
 from aether.vision.models import VisionAnalysisRequest
-from aether.vision.service import VisionPolicyError, VisionService
+from aether.vision.service import (
+    VisionPolicyError,
+    VisionSensitiveWindowError,
+    VisionService,
+)
 
 router = APIRouter(
     prefix="/api/v1/vision",
@@ -45,6 +49,11 @@ async def analyze_vision(
             allow_cloud=payload.allow_cloud,
             save_screenshot=payload.save_screenshot,
         )
+    except VisionSensitiveWindowError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
     except VisionPolicyError as exc:
         store.record_security_event(
             session_id=session_id if session_id != "uninitialized" else None,

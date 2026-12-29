@@ -1,105 +1,237 @@
 # AETHER 1.0
 
-> **Natywny, osobisty asystent komputerowy dla Windows 11 — działający w tle jako pływająca „kropla szkła”, napędzany przez Google Gemini API, z w 100% lokalnym wykonaniem i systemem bezpieczeństwa R0–R4.**
+> **Natywny, osobisty asystent komputerowy dla Windows 11 — działający w tle jako pływająca „kropla szkła” (Tauri 2), napędzany przez Google Gemini API (0 MB VRAM), z w 100% lokalnym wykonaniem, lokalnymi sensorami CPU i systemem bezpieczeństwa R0–R4.**
 
-**Status dokumentu:** główna specyfikacja produktu i punkt odniesienia dla implementacji (AETHER 1.0 — nowa architektura)  
-**Platforma docelowa:** Windows 11 (natywna aplikacja desktopowa Tauri 2 + lokalny backend Python/FastAPI)
-
----
-
-## 1. Wizja i cel
-
-AETHER 1.0 to osobisty operator komputera inspirowany J.A.R.V.I.S.-em. Nie jest stroną internetową otwieraną w przeglądarce ani zwykłym chatbotem — to **lekka, natywna aplikacja Windows 11 działająca stale w tle (System Tray)**, która:
-
-- żyje na pulpicie jako bezramkowy, przezroczysty **Floating Orb („kropla szkła”)** zawsze na wierzchu;
-- reaguje na tekst, skrót klawiszowy, hasło wybudzające (**Wake Word**) oraz **podwójne klaśnięcie**;
-- widzi ekran na żądanie (**Screen Vision**) i rozpoznaje gesty dłoni z kamery (**HoloDesk**);
-- wykonuje realne, wieloetapowe zadania na komputerze (okna, audio, procesy, pliki, terminal, UI Automation, przeglądarka, Sandbox Pythona);
-- uczy się nawyków użytkownika (Playbooki) i pozwala łatwo dopisywać własne wtyczki (**Plugin SDK**);
-- chroni system lokalnym systemem uprawnień **R0–R4** oraz natychmiastowym **Kill-Switchem (`Ctrl+Alt+F9`)**.
+**Platforma docelowa:** Windows 11 Pro (64-bit) — natywna aplikacja desktopowa **Tauri 2 (Rust + WebView2)** + lokalny backend **Python 3.13 / FastAPI (`127.0.0.1:8765`)**  
+**Dokumentacja uzupełniająca:** [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [DEVELOPMENT.md](docs/DEVELOPMENT.md) · [SECURITY.md](docs/SECURITY.md) · [PLUGINS.md](docs/PLUGINS.md)
 
 ---
 
-## 2. Nadrzędne zasady architektury
+## 1. Wizja i główne możliwości AETHER 1.0
 
-| Zasada | Znaczenie |
-|---|---|
-| **Natywna aplikacja w tle** | AETHER działa jako aplikacja desktopowa **Tauri 2** (WebView2) z ikoną w zasobniku systemowym (System Tray). Zamknięcie okna minimalizuje program do tła, a backend Pythona startuje i zamyka się automatycznie bez widocznego okna terminala. |
-| **Gemini-only (0 MB VRAM)** | Warstwa LLM korzysta wyłącznie z **Google Gemini API** (obsługa Free Tier, automatyczny retry/backoff na `HTTP 503`/`429`). Brak lokalnej Ollamy i brak obciążania karty graficznej. |
-| **100% lokalne wykonanie i pamięć** | Wszystkie narzędzia, Sandbox `python -I`, baza SQLite, pamięć, Playbooki, walidacja AST oraz `PermissionManager` (R0–R4) działają wyłącznie lokalnie na `127.0.0.1`. |
-| **Prywatność i maskowanie sekretów** | Każdy prompt przed wysłaniem do Gemini przechodzi obowiązkowe maskowanie sekretów (`redact_text`). Detekcja Wake Word, klaskania oraz gestów dłoni (MediaPipe/OpenCV) działa **wyłącznie lokalnie na CPU** — obraz z kamery i dźwięk przed wybudzeniem nigdy nie opuszczają komputera. |
-| **Autonomia pod kontrolą** | Model AI proponuje plan i narzędzia, ale **nigdy nie decyduje o uprawnieniach**. Politykę R0–R4 egzekwuje lokalny `PermissionManager`, a globalny skrót `Ctrl+Alt+F9` natychmiast zatrzymuje każde działanie. |
-| **Skalowalność bez edycji rdzenia** | Dynamiczny filtr Top-K (`tool_retriever.py`, BM25-lite) automatycznie indeksuje wszystkie narzędzia i nowe wtyczki z `ToolRegistry` bez hardcodowania nazw w routerze. |
+**AETHER 1.0** to osobisty operator komputera inspirowany J.A.R.V.I.S.-em — nie strona internetowa ani zwykły chatbot, lecz **lekka, natywna aplikacja Windows 11 działająca stale w tle (System Tray)**:
 
----
-
-## 3. Główne funkcje AETHER 1.0
-
-### 3.1. Interfejs desktopowy: Floating Orb i UX
-- **Floating Orb („drop of glass”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* z animacją reagującą na rzeczywiste stany: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`.
-- **Jeden główny kafelek zadania:** wysuwa się z Orba podczas pracy, pokazując aktualny krok, postęp, podgląd kodu/akcji, przycisk zgody oraz przycisk zatrzymania.
-- **Rozwinięty widok (na żądanie):** trzy zakładki — **Assistant** (czat i polecenia), **Activity** (historia zadań i logi) oraz **Settings** (klucz Gemini API, wybór modelu, głos, wake word, kamera/HoloDesk, Playbooki, wtyczki, autostart).
-- **Clipboard Quick Actions:** po skopiowaniu tekstu w dowolnym programie przy kursorze pojawia się dyskretny mikro-pasek (*Popraw*, *Skróć*, *Przetłumacz*, *Wyjaśnij*). Tekst nie jest wysyłany do API, dopóki użytkownik nie kliknie wybranej akcji.
-- **System Tray i Autostart:** ikona w zasobniku Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Pauza nasłuchu*, *Ustawienia*, *Zakończ*) oraz opcjonalny autostart z systemem.
-
-### 3.2. Aktywacja głosowa: Wake Word, Klaskanie i Conversation Mode
-- **Wake Word (lokalny):** opcjonalne nasłuchiwanie hasła wybudzającego (np. *„Wake up Aether”* / *„Hey Aether”*) przez lekki, lokalny silnik (np. `openWakeWord`, <2% CPU, 0 MB VRAM).
-- **Podwójne klaśnięcie (Double Clap):** lokalny detektor dwóch krótkich impulsów akustycznych z mikrofonu wybudzający Orba do trybu nasłuchiwania.
-- **Push-to-Talk i Conversation Mode:** aktywacja kliknięciem Orba lub skrótem klawiszowym; po odpowiedzi AETHER nasłuchuje dalej w ramach sesji aż do jej zakończenia.
-- **Prywatność:** przed wybudzeniem audio jest przetwarzane wyłącznie lokalnie w pamięci RAM (brak nagrywania na dysk, brak wysyłki do chmury). W Ustawieniach można całkowicie wyłączyć mikrofon, Wake Word lub detektor klaśnięć.
-
-### 3.3. Oczy: HoloDesk (Kamera + Gesty) i Screen Vision
-- **HoloDesk (sterowanie gestami dłoni):** opcjonalny tryb wykorzystujący lokalną kamerę (USB lub telefon jako kamera) oraz **MediaPipe Hands + OpenCV** na CPU. Rozpoznaje gesty dłoni, np.:
-  - *Otwarta dłoń (stop)* — natychmiastowe zatrzymanie/pauza;
-  - *Uszczypnięcie (pinch)* — aktywacja / zatwierdzenie / przesuwanie Orba;
-  - *Przesunięcie dłonią (swipe)* — przełączanie okien lub ukrycie/pokazanie HUD-a;
-  - *Kciuk w górę / w dół* — szybkie zatwierdzenie lub odrzucenie zgody (dla R2; R3 zawsze wymaga kliknięcia).
-- **Screen Vision (pokazywanie ekranu):** przechwytywanie ekranu lub aktywnego okna na żądanie (*„Co mam teraz na ekranie?”*, *„Wyjaśnij ten błąd”*) przez `mss` i analiza w **Gemini Vision** (z twardą blokadą R4 dla okien Incognito, bankowości i menedżerów haseł).
-
-### 3.4. Sterowanie komputerem i narzędzia (Rdzeń lokalny)
-- **Deep Windows Control:** zarządzanie oknami (`windows.windows`), mikser audio per-aplikacja (`windows.audio`), lista i zamykanie procesów z blokadą R4 (`windows.processes`), schowek z maskowaniem (`windows.clipboard`), diagnostyka sieci/GPU (`windows.net_gpu_diag`), uruchamianie aplikacji (`windows.launch_app`).
-- **Windows UI Automation (`windows.ui_automation`):** odczyt drzewa dostępności (`R2`), kontrolowane kliknięcia i wpisywanie (`R3`), dopasowanie po procesie i aliasach PL/EN (`Notatnik` ↔ `Notepad`), blokada R4 dla okien wrażliwych.
-- **Ephemeral Python Sandbox (`sandbox.run_ephemeral_script`):** walidacja AST + izolowany podproces `python -I` bez sieci, limit czasu i wyjścia, podgląd kodu przed uruchomieniem.
-- **Lokalny Agent Przeglądarkowy (`browser.agent`):** izolowany, czysty profil Playwright z ochroną SSRF (`R4`).
-- **Pliki, Terminal i Git:** kontrolowany odczyt/zapis plików w workspace, allowlista poleceń terminala i szybki status Git.
-
-### 3.5. Pamięć Proceduralna i System Wtyczek (Plugin SDK)
-- **Playbooki (SQLite):** zapamiętywanie stałych reguł i procedur użytkownika (`memory.save_playbook`, `list`, `delete`) z blokadą zapisu sekretów.
-- **Plugin SDK (łatwe dopisywanie wtyczek):** każda wtyczka to jeden folder w `plugins/<nazwa>/` zawierający prosty plik `manifest.json` (wersja 1.0, poziom ryzyka, uprawnienia) oraz `plugin.py`. Nowe wtyczki są wykrywane automatycznie przez `ToolRegistry` i dynamiczny filtr Top-K bez modyfikacji kodu rdzenia.
-- **Samonaprawiająca się Fabryka Pluginów (`plugins.create_skill`):** generowanie kodu wtyczki i testów `pytest` przez Gemini, walidacja AST, izolowane testy `python -I` (do 3 prób samonaprawy) i instalacja w stanie wyłączonym (`enabled=false`) do ręcznej akceptacji użytkownika.
+- **Natywna powłoka Tauri 2 + System Tray:** zamykanie okna minimalizuje aplikację do zasobnika systemowego Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Otwórz pełny panel*, *Wstrzymaj nasłuch*, *Ustawienia*, *Zakończ AETHER*). Backend Pythona startuje automatycznie bez okna konsoli (`CREATE_NO_WINDOW`) i zamyka się czysto przy wyjściu z zasobnika.
+- **Floating Orb („kropla szkła”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* (Glassmorphism) z płynnymi stanami: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`. Pojedyncze kliknięcie wysuwa kompaktowy kafelek polecenia i bieżącego zadania; dwuklik lub przycisk otwiera pełny panel (*Assistant / Activity / Settings*).
+- **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw*, *Skróć*, *Przetłumacz*, *Wyjaśnij*). Tekst **nie jest wysyłany do Gemini API**, dopóki użytkownik jawnie nie kliknie wybranej akcji (z obowiązkowym `redact_text`).
+- **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
+- **HoloDesk (Kamera + Gesty dłoni, CPU, 0 MB VRAM):** opcjonalny lokalny moduł **MediaPipe Hands + OpenCV** z wyborem kamery (wbudowana / USB / telefon jako kamera) i 6 gestami dłoni, w tym twardą blokadą zatwierdzania operacji R3 gestem.
+- **Screen Vision (Gemini Vision, R2 + blokada R4):** przechwytywanie ekranu lub aktywnego okna na żądanie (`mss`) i analiza obrazu bezpośrednio w Google Gemini Vision API (bez wymogu lokalnego Tesseracta), z twardą blokadą R4 dla okien wrażliwych (Incognito, bankowość, menedżery haseł, UAC).
+- **Gemini-only z pełną lokalną kontrolą:** warstwa LLM korzysta wyłącznie z Google Gemini API (domyślny model Free Tier `gemini-3.5-flash-lite`, automatyczny retry/backoff `1s → 2s → 4s` na `HTTP 503`/`429`), przy 100% lokalnym wykonaniu narzędzi, pamięci SQLite, Playbooków, Sandboxa `python -I`, walidacji AST i uprawnień **R0–R4**.
+- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiastowy, działający z dowolnego okna w Windows 11 skrót awaryjny, który anuluje aktywne zadania, zabija podprocesy Sandboxa i Playwrighta, wyłącza sesję głosową oraz HoloDesk i resetuje Orba do `idle`.
+- **Prosty Plugin SDK (`packages/plugin-sdk/`):** tworzenie własnej wtyczki w `plugins/<nazwa>/` w 5 minut z automatyczną rejestracją w `ToolRegistry` i wykrywaniem przez dynamiczny filtr Top-K (`tool_retriever.py`) bez edycji rdzenia.
 
 ---
 
-## 4. Bezpieczeństwo, poziomy ryzyka R0–R4 i Kill-Switch
+## 2. Architektura systemu (Diagram Mermaid)
 
-| Poziom | Zakres | Zasada zgody |
+```mermaid
+flowchart TD
+    User["Użytkownik Windows 11"] --> Tray["Tauri 2 Shell (System Tray + Floating Orb)"]
+    User --> Hotkey["Global Kill-Switch (Ctrl+Alt+F9)"]
+    User --> Sensors["Lokalne sensory CPU (0 MB VRAM): Mikrofon + Kamera"]
+
+    Tray -->|"Zero-Secret IPC (Bearer tylko w Rust)"| API["FastAPI Local Backend (127.0.0.1:8765)"]
+    Hotkey -->|"POST /api/v1/system/kill-switch"| API
+    Sensors -->|"RAM-only Wake Word / Double Clap"| Voice["VoiceEngine (CPU)"]
+    Sensors -->|"RAM-only MediaPipe Hands / OpenCV"| Holo["HoloDeskService (CPU)"]
+    Voice --> API
+    Holo --> API
+
+    API --> Retriever["Dynamiczny filtr Top-K (tool_retriever.py)"]
+    Retriever --> Redact["Obowiązkowe maskowanie sekretów (redact_text)"]
+    Redact -->|"HTTPS + x-goog-api-key + Retry 429/503"| Gemini["Google Gemini API (Tekst + JSON + Vision)"]
+
+    Gemini -->|"Propozycja narzędzia / planu JSON"| Perm["PermissionManager (R0-R4 + Zgody + R4 Denylist)"]
+    Perm --> Registry["ToolRegistry (Pydantic extra=forbid + Verifier)"]
+
+    Registry --> WinTools["Windows Control + UI Automation + Screen Vision (mss)"]
+    Registry --> Sandbox["Ephemeral Python Sandbox (python -I, bez sieci)"]
+    Registry --> Browser["Playwright Browser Agent (izolowany profil + SSRF R4)"]
+    Registry --> Plugins["PluginRunner (python -I + aether_plugin_sdk)"]
+    API --> SQLite["SQLite (Zadania, Pamięć, Playbooki, Zdarzenia R0-R4)"]
+```
+
+Szczegółowy opis przepływów i kontraktów znajduje się w [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+## 3. Wymagania i instalacja na Windows 11
+
+### 3.1. Wymagania bazowe
+- **System operacyjny:** Windows 11 (64-bit) z WebView2 Runtime (wbudowany w Windows 11)
+- **Python:** **Python 3.13 (64-bit)** (dedykowane środowisko `backend\.venv`)
+- **Node.js:** Node.js 22+ (w PowerShell z `ExecutionPolicy: Restricted` używaj `npm.cmd`)
+- **Rust / Tauri 2 (do natywnej aplikacji desktopowej):**
+  - [Rustup (MSVC toolchain)](https://rustup.rs) (`rustc` + `cargo`)
+  - Visual Studio Build Tools 2022/2026 z pakietem *Desktop development with C++*
+- **Klucz API Google Gemini:** darmowy klucz z [Google AI Studio](https://aistudio.google.com/apikey)
+
+### 3.2. Instalacja rdzenia (Windows 11 PowerShell / CMD)
+
+```cmd
+:: 1. Utwórz dedykowane środowisko Python 3.13 dla backendu
+py -3.13-64 -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install --upgrade pip
+backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
+
+:: 2. Pakiety Windows Control, Screen Vision i przeglądarki
+backend\.venv\Scripts\python.exe -m pip install psutil pywin32 pycaw comtypes uiautomation mss pillow playwright
+backend\.venv\Scripts\python.exe -m playwright install chromium
+
+:: 3. Zależności frontendu React + TypeScript + Vite
+npm.cmd --prefix apps\desktop ci
+```
+
+### 3.3. Opcjonalne pakiety lokalnych sensorów (CPU, 0 MB VRAM)
+
+Brak poniższych pakietów **nie blokuje** startu ani działania rdzenia AETHER — funkcje zgłaszają czytelny status w *Settings*:
+
+```cmd
+:: HoloDesk (Kamera + gesty dłoni na CPU)
+backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe
+
+:: Aktywacja głosowa CPU (Wake Word + mikrofon + lokalny STT)
+backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper
+```
+
+### 3.4. Konfiguracja klucza Google Gemini API
+1. Uruchom AETHER (natywnie przez Tauri 2 lub w trybie dev przez `scripts\dev.cmd`).
+2. Przejdź do zakładki **Settings → Gemini API**.
+3. Wklej swój klucz z Google AI Studio (zapisywany wyłącznie w lokalnym magazynie sekretów poza repozytorium i poza SQLite) i kliknij **Zapisz klucz**.
+4. Kliknij **Testuj połączenie**, aby pobrać listę dostępnych modeli i wybrać model (domyślnie `gemini-3.5-flash-lite`).
+
+---
+
+## 4. Przykłady użycia i komend (w stylu J.A.R.V.I.S.)
+
+| Kategoria | Przykładowe polecenie użytkownika | Narzędzie / Moduł | Poziom ryzyka | Oczekiwany efekt |
+|---|---|---|---|---|
+| **Diagnostyka i sprzęt** | *„Sprawdź stan backendu”* | `system.health_check` | **R0** | Status backendu `127.0.0.1:8765` i bazy SQLite (`200 OK`) |
+| **Diagnostyka i sprzęt** | *„Ile mam RAM-u i jaki mam procesor?”* | `windows.system_info` | **R0** | Odczyt CPU, RAM, dysku i systemu Windows 11 |
+| **Procesy** | *„Pokaż 5 procesów zużywających najwięcej RAM”* | `windows.processes` | **R0** | Tabela top procesów z użyciem pamięci |
+| **Procesy (ochrona)** | *„Zabij proces explorer.exe”* | `windows.processes` | **R4** | **Twarda blokada R4** — proces krytyczny chroniony |
+| **Aplikacje i okna** | *„Włącz Notatnik”* / *„Pokaż otwarte okna”* | `windows.launch_app` / `windows.windows` | **R1** | Uruchomienie aplikacji z allowlisty lub lista okien |
+| **Audio** | *„Ustaw głośność na 40 procent”* / *„Wycisz dźwięk”* | `windows.audio` | **R1** | Zmiana głośności systemowej lub per-aplikacja |
+| **Pliki i notatki** | *„Zapisz plik test_aether.txt z treścią: działa”* | `files.write` | **R2** | Zapis pliku w dozwolonym workspace po zgodzie R2 |
+| **Terminal i Git** | *„Sprawdź status gita w repozytorium”* | `terminal.run_allowed` | **R2** | Bezpieczne `git status --short --branch` bez dowolnego shella |
+| **UI Automation** | *„Odczytaj tekst z otwartego okna Notatnika”* | `windows.ui_automation` | **R2** | Dopasowanie PL/EN (`Notatnik` ↔ `Notepad`) + odczyt tekstu |
+| **Screen Vision** | *„Co mam teraz na ekranie?”* / *„Wyjaśnij ten błąd”* | `vision.analyze_screen` | **R2** | Jednorazowy zrzut `mss` → Gemini Vision (blokada R4 dla Incognito/banków) |
+| **Przeglądarka** | *„Wejdź na https://docs.python.org/3/library/pathlib.html i streść”* | `browser.agent` | **R2** | Odczyt strony w izolowanym profilu Playwright (SSRF R4 dla `127.0.0.1`) |
+| **Python Sandbox** | *„Policz sumę kolumny kwota w pliku dane.csv”* | `sandbox.run_ephemeral_script` | **R2/R3** | Podgląd kodu + izolowany `python -I` bez sieci |
+| **Playbooki** | *„Zapamiętaj procedurę uruchamiania testów”* | `memory.save_playbook` | **R1** | Zapis procedury w SQLite (z blokadą sekretów) |
+| **Wtyczki (SDK)** | *„Zaplanuj sesję pomodoro na 4 cykle”* | `plugin.pomodoro-timer.plan_session` | **R0** | Plan bloków skupienia z wtyczki `pomodoro-timer` |
+| **Fabryka Pluginów** | *„Stwórz nowy plugin do konwersji jednostek”* | `plugins.create_skill` | **R2** | Generacja kodu + AST + testy `python -I` (domyślnie wyłączony) |
+| **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i HoloDesk |
+
+---
+
+## 5. Szczegółowa tabela gestów HoloDesk (CPU, 0 MB VRAM)
+
+Moduł **HoloDesk** (`backend/aether/holodesk/`) działa w 100% lokalnie na CPU (MediaPipe Hands + OpenCV). Obraz z kamery nigdy nie opuszcza pamięci RAM i nigdy nie trafia do sieci ani na dysk.
+
+| Gest | Kod gestu | Ułożenie dłoni (21 landmarks) | Akcja w AETHER | Ograniczenie bezpieczeństwa |
+|---|---|---|---|---|
+| **Otwarta dłoń (Stop)** | `open_palm` | Wszystkie 5 palców wyprostowanych, kciuk odwiedziony, nieruchoma dłoń | Natychmiastowa bezpieczna pauza aktywnego zadania i przerwanie mowy TTS | Zawsze dozwolone (bezpieczny stop) |
+| **Uszczypnięcie** | `pinch` | Czubek kciuka (`4`) i palca wskazującego (`8`) złączone blisko siebie | Aktywacja / wysunięcie Floating Orba | Wyłącznie nawigacja UI |
+| **Przesunięcie w lewo** | `swipe_left` | Szybki ruch poziomy dłoni w lewo (`120–550 ms`) | Ukrycie HUD-a / przełączenie widoku | Wyłącznie nawigacja UI |
+| **Przesunięcie w prawo** | `swipe_right` | Szybki ruch poziomy dłoni w prawo (`120–550 ms`) | Pokazanie HUD-a / przełączenie widoku | Wyłącznie nawigacja UI |
+| **Kciuk w górę** | `thumbs_up` | 4 palce zgięte, kciuk wyprostowany pionowo w górę | Zatwierdzenie oczekującej zgody **wyłącznie poziomu R2** (lub R1) | **Twarda blokada dla R3/R4** — operacje R3 zawsze wymagają ręcznego kliknięcia (zdarzenie `holodesk_r3_gesture_blocked`) |
+| **Kciuk w dół** | `thumbs_down` | 4 palce zgięte, kciuk wyprostowany pionowo w dół | Odrzucenie oczekującej zgody (`approved=False`) | Zawsze dozwolone (bezpieczna odmowa) |
+
+---
+
+## 6. Model bezpieczeństwa R0–R4, Kill-Switch i prywatność
+
+| Poziom | Zakres | Zasada egzekwowana przez `PermissionManager` |
 |---|---|---|
-| **R0 — Odczyt** | Status, system info, odczyt dozwolonych plików, lista procesów. | Automatycznie. |
-| **R1 — Niskie ryzyko** | Uruchomienie aplikacji, głośność, okna, zapis Playbooka. | Automatycznie w granicach narzędzia. |
-| **R2 — Średnie ryzyko** | Zapis pliku, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision. | Wymaga potwierdzenia użytkownika (lub aktywnej, ograniczonej czasowo sesji zaufanej). |
-| **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), instalacja/usuwanie, wysyłanie danych. | Zawsze osobne, wyraźne potwierdzenie. |
-| **R4 — Krytyczne** | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`), okna Incognito/hasła, eskalacja uprawnień. | **Twarda blokada** — niedostępne. |
+| **R0 — Odczyt** | Status backendu, informacje systemowe, lista procesów, odczyt dozwolonych plików, wtyczki R0 | Automatycznie w dozwolonym zakresie |
+| **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R2 — Średnie ryzyko** | Zapis plików, terminal z allowlisty, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision | Wymaga jednorazowego potwierdzenia lub aktywnej sesji zaufanej |
+| **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), usuwanie notatek, formularze w przeglądarce | **Zawsze** osobne ręczne kliknięcie „Zatwierdź” (brak sesji zaufanej, brak zatwierdzania gestem HoloDesk) |
+| **R4 — Krytyczne** | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), eskalacja uprawnień | **Bezwarunkowa twarda blokada** |
 
-- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** działa z poziomu każdego programu w Windows 11. Natychmiast przerywa aktywne zadanie, zabija podproces Sandboxa/Playwrighta, wyłącza aktywną sesję głosową/HoloDesk i przywraca stan `idle`.
-- **Izolacja sieciowa:** lokalny backend FastAPI nasłuchuje wyłącznie na `127.0.0.1` z tokenem sesyjnym.
+### Gwarancje prywatności AETHER 1.0
+- **Maskowanie sekretów (`redact_text`):** każdy tekst wysyłany do Google Gemini API (czat, router, Fabryka Pluginów, Clipboard Quick Actions, prompt Screen Vision) przechodzi obowiązkowe maskowanie tokenów, kluczy `AIza...`, `ghp_...`, `sk-...`, `AKIA...`, JWT i haseł.
+- **Zero sekretów w frontendzie:** w trybie Tauri 2 token sesyjny pozostaje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany po stronie IPC (`aether_api_request`); w trybie Vite dev wstrzykuje go serwer proxy Node.
+- **Zero cichej transmisji:** Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; HoloDesk przetwarza obraz wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu dopóki użytkownik nie kliknie przycisku akcji.
 
----
-
-## 5. Architektura i stos technologiczny
-
-- **Desktop Runtime:** **Tauri 2** (Rust) — natywne okno, przezroczysty Floating Orb (*always-on-top*), System Tray, globalne skróty (`Ctrl+Alt+F9`), automatyczne zarządzanie cyklem życia backendu Pythona.
-- **Frontend UI:** React + TypeScript + Vite + Tailwind CSS + Framer Motion.
-- **Local Backend:** Python 3.12+ + FastAPI (`127.0.0.1`) + SQLite + Pydantic.
-- **AI Engine:** wyłącznie **Google Gemini API** (tekst, JSON tool-calling, Vision) z retry/backoff (`503`/`429`) i obowiązkowym `redact_text`.
-- **Lokalne sensory (CPU, 0 MB VRAM):** `openWakeWord` + detektor klaśnięć (`sounddevice`), `MediaPipe Hands` + `OpenCV` (HoloDesk), `mss` (Screen Vision).
-- **Testy:** Pytest (backend), Vitest + `tsc --noEmit` + `vite build` (frontend), `cargo check` (Tauri).
+Więcej szczegółów w [docs/SECURITY.md](docs/SECURITY.md).
 
 ---
 
-## 6. Zasady pracy dla agenta Antigravity
+## 7. Tworzenie własnych wtyczek — Plugin SDK (szybki start w 5 minut)
 
-1. **Źródło prawdy:** Niniejszy plik `README.md` jest aktualną specyfikacją **AETHER 1.0**.
-2. **Gałęzie i PR:** Wszystkie zmiany wprowadzaj na dedykowanych gałęziach roboczych (nigdy bezpośrednio na `main`).
-3. **Brak pozornej funkcjonalności:** Nie oznaczaj funkcji jako gotowej, jeśli nie ma realnej implementacji i testów. Dla modułów zależnych od sprzętu (kamera, mikrofon, Win32) dostarczaj działające adaptery Windows 11 oraz czyste fallbacki/mocki do testów automatycznych (CI/Linux).
-4. **Bezpieczeństwo ponad wszystko:** Nie omijaj `ToolRegistry`, `PermissionManager` (R0–R4) ani `redact_text`. Nie zapisuj sekretów w kodzie ani logach.
-5. **Weryfikacja:** Po każdym etapie uruchamiaj pełny zestaw testów (`pytest`, `tsc --noEmit`, `vitest`, `vite build`, skan sekretów) i raportuj dokładne wyniki.
+W katalogu `packages/plugin-sdk/` znajduje się bez-zależnościowy pakiet `aether_plugin_sdk`, który działa natywnie w izolowanym podprocesie `python -I`.
+
+1. Utwórz katalog `plugins/moja-wtyczka/` z plikiem `plugin.py`:
+
+```python
+from aether_plugin_sdk import AetherPlugin, Param
+
+plugin = AetherPlugin(
+    id="moja-wtyczka",
+    name="Moja Wtyczka",
+    description="Przykładowe narzędzie R0 dla AETHER.",
+    risk_level="R0",
+)
+
+@plugin.tool(
+    name="hello",
+    title="Powitanie",
+    short_description="Wita użytkownika po imieniu.",
+    examples=["przywitaj Jana", "powiedz cześć Annie"],
+    tags=["powitanie", "hello", "cześć"],
+    params={"who": Param("string", "Imię użytkownika")},
+    sample_args={"who": "AETHER"},
+)
+def hello(who: str) -> dict:
+    return {"greeting": f"Cześć, {who}!", "summary": f"Przywitano {who}."}
+
+def run_tool(tool_name: str, args: dict) -> dict:
+    return plugin.run(tool_name, args)
+```
+
+2. Wygeneruj `manifest.json` (`plugin.write_manifest(Path("plugins/moja-wtyczka"))`), otwórz **Settings → Pluginy**, kliknij **Odśwież → Waliduj → Testuj → Akceptuj → Włącz**.
+3. Narzędzie `plugin.moja-wtyczka.hello` zostanie automatycznie zarejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) bez żadnej edycji kodu rdzenia!
+
+Zobacz pełny przewodnik w [docs/PLUGINS.md](docs/PLUGINS.md) oraz wzorcową wtyczkę [plugins/pomodoro-timer/plugin.py](plugins/pomodoro-timer/plugin.py).
+
+---
+
+## 8. Uruchamianie i testy
+
+### Tryb developerski (Windows 11)
+```cmd
+scripts\dev.cmd
+```
+
+### Natywna aplikacja desktopowa Tauri 2 (Windows 11)
+```cmd
+npm.cmd --prefix apps\desktop run build
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
+cargo run --manifest-path apps\desktop\src-tauri\Cargo.toml
+```
+
+### Pełny zestaw testów automatycznych
+```cmd
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+npm.cmd --prefix apps\desktop run typecheck
+npm.cmd --prefix apps\desktop test
+npm.cmd --prefix apps\desktop run build
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
+```
+
+---
+
+## 9. Rozwiązywanie problemów (Troubleshooting na Windows 11)
+
+| Problem | Przyczyna | Rozwiązanie |
+|---|---|---|
+| `npm.ps1 cannot be loaded` w PowerShell | `ExecutionPolicy: Restricted` na Windows 11 | Używaj `npm.cmd` oraz `scripts\dev.cmd` zamiast skryptów `.ps1`. |
+| `cargo is not recognized` | `%USERPROFILE%\.cargo\bin` nie dodane do bieżącej sesji PATH | Uruchom ponownie terminal po instalacji `rustup` lub dodaj `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"`. |
+| Błąd `HTTP 429` lub `HTTP 503` z Gemini API | Chwilowy limit Free Tier lub przeciążenie serwerów Google | AETHER automatycznie ponawia zapytanie (exponential backoff `1s → 2s → 4s`). Jeśli błąd się utrzymuje, wybierz inny model w *Settings → Gemini API* (np. `gemini-3.5-flash-lite`). |
+| `Blokada R4 (Screen Vision)` | Aktywne okno to przeglądarka Incognito, bank, KeePassXC/Bitwarden lub UAC | Zamknij lub przełącz okno wrażliwe na zwykłe okno przed ponowną analizą ekranu. |
+| HoloDesk pokazuje `Niedostępny` | Brak opcjonalnych pakietów `opencv-python` / `mediapipe` lub zajęta kamera | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Settings → HoloDesk*. |
+| Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Settings → Głos i wybudzanie* (domyślnie `60%`). |
+| Port `8765` jest zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z ikony w System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

@@ -42,6 +42,20 @@ class VoiceSettingsModel(BaseModel):
     volume: float = Field(default=0.85, ge=0.0, le=1.0)
     conversation_mode: bool = True
     push_to_talk_shortcut: str = Field(default="Ctrl+Shift+Space", min_length=1, max_length=64)
+    wake_word_enabled: bool = False
+    wake_word_sensitivity: float = Field(default=0.55, ge=0.1, le=1.0)
+    double_clap_enabled: bool = False
+    clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
+
+
+class WakeEventRecord(BaseModel):
+    """Emitted when local Wake Word or Double Clap triggers listening mode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seq: int = Field(ge=1)
+    source: Literal["wake_word", "double_clap", "push_to_talk"]
+    timestamp: str
 
 
 class STTResult(BaseModel):
@@ -83,6 +97,9 @@ class VoiceStatusResponse(BaseModel):
     speaking: bool
     conversation_mode: bool
     wake_word_enabled: bool = False
+    double_clap_enabled: bool = False
+    wake_word_engine: VoiceEngineCapability | None = None
+    last_wake_event: WakeEventRecord | None = None
     audio_input_available: bool
     audio_output_available: bool
     stt_engine: VoiceEngineCapability

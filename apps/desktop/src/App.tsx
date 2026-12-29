@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityView } from "./components/ActivityView";
 import { AetherOrb } from "./components/AetherOrb";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
+import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
+import { FloatingGlassOrb } from "./components/FloatingGlassOrb";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
@@ -11,14 +13,20 @@ import { TaskTile } from "./components/TaskTile";
 import { VisionObservationCard } from "./components/VisionObservationCard";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
+import { setNativeAutostart, setNativeOrbWindowMode } from "./services/tauriBridge";
 import type {
   AIStatusResponse,
   AppView,
+  ClipboardActionType,
   CommandRouteResponse,
   ConversationMessage,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
+  HoloDeskSettingsUpdatePayload,
+  HoloDeskStatusResponse,
   MemoryCategory,
   MemoryListResponse,
   OrbState,
@@ -257,6 +265,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [visionStatus, setVisionStatus] = useState<VisionStatusResponse | null>(null);
   const [visionResult, setVisionResult] = useState<VisionAnalysisResponse | null>(null);
   const [visionBusy, setVisionBusy] = useState<boolean>(false);
+  const [windowMode, setWindowMode] = useState<"full" | "floating">(() =>
+    typeof window !== "undefined" && window.location.search.includes("mode=floating")
+      ? "floating"
+      : "full"
+  );
+  const [desktopSettings, setDesktopSettings] = useState<DesktopSettings | null>(null);
+  const [updatingDesktopSettings, setUpdatingDesktopSettings] = useState<boolean>(false);
+  const [holodeskStatus, setHoloDeskStatus] = useState<HoloDeskStatusResponse | null>(null);
+  const [updatingHoloDesk, setUpdatingHoloDesk] = useState<boolean>(false);
+  const [clipboardOffer, setClipboardOffer] = useState<{
+    text: string;
+    preview: string;
+    charCount: number;
+  } | null>(null);
+  const [clipboardBusyAction, setClipboardBusyAction] = useState<ClipboardActionType | null>(null);
+  const [clipboardResult, setClipboardResult] = useState<string | null>(null);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
   const [pluginsData, setPluginsData] = useState<PluginListResponse | null>(null);
   const [updatingPlugins, setUpdatingPlugins] = useState<boolean>(false);
   const [pluginCandidatesData, setPluginCandidatesData] =
@@ -539,8 +564,143 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       void loadActivity(activityFilter);
     } else if (view === "settings") {
       void loadSettings();
+      if (typeof transport.getDesktopSettings === "function") {
+        void safeOptional(transport.getDesktopSettings()).then((ds) => {
+          if (ds) {
+            setDesktopSettings(ds);
+          }
+        });
+      }
+      if (typeof transport.getHoloDeskStatus === "function") {
+        void safeOptional(transport.getHoloDeskStatus()).then((hd) => {
+          if (hd) {
+            setHoloDeskStatus(hd);
+          }
+        });
+      }
     }
-  }, [view, activityFilter, loadActivity, loadSettings]);
+  }, [view, activityFilter, loadActivity, loadSettings, safeOptional, transport]);
+
+  const handleToggleWindowMode = useCallback(
+    async (nextMode: "full" | "floating") => {
+      setWindowMode(nextMode);
+      await setNativeOrbWindowMode(
+        nextMode === "floating",
+        desktopSettings?.floating_orb_always_on_top ?? true
+      );
+    },
+    [desktopSettings?.floating_orb_always_on_top]
+  );
+
+  const handleTriggerKillSwitch = useCallback(async () => {
+    streamAbortRef.current?.abort();
+    stopBrowserRecognition();
+    cancelBrowserSpeech();
+    setStreamingAI(false);
+    setSubmitting(false);
+    setCommandError(null);
+    if (typeof transport.triggerKillSwitch === "function") {
+      try {
+        await transport.triggerKillSwitch();
+      } catch {
+        // Still reset local Orb & UI state immediately.
+      }
+    }
+    setOrbState("idle");
+    void refreshCore();
+  }, [refreshCore, stopBrowserRecognition, transport]);
+
+  // Global Kill-Switch shortcut Ctrl+Alt+F9 (mirrors native Tauri global shortcut in web/dev mode).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.key === "F9") {
+        e.preventDefault();
+        void handleTriggerKillSwitch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleTriggerKillSwitch]);
+
+  // Opt-in Clipboard Quick Actions listener: NEVER sends text to Gemini until user clicks an action!
+  useEffect(() => {
+    if (!desktopSettings?.clipboard_quick_actions_enabled) {
+      setClipboardOffer(null);
+      return;
+    }
+    const onCopy = () => {
+      const selected = window.getSelection?.()?.toString().trim() ?? "";
+      if (selected.length > 0) {
+        setClipboardOffer({
+          text: selected,
+          preview: selected.slice(0, 120),
+          charCount: selected.length,
+        });
+        setClipboardResult(null);
+        setClipboardError(null);
+      }
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, [desktopSettings?.clipboard_quick_actions_enabled]);
+
+  const handleRunClipboardQuickAction = useCallback(
+    async (action: ClipboardActionType) => {
+      if (!clipboardOffer || typeof transport.executeClipboardQuickAction !== "function") {
+        return;
+      }
+      setClipboardBusyAction(action);
+      setClipboardError(null);
+      try {
+        const res = await transport.executeClipboardQuickAction(action, clipboardOffer.text);
+        setClipboardResult(res.result);
+      } catch (err) {
+        setClipboardError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Nie udało się wykonać akcji schowka."
+        );
+      } finally {
+        setClipboardBusyAction(null);
+      }
+    },
+    [clipboardOffer, transport]
+  );
+
+  const handleUpdateDesktopSettings = useCallback(
+    async (payload: DesktopSettingsUpdatePayload) => {
+      if (typeof transport.updateDesktopSettings !== "function") {
+        return;
+      }
+      setUpdatingDesktopSettings(true);
+      try {
+        if (payload.autostart_enabled !== undefined) {
+          await setNativeAutostart(payload.autostart_enabled);
+        }
+        const updated = await transport.updateDesktopSettings(payload);
+        setDesktopSettings(updated);
+      } finally {
+        setUpdatingDesktopSettings(false);
+      }
+    },
+    [transport]
+  );
+
+  const handleUpdateHoloDeskSettings = useCallback(
+    async (payload: HoloDeskSettingsUpdatePayload) => {
+      if (typeof transport.updateHoloDeskSettings !== "function") {
+        return;
+      }
+      setUpdatingHoloDesk(true);
+      try {
+        const updated = await transport.updateHoloDeskSettings(payload);
+        setHoloDeskStatus(updated);
+      } finally {
+        setUpdatingHoloDesk(false);
+      }
+    },
+    [transport]
+  );
 
   const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
   const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
@@ -1630,6 +1790,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             >
               R0–R4 · Lokalnie
             </span>
+            <button
+              type="button"
+              data-testid="enter-floating-orb-btn"
+              onClick={() => void handleToggleWindowMode("floating")}
+              title="Przełącz w tryb pływającej kropli szkła (Floating Orb)"
+              className="hidden items-center gap-1 rounded-[2px] border border-white/15 bg-[#13151B] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/75 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5] sm:inline-flex"
+            >
+              Floating Orb
+            </button>
           </div>
 
           <nav aria-label="Główna nawigacja" className="flex items-center gap-1.5">
@@ -1681,7 +1850,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       )}
 
       <main className="flex flex-1 flex-col items-center justify-center px-4 py-8">
-        {view === "assistant" && (
+        {windowMode === "floating" && (
+          <div className="flex w-full flex-col items-center justify-center gap-4">
+            <FloatingGlassOrb
+              state={effectiveOrbState}
+              label={orbLabel}
+              currentTask={currentTask}
+              disabled={!backendOnline || streamingAI}
+              submitting={submitting}
+              decidingApproval={decidingApproval}
+              onSubmitCommand={handleSubmitCommand}
+              onExpandFullPanel={() => void handleToggleWindowMode("full")}
+              onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
+              onCancelTask={(id) => void handleCancelTask(id)}
+              onApprove={(approvalId) => void handleDecideApproval(approvalId, true)}
+              onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
+            />
+            {clipboardOffer && (
+              <ClipboardQuickActionsBar
+                preview={clipboardOffer.preview}
+                charCount={clipboardOffer.charCount}
+                busyAction={clipboardBusyAction}
+                resultText={clipboardResult}
+                errorMessage={clipboardError}
+                onRunAction={(action) => void handleRunClipboardQuickAction(action)}
+                onDismiss={() => setClipboardOffer(null)}
+              />
+            )}
+          </div>
+        )}
+
+        {windowMode === "full" && view === "assistant" && (
           <div className="flex w-full max-w-6xl flex-col items-center gap-6">
             {sessionRecovery?.recoverable_task && (
               <SessionRecoveryCard
@@ -1801,6 +2000,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
             />
 
+            {clipboardOffer && (
+              <ClipboardQuickActionsBar
+                preview={clipboardOffer.preview}
+                charCount={clipboardOffer.charCount}
+                busyAction={clipboardBusyAction}
+                resultText={clipboardResult}
+                errorMessage={clipboardError}
+                onRunAction={(action) => void handleRunClipboardQuickAction(action)}
+                onDismiss={() => setClipboardOffer(null)}
+              />
+            )}
+
             {visionResult && (
               <VisionObservationCard
                 result={visionResult}
@@ -1844,7 +2055,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           </div>
         )}
 
-        {view === "activity" && (
+        {windowMode === "full" && view === "activity" && (
           <ActivityView
             tasks={activityTasks}
             securityEvents={securityEvents}
@@ -1856,11 +2067,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           />
         )}
 
-        {view === "settings" && (
+        {windowMode === "full" && view === "settings" && (
           <SettingsView
             status={statusData}
             diagnostics={diagnosticsData}
             aiStatus={aiStatus}
+            desktopSettings={desktopSettings}
+            holodeskStatus={holodeskStatus}
             voiceStatus={voiceStatus}
             visionStatus={visionStatus}
             pluginsData={pluginsData}
@@ -1873,6 +2086,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             updatingAI={updatingAI}
             testingAI={testingAI}
             aiTestResult={aiTestResult}
+            updatingDesktopSettings={updatingDesktopSettings}
+            updatingHoloDesk={updatingHoloDesk}
             updatingVoice={updatingVoice}
             voiceFeedback={voiceFeedback}
             updatingPlugins={updatingPlugins}
@@ -1891,6 +2106,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onRefresh={() => void loadSettings()}
             onUpdateAIConfig={handleUpdateAIConfig}
             onTestAIConnection={handleTestAIConnection}
+            onUpdateDesktopSettings={handleUpdateDesktopSettings}
+            onUpdateHoloDeskSettings={handleUpdateHoloDeskSettings}
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
             onInterruptVoice={handleInterruptVoice}

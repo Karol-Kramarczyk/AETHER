@@ -17,6 +17,16 @@ interface OrbStatePalette {
 }
 
 const STATE_STYLES: Record<OrbState, OrbStatePalette> = {
+  sleeping: {
+    strokePrimary: "#6B6E7D",
+    strokeSecondary: "#3D404D",
+    ring: "border-white/20",
+    core: "from-[#45485A]/55 via-[#1F212B]/65 to-[#0A0B0E]",
+    glow: "shadow-[0_0_26px_-8px_rgba(146,117,232,0.22)]",
+    badge: "text-[#F2F2F5]/50",
+    telemetryCode: "SLEEP",
+    showOrbit: false,
+  },
   idle: {
     strokePrimary: "#9275E8",
     strokeSecondary: "#7B3FE4",
@@ -65,6 +75,16 @@ const STATE_STYLES: Record<OrbState, OrbStatePalette> = {
     glow: "shadow-[0_0_76px_-2px_rgba(123,63,228,0.88)]",
     badge: "text-[#D4C7FC]",
     telemetryCode: "EXECUTING",
+    showOrbit: true,
+  },
+  speaking: {
+    strokePrimary: "#5AC89A",
+    strokeSecondary: "#7B3FE4",
+    ring: "border-[#5AC89A]/85",
+    core: "from-[#7FDAB3]/90 via-[#7B3FE4]/75 to-[#13151B]",
+    glow: "shadow-[0_0_68px_-4px_rgba(90,200,154,0.7)]",
+    badge: "text-[#BFEFD9]",
+    telemetryCode: "SPEAKING",
     showOrbit: true,
   },
   awaiting_approval: {

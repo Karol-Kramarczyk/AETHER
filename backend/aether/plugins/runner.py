@@ -21,10 +21,17 @@ _ALLOWED_CHILD_ENV_KEYS = frozenset({"PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "T
 _HARNESS_CODE = r"""
 import importlib.util
 import json
+import os
 import sys
 
 def main():
     entry_path = sys.argv[1]
+    extra_paths = [os.path.dirname(entry_path)]
+    if len(sys.argv) > 2 and sys.argv[2]:
+        extra_paths.append(sys.argv[2])
+    for p in extra_paths:
+        if p and os.path.isdir(p) and p not in sys.path:
+            sys.path.insert(0, p)
     raw_in = sys.stdin.read()
     try:
         req = json.loads(raw_in)
@@ -93,10 +100,15 @@ def execute_plugin_tool(
     if not entry_path.is_relative_to(root) or not entry_path.is_file():
         return False, None, "Ścieżka entrypoint pluginu jest nieprawidłowa."
 
+    sdk_dir = Path(__file__).resolve().parents[3] / "packages" / "plugin-sdk"
+    cmd = [sys.executable, "-I", "-c", _HARNESS_CODE, str(entry_path)]
+    if sdk_dir.is_dir():
+        cmd.append(str(sdk_dir))
+
     stdin_payload = json.dumps({"tool_name": tool_name, "args": args}, ensure_ascii=False)
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", _HARNESS_CODE, str(entry_path)],
+            cmd,
             input=stdin_payload,
             cwd=str(root),
             env=build_sanitized_plugin_env(),

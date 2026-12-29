@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -184,7 +185,19 @@ class GeminiProvider:
             elif msg.role == "assistant":
                 contents.append({"role": "model", "parts": [{"text": safe_content}]})
             else:
-                contents.append({"role": "user", "parts": [{"text": safe_content}]})
+                parts: list[dict[str, Any]] = []
+                for mime_type, img_bytes in getattr(msg, "images", ()) or ():
+                    if img_bytes:
+                        parts.append(
+                            {
+                                "inline_data": {
+                                    "mime_type": mime_type or "image/png",
+                                    "data": base64.b64encode(img_bytes).decode("ascii"),
+                                }
+                            }
+                        )
+                parts.append({"text": safe_content})
+                contents.append({"role": "user", "parts": parts})
 
         if not contents:
             contents.append({"role": "user", "parts": [{"text": ""}]})

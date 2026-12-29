@@ -6,18 +6,22 @@ import base64
 import binascii
 import threading
 import uuid
-from typing import Any, Callable
+from datetime import datetime, timezone
+from typing import Any, Callable, Literal
 
 from aether.database.sqlite_store import SQLiteStore
 from aether.voice.audio_input import AudioInputAdapter, LocalAudioInput
 from aether.voice.audio_output import AudioOutputAdapter, LocalAudioOutput
+from aether.voice.clap_detector import DoubleClapConfig, DoubleClapDetector
 from aether.voice.models import (
     VoiceSettingsModel,
     VoiceState,
     VoiceStatusResponse,
+    WakeEventRecord,
 )
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
 from aether.voice.tts import DEFAULT_VOICE_ID, LocalTTSEngine, TTSEngine
+from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
 
 SETTING_VOICE_ENABLED = "voice.enabled"
 SETTING_DEFAULT_VOICE_ID = "voice.default_voice_id"
@@ -25,6 +29,10 @@ SETTING_SPEECH_RATE = "voice.speech_rate"
 SETTING_VOLUME = "voice.volume"
 SETTING_CONVERSATION_MODE = "voice.conversation_mode"
 SETTING_PTT_SHORTCUT = "voice.push_to_talk_shortcut"
+SETTING_WAKE_WORD_ENABLED = "voice.wake_word_enabled"
+SETTING_WAKE_WORD_SENSITIVITY = "voice.wake_word_sensitivity"
+SETTING_DOUBLE_CLAP_ENABLED = "voice.double_clap_enabled"
+SETTING_CLAP_SENSITIVITY = "voice.clap_sensitivity"
 
 MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB upper bound for base64 audio payloads
 
@@ -52,6 +60,8 @@ class VoiceEngine:
         stt_engine: STTEngine | None = None,
         tts_engine: TTSEngine | None = None,
         audio_output: AudioOutputAdapter | None = None,
+        wake_word_detector: WakeWordDetector | None = None,
+        clap_detector: DoubleClapDetector | None = None,
         session_id_provider: Callable[[], str] | None = None,
     ) -> None:
         self._store = store
@@ -59,6 +69,8 @@ class VoiceEngine:
         self._stt_engine: STTEngine = stt_engine or FasterWhisperSTTEngine()
         self._tts_engine: TTSEngine = tts_engine or LocalTTSEngine()
         self._audio_output: AudioOutputAdapter = audio_output or LocalAudioOutput()
+        self._wake_word_detector: WakeWordDetector = wake_word_detector or OpenWakeWordAdapter()
+        self._clap_detector: DoubleClapDetector = clap_detector or DoubleClapDetector(DoubleClapConfig())
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
 
         self._lock = threading.RLock()
@@ -71,6 +83,8 @@ class VoiceEngine:
         self._last_spoken_text: str | None = None
         self._last_error: str | None = None
         self._active_cancel_event: threading.Event | None = None
+        self._wake_event_seq: int = 0
+        self._last_wake_event: WakeEventRecord | None = None
 
     def _record_event(self, event_type: str, message: str) -> None:
         try:
@@ -110,6 +124,25 @@ class VoiceEngine:
         stored_voice = self._store.get_setting(SETTING_DEFAULT_VOICE_ID, DEFAULT_VOICE_ID) or DEFAULT_VOICE_ID
         default_voice = stored_voice if stored_voice in valid_ids else (voices[0].id if voices else DEFAULT_VOICE_ID)
 
+        wake_word_enabled = (
+            self._store.get_setting(SETTING_WAKE_WORD_ENABLED, "false") or "false"
+        ).lower() == "true"
+        double_clap_enabled = (
+            self._store.get_setting(SETTING_DOUBLE_CLAP_ENABLED, "false") or "false"
+        ).lower() == "true"
+
+        raw_wake_sens = self._store.get_setting(SETTING_WAKE_WORD_SENSITIVITY, "0.55") or "0.55"
+        try:
+            wake_sens = max(0.1, min(1.0, float(raw_wake_sens)))
+        except ValueError:
+            wake_sens = 0.55
+
+        raw_clap_sens = self._store.get_setting(SETTING_CLAP_SENSITIVITY, "0.60") or "0.60"
+        try:
+            clap_sens = max(0.1, min(1.0, float(raw_clap_sens)))
+        except ValueError:
+            clap_sens = 0.6
+
         return VoiceSettingsModel(
             voice_enabled=voice_enabled,
             default_voice_id=default_voice,
@@ -117,6 +150,10 @@ class VoiceEngine:
             volume=round(volume, 2),
             conversation_mode=conv_mode,
             push_to_talk_shortcut=shortcut,
+            wake_word_enabled=wake_word_enabled,
+            wake_word_sensitivity=round(wake_sens, 2),
+            double_clap_enabled=double_clap_enabled,
+            clap_sensitivity=round(clap_sens, 2),
         )
 
     def get_status(self) -> dict[str, Any]:
@@ -131,7 +168,10 @@ class VoiceEngine:
                 microphone_active=self._microphone_active,
                 speaking=self._speaking,
                 conversation_mode=settings.conversation_mode,
-                wake_word_enabled=False,
+                wake_word_enabled=settings.wake_word_enabled,
+                double_clap_enabled=settings.double_clap_enabled,
+                wake_word_engine=self._wake_word_detector.capability(),
+                last_wake_event=self._last_wake_event,
                 audio_input_available=self._audio_input.device_available,
                 audio_output_available=self._audio_output.device_available,
                 stt_engine=self._stt_engine.capability(),
@@ -153,6 +193,10 @@ class VoiceEngine:
         volume: float | None = None,
         conversation_mode: bool | None = None,
         push_to_talk_shortcut: str | None = None,
+        wake_word_enabled: bool | None = None,
+        wake_word_sensitivity: float | None = None,
+        double_clap_enabled: bool | None = None,
+        clap_sensitivity: float | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
         voices = self._tts_engine.list_voices()
@@ -198,6 +242,21 @@ class VoiceEngine:
                 )
             if cleaned_shortcut is not None:
                 self._store.set_setting(SETTING_PTT_SHORTCUT, cleaned_shortcut)
+            if wake_word_enabled is not None:
+                self._store.set_setting(
+                    SETTING_WAKE_WORD_ENABLED, "true" if wake_word_enabled else "false"
+                )
+            if wake_word_sensitivity is not None:
+                val = max(0.1, min(1.0, float(wake_word_sensitivity)))
+                self._store.set_setting(SETTING_WAKE_WORD_SENSITIVITY, f"{val:.2f}")
+            if double_clap_enabled is not None:
+                self._store.set_setting(
+                    SETTING_DOUBLE_CLAP_ENABLED, "true" if double_clap_enabled else "false"
+                )
+            if clap_sensitivity is not None:
+                val = max(0.1, min(1.0, float(clap_sensitivity)))
+                self._store.set_setting(SETTING_CLAP_SENSITIVITY, f"{val:.2f}")
+                self._clap_detector.set_sensitivity(val)
 
         if voice_enabled is False:
             # Disabling voice immediately tears down any active session and releases mic/audio.
@@ -445,9 +504,61 @@ class VoiceEngine:
             "status": self.get_status(),
         }
 
+    def trigger_wake(self, source: Literal["wake_word", "double_clap"]) -> dict[str, Any]:
+        """Handle a local Wake Word or Double Clap activation by entering listening mode."""
+        with self._lock:
+            settings = self._load_settings()
+            if not settings.voice_enabled:
+                raise VoiceStateError("Tryb głosowy jest wyłączony w Ustawieniach.")
+            if source == "wake_word" and not settings.wake_word_enabled:
+                raise VoiceStateError("Lokalny Wake Word jest wyłączony w Ustawieniach.")
+            if source == "double_clap" and not settings.double_clap_enabled:
+                raise VoiceStateError("Detektor podwójnego klaśnięcia jest wyłączony w Ustawieniach.")
+
+            self._wake_event_seq += 1
+            self._last_wake_event = WakeEventRecord(
+                seq=self._wake_event_seq,
+                source=source,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+            )
+            status_payload = self.start_session()
+
+        self._record_event(
+            "voice_wake_triggered",
+            f"Lokalne wybudzenie głosowe ({source}) — przejście Orba w stan listening.",
+        )
+        return status_payload
+
+    def process_wake_audio_chunk(self, pcm16_bytes: bytes) -> dict[str, Any]:
+        """Evaluate a local 16 kHz mono PCM16 audio chunk against enabled CPU detectors (0 MB VRAM)."""
+        settings = self._load_settings()
+        if not settings.voice_enabled:
+            return {"triggered": False, "source": None, "status": self.get_status()}
+
+        if settings.double_clap_enabled:
+            self._clap_detector.set_sensitivity(settings.clap_sensitivity)
+            if self._clap_detector.process_pcm16(pcm16_bytes):
+                st = self.trigger_wake("double_clap")
+                return {"triggered": True, "source": "double_clap", "status": st}
+
+        if settings.wake_word_enabled:
+            if self._wake_word_detector.detect_pcm16(
+                pcm16_bytes, sensitivity=settings.wake_word_sensitivity
+            ):
+                st = self.trigger_wake("wake_word")
+                return {"triggered": True, "source": "wake_word", "status": st}
+
+        return {"triggered": False, "source": None, "status": self.get_status()}
+
+    def emergency_stop(self) -> None:
+        """Immediate stop invoked by Global Kill-Switch (Ctrl+Alt+F9)."""
+        self._clap_detector.reset()
+        self._wake_word_detector.reset()
+        self.stop_session()
+
     def shutdown(self) -> None:
         """Called during backend lifespan shutdown to guarantee microphone & audio cleanup."""
-        self.stop_session()
+        self.emergency_stop()
 
 
 ConversationController = VoiceEngine

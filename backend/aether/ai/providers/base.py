@@ -20,10 +20,11 @@ class ModelNotFoundError(AIProviderError):
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
-    """Single message in a bounded conversation context."""
+    """Single message in a bounded conversation context (supports optional inline images for Gemini Vision)."""
 
     role: Literal["system", "user", "assistant"]
     content: str
+    images: tuple[tuple[str, bytes], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

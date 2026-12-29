@@ -118,8 +118,8 @@ class LocalScreenCapture:
         _, _, reason = self._detect_backend()
         return reason
 
-    def capture_screen(self) -> ScreenCaptureResult:
-        """Capture a single screenshot strictly on explicit demand (never in background)."""
+    def capture_screen(self, target: str = "screen") -> ScreenCaptureResult:
+        """Capture a single screenshot (primary monitor or active window) strictly on explicit demand."""
         backend, available, reason = self._detect_backend()
         if not available:
             return ScreenCaptureResult(
@@ -136,7 +136,28 @@ class LocalScreenCapture:
                 import mss.tools  # type: ignore[import-not-found]
 
                 with mss.mss() as sct:
-                    monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                    region: dict[str, int] | None = None
+                    if target == "active_window" and os.name == "nt":
+                        try:
+                            import ctypes
+                            from ctypes import wintypes
+
+                            hwnd = ctypes.windll.user32.GetForegroundWindow()
+                            if hwnd:
+                                rect = wintypes.RECT()
+                                if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                                    w = rect.right - rect.left
+                                    h = rect.bottom - rect.top
+                                    if w >= 64 and h >= 64:
+                                        region = {
+                                            "left": int(rect.left),
+                                            "top": int(rect.top),
+                                            "width": int(w),
+                                            "height": int(h),
+                                        }
+                        except Exception:
+                            region = None
+                    monitor = region or (sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0])
                     raw = sct.grab(monitor)
                     png_bytes = mss.tools.to_png(raw.rgb, raw.size)
                     return ScreenCaptureResult(

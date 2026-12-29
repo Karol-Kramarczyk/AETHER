@@ -26,6 +26,16 @@ class UpdateVoiceSettingsRequest(BaseModel):
     volume: float | None = Field(default=None, ge=0.0, le=1.0)
     conversation_mode: bool | None = None
     push_to_talk_shortcut: str | None = Field(default=None, min_length=1, max_length=64)
+    wake_word_enabled: bool | None = None
+    wake_word_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
+    double_clap_enabled: bool | None = None
+    clap_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
+
+
+class WakeCheckRequest(BaseModel):
+    """Payload for feeding a local 16 kHz PCM16 audio chunk into CPU Wake Word / Double Clap detectors."""
+
+    audio_pcm16_base64: str = Field(..., min_length=2, max_length=4_000_000)
 
 
 class VoiceSpeakRequest(BaseModel):
@@ -69,12 +79,35 @@ def update_voice_settings(
             volume=payload.volume,
             conversation_mode=payload.conversation_mode,
             push_to_talk_shortcut=payload.push_to_talk_shortcut,
+            wake_word_enabled=payload.wake_word_enabled,
+            wake_word_sensitivity=payload.wake_word_sensitivity,
+            double_clap_enabled=payload.double_clap_enabled,
+            clap_sensitivity=payload.clap_sensitivity,
         )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/wake-check")
+def check_wake_audio_chunk(
+    payload: WakeCheckRequest,
+    engine: VoiceEngine = Depends(_get_voice_engine),
+) -> dict[str, Any]:
+    """Process a local 16 kHz mono PCM16 chunk with CPU Wake Word / Double Clap detectors."""
+    import base64
+    import binascii
+
+    try:
+        pcm_bytes = base64.b64decode(payload.audio_pcm16_base64.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Nieprawidłowe kodowanie base64 danych audio_pcm16_base64.",
+        ) from exc
+    return engine.process_wake_audio_chunk(pcm_bytes)
 
 
 @router.post("/session/start")
@@ -121,6 +154,25 @@ def speak_text(
         ) from exc
 
 
+@router.post("/wake-check")
+def check_wake_audio_chunk(
+    payload: WakeCheckRequest,
+    engine: VoiceEngine = Depends(_get_voice_engine),
+) -> dict[str, Any]:
+    """Process a local 16 kHz mono PCM16 chunk with CPU Wake Word / Double Clap detectors."""
+    import base64
+    import binascii
+
+    try:
+        pcm_bytes = base64.b64decode(payload.audio_pcm16_base64.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Nieprawidłowe kodowanie base64 danych audio_pcm16_base64.",
+        ) from exc
+    return engine.process_wake_audio_chunk(pcm_bytes)
+
+
 @router.post("/utterance")
 def process_voice_utterance(
     payload: VoiceUtteranceRequest,
@@ -148,3 +200,22 @@ def process_voice_utterance(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/wake-check")
+def check_wake_audio_chunk(
+    payload: WakeCheckRequest,
+    engine: VoiceEngine = Depends(_get_voice_engine),
+) -> dict[str, Any]:
+    """Process a local 16 kHz mono PCM16 chunk with CPU Wake Word / Double Clap detectors."""
+    import base64
+    import binascii
+
+    try:
+        pcm_bytes = base64.b64decode(payload.audio_pcm16_base64.strip(), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Nieprawidłowe kodowanie base64 danych audio_pcm16_base64.",
+        ) from exc
+    return engine.process_wake_audio_chunk(pcm_bytes)

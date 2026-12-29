@@ -1,9 +1,11 @@
 export type OrbState =
+  | "sleeping"
   | "idle"
   | "listening"
   | "thinking"
   | "planning"
   | "executing"
+  | "speaking"
   | "awaiting_approval"
   | "paused"
   | "completed"
@@ -461,6 +463,10 @@ export interface VoiceSettings {
   volume: number;
   conversation_mode: boolean;
   push_to_talk_shortcut: string;
+  wake_word_enabled?: boolean;
+  wake_word_sensitivity?: number;
+  double_clap_enabled?: boolean;
+  clap_sensitivity?: number;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -470,6 +476,16 @@ export interface VoiceSettingsUpdatePayload {
   volume?: number;
   conversation_mode?: boolean;
   push_to_talk_shortcut?: string;
+  wake_word_enabled?: boolean;
+  wake_word_sensitivity?: number;
+  double_clap_enabled?: boolean;
+  clap_sensitivity?: number;
+}
+
+export interface WakeEventRecord {
+  seq: number;
+  source: "wake_word" | "double_clap" | "push_to_talk";
+  timestamp: string;
 }
 
 export interface VoiceStatusResponse {
@@ -480,6 +496,9 @@ export interface VoiceStatusResponse {
   speaking: boolean;
   conversation_mode: boolean;
   wake_word_enabled: boolean;
+  double_clap_enabled?: boolean;
+  wake_word_engine?: VoiceEngineCapability | null;
+  last_wake_event?: WakeEventRecord | null;
   audio_input_available: boolean;
   audio_output_available: boolean;
   stt_engine: VoiceEngineCapability;
@@ -715,5 +734,89 @@ export interface PluginCandidateInstallResponse {
 export interface PluginCandidateRejectResponse {
   candidate_id: string;
   status: "rejected";
+}
+
+export interface DesktopSettings {
+  autostart_enabled: boolean;
+  clipboard_quick_actions_enabled: boolean;
+  floating_orb_always_on_top: boolean;
+  minimize_to_tray: boolean;
+}
+
+export interface DesktopSettingsUpdatePayload {
+  autostart_enabled?: boolean;
+  clipboard_quick_actions_enabled?: boolean;
+  floating_orb_always_on_top?: boolean;
+  minimize_to_tray?: boolean;
+}
+
+export interface KillSwitchResponse {
+  triggered: boolean;
+  orb_state: "idle";
+  cancelled_tasks: string[];
+  killed_sandbox_processes: number;
+  aborted_browser_sessions: number;
+  voice_stopped: boolean;
+  holodesk_stopped: boolean;
+  timestamp: string;
+}
+
+export type ClipboardActionType = "fix" | "shorten" | "translate" | "explain";
+
+export interface ClipboardMonitorResponse {
+  enabled: boolean;
+  has_text: boolean;
+  sequence_hash: string | null;
+  char_count: number;
+  preview: string | null;
+}
+
+export interface ClipboardQuickActionResponse {
+  action: ClipboardActionType;
+  result: string;
+  model: string;
+  redacted: boolean;
+}
+
+export type HoloDeskGestureType =
+  | "none"
+  | "open_palm"
+  | "pinch"
+  | "swipe_left"
+  | "swipe_right"
+  | "thumbs_up"
+  | "thumbs_down";
+
+export interface HoloDeskSettings {
+  enabled: boolean;
+  camera_index: number;
+  sensitivity: number;
+  mirror_horizontal: boolean;
+}
+
+export interface HoloDeskSettingsUpdatePayload {
+  enabled?: boolean;
+  camera_index?: number;
+  sensitivity?: number;
+  mirror_horizontal?: boolean;
+}
+
+export interface HoloDeskGestureDetection {
+  gesture: HoloDeskGestureType;
+  confidence: number;
+  action: string | null;
+  blocked_reason?: string | null;
+  timestamp: string;
+}
+
+export interface HoloDeskStatusResponse {
+  enabled: boolean;
+  running: boolean;
+  mediapipe_available: boolean;
+  opencv_available: boolean;
+  availability_reason: string | null;
+  settings: HoloDeskSettings;
+  cameras: Array<{ index: number; name: string; available: boolean }>;
+  last_gesture: HoloDeskGestureDetection | null;
 }
 

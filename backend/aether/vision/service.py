@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from aether.config.logging_setup import redact_text
 from aether.database.sqlite_store import SQLiteStore
+from aether.tools.ui_automation import classify_sensitive_window
 from aether.vision.analyzer import VisionAnalyzer, extract_error_observations
 from aether.vision.capture import LocalScreenCapture, ScreenCaptureAdapter, decode_uploaded_image
 from aether.vision.models import (
@@ -25,6 +26,44 @@ from aether.vision.ocr import LocalOCREngine, OCREngine
 
 class VisionPolicyError(ValueError):
     """Raised when a Vision request violates privacy/cloud consent policy."""
+
+
+class VisionSensitiveWindowError(PermissionError):
+    """Raised when the active foreground window is on the hard R4 sensitive denylist."""
+
+
+def detect_foreground_window_info() -> tuple[str | None, str | None]:
+    """Return (window_title, process_name) of the active foreground window on Windows (best effort)."""
+    import os
+
+    if os.name != "nt":
+        return None, None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        if not hwnd:
+            return None, None
+        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+        title = ""
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value
+        pid = wintypes.DWORD(0)
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc_name: str | None = None
+        if pid.value:
+            try:
+                import psutil  # type: ignore[import-not-found]
+
+                proc_name = psutil.Process(pid.value).name()
+            except Exception:
+                proc_name = None
+        return title or None, proc_name
+    except Exception:
+        return None, None
 
 
 class VisionService:
@@ -50,6 +89,7 @@ class VisionService:
         ai_engine: Any = None,
         workspace_dir: Path | None = None,
         session_id_provider: Callable[[], str] | None = None,
+        foreground_window_provider: Callable[[], tuple[str | None, str | None]] | None = None,
     ) -> None:
         self._store = store
         self._capture: ScreenCaptureAdapter = capture_adapter or LocalScreenCapture()
@@ -58,9 +98,40 @@ class VisionService:
         self._ai_engine = ai_engine
         self._workspace_dir = workspace_dir
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
+        self._foreground_window_provider = foreground_window_provider or detect_foreground_window_info
         self._lock = threading.Lock()
         self._last_analysis_at: str | None = None
         self._last_error: str | None = None
+
+    def get_foreground_window(self) -> tuple[str | None, str | None]:
+        try:
+            return self._foreground_window_provider()
+        except Exception:
+            return None, None
+
+    def assert_foreground_window_not_sensitive(self) -> None:
+        """Hard R4 guard: block capture & Gemini Vision BEFORE touching screen if active window is sensitive."""
+        title, proc_name = self.get_foreground_window()
+        match = classify_sensitive_window(window_title=title, process_name=proc_name)
+        if match.blocked:
+            reason = (
+                f"Blokada R4 (Screen Vision): aktywne okno jest wrażliwe ({match.reason}). "
+                "Zrzut ekranu został natychmiast zablokowany przed przechwyceniem i wysłaniem."
+            )
+            sid = self._session_id_provider()
+            try:
+                self._store.record_security_event(
+                    session_id=sid if sid != "uninitialized" else None,
+                    task_id=None,
+                    step_id=None,
+                    tool_name="vision.analyze_screen",
+                    risk_level="R4",
+                    decision="blocked_r4",
+                    reason=reason,
+                )
+            except Exception:
+                pass
+            raise VisionSensitiveWindowError(reason)
 
     def _record_event(self, event_type: str, message: str) -> None:
         try:
@@ -125,11 +196,16 @@ class VisionService:
         self,
         *,
         image_base64: str | None,
+        target: str = "screen",
     ) -> tuple[ScreenCaptureResult, OCRResult]:
         if image_base64 is not None and image_base64.strip():
             capture = decode_uploaded_image(image_base64)
         else:
-            capture = self._capture.capture_screen()
+            self.assert_foreground_window_not_sensitive()
+            try:
+                capture = self._capture.capture_screen(target=target)  # type: ignore[call-arg]
+            except TypeError:
+                capture = self._capture.capture_screen()
 
         if capture.captured and capture.image_bytes:
             ocr = self._ocr.extract_text(capture.image_bytes, mime_type=capture.mime_type)
@@ -151,6 +227,7 @@ class VisionService:
         image_base64: str | None = None,
         allow_cloud: bool = False,
         save_screenshot: bool = False,
+        target: str = "screen",
     ) -> dict[str, Any]:
         """Run a single, strictly on-demand screen/image analysis and return structured observations."""
         self._validate_cloud_policy(allow_cloud)
@@ -159,7 +236,7 @@ class VisionService:
         timestamp = datetime.now(timezone.utc).isoformat()
 
         try:
-            capture, ocr = self._run_capture_and_ocr(image_base64=image_base64)
+            capture, ocr = self._run_capture_and_ocr(image_base64=image_base64, target=target)
             safe_ocr_text = redact_text(ocr.text).strip()
             detected_errors = extract_error_observations(safe_ocr_text)
 
@@ -169,17 +246,33 @@ class VisionService:
 
             if (
                 mode != "ocr_only"
-                and safe_ocr_text
+                and allow_cloud
+                and capture.captured
+                and capture.image_bytes
                 and self._ai_engine is not None
                 and hasattr(self._ai_engine, "generate_vision_explanation")
             ):
-                sys_prompt, usr_prompt = self._analyzer.build_ai_prompt(
-                    safe_ocr_text, mode=mode, user_prompt=prompt
+                sys_prompt = (
+                    "Jesteś modułem Screen Vision asystenta AETHER na Windows 11. "
+                    "Opisz zwięźle i konkretnie po polsku, co widać na zrzucie ekranu "
+                    "oraz wyjaśnij ewentualne błędy lub komunikaty. Nie wymyślaj treści niewidocznych na obrazie."
                 )
+                usr_prompt = (
+                    redact_text(prompt).strip()
+                    or (
+                        "Wyjaśnij błąd widoczny na ekranie i podaj konkretne kroki naprawy."
+                        if mode == "explain_error"
+                        else "Opisz, co znajduje się teraz na ekranie."
+                    )
+                )
+                if safe_ocr_text:
+                    usr_prompt = f"{usr_prompt}\n\nPomocniczy tekst OCR:\n{safe_ocr_text[:2000]}"
                 ai_explanation, model_used, used_cloud = await self._ai_engine.generate_vision_explanation(
                     sys_prompt,
                     usr_prompt,
-                    allow_cloud=allow_cloud,
+                    allow_cloud=True,
+                    image_bytes=capture.image_bytes,
+                    mime_type=capture.mime_type,
                 )
 
             observations, summary, warning = self._analyzer.build_observations(
@@ -230,20 +323,56 @@ class VisionService:
                 self._last_error = redact_text(str(exc))
             raise
 
-    def analyze_sync_for_tool(self, mode: VisionMode = "general", prompt: str = "") -> dict[str, Any]:
-        """Synchronous strictly-local analysis entrypoint invoked via ToolRegistry (R1, no cloud, no disk save)."""
+    def analyze_sync_for_tool(
+        self,
+        mode: VisionMode = "general",
+        prompt: str = "",
+        target: str = "screen",
+    ) -> dict[str, Any]:
+        """Synchronous Screen Vision entrypoint invoked via ToolRegistry (R2, Gemini Vision + R4 guard)."""
         analysis_id = str(uuid.uuid4())
         timestamp = datetime.now(timezone.utc).isoformat()
-        capture, ocr = self._run_capture_and_ocr(image_base64=None)
+        capture, ocr = self._run_capture_and_ocr(image_base64=None, target=target)
         safe_ocr_text = redact_text(ocr.text).strip()
         detected_errors = extract_error_observations(safe_ocr_text)
+
+        ai_explanation: str | None = None
+        model_used: str | None = None
+        used_cloud = False
+        if (
+            mode != "ocr_only"
+            and capture.captured
+            and capture.image_bytes
+            and self._ai_engine is not None
+            and hasattr(self._ai_engine, "generate_vision_explanation_sync")
+            and self._ai_engine.is_api_key_configured()
+        ):
+            sys_prompt = (
+                "Jesteś modułem Screen Vision asystenta AETHER na Windows 11. "
+                "Opisz zwięźle po polsku, co widać na zrzucie ekranu i wyjaśnij ewentualne błędy."
+            )
+            usr_prompt = (
+                redact_text(prompt).strip()
+                or (
+                    "Wyjaśnij błąd widoczny na ekranie."
+                    if mode == "explain_error"
+                    else "Co znajduje się teraz na ekranie?"
+                )
+            )
+            ai_explanation, model_used, used_cloud = self._ai_engine.generate_vision_explanation_sync(
+                sys_prompt,
+                usr_prompt,
+                image_bytes=capture.image_bytes,
+                mime_type=capture.mime_type,
+            )
+
         observations, summary, warning = self._analyzer.build_observations(
             capture=capture,
             ocr=ocr,
             detected_errors=detected_errors,
             mode=mode,
             prompt=prompt,
-            ai_explanation=None,
+            ai_explanation=ai_explanation,
         )
         response = VisionAnalysisResponse(
             analysis_id=analysis_id,
@@ -258,9 +387,9 @@ class VisionService:
             detected_errors=detected_errors,
             summary=summary,
             disclaimer=OBSERVATION_DISCLAIMER,
-            used_cloud=False,
+            used_cloud=used_cloud,
             screenshot_saved=False,
-            model_used=None,
+            model_used=model_used,
             warning=warning,
         )
         with self._lock:
@@ -268,6 +397,6 @@ class VisionService:
             self._last_error = warning if not capture.captured else None
         self._record_event(
             "vision_tool_analysis_completed",
-            f"Lokalna analiza Vision przez narzędzie R1 ({mode}, source={capture.source})",
+            f"Analiza Screen Vision przez narzędzie R2 ({mode}, target={target}, source={capture.source}, used_cloud={used_cloud})",
         )
         return response.model_dump()

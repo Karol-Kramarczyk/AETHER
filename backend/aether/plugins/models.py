@@ -52,6 +52,7 @@ class PluginToolManifest(BaseModel):
     title: str = Field(..., min_length=2, max_length=120)
     short_description: str = Field(..., min_length=4, max_length=300)
     examples: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     args_schema: dict[str, Any] = Field(
         default_factory=lambda: {
             "type": "object",

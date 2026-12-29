@@ -27,7 +27,7 @@ from aether.core.permissions.manager import (
 from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.validator import validate_plugin_directory
 from aether.tools.builtin import build_default_tool_registry
-from aether.tools.models import RiskLevel, ToolScopeViolationError, UnknownToolError
+from aether.tools.models import RiskLevel, ToolValidationError, ToolScopeViolationError, UnknownToolError
 from aether.vision.analyzer import extract_error_observations
 
 TEST_TOKEN = "aether_audit_1_0_session_token_0123456789"
@@ -122,10 +122,20 @@ def test_audit_02_r1_tools_strictly_bounded_to_allowlist_and_scope(tmp_path: Pat
             {"mode": "general", "allow_cloud": True},
             {"mode": "general", "save_screenshot": True},
         ):
+            # Vision tool rejects legacy/unknown allow_cloud arg and disk persistence attempts.
+            with pytest.raises(ToolValidationError):
+                pm.evaluate_and_authorize(
+                    tool_name="vision.analyze_screen",
+                    raw_args={"mode": "general", "allow_cloud": True},
+                    ctx=ctx,
+                    task_id="audit-r1",
+                    step_id="vision-scope",
+                )
+
             with pytest.raises(ToolScopeViolationError):
                 pm.evaluate_and_authorize(
                     tool_name="vision.analyze_screen",
-                    raw_args=bad_vision_args,
+                    raw_args={"mode": "general", "save_screenshot": True},
                     ctx=ctx,
                     task_id="audit-r1",
                     step_id="vision-scope",
@@ -367,9 +377,15 @@ def test_audit_08_loopback_isolation_auth_host_and_csrf_across_all_phase1_to_5_e
         ("POST", "/api/v1/voice/utterance", {"transcript": "test"}),
         ("GET", "/api/v1/vision/status", None),
         ("POST", "/api/v1/vision/analyze", {"mode": "ocr_only"}),
-        ("GET", "/api/v1/plugins", None),
+        ("POST", "/api/v1/plugins", None) if False else ("GET", "/api/v1/plugins", None),
         ("POST", "/api/v1/plugins/refresh", None),
         ("POST", "/api/v1/plugins/text-utils/validate", None),
+        ("POST", "/api/v1/system/kill-switch", None),
+        ("GET", "/api/v1/system/desktop-settings", None),
+        ("POST", "/api/v1/system/desktop-settings", {"autostart_enabled": False}),
+        ("GET", "/api/v1/system/clipboard/monitor", None),
+        ("GET", "/api/v1/holodesk/status", None),
+        ("POST", "/api/v1/holodesk/settings", {"enabled": False}),
     ]
 
     with _make_client(tmp_path) as client:

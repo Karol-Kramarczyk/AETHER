@@ -1287,6 +1287,82 @@ class TaskManager:
             )
         return updated
 
+    def cancel_all_active_tasks(
+        self, reason: str = "Globalny Kill-Switch (Ctrl+Alt+F9)"
+    ) -> list[str]:
+        """Immediately cancel all active, waiting, or paused tasks (Global Kill-Switch)."""
+        cancelled_ids: list[str] = []
+        with self._lock:
+            active_events = list(self._cancel_events.items())
+            active_threads = list(self._threads.values())
+
+        for _tid, ev in active_events:
+            ev.set()
+
+        recent = self._store.list_tasks(limit=25)
+        for task in recent:
+            tid = task["id"]
+            try:
+                status_val = TaskStatus(task["status"])
+            except ValueError:
+                continue
+            if status_val.is_terminal:
+                continue
+            self._store.cancel_pending_approvals_for_task(tid, reason)
+            now = _utc_now_iso()
+            for step in task["steps"]:
+                if step["status"] in {
+                    StepStatus.PENDING,
+                    StepStatus.READY,
+                    StepStatus.RUNNING,
+                    StepStatus.WAITING_FOR_APPROVAL,
+                }:
+                    self._store.update_task_step(
+                        step["id"],
+                        status=StepStatus.CANCELLED,
+                        completed_at=now,
+                    )
+            self._store.update_task(
+                tid,
+                status=TaskStatus.CANCELLED,
+                current_step_index=None,
+                paused_at=None,
+                completed_at=now,
+                error=reason,
+            )
+            cancelled_ids.append(tid)
+
+        for worker in active_threads:
+            if worker.is_alive() and worker is not threading.current_thread():
+                worker.join(timeout=1.0)
+        return cancelled_ids
+
+    def pause_active_tasks(
+        self, reason: str = "Wstrzymano gestem HoloDesk (open_palm)"
+    ) -> list[str]:
+        """Safely pause any currently running/pending tasks (used by HoloDesk open_palm)."""
+        paused_ids: list[str] = []
+        current = self._store.get_current_task()
+        if current and current["status"] in {
+            TaskStatus.PENDING,
+            TaskStatus.PLANNING,
+            TaskStatus.RUNNING,
+        }:
+            try:
+                self.pause_task(current["id"])
+                paused_ids.append(current["id"])
+            except (TaskConflictError, TaskNotFoundError):
+                pass
+        if paused_ids:
+            sid = self._session_id_provider()
+            self._store.record_event(
+                event_type="task_paused_holodesk",
+                source="aether.tasks",
+                message=f"{reason} (zadania: {', '.join(paused_ids)})",
+                session_id=sid if sid != "uninitialized" else None,
+            )
+        return paused_ids
+
     def derive_orb_state(self) -> str:
         """Map active task state to the Orb visual state."""
         current = self._store.get_current_task()

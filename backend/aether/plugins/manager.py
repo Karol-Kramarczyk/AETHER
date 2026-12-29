@@ -221,6 +221,9 @@ class PluginManager:
                 description=f"[Plugin {manifest.id} v{manifest.version}] {tool.short_description}",
                 short_description=tool.short_description,
                 examples=tuple(tool.examples),
+                tags=tuple(tool.tags) if tool.tags else tuple(
+                    tok for tok in (plugin_id.replace("-", " "), tool.name.replace("_", " ")) if tok
+                ),
                 risk_level=risk,
                 args_model=args_model,
                 required_capabilities=frozenset(manifest.capabilities or [f"plugin:{plugin_id}"]),

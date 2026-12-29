@@ -1,9 +1,13 @@
 import { useState, type FormEvent } from "react";
 import type {
   AIStatusResponse,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
+  HoloDeskSettingsUpdatePayload,
+  HoloDeskStatusResponse,
   MemoryCategory,
   MemoryListResponse,
   PermissionsStatusResponse,
@@ -48,6 +52,8 @@ interface SettingsViewProps {
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
+  desktopSettings?: DesktopSettings | null;
+  holodeskStatus?: HoloDeskStatusResponse | null;
   voiceStatus?: VoiceStatusResponse | null;
   visionStatus?: VisionStatusResponse | null;
   pluginsData?: PluginListResponse | null;
@@ -60,6 +66,8 @@ interface SettingsViewProps {
   updatingAI?: boolean;
   testingAI?: boolean;
   aiTestResult?: GeminiAITestResult | null;
+  updatingDesktopSettings?: boolean;
+  updatingHoloDesk?: boolean;
   updatingVoice?: boolean;
   voiceFeedback?: string | null;
   updatingPlugins?: boolean;
@@ -78,6 +86,8 @@ interface SettingsViewProps {
   onRefresh: () => void;
   onUpdateAIConfig?: (payload: GeminiAIConfigUpdatePayload) => Promise<boolean | void> | void;
   onTestAIConnection?: () => Promise<void> | void;
+  onUpdateDesktopSettings?: (payload: DesktopSettingsUpdatePayload) => Promise<void> | void;
+  onUpdateHoloDeskSettings?: (payload: HoloDeskSettingsUpdatePayload) => Promise<void> | void;
   onUpdateVoiceSettings?: (payload: VoiceSettingsUpdatePayload) => Promise<void> | void;
   onTestVoiceSpeak?: () => Promise<void> | void;
   onInterruptVoice?: () => Promise<void> | void;
@@ -119,6 +129,8 @@ export function SettingsView({
   status,
   diagnostics,
   aiStatus,
+  desktopSettings = null,
+  holodeskStatus = null,
   voiceStatus = null,
   visionStatus = null,
   pluginsData = null,
@@ -131,6 +143,8 @@ export function SettingsView({
   updatingAI = false,
   testingAI = false,
   aiTestResult = null,
+  updatingDesktopSettings = false,
+  updatingHoloDesk = false,
   updatingVoice = false,
   voiceFeedback = null,
   updatingPlugins = false,
@@ -149,6 +163,8 @@ export function SettingsView({
   onRefresh,
   onUpdateAIConfig,
   onTestAIConnection,
+  onUpdateDesktopSettings,
+  onUpdateHoloDeskSettings,
   onUpdateVoiceSettings,
   onTestVoiceSpeak,
   onInterruptVoice,
@@ -845,6 +861,142 @@ export function SettingsView({
                 </div>
               </div>
 
+              <div className="space-y-3 border-t border-white/10 pt-3">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA]">
+                  Lokalne wybudzanie (CPU · 0 MB VRAM · brak wysyłki audio przed wybudzeniem)
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-[#F2F2F5]">
+                      Lokalny Wake Word (openWakeWord)
+                    </p>
+                    <p className="text-[11px] text-[#F2F2F5]/55">
+                      Domyślnie wyłączony. Przetwarzanie wyłącznie w RAM na CPU.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(voiceStatus.settings.wake_word_enabled)}
+                    aria-label="Lokalny Wake Word"
+                    data-testid="voice-wake-word-toggle"
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onClick={() =>
+                      void onUpdateVoiceSettings?.({
+                        wake_word_enabled: !voiceStatus.settings.wake_word_enabled,
+                      })
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                      voiceStatus.settings.wake_word_enabled
+                        ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                        : "border-white/15 bg-[#13151B]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                        voiceStatus.settings.wake_word_enabled
+                          ? "translate-x-5 bg-[#C5B4FA]"
+                          : "translate-x-1 bg-[#F2F2F5]/55"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-[#F2F2F5]">
+                      Podwójne klaśnięcie (Double Clap Detector)
+                    </p>
+                    <p className="text-[11px] text-[#F2F2F5]/55">
+                      Deterministyczny detektor 2 krótkich impulsów (150–600 ms) na CPU.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(voiceStatus.settings.double_clap_enabled)}
+                    aria-label="Podwójne klaśnięcie"
+                    data-testid="voice-double-clap-toggle"
+                    disabled={updatingVoice || !onUpdateVoiceSettings}
+                    onClick={() =>
+                      void onUpdateVoiceSettings?.({
+                        double_clap_enabled: !voiceStatus.settings.double_clap_enabled,
+                      })
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                      voiceStatus.settings.double_clap_enabled
+                        ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                        : "border-white/15 bg-[#13151B]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                        voiceStatus.settings.double_clap_enabled
+                          ? "translate-x-5 bg-[#C5B4FA]"
+                          : "translate-x-1 bg-[#F2F2F5]/55"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="voice-wake-sens" className="font-medium text-[#F2F2F5]">
+                        Czułość Wake Word
+                      </label>
+                      <span className="font-mono tabular-nums text-[#C5B4FA]">
+                        {Math.round((voiceStatus.settings.wake_word_sensitivity ?? 0.55) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="voice-wake-sens"
+                      type="range"
+                      data-testid="voice-wake-sensitivity-slider"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={Math.round((voiceStatus.settings.wake_word_sensitivity ?? 0.55) * 100)}
+                      disabled={updatingVoice || !onUpdateVoiceSettings}
+                      onChange={(e) =>
+                        void onUpdateVoiceSettings?.({
+                          wake_word_sensitivity: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full accent-[#7B3FE4]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="voice-clap-sens" className="font-medium text-[#F2F2F5]">
+                        Czułość Double Clap
+                      </label>
+                      <span className="font-mono tabular-nums text-[#C5B4FA]">
+                        {Math.round((voiceStatus.settings.clap_sensitivity ?? 0.6) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="voice-clap-sens"
+                      type="range"
+                      data-testid="voice-clap-sensitivity-slider"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={Math.round((voiceStatus.settings.clap_sensitivity ?? 0.6) * 100)}
+                      disabled={updatingVoice || !onUpdateVoiceSettings}
+                      onChange={(e) =>
+                        void onUpdateVoiceSettings?.({
+                          clap_sensitivity: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full accent-[#7B3FE4]"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
                 <button
                   type="button"
@@ -864,9 +1016,6 @@ export function SettingsView({
                 >
                   Przerwij
                 </button>
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  Wake word: wyłączony (Push-to-Talk)
-                </span>
               </div>
 
               {voiceFeedback && (
@@ -880,6 +1029,255 @@ export function SettingsView({
             </div>
           </>
         )}
+      </div>
+
+      <div
+        data-testid="desktop-native-settings-card"
+        className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
+              Tryb natywny Windows 11 · Floating Orb · Schowek
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              Działanie w zasobniku systemowym (System Tray), globalny Kill-Switch{" "}
+              <code>Ctrl+Alt+F9</code> oraz opcjonalne akcje schowka.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-[2px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA]">
+            Tauri 2 · Tray
+          </span>
+        </div>
+
+        <div className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium text-[#F2F2F5]">Autostart z Windows 11</p>
+              <p className="text-[11px] text-[#F2F2F5]/55">
+                Uruchamia AETHER automatycznie w tle w zasobniku systemowym po zalogowaniu.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(desktopSettings?.autostart_enabled)}
+              aria-label="Autostart z Windows 11"
+              data-testid="desktop-autostart-toggle"
+              disabled={updatingDesktopSettings || !onUpdateDesktopSettings}
+              onClick={() =>
+                void onUpdateDesktopSettings?.({
+                  autostart_enabled: !desktopSettings?.autostart_enabled,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                desktopSettings?.autostart_enabled
+                  ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                  : "border-white/15 bg-[#13151B]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                  desktopSettings?.autostart_enabled
+                    ? "translate-x-5 bg-[#C5B4FA]"
+                    : "translate-x-1 bg-[#F2F2F5]/55"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+            <div>
+              <p className="font-medium text-[#F2F2F5]">Clipboard Quick Actions</p>
+              <p className="text-[11px] text-[#F2F2F5]/55">
+                Po skopiowaniu tekstu pokazuje pasek Popraw / Skróć / Przetłumacz / Wyjaśnij. Brak
+                wysyłki do Gemini przed kliknięciem.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(desktopSettings?.clipboard_quick_actions_enabled)}
+              aria-label="Clipboard Quick Actions"
+              data-testid="clipboard-quick-actions-toggle"
+              disabled={updatingDesktopSettings || !onUpdateDesktopSettings}
+              onClick={() =>
+                void onUpdateDesktopSettings?.({
+                  clipboard_quick_actions_enabled:
+                    !desktopSettings?.clipboard_quick_actions_enabled,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                desktopSettings?.clipboard_quick_actions_enabled
+                  ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                  : "border-white/15 bg-[#13151B]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                  desktopSettings?.clipboard_quick_actions_enabled
+                    ? "translate-x-5 bg-[#C5B4FA]"
+                    : "translate-x-1 bg-[#F2F2F5]/55"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+            <div>
+              <p className="font-medium text-[#F2F2F5]">Floating Orb zawsze na wierzchu</p>
+              <p className="text-[11px] text-[#F2F2F5]/55">
+                Utrzymuje przezroczystą „kroplę szkła” nad oknami innych aplikacji.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={desktopSettings?.floating_orb_always_on_top ?? true}
+              aria-label="Floating Orb zawsze na wierzchu"
+              data-testid="floating-always-on-top-toggle"
+              disabled={updatingDesktopSettings || !onUpdateDesktopSettings}
+              onClick={() =>
+                void onUpdateDesktopSettings?.({
+                  floating_orb_always_on_top: !(desktopSettings?.floating_orb_always_on_top ?? true),
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                (desktopSettings?.floating_orb_always_on_top ?? true)
+                  ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                  : "border-white/15 bg-[#13151B]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                  (desktopSettings?.floating_orb_always_on_top ?? true)
+                    ? "translate-x-5 bg-[#C5B4FA]"
+                    : "translate-x-1 bg-[#F2F2F5]/55"
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        data-testid="holodesk-settings-card"
+        className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
+              HoloDesk · Kamera i Gesty Dłoni (MediaPipe + OpenCV)
+            </h2>
+            <p className="mt-1 text-[#F2F2F5]/75">
+              100% lokalnie na CPU (0 MB VRAM, brak wysyłki wideo). Gest <code>thumbs_up</code>{" "}
+              zatwierdza wyłącznie R2 — R3 zawsze wymaga kliknięcia.
+            </p>
+          </div>
+          <span
+            data-testid="holodesk-status-badge"
+            className={`shrink-0 rounded-[2px] border border-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${
+              holodeskStatus?.running
+                ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
+                : "bg-white/5 text-[#F2F2F5]/60"
+            }`}
+          >
+            {holodeskStatus?.running ? "Aktywny · CPU" : "Wyłączony"}
+          </span>
+        </div>
+
+        <div className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium text-[#F2F2F5]">Włącz HoloDesk (gesty dłoni)</p>
+              <p className="text-[11px] text-[#F2F2F5]/55">
+                {holodeskStatus?.availability_reason ??
+                  "open_palm (stop), pinch (Orb), swipe (HUD), thumbs_up/down (R2)."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(holodeskStatus?.enabled)}
+              aria-label="Włącz HoloDesk"
+              data-testid="holodesk-enabled-toggle"
+              disabled={updatingHoloDesk || !onUpdateHoloDeskSettings}
+              onClick={() =>
+                void onUpdateHoloDeskSettings?.({
+                  enabled: !holodeskStatus?.enabled,
+                })
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
+                holodeskStatus?.enabled
+                  ? "border-[#9275E8] bg-[#7B3FE4]/40"
+                  : "border-white/15 bg-[#13151B]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
+                  holodeskStatus?.enabled
+                    ? "translate-x-5 bg-[#C5B4FA]"
+                    : "translate-x-1 bg-[#F2F2F5]/55"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label htmlFor="holodesk-camera-select" className="block font-medium text-[#F2F2F5]">
+                Źródło kamery (USB / Telefon)
+              </label>
+              <select
+                id="holodesk-camera-select"
+                data-testid="holodesk-camera-select"
+                value={holodeskStatus?.settings.camera_index ?? 0}
+                disabled={updatingHoloDesk || !onUpdateHoloDeskSettings}
+                onChange={(e) =>
+                  void onUpdateHoloDeskSettings?.({ camera_index: Number(e.target.value) })
+                }
+                className="w-full rounded-[2px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5]"
+              >
+                {(holodeskStatus?.cameras ?? [
+                  { index: 0, name: "Kamera domyślna (0)", available: false },
+                  { index: 1, name: "Kamera USB / Telefon (1)", available: false },
+                  { index: 2, name: "Kamera dodatkowa (2)", available: false },
+                ]).map((cam) => (
+                  <option key={cam.index} value={cam.index}>
+                    {cam.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label htmlFor="holodesk-sens" className="font-medium text-[#F2F2F5]">
+                  Czułość gestów
+                </label>
+                <span className="font-mono tabular-nums text-[#C5B4FA]">
+                  {Math.round((holodeskStatus?.settings.sensitivity ?? 0.65) * 100)}%
+                </span>
+              </div>
+              <input
+                id="holodesk-sens"
+                type="range"
+                data-testid="holodesk-sensitivity-slider"
+                min={10}
+                max={100}
+                step={5}
+                value={Math.round((holodeskStatus?.settings.sensitivity ?? 0.65) * 100)}
+                disabled={updatingHoloDesk || !onUpdateHoloDeskSettings}
+                onChange={(e) =>
+                  void onUpdateHoloDeskSettings?.({
+                    sensitivity: Number(e.target.value) / 100,
+                  })
+                }
+                className="w-full accent-[#7B3FE4]"
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
       <div
