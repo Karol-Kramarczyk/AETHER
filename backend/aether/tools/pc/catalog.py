@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
@@ -11,6 +12,8 @@ from pathlib import Path
 
 from aether.core.tasks.computer_commands import fold
 from aether.tools.pc.system import PcSystem, RawApp
+
+logger = logging.getLogger("aether.pc.catalog")
 
 # Shells, script hosts and administration tools: they have their own guarded tools or none at all.
 BLOCKED_PROGRAMS = frozenset(
@@ -103,6 +106,19 @@ class AppCatalog:
         self._system = system
         self._lock = threading.Lock()
         self._apps: list[InstalledApp] | None = None
+        self._store_apps: list[str] | None = None
+
+    def store_apps(self, *, refresh: bool = False) -> list[str]:
+        """Programs from Microsoft Store that the Start menu shortcuts do not cover; empty when Windows gives no list."""
+        known = {fold(app.name) for app in self.apps(refresh=refresh)}
+        with self._lock:
+            if self._store_apps is None or refresh:
+                try:
+                    self._store_apps = sorted({name.strip() for name in self._system.store_apps() if name.strip()}, key=str.lower)
+                except Exception as exc:  # a broken package registration must not hide the ordinary programs
+                    logger.info("Microsoft Store programs could not be read: %s", type(exc).__name__)
+                    self._store_apps = []
+            return [name for name in self._store_apps if fold(name) not in known]
 
     def apps(self, *, refresh: bool = False) -> list[InstalledApp]:
         with self._lock:

@@ -142,13 +142,13 @@ describe("Stage 2 Basic Orb features, Personas, XP, and zero localStorage", () =
   });
 
   it("AppHeader renders Persona switcher and discreet XP/streak badge, and HelpSheet lists all new commands", () => {
-    const onSelectPersona = vi.fn();
+    const onSelectPersonaMode = vi.fn();
     render(
       <AppHeader
         view="assistant"
         dnd={null}
         eyesEnabled
-        persona="konkret"
+        personaMode="protocol"
         xpStats={{
           xp: 145,
           level: 2,
@@ -158,7 +158,7 @@ describe("Stage 2 Basic Orb features, Personas, XP, and zero localStorage", () =
           last_active_day: "2026-12-30",
           counts: { task: 5, routine: 2, focus: 1, blitz: 1, mode: 1 },
         }}
-        onSelectPersona={onSelectPersona}
+        onSelectPersonaMode={onSelectPersonaMode}
         onNavigate={vi.fn()}
         onOpenPalette={vi.fn()}
         onFloatingOrb={vi.fn()}
@@ -166,8 +166,8 @@ describe("Stage 2 Basic Orb features, Personas, XP, and zero localStorage", () =
     );
 
     const switcher = screen.getByTestId("persona-switcher") as HTMLSelectElement;
-    fireEvent.change(switcher, { target: { value: "senior_dev" } });
-    expect(onSelectPersona).toHaveBeenCalledWith("senior_dev");
+    fireEvent.change(switcher, { target: { value: "concise" } });
+    expect(onSelectPersonaMode).toHaveBeenCalledWith("concise");
     expect(screen.getByTestId("xp-streak-badge")).toHaveTextContent("145 XP · 4d");
 
     render(<HelpSheet />);

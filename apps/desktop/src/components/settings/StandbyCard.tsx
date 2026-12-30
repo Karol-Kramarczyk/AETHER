@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import { errorText } from "../../services/errors";
+import { quoted } from "../../services/i18n";
 import type {
   StandbyTestResult,
   VoiceSettingsUpdatePayload,
@@ -132,6 +133,12 @@ export function StandbyCard({
         </p>
       )}
       {test && <p data-testid="standby-test-result" role="status" className={test.matched ? "text-ok-text" : "text-warn-text"}>{test.message}</p>}
+      {test?.transcript && (
+        <p data-testid="standby-test-transcript" className="text-fg/70">
+          <span>{test.language === "en" ? "Rozpoznany tekst (angielski):" : "Rozpoznany tekst (polski):"}</span>{" "}
+          <span data-no-i18n className="text-fg">{quoted(test.transcript)}</span>
+        </p>
+      )}
       {(error ?? standby.reason) && (
         <p role={error ? "alert" : undefined} className="text-warn-text">
           {error ?? standby.reason}

@@ -2249,6 +2249,45 @@ describe("Settings tabs, spoken replies and documents", () => {
     expect(transport.routeCommand).toHaveBeenCalledTimes(1);
   });
 
+  it("interrupts its own speech for a new spoken command instead of calling itself busy", async () => {
+    let voice = voiceWith({}, { transcript_seq: 1, last_transcript: "stare", live_microphone: true, speaking: true, state: "speaking" });
+    const transport = makeTransport({
+      getVoiceStatus: vi.fn().mockImplementation(async () => voice),
+      interruptVoice: vi.fn().mockImplementation(async () => ({ ...voice, speaking: false, state: "listening" })),
+    });
+    render(<App transport={transport} />);
+    await waitFor(() => expect(vi.mocked(transport.getVoiceStatus).mock.calls.length).toBeGreaterThan(1), { timeout: 2500 });
+    voice = { ...voice, transcript_seq: 2, last_transcript: "Która godzina" };
+    await waitFor(() => expect(transport.routeCommand).toHaveBeenCalledWith("Która godzina"), { timeout: 2500 });
+    expect(transport.interruptVoice).toHaveBeenCalled();
+    expect(screen.queryByText(/poprzednie polecenie jeszcze trwa/)).not.toBeInTheDocument();
+  });
+
+  it("says it is busy only while a task is running", async () => {
+    let voice = voiceWith({}, { transcript_seq: 1, last_transcript: "stare", live_microphone: true });
+    const transport = makeTransport({
+      getVoiceStatus: vi.fn().mockImplementation(async () => voice),
+      routeCommand: vi.fn().mockImplementation(() => new Promise(() => undefined)),
+    });
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    submit("Pierwsze");
+    await waitFor(() => expect(transport.routeCommand).toHaveBeenCalledTimes(1));
+    voice = { ...voice, transcript_seq: 2, last_transcript: "Drugie" };
+    expect(await screen.findByText(/poprzednie polecenie jeszcze trwa/, {}, { timeout: 2500 })).toBeInTheDocument();
+    expect(transport.routeCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the target of an unclear command without calling the model", async () => {
+    const reason = "Brak konkretnego celu. Podaj nazwę programu lub adres.";
+    const transport = chatTransport({ routeCommand: vi.fn().mockResolvedValue({ route: "chat", source: "clarify", reason }) });
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    submit("Open that thing");
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(transport.streamAIChat).not.toHaveBeenCalled();
+  });
+
   it("sends a dropped document to Gemini only after explicit consent, then forgets it", async () => {
     const transport = chatTransport({
       extractDocument: vi.fn().mockResolvedValue({
@@ -2636,6 +2675,68 @@ describe("assistant features in the app", () => {
   });
 });
 
+describe("operator layer in the app", () => {
+  const ready = async () =>
+    waitFor(() => expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy"));
+  const send = (value: string) => {
+    const input = screen.getByLabelText("Polecenie dla AETHER");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.submit(input.closest("form")!);
+  };
+  const mic = (muted: boolean) => ({
+    muted, hardware: true, device: null, message: muted ? "Mikrofon wyciszony." : "Mikrofon aktywny.", note: null,
+  });
+
+  it("mutes with /mute, the button and Ctrl+Shift+M, without AI and without a trace in the chat", async () => {
+    let muted = false;
+    const toggleMicrophone = vi.fn(async () => mic((muted = !muted)));
+    const muteMicrophone = vi.fn(async (next: boolean) => mic((muted = next)));
+    const routeCommand = vi.fn();
+    const getMicrophone = vi.fn(async () => mic(muted));
+    render(<App transport={makeTransport({ getMicrophone, toggleMicrophone, muteMicrophone, routeCommand })} pollIntervalMs={50} />);
+    await ready();
+    await screen.findByTestId("mic-mute-btn");
+    send("/mute");
+    expect(await screen.findByTestId("command-notice")).toHaveTextContent("Mikrofon wyciszony.");
+    expect(screen.getByTestId("mic-mute-btn")).toHaveAttribute("aria-pressed", "true");
+    send("/wycisz off");
+    await waitFor(() => expect(muteMicrophone).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(screen.getByTestId("mic-mute-btn")).toHaveAttribute("aria-pressed", "false"));
+    fireEvent.click(screen.getByTestId("mic-mute-btn"));
+    await waitFor(() => expect(toggleMicrophone).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("mic-mute-btn")).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.keyDown(window, { code: "KeyM", key: "M", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(toggleMicrophone).toHaveBeenCalledTimes(3));
+    expect(routeCommand).not.toHaveBeenCalled();
+    expect(screen.queryByText("/mute")).not.toBeInTheDocument();
+    expect(window.localStorage).toHaveLength(0);
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it("runs the scene and the quick context action with the chosen shortcuts", async () => {
+    const settings = {
+      autostart_enabled: false, floating_orb_always_on_top: true, clipboard_quick_actions_enabled: false, minimize_to_tray: true,
+      scene_shortcut: "Ctrl+Alt+G", context_shortcut: "F8",
+    } as DesktopSettings;
+    const runSceneShortcut = vi.fn().mockResolvedValue({ ...RUNNING_TASK, id: "scene-1", status: "completed" } as TaskRecord);
+    const quickContext = vi.fn().mockResolvedValue({
+      kind: "code", title: "Wykryto kod", detail: "Python · 3 wierszy", task: null, note: "Pełna analiza wymaga klucza Google Gemini.",
+    });
+    const getDesktopSettings = vi.fn().mockResolvedValue(settings);
+    render(<App transport={makeTransport({ getDesktopSettings, runSceneShortcut, quickContext })} pollIntervalMs={50} />);
+    await ready();
+    await waitFor(() => {
+      fireEvent.keyDown(window, { code: "F8", key: "F8" });
+      expect(quickContext).toHaveBeenCalled();
+    });
+    expect(await screen.findByTestId("quick-context")).toHaveTextContent("Python · 3 wierszy");
+    fireEvent.click(screen.getByLabelText("Zamknij werdykt"));
+    expect(screen.queryByTestId("quick-context")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { code: "KeyG", key: "g", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(runSceneShortcut).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("animations of the Orb", () => {
   it("rest while the window is hidden or in the background", () => {
     const motion = () => document.documentElement.dataset.motion;
@@ -2697,7 +2798,7 @@ describe("Ctrl+K palette and slash commands in the app", () => {
     expect(await screen.findByText(/Nie znam komendy \/nieznana/)).toBeInTheDocument();
     expect(routeCommand).not.toHaveBeenCalled();
     send("/timer 10m herbata");
-    await waitFor(() => expect(routeCommand).toHaveBeenCalledWith("przypomnij mi za 10 min: herbata"));
+    await waitFor(() => expect(routeCommand).toHaveBeenCalledWith("ustaw timer na 10 min: herbata"));
   });
 
   it("opens a plugin named in /plugin and runs a scene by a part of its name", async () => {

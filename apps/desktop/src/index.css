@@ -762,3 +762,15 @@ html.aether-floating .aether-float {
     transition: none !important;
   }
 }
+
+/* Bars that slide out beside the floating Orb: matte, thin-edged, never blurred. */
+.aether-orbital-bar {
+  padding: 2px 8px;
+  border: 1px solid rgba(146, 117, 232, 0.45);
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(123, 63, 228, 0.16), transparent 55%), #0a0f1a;
+}
+
+.aether-orbital-fill {
+  background: #9275e8;
+}

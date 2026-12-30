@@ -1,5 +1,13 @@
 import { isTauriRuntime, tauriApiRequest, tauriApiStream } from "./tauriBridge";
 import type {
+  AuditData,
+  HudData,
+  MachineLoad,
+  OrbitalAudio,
+  RiskLevelId,
+  ToolRun,
+  VaultNote,
+  VaultNoteInput,
   AutostartStatus,
   HostActionPreview,
   HostActionResult,
@@ -20,6 +28,7 @@ import type {
   CommandRouteRequest,
   CommandRouteResponse,
   ConversationResponse,
+  CustomPromptResponse,
   DesktopSettings,
   DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
@@ -54,7 +63,10 @@ import type {
   RemindersResponse,
   RoutineInput,
   RoutinesResponse,
+  MicrophoneState,
+  QuickContextResult,
   Scene,
+  SceneShortcut,
   SceneStep,
   ScreenPickImage,
   ScreenRegion,
@@ -89,6 +101,8 @@ import type {
   SearchResult,
   UsageStats,
   VoiceLevel,
+  WatcherConfig,
+  WatchersResponse,
   VoiceNote,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
@@ -262,6 +276,7 @@ export interface AetherTransport {
   findElevenLabsVoices?(): Promise<TTSOverview>;
   downloadPiperVoice?(voice: string): Promise<TTSOverview>;
   downloadSupertonic?(): Promise<TTSOverview>;
+  downloadSpeechModel?(): Promise<VoiceStatusResponse>;
   getLiveSnapshot?(): Promise<LiveSnapshot>;
   /** Opens one of the fixed pages; there is no way to pass an address. */
   openReference?(target: "wikipedia_python", lang: "pl" | "en"): Promise<OpenedReference>;
@@ -273,6 +288,33 @@ export interface AetherTransport {
   getReminders?(): Promise<RemindersResponse>;
   /** Cancels an active reminder or dismisses one that has fired. */
   removeReminder?(id: string): Promise<RemindersResponse>;
+  pauseReminder?(id: string): Promise<RemindersResponse>;
+  resumeReminder?(id: string): Promise<RemindersResponse>;
+  getHud?(): Promise<HudData>;
+  getAudit?(risk?: RiskLevelId): Promise<AuditData>;
+  undoOperation?(id: "files" | "layout"): Promise<ToolRun>;
+  getVault?(query?: string): Promise<VaultNote[]>;
+  saveVaultNote?(note: VaultNoteInput): Promise<ToolRun>;
+  deleteVaultNote?(id: number): Promise<ToolRun>;
+  exportVault?(folder: string): Promise<ToolRun>;
+  getOrbitalTelemetry?(): Promise<MachineLoad>;
+  getOrbitalAudio?(): Promise<OrbitalAudio>;
+  setOrbitalAudio?(change: { program?: string; volume?: number; muted?: boolean }): Promise<ToolRun>;
+  /** One mute for Windows and AETHER. */
+  getMicrophone?(): Promise<MicrophoneState>;
+  toggleMicrophone?(): Promise<MicrophoneState>;
+  muteMicrophone?(muted: boolean): Promise<MicrophoneState>;
+  getCustomPrompt?(): Promise<CustomPromptResponse>;
+  saveCustomPrompt?(instructions: string): Promise<CustomPromptResponse>;
+  openCustomPromptFile?(): Promise<CustomPromptResponse>;
+  getWatchers?(): Promise<WatchersResponse>;
+  saveWatchers?(config: WatcherConfig): Promise<WatchersResponse>;
+  stopWatching?(id: string): Promise<WatchersResponse>;
+  getSceneShortcut?(): Promise<SceneShortcut>;
+  setSceneShortcut?(sceneId: string | null): Promise<SceneShortcut>;
+  runSceneShortcut?(): Promise<TaskRecord>;
+  /** Reads the clipboard in the backend and gives a local verdict; Gemini answers in a task after consent. */
+  quickContext?(): Promise<QuickContextResult>;
   getScenes?(): Promise<Scene[]>;
   saveScene?(scene: { id?: string; name: string; steps: SceneStep[] }): Promise<Scene[]>;
   deleteScene?(id: string): Promise<Scene[]>;
@@ -1192,6 +1234,7 @@ export const httpTransport: AetherTransport = {
   findGeminiTTSModels: () => send("POST", "/api/v1/voice/tts/gemini/models"),
   findElevenLabsVoices: () => send("POST", "/api/v1/voice/tts/elevenlabs/voices"),
   downloadPiperVoice: (voice) => send("POST", "/api/v1/voice/tts/piper/download", { voice }),
+  downloadSpeechModel: () => send("POST", "/api/v1/voice/stt/download"),
   downloadSupertonic: () => send("POST", "/api/v1/voice/tts/supertonic/download"),
   getLiveSnapshot: () => send("POST", "/api/demo/live-snapshot"),
   openReference: (target, lang) => send("POST", "/api/demo/open-reference", { target, lang }),
@@ -1201,6 +1244,33 @@ export const httpTransport: AetherTransport = {
 
   getReminders: () => send("GET", "/api/v1/reminders"),
   removeReminder: (id) => send("DELETE", `/api/v1/reminders/${encodeURIComponent(id)}`),
+  pauseReminder: (id) => send("POST", `/api/v1/reminders/${encodeURIComponent(id)}/pause`),
+  resumeReminder: (id) => send("POST", `/api/v1/reminders/${encodeURIComponent(id)}/resume`),
+  getHud: () => send("GET", "/api/v1/system/hud"),
+  getAudit: (risk) => send("GET", `/api/v1/system/audit${risk ? `?risk=${risk}` : ""}`),
+  undoOperation: (id) => send("POST", "/api/v1/system/audit/undo", { id }),
+  getVault: async (query = "") =>
+    (await send<{ notes: VaultNote[] }>("GET", `/api/v1/vault${query ? `?q=${encodeURIComponent(query)}` : ""}`)).notes,
+  saveVaultNote: (note) => send("POST", "/api/v1/vault", note),
+  deleteVaultNote: (id) => send("DELETE", `/api/v1/vault/${id}`),
+  exportVault: (folder) => send("POST", "/api/v1/vault/export", { folder }),
+  getOrbitalTelemetry: () => send("GET", "/api/v1/orbital/telemetry"),
+  getOrbitalAudio: () => send("GET", "/api/v1/orbital/audio"),
+  setOrbitalAudio: (change) => send("POST", "/api/v1/orbital/audio", change),
+
+  getMicrophone: () => send("GET", "/api/v1/voice/mic/state"),
+  toggleMicrophone: () => send("POST", "/api/v1/voice/mic/toggle"),
+  muteMicrophone: (muted) => send("POST", "/api/v1/voice/mic/mute", { muted }),
+  getCustomPrompt: () => send("GET", "/api/v1/ai/custom-prompt"),
+  saveCustomPrompt: (instructions) => send("PUT", "/api/v1/ai/custom-prompt", { instructions }),
+  openCustomPromptFile: () => send("POST", "/api/v1/ai/custom-prompt/open"),
+  getWatchers: () => send("GET", "/api/v1/watchers"),
+  saveWatchers: (config) => send("PUT", "/api/v1/watchers", config),
+  stopWatching: (id) => send("DELETE", `/api/v1/watchers/processes/${encodeURIComponent(id)}`),
+  getSceneShortcut: () => send("GET", "/api/v1/scenes"),
+  setSceneShortcut: (sceneId) => send("PUT", "/api/v1/scene-shortcut", { scene_id: sceneId }),
+  runSceneShortcut: async () => (await send<{ task: TaskRecord }>("POST", "/api/v1/scene-shortcut/run")).task,
+  quickContext: () => send("POST", "/api/v1/system/quick-context"),
 
   getScenes: async () => (await send<{ scenes: Scene[] }>("GET", "/api/v1/scenes")).scenes,
   saveScene: async ({ id, name, steps }) =>

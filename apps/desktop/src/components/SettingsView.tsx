@@ -149,6 +149,7 @@ interface SettingsViewProps {
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
+  onOpenAudit?: () => void;
   onFilterMemory: (category?: MemoryCategory, query?: string) => Promise<void> | void;
   onCreateMemory: (payload: {
     category: MemoryCategory;
@@ -247,6 +248,7 @@ export function SettingsView({
   onToggleR1AutoAllow: toggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
+  onOpenAudit,
   onFilterMemory,
   onCreateMemory: createMemory,
   onUpdateMemory: updateMemory,
@@ -432,6 +434,7 @@ export function SettingsView({
           )}
           {tab.id === "ai" && (
             <GeminiTab
+              transport={transport}
               aiStatus={aiStatus}
               usage={aiUsage}
               updating={updatingAI}
@@ -475,6 +478,10 @@ export function SettingsView({
               onRemoveReminder={onRemoveReminder}
               onTaskStarted={onTaskStarted}
               onSpeak={onSpeak}
+              desktopSettings={desktopSettings}
+              updatingDesktopSettings={updatingDesktopSettings}
+              pushToTalk={voiceStatus?.settings.push_to_talk_shortcut}
+              onUpdateDesktopSettings={onUpdateDesktopSettings}
             />
           )}
           {tab.id === "memory" && (
@@ -513,6 +520,7 @@ export function SettingsView({
               onToggleR1AutoAllow={onToggleR1AutoAllow}
               onStartTrustedSession={onStartTrustedSession}
               onRevokeTrustedSession={onRevokeTrustedSession}
+              onOpenAudit={onOpenAudit}
             />
           )}
           {tab.id === "plugins" && (

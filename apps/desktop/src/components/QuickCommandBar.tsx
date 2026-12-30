@@ -1,7 +1,7 @@
 import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { useDraft, type Draft } from "../services/draft";
-import { isClearCommand } from "../services/slashCommands";
+import { isClearCommand, isMuteCommand } from "../services/slashCommands";
 import { usePromptHistory } from "../services/usePromptHistory";
 import { useSlashCompletion } from "../services/useSlashCompletion";
 import { ActionRow, type QuickAction } from "./ActionRow";
@@ -55,7 +55,7 @@ export function QuickCommandBar({
 
   const send = (text: string) => {
     const command = text.trim();
-    if (clearOnly ? isClearCommand(command) : command && !disabled) {
+    if (isMuteCommand(command) || (clearOnly ? isClearCommand(command) : command && !disabled)) {
       setValue("");
       past.reset();
       onSubmit(command);

@@ -4,6 +4,8 @@ import { getNativeShellStatus } from "../../services/tauriBridge";
 import { VOICE_EFFECTS } from "../../services/slashCommands";
 import type { VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
 import { MicrophoneCard } from "./MicrophoneCard";
+import { SpeechRecognitionCard } from "./SpeechRecognitionCard";
+import { SpeechTextCard } from "./SpeechTextCard";
 import { StandbyCard } from "./StandbyCard";
 import { TtsEnginesCard } from "./TtsEnginesCard";
 import { XttsCard } from "./XttsCard";
@@ -239,12 +241,24 @@ export function VoiceTab({
         </div>
       </Card>
 
+      <SpeechTextCard settings={settings} locked={locked} onUpdate={onUpdate} />
+
       {transport && onVoiceStatus && (
         <XttsCard transport={transport} onVoiceStatus={onVoiceStatus} />
       )}
 
       {transport && onVoicesChanged && (
         <TtsEnginesCard transport={transport} onVoicesChanged={onVoicesChanged} />
+      )}
+
+      {transport && onVoiceStatus && (
+        <SpeechRecognitionCard
+          transport={transport}
+          voiceStatus={voiceStatus}
+          locked={locked}
+          onUpdate={onUpdate}
+          onVoiceStatus={onVoiceStatus}
+        />
       )}
 
       {transport?.getInputDevices && (

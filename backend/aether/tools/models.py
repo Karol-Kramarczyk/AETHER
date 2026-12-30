@@ -122,6 +122,11 @@ class ToolExecutionContext:
     workspaces: Any | None = None
     knowledge: Any | None = None
     pc: Any | None = None
+    environment: Any | None = None
+    watchers: Any | None = None
+    dev: Any | None = None
+    vault: Any | None = None
+    briefing: Any | None = None
 
     def effective_workspace_dir(self) -> Path:
         return self.workspace_dir or self.workspace_notes_dir

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from aether.voice.dsp import VoiceEffect
 
 VoiceState = Literal["idle", "listening", "processing", "speaking"]
+# "app" follows the interface; "auto" recognizes Polish and English.
+SttLanguage = Literal["app", "pl", "en", "auto"]
 
 
 class VoiceProfile(BaseModel):
@@ -54,6 +56,10 @@ class VoiceSettingsModel(BaseModel):
     standby_autostart: bool = False
     voice_effect: VoiceEffect = "aether_ai"
     input_device: str | None = Field(default=None, max_length=200, description="None follows the Windows default.")
+    mic_sounds: bool = True
+    normalize_speech: bool = True
+    pronunciation_map: dict[str, str] = Field(default_factory=dict)
+    stt_language: SttLanguage = "app"
 
 
 class StandbyStatus(BaseModel):
@@ -80,6 +86,29 @@ class StandbyTestResult(BaseModel):
     # Loudest moment of the recording, on the same 0–1 scale as the live meter.
     level: float = 0.0
     device: str | None = None
+    # Exactly what ordinary dictation would have written down, and in which language.
+    transcript: str | None = None
+    language: str | None = None
+
+
+class SttStatus(BaseModel):
+    """What recognizes speech now, for the diagnostics in Settings."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    engine: str
+    model: str | None = None
+    compute_type: str | None = None
+    beam_size: int | None = None
+    installed: bool = True
+    ready: bool = True
+    size_mb: int | None = None
+    downloading: bool = False
+    percent: int | None = None
+    error: str | None = None
+    language: Literal["pl", "en", "auto"] = "pl"
+    last_language: str | None = None
+    sample_rate: int | None = None
 
 
 class WakeEventRecord(BaseModel):
@@ -128,6 +157,7 @@ class VoiceStatusResponse(BaseModel):
     session_active: bool
     session_id: str | None = None
     microphone_active: bool
+    microphone_muted: bool = False
     speaking: bool
     conversation_mode: bool
     wake_word_enabled: bool = False
@@ -137,6 +167,7 @@ class VoiceStatusResponse(BaseModel):
     audio_input_available: bool
     audio_output_available: bool
     stt_engine: VoiceEngineCapability
+    stt: SttStatus | None = None
     tts_engine: VoiceEngineCapability
     settings: VoiceSettingsModel
     voices: list[VoiceProfile]

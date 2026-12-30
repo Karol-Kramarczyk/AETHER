@@ -133,7 +133,7 @@ Katalog indeksowy zawiera listę dostępnych paczek oraz modułów opcjonalnych:
   2. `git-scribe` — lekka paczka `R0/R2`, `builtin_lazy`.
   3. `study-pdf` — paczka z `python_deps: ["fpdf2>=2.8,<3"]` (weryfikuje zgodę **R3** i izolowany `site-packages`).
   4. `reflex-pulse` — mini-rozszerzenie **`sandbox_html`** („Test refleksu”) demonstrujące zewnętrzne szklane UI bez przebudowy Reacta.
-- **Karta mostka głosowego:** `xtts-local-bridge` — lekka karta konfiguracji/statusu połączenia do zewnętrznego `C:\Users\Dinoz\aether-voice-clone\` (zero `torch` w Core).
+- **Karta mostka głosowego:** `xtts-local-bridge` — lekka karta konfiguracji/statusu połączenia do zewnętrznego serwera użytkownika w `%USERPROFILE%\aether-voice-clone\` (zero `torch` w Core).
 - **Pozostałe moduły opcjonalne:** oznaczone w `catalog/catalog.json` jako moduły ładowane leniwie (`builtin_lazy`, wyłączone ze startu Basic).
 
 ### Etap 2 (plan migracji pozostałych 17 modułów do paczek `.aext`)

@@ -11,7 +11,7 @@ export type OrbState =
   | "completed"
   | "error";
 
-export type AppView = "assistant" | "plugins" | "aetherspace" | "activity" | "settings";
+export type AppView = "assistant" | "plugins" | "aetherspace" | "activity" | "settings" | "hud" | "audit" | "vault";
 
 export type MemoryCategory = "user" | "project" | "system";
 
@@ -252,6 +252,85 @@ export interface TaskRecord {
   error: string | null;
   error_report?: TaskErrorReport | null;
   recovery_pending?: boolean;
+  /** What the Orb slides out for this task; usually nothing. */
+  orbital_widget?: OrbitalWidget | null;
+}
+
+/** Bars by the floating Orb. `null` in a measurement means that it is not known yet. */
+export type OrbitalWidget =
+  | { kind: "telemetry"; cpu_percent?: number | null; ram_percent?: number | null; gpu_temperature_c?: number | null }
+  | { kind: "audio"; program: string | null; volume: number | null; muted: boolean | null }
+  | { kind: "timer"; timer_id: string }
+  | { kind: "media" }
+  | { kind: "task_progress"; label: string; step: number; total: number };
+
+export interface OrbitalAudio {
+  volume: number | null;
+  muted: boolean | null;
+  microphone_muted: boolean;
+}
+
+export interface MachineLoad {
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  ram_used_gb: number | null;
+  ram_total_gb: number | null;
+  gpu_temperature_c: number | null;
+  disk_free_gb: number | null;
+}
+
+export interface HudData {
+  at: number;
+  load: MachineLoad;
+  processes: Array<{ name: string; pid: number; cpu_percent: number; ram_mb: number }>;
+  ports: Array<{ port: number; process: string | null; pid: number | null }>;
+  microphone: MicrophoneState;
+  timers: ReminderItem[];
+}
+
+export type RiskLevelId = "R0" | "R1" | "R2" | "R3" | "R4";
+
+export interface AuditData {
+  events: Array<{
+    id: number | string;
+    tool_name: string | null;
+    risk_level: string | null;
+    decision: string;
+    reason: string | null;
+    created_at: string;
+  }>;
+  levels: Record<RiskLevelId, number>;
+  blocked_r4: number;
+  masked_secrets: number;
+  undo: Array<{ id: "files" | "layout"; risk: string; target: string }>;
+}
+
+export type VaultKind = "note" | "checklist" | "snippet";
+
+export interface VaultNote {
+  id: number;
+  kind: VaultKind;
+  title: string;
+  content: string;
+  tags: string[];
+  pinned: boolean;
+  updated_at: string | number;
+}
+
+export interface VaultNoteInput {
+  content: string;
+  title?: string;
+  /** Separated with spaces. */
+  tags?: string;
+  kind?: VaultKind;
+  pinned?: boolean;
+  note_id?: number;
+}
+
+/** A tool either ran at once or waits as a task for consent. */
+export interface ToolRun {
+  result?: Record<string, unknown>;
+  task?: TaskRecord;
 }
 
 export interface MemoryEntryRecord {
@@ -492,24 +571,37 @@ export interface ComputerSettings {
 
 export interface ReminderItem {
   id: string;
-  kind: "timer" | "reminder";
+  kind: "timer" | "reminder" | "pomodoro";
   text: string;
   created_at: number;
   /** Epoch seconds. */
   due_at: number;
   status: string;
   late: boolean;
+  total_seconds?: number | null;
+  /** Seconds left of a paused countdown. */
+  paused_left?: number | null;
+  cycle?: PomodoroCycle | null;
+}
+
+export interface PomodoroCycle {
+  phase: "work" | "break";
+  round: number;
+  rounds: number;
 }
 
 export interface RemindersResponse {
   now: number;
   active: ReminderItem[];
+  paused?: ReminderItem[];
   due: ReminderItem[];
   /** Rare warnings of the optional system monitor and the reminder during a focus session. */
   alerts?: SystemAlert[];
   /** Unread entries in the notification center. */
   unread?: number;
   dnd?: DndStatus;
+  /** Focus sounds asked for by a scene; `seq` grows with each request. */
+  ambience?: { seq: number; playing: boolean };
 }
 
 export type RoutineAction = "daily_brief" | "habit_reminder" | "flashcard_nudge" | "system_health";
@@ -544,6 +636,7 @@ export interface SystemAlert {
   kind: string;
   text: string;
   at: number;
+  orbital_widget?: OrbitalWidget;
 }
 
 /** Saved window layout; the backend keeps only program names and positions, never window titles. */
@@ -668,7 +761,28 @@ export interface VoiceEngineCapability {
   reason: string | null;
 }
 
+/** `app` follows the language of the interface; `auto` recognizes Polish or English in every utterance. */
+export type SttLanguage = "app" | "pl" | "en" | "auto";
+
+export interface SttStatus {
+  engine: string;
+  model: string | null;
+  compute_type: string | null;
+  beam_size: number | null;
+  installed: boolean;
+  ready: boolean;
+  size_mb: number | null;
+  downloading: boolean;
+  percent: number | null;
+  error: string | null;
+  language: "pl" | "en" | "auto";
+  last_language: string | null;
+  /** What the microphone really delivers; null until it was opened. */
+  sample_rate: number | null;
+}
+
 export interface VoiceSettings {
+  stt_language?: SttLanguage;
   voice_enabled: boolean;
   default_voice_id: string;
   speech_rate: number;
@@ -685,6 +799,9 @@ export interface VoiceSettings {
   voice_effect?: VoiceEffect;
   /** `null` follows the Windows default microphone. */
   input_device?: string | null;
+  mic_sounds?: boolean;
+  normalize_speech?: boolean;
+  pronunciation_map?: Record<string, string>;
 }
 
 export interface InputDevice {
@@ -697,9 +814,13 @@ export interface InputLevel {
   level: number;
   /** The microphone is open but has sent nothing except zeros. */
   silent: boolean;
+  /** Louder than the microphone can carry, so words get distorted. */
+  clipping?: boolean;
+  sample_rate?: number | null;
 }
 
 export interface VoiceSettingsUpdatePayload {
+  stt_language?: SttLanguage;
   voice_enabled?: boolean;
   default_voice_id?: string;
   speech_rate?: number;
@@ -716,6 +837,9 @@ export interface VoiceSettingsUpdatePayload {
   voice_effect?: VoiceEffect;
   /** An empty string goes back to the Windows default. */
   input_device?: string;
+  mic_sounds?: boolean;
+  normalize_speech?: boolean;
+  pronunciation_map?: Record<string, string>;
 }
 
 /** Local "Hej AETHER" listener; audio is never stored, only the last recognized phrase. */
@@ -734,6 +858,9 @@ export interface StandbyTestResult {
   heard: string | null;
   matched: boolean;
   message: string;
+  /** Everything that was recognized, and in which language. */
+  transcript?: string | null;
+  language?: string | null;
   level?: number;
   device?: string | null;
 }
@@ -834,6 +961,7 @@ export interface VoiceStatusResponse {
   audio_output_device?: string | null;
   audio_output_reason?: string | null;
   standby?: StandbyStatus | null;
+  stt?: SttStatus | null;
 }
 
 export interface VoiceSpeakPayload {
@@ -1144,6 +1272,60 @@ export interface PluginCandidateRejectResponse {
   status: "rejected";
 }
 
+/** Fixed list of the shell; no other key can be taken away from Windows. */
+export type GlobalShortcut =
+  | "Ctrl+Shift+M" | "Ctrl+Alt+M" | "Ctrl+Alt+N" | "Ctrl+Alt+E" | "Ctrl+Alt+G" | "Ctrl+Alt+Q" | "Ctrl+Shift+E" | "Ctrl+Alt+F8" | "F8"
+  | "disabled";
+
+/** One mute for Windows and AETHER. Without `hardware` only AETHER's own listening could be switched. */
+export interface MicrophoneState {
+  muted: boolean;
+  hardware: boolean;
+  device: string | null;
+  message: string;
+  note: string | null;
+}
+
+export interface CustomPromptResponse {
+  instructions: string;
+  max_length: number;
+  file_path: string;
+  file_exists: boolean;
+  file_chars: number;
+  file_problem: string | null;
+  preview: string;
+}
+
+export interface WatcherConfig {
+  resources: boolean;
+  cpu_percent: number;
+  cpu_seconds: number;
+  ram_percent: number;
+  gpu_temperature_c: number;
+  disk_free_gb: number;
+  breaks: boolean;
+  break_minutes: number;
+}
+
+export interface WatchersResponse {
+  config: WatcherConfig;
+  processes: Array<{ id: string; name: string; seconds: number }>;
+}
+
+export interface SceneShortcut {
+  scenes: Scene[];
+  shortcut_scene: string | null;
+}
+
+export interface QuickContextResult {
+  kind: "error" | "code" | "foreign" | "text";
+  title: string;
+  detail: string;
+  /** The full analysis, waiting for consent; `null` without a Gemini key. */
+  task: TaskRecord | null;
+  note: string | null;
+}
+
 export type CommandBarShortcut = "Ctrl+Alt+O" | "Ctrl+Alt+A" | "Ctrl+Alt+Space" | "disabled";
 
 export interface AIUsageResponse {
@@ -1192,9 +1374,13 @@ export interface DesktopSettings {
   floating_orb_always_on_top: boolean;
   minimize_to_tray: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  mic_shortcut?: GlobalShortcut;
+  scene_shortcut?: GlobalShortcut;
+  context_shortcut?: GlobalShortcut;
   theme?: ThemeId;
   accent?: AccentId;
   orb_widget_enabled?: boolean;
+  orb_context_bars_enabled?: boolean;
   orb_skin?: OrbSkin;
   orb_eye_style?: OrbEyeStyle;
   orb_eyes_enabled?: boolean;
@@ -1217,9 +1403,13 @@ export interface DesktopSettingsUpdatePayload {
   floating_orb_always_on_top?: boolean;
   minimize_to_tray?: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  mic_shortcut?: GlobalShortcut;
+  scene_shortcut?: GlobalShortcut;
+  context_shortcut?: GlobalShortcut;
   theme?: ThemeId;
   accent?: AccentId;
   orb_widget_enabled?: boolean;
+  orb_context_bars_enabled?: boolean;
   orb_eyes_enabled?: boolean;
   ui_sounds_enabled?: boolean;
   auto_dnd_fullscreen?: boolean;

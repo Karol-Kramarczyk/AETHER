@@ -10,6 +10,9 @@ const listeners = new Set<() => void>();
 
 export const getLanguage = (): UiLanguage => language;
 
+/** Words of the user in the quotation marks of the current language. */
+export const quoted = (text: string): string => (language === "en" ? `"${text}"` : `„${text}”`);
+
 /** For texts that never reach the document: prompts, searches, spoken sentences. */
 export const t = (text: string): string => (english ? english.translate(text) : text);
 

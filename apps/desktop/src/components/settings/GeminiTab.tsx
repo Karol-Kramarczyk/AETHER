@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { PERSONA_OPTIONS } from "../../services/slashCommands";
+import type { AetherTransport } from "../../services/apiClient";
+import { PERSONA_MODES, PERSONA_OPTIONS } from "../../services/slashCommands";
 import type {
   AIStatusResponse,
   AIUsageResponse,
@@ -9,6 +10,7 @@ import type {
   PersonaMode,
   ResponseStyle,
 } from "../../types/system";
+import { CustomPromptCard } from "./CustomPromptCard";
 import { Badge, Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON } from "./ui";
 
 const DEFAULT_GEMINI_MODELS = [
@@ -24,13 +26,8 @@ const RESPONSE_STYLES: Array<{ value: ResponseStyle; label: string }> = [
   { value: "detailed", label: "Szczegółowy" },
 ];
 
-const PERSONA_MODES: Array<{ value: PersonaMode; label: string }> = [
-  { value: "protocol", label: "Protokół (Sztywny)" },
-  { value: "concise", label: "Rzeczowy" },
-  { value: "natural", label: "Standardowy" },
-];
-
 interface GeminiTabProps {
+  transport?: AetherTransport;
   aiStatus: AIStatusResponse | null;
   usage: AIUsageResponse | null;
   updating: boolean;
@@ -43,6 +40,7 @@ interface GeminiTabProps {
 const formatNumber = (value: number) => value.toLocaleString("pl-PL");
 
 export function GeminiTab({
+  transport,
   aiStatus,
   usage,
   updating,
@@ -193,7 +191,7 @@ export function GeminiTab({
           >
             {PERSONA_MODES.map((mode) => (
               <option key={mode.value} value={mode.value}>
-                {mode.label}
+                {mode.value === "protocol" ? "Protokół (Sztywny)" : mode.label}
               </option>
             ))}
           </select>
@@ -241,6 +239,8 @@ export function GeminiTab({
           </select>
         </Row>
       </Card>
+
+      {transport?.getCustomPrompt && <CustomPromptCard transport={transport} />}
 
       {usage && (
         <Card

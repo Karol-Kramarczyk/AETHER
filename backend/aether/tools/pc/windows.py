@@ -30,7 +30,7 @@ class WindowManagerArgs(Args):
 
 
 class WorkspacesArgs(Args):
-    action: Literal["save_layout", "list_layouts", "restore_layout", "virtual_desktop"] = Field(..., description="Akcja.")
+    action: Literal["save_layout", "list_layouts", "restore_layout", "undo_layout", "virtual_desktop"] = Field(..., description="Akcja.")
     name: str | None = Field(None, min_length=2, max_length=60, description="Nazwa układu okien.")
     desktop: Literal["next", "prev", "new"] | None = Field(None, description="Pulpit wirtualny dla 'virtual_desktop'.")
 
@@ -114,6 +114,11 @@ def _list(_args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]
     return report(f"Otwarte okna: {len(rows)}. Monitory: {len(monitors)}.", lines, windows=rows, monitors=len(monitors))
 
 
+def _remember(ctx: ToolExecutionContext) -> None:
+    if ctx.workspaces is not None:
+        ctx.workspaces.remember()
+
+
 def _change(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     pc, computer = services(ctx), _computer(ctx)
     item = _find(args.window, ctx)
@@ -121,6 +126,7 @@ def _change(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any
     if args.action == "focus":
         computer.focus(window)
         return report(f"Aktywne okno: {name}.", hwnd=window.hwnd)
+    _remember(ctx)
     if args.action == "minimize":
         computer.backend.minimize(window.hwnd)
         return report(f"Zminimalizowano okno: {name}.", hwnd=window.hwnd, wanted="minimized")
@@ -178,6 +184,7 @@ def _snap(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     moves_on = args.position == "move_next_monitor"
     if moves_on and len(monitors) < 2:
         raise ToolExecutionError("Wykryto tylko jeden monitor.")
+    _remember(ctx)
     number = now % len(monitors) + 1 if moves_on else args.monitor or now
     source, target = monitors[now - 1].work, monitors[number - 1].work
     state = "normal"
@@ -231,6 +238,10 @@ def _plan_layout(args: WorkspacesArgs, ctx: ToolExecutionContext) -> ScopeAssess
         return deny("Układy okien działają tylko w Windows.")
     if args.action == "list_layouts":
         return allow("Odczyt zapisanych układów okien.", "układy okien")
+    if args.action == "undo_layout":
+        if not ctx.workspaces.can_undo():
+            return deny("Nie ma zmiany układu okien, którą można cofnąć.")
+        return allow("Powrót okien na miejsca sprzed ostatniej zmiany.", "okna programów")
     if not args.name:
         return deny("Podaj nazwę układu.")
     known = _layout(ctx, args.name)
@@ -253,6 +264,8 @@ def _run_layout(args: WorkspacesArgs, ctx: ToolExecutionContext) -> dict[str, An
         saved = ctx.workspaces.list()
         lines = [f"{item['name']} · {item['window_count']} · {', '.join(item['programs'])}" for item in saved]
         return report(f"Zapisane układy okien: {len(saved)}.", lines, count=len(saved))
+    if args.action == "undo_layout":
+        return report(f"Cofnięto zmianę układu. Okna na dawnych miejscach: {ctx.workspaces.undo()['placed']}.")
     known = _layout(ctx, args.name)
     if args.action == "save_layout":
         payload = WorkspaceInput(
@@ -328,7 +341,7 @@ def build() -> tuple[ToolSpec, ...]:
         pc_tool(
             {
                 "save_layout": layout, "list_layouts": Action(RiskLevel.R0, _plan_layout, _run_layout),
-                "restore_layout": layout, "virtual_desktop": Action(RiskLevel.R1, _plan_desktop, _run_desktop, _check_desktop),
+                "restore_layout": layout, "undo_layout": layout, "virtual_desktop": Action(RiskLevel.R1, _plan_desktop, _run_desktop, _check_desktop),
             },  # fmt: skip
             args_model=WorkspacesArgs,
             name="windows.workspaces",

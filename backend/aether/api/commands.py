@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from aether.ai.intent import HybridIntentPlanner
 from aether.api.security import require_session_token
 from aether.config.logging_setup import redact_text
+from aether.core.tasks.computer_commands import UNCLEAR_TARGET, names_no_target
 from aether.core.tasks.manager import TaskManager
 from aether.core.tasks.models import TaskPlan
 
@@ -33,6 +34,10 @@ _OPEN_AETHER_SPACE = re.compile(
     r"(?:(?:a?ether|eter|ejter)[\s-]*(?:space|spejs|spais|speis)|przestrzeń ar|przestrzen ar)\W*$",
     re.IGNORECASE,
 )
+
+
+# Tools whose missing argument is the thing to open.
+_NEEDS_TARGET = frozenset({"computer.open_url", "windows.launch_app", "browser.agent"})
 
 
 class RouteCommandRequest(BaseModel):
@@ -134,6 +139,14 @@ async def route_command(
             "reason": "Polecenie rozpoznane natychmiast przez deterministyczną ścieżkę szybką.",
         }
 
+    def ask_for_target() -> dict[str, Any]:
+        _log_routing_telemetry(started, path="chat", route="chat", source="clarify")
+        return {"route": "chat", "source": "clarify", "reason": UNCLEAR_TARGET}
+
+    if names_no_target(cleaned):
+        intent_planner.discard_cached_plan(cleaned)
+        return ask_for_target()
+
     # 2. Single-call Top-K LLM-first router using Google Gemini API.
     outcome = await intent_planner.classify_command_detailed(cleaned)
     provider_used = outcome.provider or "gemini"
@@ -166,6 +179,20 @@ async def route_command(
             "step_count": step_count,
             "reason": reason,
         }
+
+    # An unknown tool or a wrong argument is a mistake of the model, not a policy: the local planner gets its turn.
+    if outcome.status == "rejected" and outcome.error_detail and (plan := task_manager.plan_command(cleaned)) is not None:
+        primary_tool, tool_names, step_count = _extract_plan_tools(plan)
+        _log_routing_telemetry(
+            started, path="deterministic_fallback", route="task", source="deterministic_fallback", provider=provider_used,
+            top_k_count=top_k_count, tool_name=primary_tool, step_count=step_count, detail="model_mistake",
+        )  # fmt: skip
+        return {
+            "route": "task", "source": "deterministic_fallback", "tool_name": primary_tool, "tool_names": tool_names,
+            "step_count": step_count, "reason": "Polecenie zostało dopasowane przez bezpieczny fallback narzędziowy.",
+        }  # fmt: skip
+    if outcome.status == "rejected" and outcome.rejected_tool in _NEEDS_TARGET and outcome.error_detail not in {None, "unavailable"}:
+        return ask_for_target()
 
     if outcome.status == "rejected":
         _log_routing_telemetry(

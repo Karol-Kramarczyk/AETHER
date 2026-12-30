@@ -10,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from aether.ai.custom_prompt import MAX_INSTRUCTIONS
 from aether.ai.engine import AIConfigError, AIEngine, TaskKind
 from aether.ai.prompts.system import ChatModeId, PersonaId, PersonaMode, ResponseStyle
 from aether.ai.providers.base import (
@@ -19,6 +20,7 @@ from aether.ai.providers.base import (
 )
 from aether.ai.protocol import ReportSplitter
 from aether.api.security import require_session_token
+from aether.tools.models import ToolExecutionError
 
 router = APIRouter(
     prefix="/api/v1/ai",
@@ -58,6 +60,55 @@ def _format_sse(event_name: str, data: dict[str, Any]) -> str:
 async def get_ai_status(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
     """Return Gemini API readiness, selected model, available models, and local security notice."""
     return await engine.get_status()
+
+
+class CustomInstructionsRequest(BaseModel):
+    """The text itself is checked by ``CustomPrompt``; this limit only stops nonsense early."""
+
+    instructions: str = Field(..., max_length=6000)
+
+
+def _custom_prompt_view(engine: AIEngine) -> dict[str, Any]:
+    custom = engine.custom_prompt
+    if custom is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Własny prompt nie jest dostępny.")
+    text, problem = custom.file()
+    return {
+        "instructions": custom.instructions(), "max_length": MAX_INSTRUCTIONS, "file_path": str(custom.path),
+        "file_exists": custom.path.is_file(), "file_chars": len(text), "file_problem": problem,
+        "preview": engine.system_prompt(),
+    }  # fmt: skip
+
+
+@router.get("/custom-prompt")
+def get_custom_prompt(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """The user's own instructions and a preview of the composed prompt with secrets masked."""
+    return _custom_prompt_view(engine)
+
+
+@router.put("/custom-prompt")
+def save_custom_prompt(
+    payload: CustomInstructionsRequest, engine: AIEngine = Depends(_get_ai_engine)
+) -> dict[str, Any]:
+    if engine.custom_prompt is not None:
+        try:
+            engine.custom_prompt.save(payload.instructions)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return _custom_prompt_view(engine)
+
+
+@router.post("/custom-prompt/open")
+def open_custom_prompt_file(request: Request, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Open this one fixed file in Notepad after the user's click; it is created when missing."""
+    services = request.app.state.pc_services
+    if services is None or engine.custom_prompt is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="To działa tylko w Windows.")
+    try:
+        services.system.open_in_notepad(engine.custom_prompt.ensure_file())
+    except (OSError, ToolExecutionError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Nie udało się otworzyć pliku promptu.") from exc
+    return _custom_prompt_view(engine)
 
 
 @router.get("/usage")

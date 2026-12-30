@@ -7,6 +7,7 @@
 //! - Zero-secret IPC bridge (`aether_api_request` / `aether_api_stream`) so session tokens
 //!   never enter WebView2 JavaScript, localStorage, or bundles.
 //! - Global Kill-Switch (`Ctrl+Alt+F9`) active from any Windows window.
+//! - Global shortcuts of the microphone (`Ctrl+Shift+M`), a scene and the quick context action.
 //! - Floating Orb window choreography (`set_orb_window_mode`).
 //! - Quiet start from Windows autostart (`--background`): the window waits for the backend.
 
@@ -549,6 +550,156 @@ fn set_command_bar_shortcut(app: AppHandle, preset: String) -> Result<(), String
     apply_command_bar_shortcut(&app, &preset)
 }
 
+const DEFAULT_MIC_PRESET: &str = "Ctrl+Shift+M";
+
+fn kill_switch_keys() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::F9)
+}
+
+fn push_to_talk_keys() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space)
+}
+
+/// What a configurable global shortcut does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum ShellAction {
+    Microphone,
+    Scene,
+    QuickContext,
+}
+
+/// Shortcuts of the microphone, the scene and the quick context action that Windows gave to AETHER.
+#[derive(Default)]
+struct ActionShortcuts(Mutex<Vec<(ShellAction, Shortcut)>>);
+
+impl ActionShortcuts {
+    fn action(&self, shortcut: &Shortcut) -> Option<ShellAction> {
+        let current = self.0.lock().ok()?;
+        current.iter().find(|(_, keys)| keys == shortcut).map(|(action, _)| *action)
+    }
+}
+
+/// The same fixed list as in the backend; nothing else can be taken away from Windows.
+fn action_preset(preset: &str) -> Result<Option<Shortcut>, String> {
+    let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
+    let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+    let (modifiers, code) = match preset {
+        "Ctrl+Shift+M" => (Some(ctrl_shift), Code::KeyM),
+        "Ctrl+Shift+E" => (Some(ctrl_shift), Code::KeyE),
+        "Ctrl+Alt+M" => (Some(ctrl_alt), Code::KeyM),
+        "Ctrl+Alt+N" => (Some(ctrl_alt), Code::KeyN),
+        "Ctrl+Alt+E" => (Some(ctrl_alt), Code::KeyE),
+        "Ctrl+Alt+G" => (Some(ctrl_alt), Code::KeyG),
+        "Ctrl+Alt+Q" => (Some(ctrl_alt), Code::KeyQ),
+        "Ctrl+Alt+F8" => (Some(ctrl_alt), Code::F8),
+        "F8" => (None, Code::F8),
+        "disabled" => return Ok(None),
+        _ => return Err("Nieznany skrót globalny.".to_string()),
+    };
+    Ok(Some(Shortcut::new(modifiers, code)))
+}
+
+/// Presets of the three actions as shortcuts, or an error when two of them (or a fixed one) are the same.
+fn wanted_actions(
+    mic: &str,
+    scene: &str,
+    context: &str,
+    command_bar: Option<Shortcut>,
+) -> Result<Vec<(ShellAction, Shortcut, String)>, String> {
+    let mut taken = vec![kill_switch_keys(), push_to_talk_keys()];
+    taken.extend(command_bar);
+    let mut wanted = Vec::new();
+    for (action, preset) in [
+        (ShellAction::Microphone, mic),
+        (ShellAction::Scene, scene),
+        (ShellAction::QuickContext, context),
+    ] {
+        let Some(keys) = action_preset(preset)? else { continue };
+        if taken.contains(&keys) {
+            return Err(format!("Skrót {preset} jest już używany przez AETHER. Wybierz inny."));
+        }
+        taken.push(keys);
+        wanted.push((action, keys, preset.to_string()));
+    }
+    Ok(wanted)
+}
+
+fn apply_action_shortcuts(app: &AppHandle, mic: &str, scene: &str, context: &str) -> Result<(), String> {
+    let command_bar = *app.state::<CommandBarShortcut>().0.lock().map_err(|e| e.to_string())?;
+    let wanted = wanted_actions(mic, scene, context, command_bar)?;
+    let state = app.state::<ActionShortcuts>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    let previous = std::mem::take(&mut *current);
+    for (_, keys) in &previous {
+        if !wanted.iter().any(|(_, new, _)| new == keys) {
+            let _ = app.global_shortcut().unregister(*keys);
+        }
+    }
+    // One shortcut taken by another program must not switch off the others.
+    let mut busy = Vec::new();
+    for (action, keys, preset) in wanted {
+        let ours = previous.iter().any(|(_, old)| *old == keys);
+        if ours || app.global_shortcut().register(keys).is_ok() {
+            current.push((action, keys));
+        } else {
+            busy.push(preset);
+        }
+    }
+    if busy.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Skrót {} jest zajęty przez inny program. Wybierz inny w Ustawieniach.",
+            busy.join(", ")
+        ))
+    }
+}
+
+#[tauri::command(async)]
+fn set_action_shortcuts(app: AppHandle, mic: String, scene: String, context: String) -> Result<(), String> {
+    apply_action_shortcuts(&app, &mic, &scene, &context)
+}
+
+/// Is the task still waiting for the user's consent a moment after it started?
+fn waits_for_consent(backend_url: &str, token: &str, started: &serde_json::Value) -> bool {
+    let Some(id) = started["task"]["id"].as_str() else { return false };
+    std::thread::sleep(Duration::from_millis(700));
+    ureq::get(&format!("{backend_url}/api/v1/tasks/{id}"))
+        .timeout(Duration::from_secs(5))
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("X-Aether-UI", "1")
+        .call()
+        .ok()
+        .and_then(|response| response.into_string().ok())
+        .is_some_and(|body| body.contains("\"waiting_for_approval\""))
+}
+
+/// Runs outside the main thread, also when the window is hidden or a game is on top.
+fn run_shell_action(app: &AppHandle, action: ShellAction, backend_url: &str, token: &str) {
+    let (path, event) = match action {
+        ShellAction::QuickContext => {
+            let _ = app.emit("aether://quick-context", true);
+            if let Some(win) = app.get_webview_window("main") {
+                if !win.is_visible().unwrap_or(false) {
+                    show_main_window(app);
+                }
+            }
+            return;
+        }
+        ShellAction::Microphone => ("/api/v1/voice/mic/toggle", "aether://microphone"),
+        ShellAction::Scene => ("/api/v1/scene-shortcut/run", "aether://scene-shortcut"),
+    };
+    let payload = match send_backend_post(backend_url, token, path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+        Err(error) => serde_json::json!({ "error": error }),
+    };
+    let _ = app.emit(event, &payload);
+    if action == ShellAction::Scene && waits_for_consent(backend_url, token, &payload) {
+        // The card with all the steps has to be seen before anything happens.
+        show_main_window(app);
+    }
+}
+
 #[cfg(test)]
 mod shortcut_tests {
     use super::*;
@@ -560,6 +711,26 @@ mod shortcut_tests {
         assert_eq!(command_bar_preset("disabled"), Ok(None));
         assert!(command_bar_preset("Ctrl+C").is_err());
         assert!(command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).is_ok());
+    }
+
+    #[test]
+    fn default_shortcuts_do_not_collide_and_repeated_ones_are_refused() {
+        let bar = command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).unwrap();
+        let wanted = wanted_actions(DEFAULT_MIC_PRESET, "Ctrl+Alt+N", "Ctrl+Alt+E", bar).unwrap();
+        assert_eq!(wanted.len(), 3);
+        assert!(wanted_actions("Ctrl+Shift+M", "Ctrl+Shift+M", "disabled", bar).is_err());
+        assert!(wanted_actions("Ctrl+Alt+F9", "disabled", "disabled", bar).is_err());
+        assert!(wanted_actions("Ctrl+Shift+Space", "disabled", "disabled", bar).is_err());
+        assert!(wanted_actions("disabled", "Ctrl+Alt+N", "disabled", action_preset("Ctrl+Alt+N").unwrap()).is_err());
+        assert!(wanted_actions("disabled", "disabled", "disabled", bar).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_pressed_shortcut_finds_its_action() {
+        let keys = |preset| action_preset(preset).unwrap().unwrap();
+        let state = ActionShortcuts(Mutex::new(vec![(ShellAction::Scene, keys("F8"))]));
+        assert_eq!(state.action(&keys("F8")), Some(ShellAction::Scene));
+        assert_eq!(state.action(&keys("Ctrl+Alt+F8")), None);
     }
 }
 
@@ -574,7 +745,7 @@ pub fn run() {
     let child_arc: Arc<Mutex<Option<Child>>> = Arc::default();
     let quitting = Arc::new(AtomicBool::new(false));
 
-    let kill_switch_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::F9);
+    let kill_switch_shortcut = kill_switch_keys();
     let ks_url = backend_url.clone();
     let ks_token = session_token.clone();
 
@@ -586,7 +757,7 @@ pub fn run() {
         cancelled_streams: Arc::default(),
     };
 
-    let push_to_talk_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let push_to_talk_shortcut = push_to_talk_keys();
 
     let setup_child = Arc::clone(&child_arc);
     let setup_url = backend_url.clone();
@@ -609,6 +780,7 @@ pub fn run() {
         .manage(app_state)
         .manage(OrbWindowState::default())
         .manage(CommandBarShortcut::default())
+        .manage(ActionShortcuts::default())
         .manage(ShellShortcuts::default())
         .manage(StartupGate::default())
         .register_asynchronous_uri_scheme_protocol(extension_frame::SCHEME, |ctx, request, responder| {
@@ -624,6 +796,13 @@ pub fn run() {
                         && app.state::<CommandBarShortcut>().is_current(shortcut)
                     {
                         let _ = app.emit("aether://command-bar", true);
+                        return;
+                    }
+                    if let Some(action) = app.state::<ActionShortcuts>().action(shortcut) {
+                        if event.state() == ShortcutState::Pressed {
+                            let (app, url, token) = (app.clone(), ks_url.clone(), ks_token.clone());
+                            std::thread::spawn(move || run_shell_action(&app, action, &url, &token));
+                        }
                         return;
                     }
                     if shortcut == &push_to_talk_shortcut {
@@ -657,6 +836,7 @@ pub fn run() {
             orb_window::set_orb_window_mode,
             orb_window::set_orb_panel,
             orb_window::get_orb_placement,
+            orb_window::get_orb_attention,
             orb_window::drag_orb_window,
             orb_window::hide_to_tray,
             orb_window::reset_orb_position,
@@ -665,6 +845,7 @@ pub fn run() {
             get_shell_status,
             set_shell_language,
             set_command_bar_shortcut,
+            set_action_shortcuts,
         ])
         .setup(move |app| {
             // Here and not earlier: a second copy of the program has already exited.
@@ -679,6 +860,9 @@ pub fn run() {
             shortcuts.push_to_talk.store(push_to_talk, Ordering::SeqCst);
             // The UI re-applies the preset saved in Settings as soon as it has loaded.
             if let Err(err) = apply_command_bar_shortcut(app.handle(), DEFAULT_COMMAND_BAR_PRESET) {
+                eprintln!("[AETHER] {err}");
+            }
+            if let Err(err) = apply_action_shortcuts(app.handle(), DEFAULT_MIC_PRESET, "disabled", "disabled") {
                 eprintln!("[AETHER] {err}");
             }
             orb_window::start_foreground_tracking();

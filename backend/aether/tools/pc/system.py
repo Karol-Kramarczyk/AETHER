@@ -173,6 +173,19 @@ class PcSystem:
             pythoncom.CoUninitialize()
         return found
 
+    def store_apps(self) -> list[str]:
+        """Names of Microsoft Store programs from the "Applications" folder of the shell; nothing is started."""
+        import pythoncom
+        from win32com.client import Dispatch
+
+        pythoncom.CoInitialize()
+        try:
+            folder = Dispatch("Shell.Application").NameSpace("shell:AppsFolder")
+            # Only packaged programs have an identifier like "Publisher.Name_hash!App".
+            return [str(item.Name) for item in folder.Items() if "!" in str(item.Path)] if folder else []
+        finally:
+            pythoncom.CoUninitialize()
+
     def app_paths(self) -> list[RawApp]:
         import winreg
 
@@ -200,6 +213,9 @@ class PcSystem:
             if getattr(exc, "winerror", None) == 740:
                 raise ToolExecutionError(f"Program {app.name} wymaga uprawnień administratora. Uruchom go ręcznie.") from exc
             raise ToolExecutionError(f"Windows nie uruchomił programu {app.name}.") from exc
+
+    def open_in_notepad(self, path: Path) -> int:
+        return self._spawn(f'"{_system32("notepad.exe")}" "{path}"')  # a Windows path cannot contain a quotation mark
 
     def exit_code(self, pid: int, wait: float) -> int | None:
         """How a program that was just started ended, or None while it is running."""

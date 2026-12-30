@@ -20,6 +20,8 @@ def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("aether.voice.audio_output.find_default_device", no_device)
     monkeypatch.setattr("aether.core.language.installer_language", lambda: None)
     monkeypatch.setattr("aether.core.language.system_language", lambda: "pl")
+    monkeypatch.setattr("aether.core.language.polish_computer", lambda: False)
+    monkeypatch.setattr("aether.voice.whisper_model.hugging_face_copies", lambda: ())
     monkeypatch.setattr("aether.voice.tts.LocalTTSEngine._installed_voices", lambda self: [])
     monkeypatch.setattr("aether.voice.supertonic_tts.PACKAGE_CACHE_DIRS", ())
     monkeypatch.setattr("aether.voice.neural_tts.NeuralTTSEngine._fetch_mp3", no_network)
@@ -35,3 +37,4 @@ def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(f"{system}.{name}", no_windows)
     monkeypatch.setattr(f"{system}.start_menu", lambda self: [])
     monkeypatch.setattr(f"{system}.app_paths", lambda self: [])
+    monkeypatch.setattr(f"{system}.store_apps", lambda self: [])

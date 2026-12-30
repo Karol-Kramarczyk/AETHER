@@ -21,11 +21,11 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 
 | Poziom | Zakres | Przykładowe narzędzia | Egzekwowana polityka w `PermissionManager` |
 |---|---|---|---|
-| **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, odczyty narzędzi z sekcji 2.1, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
-| **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `computer.open_url`, `computer.media`, `reminders.manage`, `voice.pause_listening`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
-| **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen`, `computer.mouse`, `computer.type_text`, `computer.hotkey`, `computer.files` (zmiany), `clipboard.ai_action` (nigdy z sesji zaufanej) | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
-| **R3** | Wysokie ryzyko (modyfikacja UI/plików/zewnętrzne formularze) | `notes.delete`, `sandbox.run_ephemeral_script` (`modifies_files=True`), `windows.ui_automation` (`click`/`type_text`), `browser.agent` (`click`/`fill_form`/`submit_form`) | **Zawsze** wymaga osobnego, ręcznego kliknięcia „Zatwierdź”. Nigdy sesja zaufana; **nigdy gest dłoni**; blokada replay (`ApprovalReplayError`) |
-| **R4** | Krytyczne / zabronione | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), `system.elevated_maintenance` | **Bezwarunkowo zablokowane** — wykluczone z katalogu narzędzi LLM i zabronione dla wtyczek |
+| **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, `vault.search`, `vault.list`, `system.briefing`, lista timerów, odczyty narzędzi z sekcji 2.1, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
+| **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `computer.open_url`, `computer.media`, `reminders.manage` (zmiany), `vault.save`, `vault.export_markdown`, `windows.workspaces` (`undo_layout`), `voice.pause_listening`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen`, `computer.mouse`, `computer.type_text`, `computer.hotkey`, `computer.files` (zmiany), `vault.delete`, `free_port`, porządkowanie i ZIP, `clipboard.ai_action` (nigdy z sesji zaufanej) | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
+| **R3** | Wysokie ryzyko (modyfikacja UI/plików/zewnętrzne formularze) | `notes.delete`, `sandbox.run_ephemeral_script` (`modifies_files=True`), `windows.ui_automation` (`click`/`type_text`), `browser.agent` (`click`/`fill_form`/`submit_form`), `power_action`, `clean_temp_execute` | **Zawsze** wymaga osobnego, ręcznego kliknięcia „Zatwierdź”. Nigdy sesja zaufana; **nigdy gest dłoni**; blokada replay (`ApprovalReplayError`) |
+| **R4** | Krytyczne / zabronione | Zakończenie procesu krytycznego i `free_port` na jego porcie, OCR i zrzut okien haseł, banków i trybu prywatnego, SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), `system.elevated_maintenance` | **Bezwarunkowo zablokowane** — wykluczone z katalogu narzędzi LLM i zabronione dla wtyczek |
 
 ### 2.1. Narzędzia Windows (`backend/aether/tools/pc/`)
 
@@ -34,13 +34,26 @@ Pełna lista akcji i poziomów: [DOCUMENTATION.md](DOCUMENTATION.md#narzędzia-w
 - **Poziom można tylko podnieść.** Narzędzie ma poziom bazowy najłagodniejszej akcji, a akcja go podnosi. Narzędzia z poziomem bazowym R0 nie trafiają do sesji zaufanej, więc ich akcje R2 zawsze pytają.
 - **Wykonywane jest to, co było na karcie zgody.** Plan (lista przeniesień, wpisy ZIP, pliki do usunięcia, PID) jest trzymany w pamięci najwyżej 15 minut. Zmiana archiwum, Kosza lub procesu po zgodzie przerywa operację.
 - **Programy:** tylko z menu Start i App Paths. Powłoki, hosty skryptów, narzędzia administracyjne, programy z sieci, z katalogu Windows (poza akcesoriami) i wymagające administratora są odrzucane.
-- **Procesy:** `free_port` na procesie systemowym lub części AETHER-a to R4 bez możliwości zgody.
+- **Procesy:** `free_port` na procesie systemowym lub części AETHER-a to R4 bez możliwości zgody. Chronione są m.in. `csrss`, `lsass`, `wininit`, `services`, `smss`, `winlogon`, `svchost`, `dwm`, `explorer`, `audiodg`, `spoolsv`, `MsMpEng` i `SecurityHealthService`, każdy PID do 4 oraz sam backend.
 - **Pliki:** Pulpit, Dokumenty, Pobrane, folder projektu i folder wskazany w ustawieniach. Linki są rozwiązywane przed sprawdzeniem; dane AETHER-a, klucze i foldery systemowe są niedostępne. Nic nie jest nadpisywane.
 - **ZIP:** jeden wpis poza folderem docelowym, link lub nazwa zastrzeżona odrzuca całe archiwum. Limity: 5000 plików, 2 GB, stosunek kompresji 200. Rozmiar jest liczony także podczas zapisu.
 - **Czyszczenie:** tylko pliki z `%TEMP%` starsze niż 24 godziny i niezmienione od podglądu albo cały Kosz, zawsze R3 z liczbą i rozmiarem.
 - **Tekst z okna:** jeden zrzut jednego okna w RAM i lokalny OCR; okna haseł, banków i prywatne to R4.
 - **Sieć:** jedyny wysyłany pakiet to ping do routera w sieci domowej.
 - **Ustawienia Windows:** osiem adresów `ms-settings:` z zamkniętej listy.
+- **Zgoda na scenę** jest jednorazowa i obejmuje dokładnie kroki i argumenty z karty. Każdy krok i tak przechodzi przez Permission Manager; R4 nie da się dodać do sceny ani zatwierdzić.
+- **Testy projektu (`dev.run_checks`)** nie przyjmują poleceń. Są cztery stałe zestawy, uruchamiane jako lista argumentów bez powłoki, tylko w dozwolonym repozytorium i bez tokenu sesji w środowisku. Kill-Switch je przerywa.
+- **Własny prompt** zmienia tylko styl. Uprawnienia sprawdza kod, więc żaden tekst w promptcie nie obniży poziomu ryzyka.
+- **Skróty globalne:** powłoka rejestruje tylko skróty z zamkniętej listy, więc interfejs nie może przejąć dowolnego klawisza.
+
+### 2.2. „Odmowa” tylko z prawdziwej decyzji
+
+Odmowę zgłasza wyłącznie `PermissionManager` (R4) albo użytkownik, który odrzucił R2/R3. Prompt zabrania modelowi wymyślać odmowy; na niejasne polecenie odpowiada „Brak konkretnego celu. Podaj nazwę programu lub adres.”
+
+### 2.3. Centrum Audytu
+
+- Pokazuje dziennik `security_events` z filtrem R0–R4, liczbę zablokowanych prób R4 i liczbę ukrytych sekretów, bez ich treści.
+- **Cofnij** to zwykłe narzędzie: przywrócenie plików wymaga zgody R2, a układu okien jest R1. Plan cofnięcia istnieje tylko w pamięci do zamknięcia AETHER-a.
 
 ---
 
@@ -74,7 +87,9 @@ Pełna lista akcji i poziomów: [DOCUMENTATION.md](DOCUMENTATION.md#narzędzia-w
 ## 5. Gwarancje prywatności sensorów i schowka
 
 - **Wake Word i Double Clap (CPU):** domyślnie **wyłączone** (`wake_word_enabled=False`, `double_clap_enabled=False`). Przed wybudzeniem audio jest przetwarzane wyłącznie lokalnie w pamięci RAM (0 MB VRAM, brak nagrywania na dysk, brak wysyłki do chmury).
-- **Tryb uśpienia «Hej AETHER»:** domyślnie wyłączony. Fragment mowy (do 2,5 s) rozpoznaje lokalny `faster-whisper`; dźwięk i ostatnia rozpoznana fraza pozostają w RAM. Kill-Switch i *Wstrzymaj nasłuch* zamykają mikrofon i wyłączają tryb.
+- **Tryb uśpienia «Hej AETHER»:** domyślnie wyłączony. Fragment mowy (do 2,5 s) rozpoznaje lokalny `faster-whisper small`; dźwięk i ostatnia rozpoznana fraza pozostają w RAM. Kill-Switch i *Wstrzymaj nasłuch* zamykają mikrofon i wyłączają tryb.
+- **Kontekstowe paski Orba:** gdy pasek jest widoczny, powłoka czyta położenie kursora, stan przycisku myszy, zmianę aktywnego okna i czas ostatniego użycia wejścia (`GetCursorPos`, `GetLastInputInfo`). Nie ma haka klawiatury i żaden klawisz nie jest rozpoznawany ani zapisywany.
+- **Skarbiec Notatek:** treść jest sprawdzana przed zapisem, a rozpoznane klucze, tokeny i hasła są zastępowane znacznikiem. Notatki są w lokalnej bazie bez szyfrowania. Notatka znaleziona przez AI może trafić do Gemini jako wynik narzędzia, po `redact_text`.
 - **Miernik i test mikrofonu:** działają tylko na kliknięcie. Miernik odsyła do interfejsu sam poziom sygnału, bez dźwięku.
 - **Rozszerzenie Drugi Mózg:** odczyt początków notatek, karteczki i rozmów wymaga zgody R2; mapa powstaje lokalnie, a treści wyglądające na sekrety są pomijane.
 - **Kamera — AetherSpace i Hand Steering (MediaPipe Hands + OpenCV):** **zawsze startuje wyłączona** i działa wyłącznie po ręcznym włączeniu przez użytkownika. Obraz jest analizowany lokalnie na CPU; podgląd trafia tylko do okna AETHER przez uwierzytelnione API na `127.0.0.1`, bez wysyłki do chmury i bez zapisu klatek na dysk. Naraz kamery używa jeden tryb. `Esc`, Kill-Switch, przełączenie trybu, opuszczenie sceny i 5 sekund bez odbioru podglądu zwalniają urządzenie.

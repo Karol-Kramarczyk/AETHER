@@ -23,8 +23,13 @@ from aether.core.memory.playbooks import build_playbook_tools
 from aether.plugins.factory import build_plugin_factory_tools
 from aether.sandbox.tool import build_sandbox_tools
 from aether.core.brief import build_brief_tool
+from aether.core.briefing import build_briefing_tool
+from aether.core.dev_operator import build_dev_tools
+from aether.core.environment import build_environment_tool
 from aether.core.knowledge import build_knowledge_tool
+from aether.core.watchers import build_watch_tool
 from aether.core.workspaces import build_workspace_tool
+from aether.core.vault import build_vault_tools
 from aether.tools.daily import build_daily_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.pc import build_pc_tools
@@ -802,6 +807,8 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(win_spec)
     for deep_win_spec in build_deep_windows_tools():
         registry.register(deep_win_spec)
+    for operator_spec in (build_environment_tool(), build_watch_tool(), *build_dev_tools()):
+        registry.register(operator_spec)
     for pc_spec in build_pc_tools():
         registry.register(pc_spec)
     for computer_spec in build_computer_tools():
@@ -809,6 +816,9 @@ def build_default_tool_registry() -> ToolRegistry:
     for daily_spec in build_daily_tools():
         registry.register(daily_spec)
     registry.register(build_brief_tool())
+    registry.register(build_briefing_tool())
+    for vault_spec in build_vault_tools():
+        registry.register(vault_spec)
     registry.register(build_workspace_tool())
     registry.register(build_knowledge_tool())
     for ui_spec in build_ui_automation_tools():

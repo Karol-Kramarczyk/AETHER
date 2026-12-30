@@ -228,6 +228,24 @@ export function getNativeOrbPlacement(): Promise<NativeOrbPlacement | null> {
   return invokeOptional("get_orb_placement");
 }
 
+/** What the pointer and the keyboard do around the Orb. Never says which key was pressed. */
+export interface NativeOrbAttention {
+  x: number;
+  y: number;
+  /** Logical pixels from the Orb window; 0 inside. */
+  distance: number;
+  button_down: boolean;
+  /** The active window belongs to another program. */
+  external: boolean;
+  foreground_changes: number;
+  /** Tick of the last input of any kind. */
+  last_input: number;
+}
+
+export function getNativeOrbAttention(): Promise<NativeOrbAttention | null> {
+  return invokeOptional("get_orb_attention");
+}
+
 /** Resize the Orb window for a panel of the given CSS height (0 = sphere only). */
 export function setNativeOrbPanel(
   panelHeight: number,
@@ -250,6 +268,24 @@ export async function setNativeCommandBarShortcut(preset: string): Promise<void>
     await invokeTauri("set_command_bar_shortcut", { preset });
   } catch (err) {
     throw new Error(typeof err === "string" ? err : "Nie udało się ustawić skrótu paska Orba.");
+  }
+}
+
+export interface ActionShortcuts {
+  mic: string;
+  scene: string;
+  context: string;
+}
+
+/** Register the microphone, scene and quick context shortcuts; the error names the one that another program owns. */
+export async function setNativeActionShortcuts(shortcuts: ActionShortcuts): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  try {
+    await invokeTauri("set_action_shortcuts", { ...shortcuts });
+  } catch (err) {
+    throw new Error(typeof err === "string" ? err : "Nie udało się ustawić skrótu globalnego.");
   }
 }
 

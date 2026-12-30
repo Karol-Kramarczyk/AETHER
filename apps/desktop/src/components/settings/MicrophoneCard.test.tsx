@@ -5,7 +5,7 @@ import type { VoiceStatusResponse } from "../../types/system";
 import { MicrophoneCard } from "./MicrophoneCard";
 import { StandbyCard } from "./StandbyCard";
 
-type Reading = { level: number; silent: boolean };
+type Reading = { level: number; silent: boolean; clipping?: boolean };
 
 const status = (over: Record<string, unknown> = {}) =>
   ({
@@ -45,6 +45,10 @@ describe("MicrophoneCard", () => {
     expect(screen.queryByTestId("mic-problem")).not.toBeInTheDocument();
     act(() => send({ level: 0, silent: true }));
     expect(screen.getByTestId("mic-problem")).toHaveTextContent("nie daje sygnału");
+    expect(screen.queryByTestId("mic-clipping")).not.toBeInTheDocument();
+    act(() => send({ level: 1, silent: false, clipping: true }));
+    act(() => send({ level: 0.4, silent: false, clipping: false }));
+    expect(screen.getByTestId("mic-clipping")).toHaveTextContent("przesterowany");
     fireEvent.click(screen.getByTestId("mic-meter-btn"));
     expect(signal?.aborted).toBe(true);
   });
@@ -58,13 +62,14 @@ describe("MicrophoneCard", () => {
 
 describe("StandbyCard", () => {
   it("shows what the wake test heard and lets the sensitivity be changed", async () => {
-    const testStandby = vi.fn().mockResolvedValue({ heard: "hej eter", matched: true, message: "Działa: rozpoznano wybudzenie." });
+    const testStandby = vi.fn().mockResolvedValue({ heard: "hej eter", matched: true, message: "Działa: rozpoznano wybudzenie.", transcript: "Hej AETHER, otwórz notatnik.", language: "pl" });
     const onUpdate = vi.fn();
     const api = transport({ setStandby: vi.fn(), testStandby, getVoiceStatus: vi.fn().mockResolvedValue(status()) });
     render(<StandbyCard transport={api} voiceStatus={status()} locked={false} onUpdate={onUpdate} onVoiceStatus={vi.fn()} />);
     fireEvent.click(screen.getByTestId("standby-test-btn"));
     expect(await screen.findByTestId("standby-test-result")).toHaveTextContent("Działa");
     expect(screen.getByTestId("standby-last-phrase")).toHaveTextContent("hej eter");
+    expect(screen.getByTestId("standby-test-transcript")).toHaveTextContent("Rozpoznany tekst (polski): „Hej AETHER, otwórz notatnik.”");
     fireEvent.change(screen.getByTestId("voice-wake-sensitivity-slider"), { target: { value: "70" } });
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ wake_word_sensitivity: 0.7 }));
   });

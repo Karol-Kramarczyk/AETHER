@@ -33,7 +33,7 @@ describe("parseSlash", () => {
     expect(parseSlash("/timer 1h30m")).toEqual({ type: "command", command: "ustaw timer na 1 godz 30 min" });
     expect(parseSlash("/timer 10m herbata")).toEqual({
       type: "command",
-      command: "przypomnij mi za 10 min: herbata",
+      command: "ustaw timer na 10 min: herbata",
     });
     expect(parseSlash(" /BRIEF ")).toEqual({ type: "command", command: "szybki raport" });
   });
@@ -58,7 +58,7 @@ describe("parseSlash", () => {
 describe("suggestSlash", () => {
   it("parses new Stage 2 slash commands (/pick, /note, /rubberduck, /roast-code, /decide, /persona)", () => {
     expect(parseSlash("/pick")).toEqual({ type: "pick" });
-    expect(parseSlash("/note kup mleko")).toEqual({ type: "note", text: "kup mleko" });
+    expect(parseSlash("/karteczka kup mleko")).toEqual({ type: "scratchpad", text: "kup mleko" });
     expect(parseSlash("/rubberduck pętla się nie kończy")).toEqual({
       type: "rubberduck",
       text: "pętla się nie kończy",
@@ -77,7 +77,7 @@ describe("suggestSlash", () => {
   });
 
   it("lists all commands and narrows them down", () => {
-    expect(suggestSlash("/", context)).toHaveLength(23);
+    expect(suggestSlash("/", context)).toHaveLength(29);
     expect(suggestSlash("/cle", context)).toEqual([{ value: "/clear", hint: "Wyczyść czat z widoku", complete: true }]);
     expect(suggestSlash("/s", context).map((item) => item.value)).toEqual(["/space", "/style"]);
     expect(suggestSlash("/persona s", context)[0]).toMatchObject({ value: "/persona senior", complete: true });

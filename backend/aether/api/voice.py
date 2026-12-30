@@ -16,6 +16,8 @@ from aether.api.security import require_session_token
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, CloudTTSError
 from aether.voice.controller import VoiceEngine, VoiceStateError
 from aether.voice.dsp import VoiceEffect
+from aether.voice.models import SttLanguage
+from aether.voice.microphone import MicrophoneSwitch
 from aether.voice.stt import STTUnavailableError
 from aether.voice.tts_router import TTSRouter
 from aether.voice.xtts_local import Language as XttsLanguage
@@ -45,12 +47,20 @@ class UpdateVoiceSettingsRequest(BaseModel):
     standby_autostart: bool | None = None
     voice_effect: VoiceEffect | None = None
     input_device: str | None = Field(default=None, max_length=200, description='"" = Windows default')
+    mic_sounds: bool | None = None
+    normalize_speech: bool | None = None
+    pronunciation_map: dict[str, str] | None = Field(default=None, max_length=200)
+    stt_language: SttLanguage | None = None
 
 
 class StandbyRequest(BaseModel):
     """Turn "Hej AETHER" listening on or off; null flips the current state (tray and Orb menu)."""
 
     enabled: bool | None = None
+
+
+class MicrophoneMuteRequest(BaseModel):
+    muted: bool
 
 
 class WakeCheckRequest(BaseModel):
@@ -84,6 +94,29 @@ class VoiceUtteranceRequest(BaseModel):
 
 def _get_voice_engine(request: Request) -> VoiceEngine:
     return request.app.state.voice_engine
+
+
+def _get_microphone(request: Request) -> MicrophoneSwitch:
+    return request.app.state.microphone
+
+
+@router.get("/mic/state")
+def get_microphone_state(microphone: MicrophoneSwitch = Depends(_get_microphone)) -> dict[str, Any]:
+    """The one state shared by Windows and AETHER."""
+    return microphone.state()
+
+
+@router.post("/mic/toggle")
+def toggle_microphone(microphone: MicrophoneSwitch = Depends(_get_microphone)) -> dict[str, Any]:
+    """The user's own switch (button, global shortcut); no AI tool leads here."""
+    return microphone.toggle()
+
+
+@router.post("/mic/mute")
+def mute_microphone(
+    payload: MicrophoneMuteRequest, microphone: MicrophoneSwitch = Depends(_get_microphone)
+) -> dict[str, Any]:
+    return microphone.set(payload.muted)
 
 
 @router.get("/status")
@@ -193,6 +226,10 @@ def update_voice_settings(
             standby_autostart=payload.standby_autostart,
             voice_effect=payload.voice_effect,
             input_device=payload.input_device,
+            mic_sounds=payload.mic_sounds,
+            normalize_speech=payload.normalize_speech,
+            pronunciation_map=payload.pronunciation_map,
+            stt_language=payload.stt_language,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -236,6 +273,16 @@ def start_voice_session(engine: VoiceEngine = Depends(_get_voice_engine)) -> dic
 def stop_voice_session(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
     """Stop the active voice session and immediately release microphone & audio output resources."""
     return engine.stop_session()
+
+
+@router.post("/stt/download")
+def download_speech_model(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    """Start downloading the speech recognition model (about 490 MB); poll GET /status for progress."""
+    try:
+        engine.download_speech_model()
+    except VoiceStateError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return engine.get_status()
 
 
 class TTSConfigRequest(BaseModel):

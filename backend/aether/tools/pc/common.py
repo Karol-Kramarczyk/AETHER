@@ -48,6 +48,7 @@ class PcServices:
         self.clipboard_history = clipboard_history
         self.language = language
         self.power_timer: threading.Timer | None = None
+        self.muted_programs: set[str] = set()  # silenced by "mute_background", so that only they come back
         self._clock = clock
         self._held: dict[tuple[str, str], tuple[float, Any]] = {}
         self._lock = threading.Lock()

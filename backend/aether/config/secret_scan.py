@@ -1,10 +1,10 @@
-"""Decides whether a text looks like a secret, so that it is not stored at all (masking is not enough)."""
+"""Finds secrets in a text: most places refuse to store it at all, the vault of notes masks what was found."""
 
 from __future__ import annotations
 
 import re
 
-from aether.config.logging_setup import redact_text
+from aether.config.logging_setup import REDACTED, redact_text
 
 _PATTERNS = (
     re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|PGP MESSAGE)"),
@@ -65,6 +65,36 @@ def looks_like_secret(text: str, *, extra_secrets: tuple[str, ...] = ()) -> bool
         return True
     without_urls = re.sub(r"https?://\S+", " ", text)
     return any(_random_token(match.group()) for match in _TOKEN.finditer(without_urls))
+
+
+_LABELLED = re.compile(r"(?i)^(.*?(?:[:=]|to\s|jest\s)\s*)\S+$", re.DOTALL)
+_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|PGP MESSAGE).*?(?:-----END [A-Z0-9 -]*-----|\Z)", re.DOTALL)
+_URL_LOGIN = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/:@]+:[^\s/@]+@")
+
+
+def mask_secrets(text: str, *, extra_secrets: tuple[str, ...] = ()) -> tuple[str, int]:
+    """The text with everything ``looks_like_secret`` finds replaced, and how many places were masked."""
+
+    def labelled(match: re.Match[str]) -> str:
+        """"password: x" keeps the label, so the note still says what was there."""
+        if REDACTED in match.group():
+            return match.group()
+        kept = _LABELLED.match(match.group())
+        return f"{kept.group(1)}{REDACTED}" if kept else REDACTED
+
+    masked = _KEY_BLOCK.sub(REDACTED, text)
+    masked = _URL_LOGIN.sub(rf"\1{REDACTED}@", masked)
+    masked = redact_text(masked, extra_secrets)
+    for pattern in _PATTERNS:
+        masked = pattern.sub(labelled, masked)
+    masked = _CARD.sub(lambda m: REDACTED if _luhn(re.sub(r"\D", "", m.group())) else m.group(), masked)
+    # Addresses stay readable; everything else is checked word by word.
+    masked = "".join(
+        part if part.startswith(("http://", "https://"))
+        else _TOKEN.sub(lambda m: REDACTED if _random_token(m.group()) else m.group(), part)
+        for part in re.split(r"(https?://\S+)", masked)
+    )  # fmt: skip
+    return masked, masked.count(REDACTED) - text.count(REDACTED)
 
 
 def looks_like_password(text: str) -> bool:

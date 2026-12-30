@@ -4,26 +4,32 @@ import { errorText } from "../../services/errors";
 import type { InputDevice, VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
 import { Card, FIELD, Row, SECONDARY_BUTTON } from "./ui";
 
+const CLIPPING_SHOWN_MS = 2500;
+
 /** Live microphone level. Runs only while mounted; the bar moves with `transform`, without rendering React. */
 export function LevelMeter({
   transport,
   onSilent,
+  onClipping,
   onError,
 }: {
   transport: AetherTransport;
   onSilent?: (silent: boolean) => void;
+  onClipping?: (clipping: boolean) => void;
   onError: (message: string) => void;
 }) {
   const bar = useRef<HTMLSpanElement>(null);
   const meter = useRef<HTMLDivElement>(null);
-  const handlers = useRef({ onSilent, onError });
+  const handlers = useRef({ onSilent, onClipping, onError });
   useEffect(() => {
-    handlers.current = { onSilent, onError };
+    handlers.current = { onSilent, onClipping, onError };
   });
 
   useEffect(() => {
     const abort = new AbortController();
     let silent: boolean | null = null;
+    let clippedAt = 0;
+    let clipping = false;
     transport.streamInputLevel?.((reading) => {
       if (bar.current) {
         bar.current.style.transform = `scaleX(${reading.level})`;
@@ -32,6 +38,13 @@ export function LevelMeter({
       if (reading.silent !== silent) {
         silent = reading.silent;
         handlers.current.onSilent?.(silent);
+      }
+      // One loud word is enough to say it, and the warning stays long enough to be read.
+      clippedAt = reading.clipping ? performance.now() : clippedAt;
+      const loud = clippedAt > 0 && performance.now() - clippedAt < CLIPPING_SHOWN_MS;
+      if (loud !== clipping) {
+        clipping = loud;
+        handlers.current.onClipping?.(loud);
       }
     }, abort.signal).catch((err: unknown) => {
       if (!abort.signal.aborted) {
@@ -75,6 +88,7 @@ export function MicrophoneCard({ transport, voiceStatus, locked, onUpdate }: Mic
   const [devices, setDevices] = useState<InputDevice[] | null>(null);
   const [metering, setMetering] = useState(false);
   const [silent, setSilent] = useState(false);
+  const [clipping, setClipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = voiceStatus.settings.input_device ?? "";
 
@@ -148,6 +162,7 @@ export function MicrophoneCard({ transport, voiceStatus, locked, onUpdate }: Mic
             onClick={() => {
               setError(null);
               setSilent(false);
+              setClipping(false);
               setMetering(!metering);
             }}
             className={SECONDARY_BUTTON}
@@ -159,11 +174,17 @@ export function MicrophoneCard({ transport, voiceStatus, locked, onUpdate }: Mic
           <LevelMeter
             transport={transport}
             onSilent={setSilent}
+            onClipping={setClipping}
             onError={(message) => {
               setError(message);
               setMetering(false);
             }}
           />
+        )}
+        {metering && clipping && (
+          <p role="status" data-testid="mic-clipping" className="text-danger-text">
+            Sygnał jest przesterowany. Zmniejsz poziom mikrofonu w Windows albo odsuń się od niego.
+          </p>
         )}
         {problem && (
           <p role="status" data-testid="mic-problem" className="text-warn-text">

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,18 +20,24 @@ import {
 import type { Draft } from "../services/draft";
 import type { OrbFeeling } from "../services/slashCommands";
 import { useOrbClicks } from "../services/useOrbClicks";
-import type { OrbState, TaskRecord } from "../types/system";
+import type { MicrophoneState, OrbState, ReminderItem, TaskRecord } from "../types/system";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import { OrbGeometry, STATE_PALETTES } from "./AetherOrb";
-import { CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon } from "./icons";
+import { ClipboardIcon, CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon } from "./icons";
 import type { QuickAction } from "./ActionRow";
 import { ConsentRows } from "./ConsentRows";
+import { MicMutedMark, MicrophoneButton } from "./MicrophoneButton";
 import { MicroPill, PillList, useCurrentPills, type PillItem } from "./MicroPill";
 import { ERROR_MS } from "./OrbEyes";
 import { QuickCommandBar } from "./QuickCommandBar";
+import { useOrbitalBar, type OrbitalRequest } from "./orbital/useOrbitalBar";
+
+const OrbitalContextBars = lazy(async () => ({
+  default: (await import("./orbital/OrbitalContextBars")).OrbitalContextBars,
+}));
 
 /** `bar` is the two-row command bar alone; `details` adds the reply, the task and its consent. */
-export type OrbPanel = "bar" | "details" | "help" | "menu" | "clipboard" | "timers" | "notifications" | "widget" | "queue";
+export type OrbPanel = "bar" | "details" | "help" | "menu" | "clipboard" | "timers" | "notifications" | "widget" | "queue" | "context";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -63,6 +71,15 @@ export interface FloatingGlassOrbProps {
   listening?: boolean;
   voiceDisabled?: boolean;
   visionDisabled?: boolean;
+  /** Mute state shared with Windows; without it the switch is not shown. */
+  microphone?: MicrophoneState | null;
+  microphoneShortcut?: string;
+  /** Shown for two seconds after the microphone was switched. */
+  microphoneNotice?: string | null;
+  onToggleMicrophone?: () => void;
+  /** Analyses the clipboard; the verdict comes back in `contextPanel`. */
+  onQuickContext?: () => void;
+  contextPanel?: ((close: () => void) => ReactNode) | null;
   /** Clipboard quick actions; provided only while there is clipboard text to act on. */
   clipboardPanel?: ReactNode | null;
   /** Recently copied texts; available also when there is nothing new in the clipboard. */
@@ -85,6 +102,12 @@ export interface FloatingGlassOrbProps {
   /** Quick follow-ups under the latest reply. */
   chips?: ReactNode;
   onOpenPalette?: () => void;
+  /** Bars that may slide out; empty for ordinary conversation and when they are switched off. */
+  orbital?: OrbitalRequest[];
+  timers?: ReminderItem[];
+  onPauseTimer?: (id: string, paused: boolean) => void;
+  onCancelTimer?: (id: string) => void;
+  onOrbitalTask?: (task: TaskRecord) => void;
   /** Running timers and reminders. */
   timersPanel?: ReactNode | null;
   timerCount?: number;
@@ -120,6 +143,9 @@ export interface FloatingGlassOrbProps {
   onDeny?: (approvalId: string) => void;
 }
 
+/** Small round buttons at the lower edge of the sphere. */
+const ORB_BUTTON =
+  "pointer-events-auto absolute bottom-[33px] flex h-7 w-7 items-center justify-center rounded-full border border-edge bg-solid";
 const DRAG_THRESHOLD_PX = 5;
 /** Diameter of the drawn sphere; its cell (the collapsed window) is 180 px wide. */
 const SPHERE_PX = 114;
@@ -131,6 +157,8 @@ const RESULT_MS = 10_000;
 const NOTICE_MS = 8000;
 const NO_NOTICES: PillItem[] = [];
 const NO_HISTORY: string[] = [];
+const NO_ORBITAL: OrbitalRequest[] = [];
+const NO_TIMERS: ReminderItem[] = [];
 
 /** Work area and scale of the monitor under the Orb. */
 function screenSignature(): string {
@@ -182,6 +210,12 @@ export function FloatingGlassOrb({
   listening = false,
   voiceDisabled = false,
   visionDisabled = false,
+  microphone = null,
+  microphoneShortcut,
+  microphoneNotice = null,
+  onToggleMicrophone,
+  onQuickContext,
+  contextPanel = null,
   clipboardPanel = null,
   clipboardHistoryPanel = null,
   panelRequest = null,
@@ -197,6 +231,11 @@ export function FloatingGlassOrb({
   onToggleWidget,
   chips,
   onOpenPalette,
+  orbital = NO_ORBITAL,
+  timers = NO_TIMERS,
+  onPauseTimer,
+  onCancelTimer,
+  onOrbitalTask,
   timersPanel = null,
   timerCount = 0,
   notices = NO_NOTICES,
@@ -270,6 +309,15 @@ export function FloatingGlassOrb({
 
   const approvalId = approval?.id ?? null;
   const taskId = currentTask?.id ?? null;
+  const orbitalBar = useOrbitalBar(orbital, { native, hovered });
+  // The bar says the same as the pill of its task, also after it slid back.
+  const barTask = useRef<{ id: string; kind: string } | null>(null);
+  if (orbitalBar.bar) {
+    barTask.current = { id: orbitalBar.bar.key.split(":")[0], kind: orbitalBar.bar.widget.kind };
+  }
+  const barKind = taskId !== null && barTask.current?.id === taskId ? barTask.current.kind : null;
+  // Meters do not replace the words of a report, and progress does not replace the result.
+  const barTells = barKind !== null && barKind !== "task_progress" && (barKind !== "telemetry" || !orbitalBar.bar);
   const taskFinished = currentTask !== null && FINISHED_TASK_STATUSES.includes(currentTask.status);
   const open = { label: "Otwórz", run: () => openPanel("details") };
   const news: PillItem[] = [];
@@ -284,7 +332,7 @@ export function FloatingGlassOrb({
   if (noticeMessage && !errorMessage) {
     news.push({ id: `notice:${noticeMessage}`, tone: "ok", text: noticeMessage, ttl: NOTICE_MS });
   }
-  if (currentTask && taskFinished && finishedId === taskId) {
+  if (currentTask && taskFinished && finishedId === taskId && !(barTells && currentTask.status === "completed")) {
     const failed = currentTask.status === "failed";
     news.push({
       id: `done:${currentTask.id}`,
@@ -295,7 +343,7 @@ export function FloatingGlassOrb({
       actions: [open],
     });
   }
-  if (currentTask && isActiveTask && !approval) {
+  if (currentTask && isActiveTask && !approval && !(barKind === "task_progress" && orbitalBar.bar)) {
     news.push({
       id: `task:${currentTask.id}`,
       tone: currentTask.status === "paused" ? "info" : "busy",
@@ -305,7 +353,9 @@ export function FloatingGlassOrb({
     });
   }
   const pills = useCurrentPills(news);
-  const sideOpen = (!panelOpen || panel === "bar") && !dragging && pills.length > 0;
+  const beside = (!panelOpen || panel === "bar") && !dragging;
+  const barOpen = beside && orbitalBar.bar !== null;
+  const sideOpen = beside && (pills.length > 0 || barOpen);
 
   // Keep the native window exactly as large as the sphere plus the open panel.
   useLayoutEffect(() => {
@@ -597,6 +647,37 @@ export function FloatingGlassOrb({
             className="absolute top-[50px] right-[50px] h-2 w-2 rounded-full border border-canvas bg-fg"
           />
         )}
+        {(microphone?.muted || microphoneNotice) && (
+          <span className="absolute top-3 left-1/2 flex -translate-x-1/2 flex-col items-center">
+            {microphoneNotice ? (
+              <span role="status" data-testid="orb-mic-notice" className="rounded-full border border-edge bg-solid px-2 py-0.5 text-[10px] whitespace-nowrap text-fg">
+                {microphoneNotice}
+              </span>
+            ) : (
+              <MicMutedMark />
+            )}
+          </span>
+        )}
+        {microphone && onToggleMicrophone && (
+          <MicrophoneButton
+            microphone={microphone}
+            shortcut={microphoneShortcut}
+            onToggle={onToggleMicrophone}
+            className={`${ORB_BUTTON} right-[26px]`}
+          />
+        )}
+        {onQuickContext && (
+          <button
+            type="button"
+            data-testid="orb-quick-context-btn"
+            aria-label="Szybka akcja kontekstowa"
+            title="Szybka akcja kontekstowa: werdykt o tekście ze schowka"
+            onClick={onQuickContext}
+            className={`${ORB_BUTTON} left-[26px] text-muted hover:text-fg`}
+          >
+            <ClipboardIcon />
+          </button>
+        )}
       </div>
 
       {sideOpen && (
@@ -609,11 +690,31 @@ export function FloatingGlassOrb({
             ...(placement.opens_up ? { top: "auto", bottom: 0 } : {}),
           }}
         >
-          <MicroPill
-            items={pills}
-            side={placement.opens_left ? "left" : "right"}
-            onMore={() => openPanel("queue")}
-          />
+          {barOpen && (
+            <Suspense fallback={null}>
+              <OrbitalContextBars
+                key={orbitalBar.bar!.key}
+                widget={orbitalBar.bar!.widget}
+                side={placement.opens_left ? "left" : "right"}
+                closing={orbitalBar.closing}
+                finished={orbitalBar.finished}
+                transport={transport}
+                timers={timers}
+                onPauseTimer={onPauseTimer}
+                onCancelTimer={onCancelTimer}
+                onTask={onOrbitalTask}
+                onHold={orbitalBar.hold}
+                onUse={orbitalBar.use}
+              />
+            </Suspense>
+          )}
+          {pills.length > 0 && (
+            <MicroPill
+              items={pills}
+              side={placement.opens_left ? "left" : "right"}
+              onMore={() => openPanel("queue")}
+            />
+          )}
         </div>
       )}
 
@@ -823,6 +924,8 @@ export function FloatingGlassOrb({
           {(panel === "queue" || (panel === "details" && notices.length > 0)) && (
             <PillList items={panel === "queue" ? pills : notices} />
           )}
+
+          {panel === "context" && contextPanel?.(closePanel)}
 
           {panel === "timers" && timersPanel}
 

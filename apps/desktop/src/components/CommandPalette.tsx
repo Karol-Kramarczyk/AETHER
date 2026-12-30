@@ -202,7 +202,10 @@ export function CommandPalette({
       : []),
     { id: "new", group: "Akcje", label: "Nowa rozmowa", keywords: "new czat wyczysc", run: onNewConversation },
     { id: "pick", group: "Akcje", label: "Color Picker & Linijka", hint: "/pick", keywords: "kolor hex rgb hsl piksel linijka", run: () => onSubmitCommand("/pick") },
-    { id: "note", group: "Akcje", label: "Szybka karteczka (Scratchpad)", hint: "/note", keywords: "notatka karteczka scratchpad", run: () => onSubmitCommand("/note") },
+    { id: "note", group: "Akcje", label: "Szybka karteczka (Scratchpad)", hint: "/karteczka", keywords: "notatka karteczka scratchpad", run: () => onSubmitCommand("/karteczka") },
+    { id: "vault", group: "Przejdź do", label: "Skarbiec Notatek", hint: "/note", keywords: "notatki vault snippet kod checklista", run: () => onNavigate("vault") },
+    { id: "hud", group: "Przejdź do", label: "HUD systemu", hint: "/hud", keywords: "procesor cpu ram gpu porty procesy timery", run: () => onNavigate("hud") },
+    { id: "audit", group: "Przejdź do", label: "Centrum Audytu", hint: "/audit", keywords: "bezpieczenstwo historia narzedzia r4 cofnij", run: () => onNavigate("audit") },
     { id: "brief", group: "Akcje", label: "Szybki raport", hint: "/brief", keywords: "raport dnia sesji", run: () => onSubmitCommand("/brief") },
     ...(transport.getRoutines
       ? [{ id: "routines", group: "Akcje", label: "Rutyny", hint: "/routine", keywords: "harmonogram brief poranek wieczor powitanie", keepOpen: true, run: () => setView({ kind: "routines" }) }]

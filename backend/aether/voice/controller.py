@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import queue
 import math
@@ -12,17 +13,23 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Literal, TypeAlias
+from typing import Any, Callable, Literal, TypeAlias, get_args
 
+from aether.config.logging_setup import redact_text
 from aether.database.sqlite_store import SQLiteStore
 from aether.voice.audio_input import AudioInputAdapter, LocalAudioInput
+from aether.core.quick_context import detect_language
 from aether.voice.audio_output import AudioOutputAdapter, LocalAudioOutput
+from aether.voice.barge_in import BargeInGate
 from aether.voice.clap_detector import DoubleClapConfig, DoubleClapDetector
 from aether.voice.dsp import DEFAULT_EFFECT, VOICE_EFFECTS, loudness
 from aether.voice.level import LevelMeter
 from aether.voice.models import (
     StandbyStatus,
     StandbyTestResult,
+    SttLanguage,
+    STTResult,
+    SttStatus,
     TTSResult,
     VoiceSettingsModel,
     VoiceState,
@@ -42,6 +49,8 @@ from aether.voice.standby import (
     speech_fragments,
 )
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
+from aether.voice.stt_text import is_hallucination, same_words
+from aether.voice.text_normalizer import checked_pronunciations, normalize_for_speech
 from aether.voice.tts import DEFAULT_VOICE_ID, SPEECH_CANCEL, SPEECH_LANGUAGE, TTSEngine
 from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
 
@@ -62,6 +71,13 @@ SETTING_AUTO_SPEAK = "voice.auto_speak_replies"
 SETTING_STANDBY_AUTOSTART = "voice.standby_autostart"
 SETTING_VOICE_EFFECT = "voice.effect"
 SETTING_INPUT_DEVICE = "voice.input_device"
+SETTING_MIC_SOUNDS = "voice.mic_sounds"
+SETTING_NORMALIZE_SPEECH = "voice.normalize_speech"
+SETTING_PRONUNCIATION_MAP = "voice.pronunciation_map"
+SETTING_STT_LANGUAGE = "voice.stt_language"
+STT_LANGUAGES: tuple[SttLanguage, ...] = get_args(SttLanguage)
+
+MICROPHONE_MUTED = "Mikrofon jest wyciszony. Włącz go przyciskiem mikrofonu, skrótem albo komendą /mute off."
 
 WakeSource: TypeAlias = Literal["wake_word", "double_clap", "standby"]
 # After "Hej AETHER" the session waits this long for a command (and for a follow-up) and then
@@ -76,15 +92,9 @@ _WAKE_SOUND_RATE = 22050
 _WAKE_SOUND_LEVEL = 0.35
 
 # Ignore the microphone briefly after own speech / wake so AETHER does not hear itself.
-_ECHO_GUARD_SECONDS = 0.35
-# Typical Whisper hallucinations on background noise (never real commands).
-_STT_NOISE_PHRASES: tuple[str, ...] = (
-    "napisy stworzone przez",
-    "amara.org",
-    "dziękuję za uwagę",
-    "dziękuję za obejrzenie",
-    "dziękuje za oglądanie",
-)
+_ECHO_GUARD_SECONDS = 0.3
+# An utterance this soon after a reply may still be the reply, reflected by the room.
+_OWN_VOICE_SECONDS = 3.0
 
 MAX_SPOKEN_CHARS = 4000
 _QUEUE_POLL_SECONDS = 0.05
@@ -93,15 +103,37 @@ _SynthesisSlot: TypeAlias = "queue.Queue[TTSResult | Exception]"
 MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB upper bound for base64 audio payloads
 
 
-def wake_sound() -> bytes:
-    """Two short soft notes (PCM16) that confirm "Hej AETHER"."""
+def _notes(*notes: tuple[float, float]) -> bytes:
     samples: list[int] = []
-    for frequency, seconds in ((587.3, 0.07), (880.0, 0.11)):
+    for frequency, seconds in notes:
         count = int(_WAKE_SOUND_RATE * seconds)
         for i in range(count):
             fade = math.sin(math.pi * i / count) ** 2
             samples.append(int(12000 * fade * math.sin(2 * math.pi * frequency * i / _WAKE_SOUND_RATE)))
     return struct.pack(f"<{len(samples)}h", *samples)
+
+
+def wake_sound() -> bytes:
+    """Two short soft notes (PCM16) that confirm "Hej AETHER"."""
+    return _notes((587.3, 0.07), (880.0, 0.11))
+
+
+def microphone_sound(muted: bool) -> bytes:
+    """Falling when the microphone goes off, rising when it is back."""
+    low, high = 440.0, 659.3
+    return _notes((high, 0.08), (low, 0.12)) if muted else _notes((low, 0.08), (high, 0.12))
+
+
+def timer_sound() -> bytes:
+    """Three calm notes when a timer or a reminder is due."""
+    return _notes((523.3, 0.12), (659.3, 0.12), (784.0, 0.2))
+
+
+def _pronunciations(raw: str | None) -> dict[str, str]:
+    try:
+        return checked_pronunciations(json.loads(raw)) if raw else {}
+    except (ValueError, AttributeError):
+        return {}
 
 
 class VoiceStateError(ValueError):
@@ -179,9 +211,16 @@ class VoiceEngine:
         clap_detector: DoubleClapDetector | None = None,
         session_id_provider: Callable[[], str] | None = None,
         language: Callable[[], str] = lambda: "pl",
+        speech_language: Callable[[], str] | None = None,
+        expects_polish: Callable[[], bool] | None = None,
+        redact: Callable[[str], str] = redact_text,
     ) -> None:
         self._store = store
         self.language = language
+        self._speech_language = speech_language or (lambda: self.language())
+        self._expects_polish = expects_polish or (lambda: self.language() == "pl")
+        self._redact = redact
+        self._muted = False
         self._audio_input: AudioInputAdapter = audio_input or LocalAudioInput()
         self._stt_engine: STTEngine = stt_engine or FasterWhisperSTTEngine()
         self._tts_engine: TTSEngine = tts_engine or NeuralTTSEngine()
@@ -208,6 +247,13 @@ class VoiceEngine:
         self._monitor_suspended_reason: str | None = None
         self._ignore_audio_until: float = 0.0
         self._segmenter = UtteranceSegmenter()
+        self._barge_in = BargeInGate()
+        self._over_reply = False
+        self._speech_ended_at = float("-inf")
+        self._last_language: str | None = None
+        files = getattr(self._stt_engine, "files", None)
+        if files is not None:
+            files.on_ready = self._speech_model_ready
         self._microphone_meter = LevelMeter()
         self._cached_settings: VoiceSettingsModel | None = None
         self._standby = StandbyListener(
@@ -296,6 +342,7 @@ class VoiceEngine:
         wake_alias_enabled = (self._store.get_setting(SETTING_WAKE_ALIAS_ENABLED, "true") or "true").lower() == "true"
 
         effect = self._store.get_setting(SETTING_VOICE_EFFECT, DEFAULT_EFFECT)
+        stt_language = self._store.get_setting(SETTING_STT_LANGUAGE, "app")
 
         return VoiceSettingsModel(
             voice_effect=effect if effect in VOICE_EFFECTS else DEFAULT_EFFECT,
@@ -313,7 +360,51 @@ class VoiceEngine:
             double_clap_enabled=double_clap_enabled,
             clap_sensitivity=round(clap_sens, 2),
             input_device=self._store.get_setting(SETTING_INPUT_DEVICE, "") or None,
+            mic_sounds=self._store.get_setting(SETTING_MIC_SOUNDS, "true") != "false",
+            normalize_speech=self._store.get_setting(SETTING_NORMALIZE_SPEECH, "true") != "false",
+            pronunciation_map=_pronunciations(self._store.get_setting(SETTING_PRONUNCIATION_MAP)),
+            stt_language=stt_language if stt_language in STT_LANGUAGES else "app",
         )
+
+    # -- speech recognition --------------------------------------------------------------------
+
+    def stt_language(self) -> Literal["pl", "en", "auto"]:
+        """The language given to Whisper: always an explicit one, unless both are to be recognized."""
+        chosen = self._load_settings().stt_language
+        language = self._speech_language() if chosen == "app" else chosen
+        return language if language in {"en", "auto"} else "pl"  # type: ignore[return-value]
+
+    def _preferred_language(self) -> str:
+        return "pl" if self._expects_polish() else "en"
+
+    def _hear(self, audio: bytes, mime_type: str = "audio/wav") -> STTResult:
+        """Speech in the chosen language, without the sentences Whisper makes up in silence."""
+        language = self.stt_language()
+        options: dict[str, Any] = {"preferred": self._preferred_language()} if language == "auto" else {}
+        result = self._stt_engine.transcribe(audio, mime_type=mime_type, language=language, **options)
+        text = result.transcript.strip()
+        self._last_language = result.language or (language if language != "auto" else None)
+        return result.model_copy(update={"transcript": "" if is_hallucination(text) else text})
+
+    def _stt_status(self) -> SttStatus:
+        describe = getattr(self._stt_engine, "details", None)
+        details = describe() if callable(describe) else {"engine": self._stt_engine.name}
+        return SttStatus(
+            **details, language=self.stt_language(), last_language=self._last_language,
+            sample_rate=getattr(self._audio_input, "source_rate", None),
+        )  # fmt: skip
+
+    def download_speech_model(self) -> None:
+        files = getattr(self._stt_engine, "files", None)
+        if files is None:
+            raise VoiceStateError("Ten silnik rozpoznawania mowy nie ma modelu do pobrania.")
+        files.start_download()
+
+    def _speech_model_ready(self) -> None:
+        """The model has just been downloaded: listening that waited for it starts now."""
+        if not self._closed.is_set():
+            self._last_error = None
+            self.resume_wake_monitor()
 
     def _apply_input_device(self, name: str | None) -> None:
         choose = getattr(self._audio_input, "set_device", None)
@@ -344,6 +435,7 @@ class VoiceEngine:
                 session_active=self._session_active,
                 session_id=self._session_id,
                 microphone_active=self._microphone_active,
+                microphone_muted=self._muted,
                 speaking=self._speaking,
                 conversation_mode=settings.conversation_mode,
                 wake_word_enabled=settings.wake_word_enabled,
@@ -353,6 +445,7 @@ class VoiceEngine:
                 audio_input_available=self._audio_input.device_available,
                 audio_output_available=self._audio_output.device_available,
                 stt_engine=self._stt_engine.capability(),
+                stt=self._stt_status(),
                 tts_engine=self._tts_engine.capability(),
                 settings=settings,
                 voices=voices,
@@ -391,8 +484,16 @@ class VoiceEngine:
         standby_autostart: bool | None = None,
         voice_effect: str | None = None,
         input_device: str | None = None,
+        mic_sounds: bool | None = None,
+        normalize_speech: bool | None = None,
+        pronunciation_map: dict[str, str] | None = None,
+        stt_language: SttLanguage | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
+        if stt_language is not None and stt_language not in STT_LANGUAGES:
+            raise ValueError("Nieznany język rozpoznawania mowy.")
+        if pronunciation_map is not None:
+            pronunciation_map = checked_pronunciations(pronunciation_map)
         voices = self._tts_engine.list_voices()
         valid_ids = {v.id for v in voices}
 
@@ -477,6 +578,13 @@ class VoiceEngine:
                 self._store.set_setting(SETTING_AUTO_SPEAK, "true" if auto_speak_replies else "false")
             if standby_autostart is not None:
                 self._store.set_setting(SETTING_STANDBY_AUTOSTART, "true" if standby_autostart else "false")
+            for key, switch in ((SETTING_MIC_SOUNDS, mic_sounds), (SETTING_NORMALIZE_SPEECH, normalize_speech)):
+                if switch is not None:
+                    self._store.set_setting(key, "true" if switch else "false")
+            if stt_language is not None:
+                self._store.set_setting(SETTING_STT_LANGUAGE, stt_language)
+            if pronunciation_map is not None:
+                self._store.set_setting(SETTING_PRONUNCIATION_MAP, json.dumps(pronunciation_map, ensure_ascii=False))
             if voice_enabled is False:
                 self._standby_enabled = False
             if wake_word_enabled or double_clap_enabled:
@@ -486,7 +594,7 @@ class VoiceEngine:
 
         if reopen:
             self._audio_input.release()
-            if self._session_active:
+            if self._session_active and not self._muted:
                 self._audio_input.start()
         if wake_word_sensitivity is not None:
             self._standby.reset()
@@ -512,6 +620,8 @@ class VoiceEngine:
                 self._state = "listening" if not self._speaking else "speaking"
                 return self.get_status()
 
+            if self._muted:
+                raise VoiceStateError(MICROPHONE_MUTED)
             self._monitor_suspended_reason = None
             self.note.discard()
             self._segmenter.reset()
@@ -575,7 +685,7 @@ class VoiceEngine:
             if self._session_active:
                 return
             settings = self._load_settings()
-            wanted = (
+            wanted = not self._muted and ((
                 self._monitor_suspended_reason is None
                 and settings.voice_enabled
                 and (
@@ -583,7 +693,7 @@ class VoiceEngine:
                     or settings.double_clap_enabled
                     or self._standby_enabled
                 )
-            ) or self._standby_test is not None or self.note.recording or bool(self._level_watchers)
+            ) or self._standby_test is not None or self.note.recording or bool(self._level_watchers))
             if wanted:
                 if not self._audio_input.active:
                     self._clap_detector.reset()
@@ -621,7 +731,7 @@ class VoiceEngine:
                 with self._lock:
                     self._last_error = "Mikrofon przestał działać w trakcie sesji. Sprawdź, czy jest podłączony."
                 self.stop_session()
-            if self._session_active or self.note.recording:
+            if self._session_active or self.note.recording or self._muted:
                 continue
             if not source.active:
                 source.rescan()
@@ -646,6 +756,8 @@ class VoiceEngine:
 
     def watch_input_level(self) -> object:
         """Open the microphone for the level meter in Settings. Nothing is recognized or stored."""
+        if self._muted:
+            raise VoiceStateError(MICROPHONE_MUTED)
         watcher = object()
         with self._lock:
             self._level_watchers[watcher] = time.monotonic()
@@ -669,6 +781,8 @@ class VoiceEngine:
         return {
             "level": self._microphone_meter.read(),
             "silent": bool(getattr(self._audio_input, "silent", False)),
+            "clipping": bool(getattr(self._audio_input, "clipping", False)),
+            "sample_rate": getattr(self._audio_input, "source_rate", None),
         }
 
     def resume_wake_monitor(self) -> None:
@@ -743,7 +857,7 @@ class VoiceEngine:
             if enabled:
                 self._monitor_suspended_reason = None
         self._sync_wake_monitor()
-        if enabled and self._live_input and not self._audio_input.active:
+        if enabled and self._live_input and not self._audio_input.active and not self._muted:
             with self._lock:
                 self._standby_enabled = False
             raise VoiceStateError(self._audio_input.availability_reason() or "Nie udało się otworzyć mikrofonu.")
@@ -765,6 +879,8 @@ class VoiceEngine:
 
         The recording goes through the same cutting and matching as live listening and stays in memory.
         """
+        if self._muted:
+            raise VoiceStateError(MICROPHONE_MUTED)
         self._require_standby_hardware()
         preload = getattr(self._stt_engine, "preload", None)
         if callable(preload):
@@ -792,6 +908,7 @@ class VoiceEngine:
             self._sync_wake_monitor()
         level = max(map(loudness, blocks), default=0.0)
         heard, matched = "", False
+        transcript: STTResult | None = None
         if stopped:
             message = "Test przerwany."
         elif not any(block.count(0) != len(block) for block in blocks):
@@ -811,6 +928,8 @@ class VoiceEngine:
                     )
                     if matched:
                         break
+                if level >= _QUIET_TEST_LEVEL:
+                    transcript = self._hear(pcm16_to_wav(b"".join(blocks)))
                 if matched:
                     message = "Rozpoznano „Hej AETHER”. Wybudzanie zadziała."
                 elif heard:
@@ -827,6 +946,8 @@ class VoiceEngine:
             message=message,
             level=round(level, 3),
             device=getattr(self._audio_input, "device_name", None),
+            transcript=transcript.transcript or None if transcript else None,
+            language=transcript.language if transcript else None,
         ).model_dump()
 
     # -- one dictated note -------------------------------------------------------------------
@@ -838,6 +959,8 @@ class VoiceEngine:
                 raise VoiceStateError("Tryb głosowy jest wyłączony w Ustawieniach.")
             if not self._stt_engine.capability().available:
                 raise VoiceStateError(self._stt_engine.capability().reason or "Rozpoznawanie mowy jest niedostępne.")
+        if self._muted:
+            raise VoiceStateError(MICROPHONE_MUTED)
         if self.note.view()["state"] in {"recording", "transcribing"}:
             raise VoiceStateError("Notatka głosowa już jest nagrywana.")
         self.stop_session()  # also silences a reply that is being read, so it does not end up in the note
@@ -853,8 +976,7 @@ class VoiceEngine:
         return self.note.view()
 
     def _transcribe_note(self, wav: bytes) -> str:
-        text = self._stt_engine.transcribe(wav, mime_type="audio/wav", language=self.language()).transcript.strip()
-        return "" if any(phrase in text.lower() for phrase in _STT_NOISE_PHRASES) else text
+        return self._hear(wav).transcript
 
     def discard_note(self) -> dict[str, Any]:
         if self.note.discard():
@@ -862,11 +984,14 @@ class VoiceEngine:
         return self.note.view()
 
     def _transcribe_wake(self, pcm: bytes) -> str:
+        language = self.stt_language()
+        if language == "auto":
+            language = self._preferred_language()  # two words are too little to recognize a language
         return self._stt_engine.transcribe(
             pcm16_to_wav(pcm),
             mime_type="audio/wav",
-            language=self.language(),
-            wake_prompt=WAKE_PROMPTS.get(self.language(), WAKE_PROMPT),
+            language=language,
+            wake_prompt=WAKE_PROMPTS.get(language, WAKE_PROMPT),
         ).transcript
 
     def _on_standby_phrase(self, phrase: HeardPhrase) -> None:
@@ -903,6 +1028,59 @@ class VoiceEngine:
         self._record_event("voice_session_stopped", "Brak dalszych poleceń — powrót do trybu uśpienia")
         self._sync_wake_monitor()
 
+    @property
+    def microphone_muted(self) -> bool:
+        return self._muted
+
+    def set_microphone_muted(self, muted: bool) -> bool:
+        """Close the microphone and open it again; what was listening before listens again afterwards.
+
+        A reply that is being read goes on. Returns True when the state changed.
+        """
+        with self._lock:
+            if self._muted == muted:
+                return False
+            self._muted = muted
+            in_session = self._session_active
+            if muted:
+                self._microphone_active = False
+                self._segmenter.reset()
+                self._standby.reset()
+                self._level_watchers.clear()
+                if self._standby_test is not None:
+                    self._standby_test.set()
+                    self._standby_test = None
+        if muted:
+            self.note.discard()
+            self._audio_input.stop()
+            self._audio_input.release()
+        elif in_session:
+            started = bool(self._audio_input.start())
+            with self._lock:
+                self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
+                if self._session_active:
+                    self._microphone_active = started
+                    if self._return_to_standby_at is not None:
+                        self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
+        self._sync_wake_monitor()
+        self._record_event("voice_microphone_muted", "Mikrofon wyciszony." if muted else "Mikrofon aktywny.")
+        return True
+
+    def play_microphone_sound(self, muted: bool) -> None:
+        with self._lock:
+            settings = self._load_settings()
+            if settings.mic_sounds and not self._speaking and self._audio_output.device_available:
+                self._play_sound(microphone_sound(muted), settings.volume)
+
+    def play_timer_sound(self) -> float:
+        """Returns how long the sound lasts; 0 when nothing was played."""
+        with self._lock:
+            if self._speaking or not self._audio_output.device_available:
+                return 0.0
+            sound = timer_sound()
+            self._play_sound(sound, self._load_settings().volume)
+            return len(sound) / 2 / _WAKE_SOUND_RATE
+
     def pause_listening(self) -> dict[str, Any]:
         """End the session and keep the microphone fully closed until the user resumes listening."""
         with self._lock:
@@ -922,14 +1100,24 @@ class VoiceEngine:
             self.note.feed(pcm)
             return
         with self._lock:
+            if self._muted:
+                return  # a block that was on its way when the microphone closed
             if self._standby_test is not None:
                 self._test_audio.append(pcm)
                 return
+            barged_in = False
             if self._speaking:
                 self._ignore_audio_until = time.monotonic() + _ECHO_GUARD_SECONDS
                 if self._return_to_standby_at is not None:
                     self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
-            if time.monotonic() < self._ignore_audio_until:
+                spoken_over = self._hear_over_reply(pcm)
+                if spoken_over is not None:
+                    self._ignore_audio_until = 0.0
+                    self._segmenter.start_with(spoken_over)
+                    self._over_reply = barged_in = True
+            else:
+                self._barge_in.reset()
+            if not barged_in and time.monotonic() < self._ignore_audio_until:
                 self._segmenter.reset()
                 self._standby.reset()
                 return
@@ -945,6 +1133,10 @@ class VoiceEngine:
                 and not self._segmenter.in_speech
             )
 
+        if barged_in:
+            self.interrupt()
+            self._microphone_meter.push(loudness(pcm))
+            return
         if session_id is None:
             if suspended:
                 return
@@ -965,21 +1157,30 @@ class VoiceEngine:
         if utterance is not None:
             self._transcribe_live(utterance, session_id)
 
+    def _hear_over_reply(self, pcm: bytes) -> list[bytes] | None:
+        """Sound of the user speaking over AETHER, only during a session. Call with the lock held."""
+        if not (self._session_active and self._microphone_active):
+            return None
+        meter = getattr(self._audio_output, "meter", None)
+        return self._barge_in.feed(pcm, meter.read() if meter is not None else 0.0)
+
+    def _is_own_voice(self, text: str, over_reply: bool) -> bool:
+        recent = over_reply or time.monotonic() - self._speech_ended_at < _OWN_VOICE_SECONDS
+        return recent and same_words(text, self._last_spoken_text or "")
+
     def _transcribe_live(self, pcm: bytes, session_id: str) -> None:
         with self._lock:
             if self._session_id != session_id:
                 return
             self._state = "processing"
+            over_reply, self._over_reply = self._over_reply, False
         text = ""
         error: str | None = None
         try:
-            text = self._stt_engine.transcribe(
-                pcm16_to_wav(pcm), mime_type="audio/wav", language=self.language()
-            ).transcript.strip()
+            text = self._hear(pcm16_to_wav(pcm)).transcript
         except Exception as exc:
             error = str(exc)
-        lowered = text.lower()
-        if any(phrase in lowered for phrase in _STT_NOISE_PHRASES) or not any(c.isalnum() for c in text):
+        if self._is_own_voice(text, over_reply):
             text = ""
         with self._lock:
             if self._session_id != session_id:
@@ -1019,6 +1220,8 @@ class VoiceEngine:
         with self._lock:
             if self._active_cancel_event is not None:
                 self._active_cancel_event.set()
+            if self._speaking:
+                self._speech_ended_at = time.monotonic()
             self._speaking = False
             settings = self._load_settings()
             if self._session_active and settings.conversation_mode:
@@ -1163,13 +1366,29 @@ class VoiceEngine:
                     continue
             return False
 
+        settings = self._load_settings()
+
+        def language_of(sentence: str) -> str | None:
+            """An answer in the other language, e.g. to a Polish question in the English interface, is read in it."""
+            if speech.language:
+                return speech.language
+            found = detect_language(sentence)
+            return found if found in {"pl", "en"} and found != self.language() else None
+
+        def spoken_form(sentence: str) -> str:
+            """Secrets are masked first: digits written out as words would no longer look like one."""
+            if not settings.normalize_speech:
+                return sentence
+            language = language_of(sentence) or self.language()
+            return normalize_for_speech(self._redact(sentence), language, settings.pronunciation_map) or sentence
+
         def synthesize(sentence: str, slot: _SynthesisSlot) -> None:
             SPEECH_CANCEL.set(speech.cancel_event)  # this thread has its own context
-            SPEECH_LANGUAGE.set(speech.language)
+            SPEECH_LANGUAGE.set(language_of(sentence))
             try:
                 slot.put(
                     self._tts_engine.synthesize(
-                        sentence,
+                        spoken_form(sentence),
                         voice_id=speech.voice_id,
                         speech_rate=speech.speech_rate,
                         volume=speech.volume,
@@ -1255,6 +1474,8 @@ class VoiceEngine:
                 # A newer utterance may already own the speaking state.
                 if self._active_cancel_event is cancel_event:
                     self._active_cancel_event = None
+                    if self._speaking:
+                        self._speech_ended_at = time.monotonic()
                     self._speaking = False
                     keep_listening = self._session_active and self._load_settings().conversation_mode
                     self._state = "listening" if keep_listening else "idle"
@@ -1293,7 +1514,7 @@ class VoiceEngine:
                     raise ValueError("Przekazany ładunek audio jest pusty.")
                 if len(audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
                     raise ValueError("Rozmiar pliku audio przekracza limit 10 MB.")
-                stt_res = self._stt_engine.transcribe(audio_bytes, mime_type=mime_type, language=self.language())
+                stt_res = self._hear(audio_bytes, mime_type)
                 final_transcript = stt_res.transcript.strip()
                 engine_name = stt_res.engine
                 confidence = stt_res.confidence
@@ -1356,8 +1577,11 @@ class VoiceEngine:
         return status_payload
 
     def _play_wake_sound(self, volume: float) -> None:
+        """Call with the lock held."""
+        self._play_sound(wake_sound(), volume)
+
+    def _play_sound(self, sound: bytes, volume: float) -> None:
         """Call with the lock held. Plays in the background; the microphone ignores it."""
-        sound = wake_sound()
         seconds = len(sound) / 2 / _WAKE_SOUND_RATE
         self._ignore_audio_until = time.monotonic() + seconds + _ECHO_GUARD_SECONDS
 
@@ -1367,7 +1591,7 @@ class VoiceEngine:
             except Exception:
                 pass
 
-        threading.Thread(target=play, name="aether-wake-sound", daemon=True).start()
+        threading.Thread(target=play, name="aether-sound", daemon=True).start()
 
     def process_wake_audio_chunk(self, pcm16_bytes: bytes) -> dict[str, Any]:
         """Evaluate a local 16 kHz mono PCM16 audio chunk against enabled CPU detectors (0 MB VRAM)."""

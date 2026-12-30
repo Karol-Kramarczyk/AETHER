@@ -51,6 +51,23 @@ def system_language() -> Language:
     return "pl" if str(locale.getlocale()[0] or "").lower().startswith("pl") else "en"
 
 
+def polish_computer() -> bool:
+    """Windows was installed in Polish, uses Polish formats or has a Polish keyboard.
+
+    The display language alone says little about speech: Windows installed in Polish and switched to English still
+    belongs to somebody who most likely speaks Polish.
+    """
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    layouts = (ctypes.c_void_p * 16)()
+    count = ctypes.windll.user32.GetKeyboardLayoutList(16, layouts)
+    found = [layouts[at] or 0 for at in range(count)]
+    found += [ctypes.windll.kernel32.GetSystemDefaultUILanguage(), ctypes.windll.kernel32.GetUserDefaultLCID()]
+    return any(value & 0x3FF == 0x15 for value in found)
+
+
 class LanguageService:
     def __init__(
         self,
@@ -58,10 +75,12 @@ class LanguageService:
         *,
         installer: Callable[[], Language | None] | None = None,
         system: Callable[[], Language] | None = None,
+        polish: Callable[[], bool] | None = None,
     ) -> None:
         self._store = store
         self._installer = installer
         self._system = system
+        self._polish = polish
         self._detected: tuple[Language, str] | None = None
 
     def choice(self) -> LanguageChoice:
@@ -77,6 +96,20 @@ class LanguageService:
     def current(self) -> Language:
         choice = self.choice()
         return self._detect()[0] if choice == "auto" else choice
+
+    def speech(self) -> Literal["pl", "en", "auto"]:
+        """Language to expect at the microphone when it follows the interface.
+
+        An English interface that was only guessed from the display language of a Polish computer is no reason to
+        write down Polish speech as English, so both languages are recognized then.
+        """
+        if self.choice() == "auto":
+            language, source = self._detect()
+            return "auto" if source == "system" and language == "en" and self.expects_polish() else language
+        return self.current()
+
+    def expects_polish(self) -> bool:
+        return self.current() == "pl" or (self._polish or polish_computer)()
 
     def snapshot(self) -> dict[str, Any]:
         choice = self.choice()

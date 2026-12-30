@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from aether import __version__
 from aether.aether_space.service import AetherSpaceService
+from aether.ai.custom_prompt import CustomPrompt
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.intent import HybridIntentPlanner
 from aether.ai.local_model import LocalModel, LocalModelError
@@ -39,6 +40,7 @@ from aether.api.system import (
     plan_clipboard_action,
     router as system_router,
 )
+from aether.api.operations import router as operations_router
 from aether.api.routines import router as routines_router
 from aether.api.tasks import router as tasks_router
 from aether.api.tool_runs import run_without_consent
@@ -59,23 +61,30 @@ from aether.core.autostart import AutostartService
 from aether.core.backup import BackupService
 from aether.core.brief import BriefService
 from aether.core.clipboard_history import ClipboardHistory
+from aether.core.dev_operator import DevOperator
 from aether.core.diagnostics import collect_diagnostics
+from aether.core.environment import Environment
 from aether.core.knowledge import KnowledgeBase, KnowledgeError
 from aether.core.memory.manager import MemoryManager
 from aether.core.memory.playbooks import PlaybookService
 from aether.core.notifications import NotificationCenter
 from aether.core.permissions.manager import PermissionManager
-from aether.core.reminders import ReminderService
+from aether.core.timers import TimerService, announcement, overdue_report
+from aether.core.vault import Vault, plan_vault_command
+from aether.core.hud import Hud, Telemetry
+from aether.core.briefing import Briefing
 from aether.core.routines import RoutineService
 from aether.core.scenes import SceneService
 from aether.core.tasks.computer_commands import fold, plan_computer_command, single_step_plan
 from aether.core.tasks.manager import TaskManager
 from aether.core.tasks.models import TaskPlan
+from aether.core.tasks.operator_commands import plan_operator_command
 from aether.core.tasks.pc_commands import PcCommands
 from aether.core.tasks.planner import RuleBasedTaskPlanner
 from aether.core.tasks.plugin_commands import PluginCommands
 from aether.core.tasks.reminder_commands import plan_reminder_command
 from aether.core.usage_stats import UsageStats
+from aether.core.watchers import Readings, Watchers
 from aether.core.window_context import WindowContext
 from aether.core.workspaces import WorkspaceService
 from aether.core.language import LanguageService
@@ -102,10 +111,13 @@ from aether.vision.region import RegionPicker
 from aether.vision.service import VisionService
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, ElevenLabsTTS, GeminiTTS
 from aether.voice.controller import MAX_SPOKEN_CHARS, VoiceEngine
+from aether.voice.microphone import MicrophoneSwitch
 from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
+from aether.voice.stt import FasterWhisperSTTEngine
 from aether.voice.supertonic_tts import SupertonicTTS
 from aether.voice.tts_router import TTSRouter
+from aether.voice.whisper_model import MODEL_NAME, WhisperModelFiles
 from aether.voice.xtts_local import XttsLocalTTS
 
 _ASK_FILES = re.compile(
@@ -143,6 +155,7 @@ def create_app(
     plugin_transport: httpx.BaseTransport | None = None,
     computer_backend: ComputerBackend | None = None,
     pc_system: PcSystem | None = None,
+    watcher_readings: Readings | None = None,
     local_model_transport: httpx.BaseTransport | None = None,
     catalog_dir: Path | None = None,
     extensions_root: Path | None = None,
@@ -185,6 +198,11 @@ def create_app(
     def _redact_for_cloud(text: str) -> str:
         return ai_holder["engine"].redact_for_cloud(text) if "engine" in ai_holder else redact_text(text)
 
+    def _beside_data(*parts: str) -> Path:
+        """Next to the "data" folder, where the user finds it easily: %LOCALAPPDATA%\\AETHER\\..."""
+        data_dir = resolved_settings.data_dir
+        return (data_dir.parent if data_dir.name == "data" else data_dir).joinpath(*parts)
+
     resolved_voice_engine = voice_engine or VoiceEngine(
         store,
         tts_engine=TTSRouter(
@@ -200,6 +218,10 @@ def create_app(
         ),
         session_id_provider=lambda: app.state.session_id,
         language=language.current,
+        speech_language=language.speech,
+        expects_polish=language.expects_polish,
+        stt_engine=FasterWhisperSTTEngine(WhisperModelFiles(_beside_data("models", "whisper", MODEL_NAME))),
+        redact=_redact_for_cloud,
     )
 
     notifications = NotificationCenter(store)
@@ -209,6 +231,8 @@ def create_app(
 
     def _on_tool_executed(name: str) -> None:
         usage.tool(name)
+        if name == "windows.audio_routing":
+            microphone.sync()  # a tool or a scene may have just muted the microphone
         if name == "system.brief":
             xp_service.award("brief")
 
@@ -217,22 +241,26 @@ def create_app(
         if hasattr(engine, "on_fallback"):
             engine.on_fallback = lambda text: notifications.add("voice", text, quiet_seconds=600)
 
-    reminder_service = ReminderService(store)
+    reminder_service = TimerService(store)
+    telemetry = Telemetry()
+    vault = Vault(store, lambda: _collect_extra_secrets())
 
-    def _announce(reminder: dict[str, Any]) -> None:
-        """Read a due reminder aloud when voice is on; the Orb shows it either way."""
-        timer, english = reminder["kind"] == "timer", language.current() == "en"
-        prefix = "Koniec czasu" if timer else "Przypomnienie"
+    def _report_time(polish: str, english: str) -> None:
+        """An entry in the Activity Center; outside "Do not disturb" also a short tone and one spoken sentence."""
         store.record_event(
-            event_type="reminder_due", source="aether.reminders", message=prefix, session_id=app.state.session_id
+            event_type="reminder_due", source="aether.timers", message="Minął termin", session_id=app.state.session_id
         )
-        notifications.add("timer", f"{prefix}: {reminder['text']}")
+        notifications.add("timer", polish)
         if window_context.quiet():
             return
-        if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
-            said = ("Time is up" if timer else "Reminder") if english else prefix
-            text = f"{said}." if timer else f"{said}: {reminder['text']}"
-            resolved_voice_engine.speak(text, wait=False)
+        if load_desktop_settings(store).ui_sounds_enabled:
+            time.sleep(resolved_voice_engine.play_timer_sound())
+        _speak_quietly(english if language.current() == "en" else polish)
+
+    def _on_overdue(items: list[dict[str, Any]]) -> None:
+        for item in items:
+            host_services.focus.on_timer(item)
+        _report_time(overdue_report(items), overdue_report(items, english=True))
 
     local_model = LocalModel(local_model_transport)
 
@@ -265,9 +293,10 @@ def create_app(
     def _on_reminder_due(reminder: dict[str, Any]) -> None:
         if host_services.focus.on_timer(reminder):
             xp_service.award("focus")
-        _announce(reminder)
+        _report_time(announcement(reminder), announcement(reminder, english=True))
 
     reminder_service.on_due = _on_reminder_due
+    reminder_service.on_overdue = _on_overdue
 
     computer: ComputerControl | None = None
     if computer_backend is not None or Win32Backend.available():
@@ -343,9 +372,39 @@ def create_app(
         if pc_system is not None or Win32Backend.available()
         else None
     )
+    microphone = MicrophoneSwitch(resolved_voice_engine, lambda: pc_services.system if pc_services else None)
+    environment = Environment(window_context.set_manual, window_context.quiet)
+    reminder_service.set_dnd = window_context.set_manual
+    reminder_service.read_dnd = lambda: window_context.dnd()["manual"]
+
+    def _speak_quietly(text: str) -> None:
+        if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
+            resolved_voice_engine.speak(text[:MAX_SPOKEN_CHARS], wait=False)
+
+    watchers = Watchers(
+        store,
+        quiet=window_context.quiet,
+        notify=lambda text: notifications.add("system", text),
+        speak=_speak_quietly,
+        language=language.current,
+        readings=watcher_readings,
+    )
+    host_services.monitor.superseded = lambda: watchers.config().resources
+    dev_operator = DevOperator(
+        lambda: [project_root, *(Path(path) for path in host_services.config("git-pulse").repositories)],
+        own=project_root,
+        report=watchers.report,
+    )
     brief = BriefService(
         store, reminder_service, host_services, _plugin_enabled,
         xtts=getattr(resolved_voice_engine.tts_engine, "xtts", None), ollama=local_model, notes_dir=workspace_notes_dir,
+    )  # fmt: skip
+    hud = Hud(
+        telemetry, ports=dev_ports.development_servers, microphone=microphone.state, timers=reminder_service.running
+    )
+    briefing = Briefing(
+        load=lambda: telemetry.load(settle=True), timers=reminder_service.running, microphone=microphone.state,
+        ports=dev_ports.development_servers, git=lambda: dev_operator.git_summary(None), language=language.current,
     )  # fmt: skip
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
@@ -403,6 +462,11 @@ def create_app(
         workspaces=workspace_service,
         knowledge=knowledge,
         pc=pc_services,
+        environment=environment,
+        watchers=watchers,
+        dev=dev_operator,
+        vault=vault,
+        briefing=briefing,
     )
     tool_context.clipboard_ai.private_log = lambda: load_desktop_settings(store).clipboard_private_log
     memory_manager = MemoryManager(
@@ -451,10 +515,6 @@ def create_app(
         if result is None:
             raise ToolExecutionError("To działanie wymaga Twojej zgody, więc rutyna go nie wykona.")
         return result
-
-    def _speak_quietly(text: str) -> None:
-        if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
-            resolved_voice_engine.speak(text[:MAX_SPOKEN_CHARS], wait=False)
 
     routines = RoutineService(
         store,
@@ -523,7 +583,7 @@ def create_app(
         planner=RuleBasedTaskPlanner(
             (
                 plan_computer_command, plan_reminder_command, plugin_commands.plan, workspace_service.plan_command,
-                scene_service.plan_command, _plan_clipboard_command, _plan_knowledge_question,
+                scene_service.plan_command, plan_operator_command, plan_vault_command, _plan_clipboard_command, _plan_knowledge_question,
                 PcCommands(pc_services).plan,
             )  # fmt: skip
         ),
@@ -589,6 +649,7 @@ def create_app(
     ai_holder["engine"] = ai_engine
     ai_engine.style_override = window_context.response_style
     ai_engine.language = language.current
+    ai_engine.custom_prompt = CustomPrompt(store, _beside_data())
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -653,6 +714,8 @@ def create_app(
         host_services.monitor.start()
         window_context.start()
         routines.start()
+        watchers.start()
+        microphone.start()
         if knowledge.folders():
             knowledge.start_refresh()
         if clipboard_history is not None:
@@ -669,6 +732,9 @@ def create_app(
             host_services.monitor.stop()
             window_context.stop()
             routines.stop()
+            watchers.stop()
+            microphone.stop()
+            dev_operator.stop()
             knowledge.stop()
             region_picker.cancel()
             if clipboard_history is not None:
@@ -689,6 +755,9 @@ def create_app(
     app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
     app.state.project_root = project_root
+    app.state.vault = vault
+    app.state.hud = hud
+    app.state.telemetry = telemetry
     app.state.store = store
     app.state.secret_store = resolved_secret_store
     app.state.tool_registry = resolved_registry
@@ -724,6 +793,10 @@ def create_app(
     app.state.usage_stats = usage
     app.state.xp_service = xp_service
     app.state.window_context = window_context
+    app.state.microphone = microphone
+    app.state.environment = environment
+    app.state.watchers = watchers
+    app.state.dev_operator = dev_operator
     app.state.knowledge = knowledge
     app.state.backup = backup
     app.state.local_model = local_model
@@ -766,6 +839,7 @@ def create_app(
     app.include_router(commands_router)
     app.include_router(computer_router)
     app.include_router(daily_router)
+    app.include_router(operations_router)
     app.include_router(routines_router)
     app.include_router(permissions_router)
     app.include_router(plugins_router)

@@ -23,6 +23,8 @@ _PHRASES: tuple[tuple[str, str, dict[str, Any], str], ...] = (
     ("windows.window_manager", "Lista okien", {"action": "list"}, "jakie okna sa otwarte|list open windows|show open windows"),
     ("windows.workspaces", "Zapisane układy okien", {"action": "list_layouts"},
      "pokaz uklady okien|pokaz zapisane uklady|lista ukladow okien|list window layouts|show window layouts"),
+    ("windows.workspaces", "Cofnięcie układu okien", {"action": "undo_layout"},
+     "cofnij uklad okien|cofnij zmiane okien|undo window layout"),
     ("windows.workspaces", "Następny pulpit wirtualny", {"action": "virtual_desktop", "desktop": "next"},
      "nastepny pulpit|przelacz na nastepny pulpit|next desktop"),
     ("windows.workspaces", "Poprzedni pulpit wirtualny", {"action": "virtual_desktop", "desktop": "prev"},

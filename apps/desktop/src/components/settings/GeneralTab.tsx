@@ -104,6 +104,14 @@ export function GeneralTab({
           onChange={(next) => void onUpdate?.({ orb_widget_enabled: next })}
         />
         <ToggleRow
+          label="Kontekstowe paski Orba"
+          description="Przy poleceniach o głośności, timerach, muzyce i stanie komputera obok Orba na chwilę wysuwa się pasek. Znika, gdy odsuniesz mysz, klikniesz gdzie indziej albo zaczniesz pisać."
+          checked={settings?.orb_context_bars_enabled ?? true}
+          disabled={locked}
+          testId="orb-context-bars-toggle"
+          onChange={(next) => void onUpdate?.({ orb_context_bars_enabled: next })}
+        />
+        <ToggleRow
           label="Oczy Orba"
           description="Spokojne oczy w szklanej kuli: mrugają, zerkają na kursor i pokazują stan AETHER-a."
           checked={settings?.orb_eyes_enabled ?? true}

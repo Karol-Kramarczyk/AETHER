@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aether.config.logging_setup import redact_text
 from aether.core.reminders import MAX_SECONDS
+from aether.core.timers import UNNAMED, Cycle
 from aether.tools.models import (
     RiskLevel,
     ScopeAssessment,
@@ -23,12 +24,13 @@ from aether.tools.models import (
     VerificationOutcome,
 )
 
-ClipboardAction = Literal["fix", "shorten", "translate", "explain"]
+ClipboardAction = Literal["fix", "shorten", "translate", "explain", "context"]
 CLIPBOARD_ACTION_NAMES: dict[ClipboardAction, str] = {
     "fix": "Popraw tekst",
     "translate": "Przetłumacz (PL ↔ EN)",
     "explain": "Wyjaśnij błąd kodu",
     "shorten": "Streść",
+    "context": "Szybka analiza schowka",
 }
 _CLIPBOARD_PROMPTS: dict[ClipboardAction, str] = {
     "fix": (
@@ -40,6 +42,11 @@ _CLIPBOARD_PROMPTS: dict[ClipboardAction, str] = {
     ),
     "explain": (
         "Wyjaśnij po polsku, co oznacza ten błąd lub fragment kodu, jaka jest prawdopodobna przyczyna i jak to naprawić."
+    ),
+    "context": (
+        "Podaj zwięzły werdykt o tekście, najwyżej 4 krótkie zdania zwykłym tekstem, bez wstępu i bez grzeczności. Błąd lub "
+        "traceback: przyczyna i konkretna poprawka. Kod: co robi i najważniejszy problem. Tekst w obcym języku: tłumaczenie "
+        "na polski. Inny tekst: sedno."
     ),
 }
 MAX_CLIPBOARD_CHARS = 12000
@@ -81,11 +88,18 @@ class ClipboardAI:
 class ReminderArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "list", "cancel"] = Field(..., description="Utwórz, pokaż lub anuluj wszystkie.")
-    text: str | None = Field(default=None, min_length=1, max_length=300, description="O czym przypomnieć.")
+    # "create" is how scenes and extensions saved earlier say "set_timer" or "set_reminder".
+    action: Literal[
+        "set_timer", "set_reminder", "pomodoro", "list", "pause", "resume", "cancel", "create"
+    ] = Field(..., description="Akcja. Bez nazwy: pauza i wznowienie najbliższego timera, cancel wszystkich.")
+    text: str | None = Field(default=None, min_length=1, max_length=300, description="Nazwa timera lub treść przypomnienia.")
     in_seconds: int | None = Field(default=None, ge=1, le=MAX_SECONDS, description="Za ile sekund.")
     at: str | None = Field(default=None, pattern=r"^([01]?\d|2[0-3]):[0-5]\d$", description="Godzina, np. 17:30.")
     tomorrow: bool = Field(default=False, description="Czy chodzi o jutro.")
+    work_minutes: int = Field(default=25, ge=1, le=180, description="Pomodoro: minuty pracy.")
+    break_minutes: int = Field(default=5, ge=1, le=60, description="Pomodoro: minuty przerwy.")
+    rounds: int = Field(default=4, ge=1, le=12, description="Pomodoro: liczba rund.")
+    dnd: bool = Field(default=False, description="Pomodoro: „Nie przeszkadzać” w czasie pracy.")
 
 
 class ClipboardAIArgs(BaseModel):
@@ -108,40 +122,98 @@ def due_time(args: ReminderArgs, now: datetime) -> datetime:
     return due if due > now else due + timedelta(days=1)
 
 
+def _span(seconds: float) -> str:
+    total = max(0, round(seconds))
+    hours, minutes = total // 3600, total % 3600 // 60
+    if hours:
+        return f"{hours} h {minutes} min"
+    return f"{minutes} min {total % 60} s" if minutes else f"{total} s"
+
+
 def _describe(item: dict[str, Any]) -> str:
     when = datetime.fromtimestamp(item["due_at"])
     day = "" if when.date() == datetime.now().date() else when.strftime("%d.%m ")
-    return f"{day}{when:%H:%M} — {item['text']}"
+    if item["kind"] == "reminder":
+        return f"{day}{when:%H:%M} — {item['text']}"
+    cycle, name = item.get("cycle"), "Timer" if item["text"] == UNNAMED else item["text"]
+    if cycle:
+        name += f", runda {cycle['round']} z {cycle['rounds']}" if cycle["phase"] == "work" else ", przerwa"
+    return f"{name}: {_span(item['remaining'])}{' (pauza)' if item['paused'] else ''}"
 
 
-def _reminder_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+_SETTING = frozenset({"create", "set_timer", "set_reminder"})
+
+
+def _chosen(args: ReminderArgs, ctx: ToolExecutionContext) -> list[dict[str, Any]]:
+    """The timers the user means: by name, or the one that ends first."""
+    found = ctx.reminders.find(args.text) if args.text else ctx.reminders.running()
+    if args.action == "cancel":
+        return found
+    paused = args.action == "resume"
+    return [item for item in found if item["paused"] is paused and item["kind"] != "reminder"][:1]
+
+
+def _reminder_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, ReminderArgs)
-    if args.action == "create" and (args.in_seconds is None) == (args.at is None):
-        reason = "Podaj, za ile albo o której godzinie przypomnieć."
-        return ScopeAssessment(False, "reminders", ("reminders",), "Brak czasu.", denial_reason=reason)
+
+    def deny(reason: str) -> ScopeAssessment:
+        return ScopeAssessment(False, "reminders", ("reminders",), "Nic do zrobienia.", denial_reason=reason)
+
+    if args.action in _SETTING and (args.in_seconds is None) == (args.at is None):
+        return deny("Podaj, za ile albo o której godzinie przypomnieć.")
+    if args.action == "set_reminder" and not args.text:
+        return deny("Podaj, o czym przypomnieć.")
+    if args.action in {"pause", "resume"} and not _chosen(args, ctx):
+        return deny("Nie ma działającego timera." if args.action == "pause" else "Nie ma wstrzymanego timera.")
+    if args.action == "cancel" and args.text and not _chosen(args, ctx):
+        return deny(f"Nie ma timera „{args.text}”.")
+    quiet = " W czasie pracy „Nie przeszkadzać”." if args.dnd else ""
     effects = {
-        "create": f"Przypomnienie: {args.text or 'koniec czasu'}.",
-        "list": "Odczyt aktywnych przypomnień.",
-        "cancel": "Anulowanie wszystkich aktywnych przypomnień.",
+        "list": "Odczyt aktywnych timerów i przypomnień.",
+        "pause": "Wstrzymanie timera.", "resume": "Wznowienie timera.",
+        "cancel": f"Anulowanie: {args.text}." if args.text else "Anulowanie wszystkich aktywnych timerów i przypomnień.",
+        "pomodoro": f"Pomodoro: {args.work_minutes} min pracy, {args.break_minutes} min przerwy, rundy: {args.rounds}.{quiet}",
     }
-    return ScopeAssessment(True, "reminders", ("reminders",), effects[args.action])
+    effect = effects.get(args.action, f"Przypomnienie: {args.text or 'koniec czasu'}.")
+    risk = RiskLevel.R0 if args.action == "list" else RiskLevel.R1
+    return ScopeAssessment(True, "reminders", ("reminders",), effect, effective_risk_level=risk)
 
 
 def _reminder_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
     assert isinstance(args, ReminderArgs) and ctx.reminders is not None
-    if args.action == "create":
-        kind = "reminder" if args.text else "timer"
+    service = ctx.reminders
+    if args.action in _SETTING | {"pomodoro"}:
+        text = redact_text(args.text or "")
         try:
-            item = ctx.reminders.create(
-                kind, redact_text(args.text or "Czas minął"), due_time(args, datetime.now()).timestamp()
-            )
+            if args.action == "pomodoro":
+                item = service.start_pomodoro(
+                    Cycle(work_minutes=args.work_minutes, break_minutes=args.break_minutes, rounds=args.rounds,
+                          label=text[:80], dnd=args.dnd)
+                )  # fmt: skip
+            else:
+                kind = "timer" if args.action == "set_timer" or not text else "reminder"
+                item = service.create(kind, text or UNNAMED, due_time(args, datetime.now()).timestamp())
         except ValueError as exc:
             raise ToolExecutionError(str(exc)) from exc
-        return {"done": True, "summary": f"Ustawiono: {_describe(item)}."}
+        described = next(row for row in service.running() if row["id"] == item["reminder_id"])
+        return {"done": True, "summary": f"Ustawiono: {_describe(described)}.", "timer_id": item["reminder_id"]}
+    if args.action == "list":
+        found = service.running()
+        items = [_describe(item) for item in found]
+        nearest = next((item["id"] for item in found if item["kind"] != "reminder"), None)
+        return {
+            "done": True, "items": items, "summary": "; ".join(items[:5]) or "Brak aktywnych timerów i przypomnień.",
+            "timer_id": nearest,
+        }  # fmt: skip
+    chosen = _chosen(args, ctx)
     if args.action == "cancel":
-        return {"done": True, "summary": f"Anulowano przypomnienia: {ctx.reminders.cancel()}."}
-    items = [_describe(item) for item in ctx.reminders.active()]
-    return {"done": True, "items": items, "summary": "; ".join(items[:5]) or "Brak aktywnych przypomnień."}
+        count = service.cancel() if not args.text else sum(service.cancel(item["id"]) for item in chosen)
+        return {"done": True, "summary": f"Anulowano timery i przypomnienia: {count}."}
+    if not chosen or not getattr(service, args.action)(chosen[0]["id"]):
+        raise ToolExecutionError("Ten timer właśnie się skończył.")
+    word = "Wstrzymano" if args.action == "pause" else "Wznowiono"
+    now = next(row for row in service.running() if row["id"] == chosen[0]["id"])
+    return {"done": True, "summary": f"{word}: {_describe({**now, 'paused': False})}.", "timer_id": now["id"]}
 
 
 def _clipboard_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
@@ -194,11 +266,18 @@ def build_daily_tools() -> tuple[ToolSpec, ...]:
         ToolSpec(
             name="reminders.manage",
             title="Timery i przypomnienia",
-            description="Ustawia, pokazuje i anuluje lokalne timery oraz przypomnienia.",
-            short_description="Timery i przypomnienia",
-            examples=("przypomnij mi za 15 minut, żeby wyjąć pranie", "ustaw timer na 5 minut"),
-            tags=("przypomnij", "przypomnienie", "timer", "minutnik", "minut", "budzik", "alarm"),
-            risk_level=RiskLevel.R1,
+            description=(
+                "Pokazuje timery i pozostały czas (R0); ustawia, wstrzymuje, wznawia i anuluje lokalne timery, "
+                "przypomnienia oraz rundy Pomodoro (R1)."
+            ),
+            short_description="Timery, przypomnienia i Pomodoro",
+            examples=(
+                "przypomnij mi za 15 minut, żeby wyjąć pranie", "ustaw timer na 5 minut", "włącz pomodoro",
+                "ile zostało czasu", "set a timer for 10 minutes",
+            ),
+            tags=("przypomnij", "przypomnienie", "timer", "minutnik", "minut", "budzik", "alarm", "pomodoro", "reminder"),
+            # Reading is R0; every change raises itself to R1.
+            risk_level=RiskLevel.R0,
             args_model=ReminderArgs,
             required_capabilities=frozenset({"reminders"}),
             reversible=True,

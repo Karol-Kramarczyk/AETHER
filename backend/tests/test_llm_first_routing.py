@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import json
 import os
 import time
@@ -13,9 +15,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aether.ai.intent import build_intent_system_prompt, evaluate_llm_intent
+from aether.ai.prompts.system import build_chat_system_prompt
 from aether.ai.providers.gemini import GeminiProvider
 from aether.api.server import create_app
 from aether.config.settings import load_settings
+from aether.core.tasks.computer_commands import plan_computer_command
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.models import RiskLevel, ToolExecutionContext
 
@@ -863,3 +867,78 @@ def test_fast_path_skips_gemini_for_quick_presets_and_emits_secret_safe_routing_
     # Keep logger clean for subsequent tests.
     logging.getLogger("aether").handlers.clear()
 
+
+
+# -- pages in the browser, unclear commands and invented refusals ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("command", "url"),
+    [
+        ("open youtube", "https://www.youtube.com"),
+        ("Open the GitHub page in my browser", "https://github.com"),
+        ("otwórz stronę allegro", "https://allegro.pl"),
+        ("open github.com/torvalds", "https://github.com/torvalds"),
+        ("search for lofi music in the browser", "https://www.google.com/search?q=lofi+music"),
+        ("search youtube for lofi music", "https://www.youtube.com/results?search_query=lofi+music"),
+        ("wyszukaj w przeglądarce kurs euro", "https://www.google.com/search?q=kurs+euro"),
+        ("Znajdź przepis na żurek w internecie.", "https://www.google.com/search?q=przepis+na+%C5%BCurek"),
+    ],
+)
+def test_pages_and_searches_open_in_the_browser_without_ai(command: str, url: str) -> None:
+    plan = plan_computer_command(command)
+    assert plan is not None and plan.steps[0].tool_name == "computer.open_url"
+    assert plan.steps[0].tool_args == {"url": url}
+
+
+@pytest.mark.parametrize("command", ["wyszukaj pliki: raport", "find the bug in this code", "otwórz spotify", "open settings"])
+def test_other_searches_and_programs_are_not_taken_for_pages(command: str) -> None:
+    assert plan_computer_command(command) is None
+
+
+def test_the_router_always_offers_the_page_tool_for_web_commands(tmp_path: Path) -> None:
+    provider = _make_mock_gemini(reply_map={})
+    with _make_client(tmp_path, ai_provider=provider) as client:
+        planner = client.app.state.intent_planner
+        planner._ctx = dataclasses.replace(planner._ctx, computer=object())
+        for command in ("please search for some lofi music in the browser tonight", "look up the weather on google for me"):
+            outcome = asyncio.run(planner.classify_command_detailed(command))
+            assert "computer.open_url" in outcome.selected_tools
+        prompt = build_intent_system_prompt(planner._registry, planner._ctx, allowed_tool_names=("computer.open_url",))
+        assert "https://www.google.com/search?q=" in prompt
+
+
+@pytest.mark.parametrize("command", ["Open that thing", "otwórz to", "Włącz coś.", "open", "launch the app please"])
+def test_an_unclear_command_is_a_question_and_never_a_refusal(tmp_path: Path, command: str) -> None:
+    provider = _make_mock_gemini(reply_map={})
+    with _make_client(tmp_path, ai_provider=provider) as client:
+        body = client.post("/api/v1/commands/route", json={"command": command}, headers=AUTH_HEADERS).json()
+    assert body == {
+        "route": "chat", "source": "clarify", "reason": "Brak konkretnego celu. Podaj nazwę programu lub adres."
+    }  # fmt: skip
+
+
+def test_a_mistake_of_the_model_asks_for_the_target_instead_of_naming_a_policy(tmp_path: Path) -> None:
+    provider = _make_mock_gemini(
+        reply_map={"open my favourite place": json.dumps({"intent": "tool", "tool_name": "computer.open_url", "arguments": {}})}
+    )
+    with _make_client(tmp_path, ai_provider=provider) as client:
+        planner = client.app.state.intent_planner
+        planner._ctx = dataclasses.replace(planner._ctx, computer=object())
+        body = client.post(
+            "/api/v1/commands/route", json={"command": "open my favourite place"}, headers=AUTH_HEADERS
+        ).json()
+    assert body["source"] == "clarify"
+
+
+@pytest.mark.parametrize("mode", ["protocol", "concise", "natural"])
+@pytest.mark.parametrize(
+    ("language", "only", "question"),
+    [
+        ("pl", "wyłącznie wtedy, gdy Permission Manager rzeczywiście zablokował", "Podaj nazwę programu lub adres."),
+        ("en", "only when the Permission Manager really blocked", "Provide application name or URL."),
+    ],
+)
+def test_the_prompt_allows_a_refusal_only_after_a_real_block(mode: str, language: str, only: str, question: str) -> None:
+    prompt = build_chat_system_prompt(persona_mode=mode, language=language)
+    assert only in prompt and question in prompt

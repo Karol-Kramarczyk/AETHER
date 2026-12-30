@@ -110,7 +110,7 @@ export function ScratchpadPanel({
     >
       <header className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">Szybka karteczka (/note)</h3>
+          <h3 className="text-sm font-semibold">Szybka karteczka (/karteczka)</h3>
           <p className="text-[11px] text-muted">
             {saving ? "Zapisuję…" : status ?? "Przechowywana lokalnie w SQLite (zero localStorage)"}
           </p>

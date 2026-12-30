@@ -136,7 +136,7 @@ def recognize_wake_phrase(
 
 def _new_segmenter() -> UtteranceSegmenter:
     return UtteranceSegmenter(
-        end_silence_ms=_PHRASE_END_MS, min_speech_ms=200.0, max_utterance_ms=FRAGMENT_MS, pre_roll_ms=300.0
+        end_silence_ms=_PHRASE_END_MS, min_speech_ms=200.0, max_utterance_ms=FRAGMENT_MS, pre_roll_ms=300.0, min_run_ms=0.0
     )
 
 

@@ -2,7 +2,7 @@ import type { SceneStep } from "../../types/system";
 
 type Args = Record<string, unknown>;
 
-/** One entry of the "add step" list. The backend accepts only these tools and only as R0/R1. */
+/** One entry of the "add step" list. The backend checks each of them; steps above R1 ask for consent. */
 export interface StepKind {
   id: string;
   label: string;
@@ -99,6 +99,100 @@ export const STEP_KINDS: StepKind[] = [
     read: (args) => text(args.snap_position),
     write: (value) => ({ action: "snap", title: "aktywne okno", snap_position: value }),
     initial: "right",
+  },
+  {
+    id: "layout",
+    label: "Przywróć układ okien",
+    tool: "windows.workspaces",
+    matches: (args) => args.action === "restore_layout",
+    input: { type: "text", placeholder: "Nazwa układu" },
+    read: (args) => text(args.name),
+    write: (value) => ({ action: "restore_layout", name: value }),
+    initial: "",
+  },
+  {
+    id: "app-volume",
+    label: "Głośność przeglądarki (%)",
+    tool: "windows.audio_mixer",
+    matches: (args) => args.action === "set_app_volume" && args.app === "przeglądarka",
+    input: { type: "number", min: 0, max: 100 },
+    read: (args) => text(args.percent),
+    write: (value) => ({ action: "set_app_volume", app: "przeglądarka", percent: Number(value) }),
+    initial: "20",
+  },
+  {
+    id: "background",
+    label: "Dźwięk w tle",
+    tool: "windows.audio_mixer",
+    matches: (args) => args.action === "mute_background" || args.action === "unmute_background",
+    options: [
+      ["mute_background", "Wycisz przeglądarki i odtwarzacze"],
+      ["unmute_background", "Przywróć dźwięk w tle"],
+    ],
+    read: (args) => text(args.action),
+    write: (value) => ({ action: value }),
+    initial: "mute_background",
+  },
+  {
+    id: "output",
+    label: "Wyjście dźwięku",
+    tool: "windows.audio_routing",
+    matches: (args) => args.action === "set_default_output",
+    input: { type: "text", placeholder: "np. słuchawki" },
+    read: (args) => text(args.device),
+    write: (value) => ({ action: "set_default_output", device: value }),
+    initial: "słuchawki",
+  },
+  {
+    id: "microphone",
+    label: "Mikrofon",
+    tool: "windows.audio_routing",
+    matches: (args) => args.action === "mic_mute" || args.action === "mic_unmute",
+    options: [
+      ["mic_mute", "Wycisz mikrofon"],
+      ["mic_unmute", "Włącz mikrofon"],
+    ],
+    read: (args) => text(args.action),
+    write: (value) => ({ action: value }),
+    initial: "mic_mute",
+  },
+  {
+    id: "power",
+    label: "Plan zasilania (R2)",
+    tool: "windows.system_controls",
+    matches: (args) => args.action === "power_plan",
+    options: [
+      ["balanced", "Zrównoważony"],
+      ["high_performance", "Wydajność"],
+      ["power_saver", "Oszczędzanie"],
+    ],
+    read: (args) => text(args.plan),
+    write: (value) => ({ action: "power_plan", plan: value }),
+    initial: "balanced",
+  },
+  {
+    id: "display",
+    label: "Wygaś ekran",
+    tool: "windows.system_controls",
+    matches: (args) => args.action === "display_off",
+    read: () => "",
+    write: () => ({ action: "display_off", delay_seconds: 1 }),
+    initial: "",
+  },
+  {
+    id: "environment",
+    label: "Otoczenie AETHER-a",
+    tool: "aether.environment",
+    matches: always,
+    options: [
+      ["dnd_on", "Włącz „Nie przeszkadzać”"],
+      ["dnd_off", "Wyłącz „Nie przeszkadzać”"],
+      ["ambience_start", "Włącz dźwięki skupienia"],
+      ["ambience_stop", "Wyłącz dźwięki skupienia"],
+    ],
+    read: (args) => text(args.action),
+    write: (value) => ({ action: value }),
+    initial: "dnd_on",
   },
   {
     id: "timer",

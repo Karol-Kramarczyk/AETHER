@@ -1,4 +1,4 @@
-import type { PersonaId, ResponseStyle, VoiceEffect } from "../types/system";
+import type { PersonaId, PersonaMode, ResponseStyle, VoiceEffect } from "../types/system";
 import { fold } from "./text";
 
 /** Expressions of the Orb; `idle` goes back to the ordinary face. */
@@ -17,7 +17,12 @@ export type SlashAction =
   /** Sent through the ordinary command router. */
   | { type: "command"; command: string }
   | { type: "clip" | "space" | "new" | "clear" | "export" | "ocr" | "voice-note" | "help" | "pick" }
-  | { type: "note"; text: string }
+  /** Without `muted` it switches to the other state. */
+  | { type: "mute"; muted?: boolean }
+  /** The vault of notes: opens it, saves the text or looks for it. */
+  | { type: "note"; mode: "open" | "add" | "search"; text: string }
+  | { type: "scratchpad"; text: string }
+  | { type: "hud" | "audit" }
   | { type: "rubberduck"; text: string }
   | { type: "roast-code"; code: string }
   | { type: "decide"; options: string[] }
@@ -47,9 +52,16 @@ export interface SlashSuggestion {
 }
 
 export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
-  { name: "timer", args: "<czas> [opis]", hint: "Timer, np. /timer 10m herbata" },
+  { name: "timer", args: "<czas> [opis] | pomodoro | list | cancel", hint: "Timer i Pomodoro, np. /timer 25m nauka" },
+  { name: "note", args: "[dodaj|szukaj] [tekst]", hint: "Skarbiec Notatek: zapis i wyszukiwanie, lokalnie" },
+  { name: "hud", hint: "Zasoby na żywo, procesy, porty, mikrofon i timery" },
+  { name: "brief", hint: "Szybki raport dnia" },
+  { name: "briefing", hint: "Meldunek: stan komputera, timery, mikrofon, porty i git" },
+  { name: "audit", hint: "Centrum Audytu: co zrobiły narzędzia, blokady R4, cofanie" },
+  { name: "mute", args: "[on|off]", hint: "Wycisz lub włącz mikrofon w Windows i AETHER-ze" },
+  { name: "wycisz", args: "[on|off]", hint: "To samo co /mute" },
   { name: "pick", hint: "Szklany Color Picker (#HEX/RGB/HSL) i linijka w pikselach" },
-  { name: "note", args: "[tekst]", hint: "Szybka karteczka (Scratchpad) obok Orba" },
+  { name: "karteczka", args: "[tekst]", hint: "Szybka karteczka (Scratchpad) obok Orba" },
   { name: "rubberduck", args: "<problem>", hint: "Tryb kaczuszki: 2–3 pytania naprowadzające zamiast gotowca" },
   { name: "roast-code", args: "<kod>", hint: "Rzeczowy, lekko sarkastyczny code review z priorytetami" },
   { name: "decide", args: "<opcja 1 | opcja 2>", hint: "Macierz plusów/minusów, ryzyka i werdykt (2–4 opcje)" },
@@ -58,7 +70,6 @@ export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "clear", hint: "Wyczyść czat z widoku" },
   { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
   { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
-  { name: "brief", hint: "Szybki raport dnia" },
   { name: "routine", args: "[nazwa]", hint: "Rutyny: lista albo uruchomienie jednej" },
   { name: "space", hint: "Otwórz AetherSpace" },
   { name: "new", hint: "Nowa rozmowa" },
@@ -70,6 +81,13 @@ export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "plugin", args: "<id> [akcja]", hint: "Otwórz wtyczkę" },
   { name: "mood", args: "<mina>", hint: "Mina Orba, np. /mood boop" },
   { name: "help", hint: "Ściąga: skróty, gesty i komendy" },
+];
+
+/** The manner of every answer; `protocol` is the default. Shown in the header and in Ustawienia → AI. */
+export const PERSONA_MODES: Array<{ value: PersonaMode; label: string }> = [
+  { value: "protocol", label: "Protokół" },
+  { value: "concise", label: "Rzeczowy" },
+  { value: "natural", label: "Standardowy" },
 ];
 
 export const PERSONA_OPTIONS: Array<{ id: PersonaId; slash: string; label: string }> = [
@@ -139,6 +157,57 @@ function spokenDuration(seconds: number): string {
     .join(" ");
 }
 
+const TIMER_LIST = new Set(["list", "lista", "pokaz"]);
+const TIMER_CANCEL = new Set(["cancel", "anuluj", "stop"]);
+const TIMER_PAUSE = new Set(["pause", "pauza", "wstrzymaj"]);
+const TIMER_RESUME = new Set(["resume", "wznow"]);
+
+/** Everything after "/timer", said the way the ordinary router understands it. */
+function timerCommand(args: string): SlashAction {
+  const [first = "", ...others] = args.split(/\s+/);
+  const word = fold(first);
+  const rest = others.join(" ");
+  if (TIMER_LIST.has(word)) {
+    return { type: "command", command: "ile zostało czasu" };
+  }
+  if (TIMER_CANCEL.has(word)) {
+    return { type: "command", command: rest ? `anuluj timer ${rest}` : "anuluj timer" };
+  }
+  if (TIMER_PAUSE.has(word)) {
+    return { type: "command", command: "wstrzymaj timer" };
+  }
+  if (TIMER_RESUME.has(word)) {
+    return { type: "command", command: "wznów timer" };
+  }
+  if (word === "pomodoro") {
+    return /^(?:\d{1,3}\/\d{1,2})?\s*(?:dnd)?$/i.test(rest)
+      ? { type: "command", command: `pomodoro ${rest.toLowerCase()}`.trim() }
+      : error("Wpisz /timer pomodoro, /timer pomodoro 50/10 albo /timer pomodoro 25/5 dnd.");
+  }
+  const timer = parseTimer(args);
+  if (!timer) {
+    return error("Podaj czas od 1 sekundy do 24 godzin, np. /timer 10m herbata.");
+  }
+  const span = spokenDuration(timer.seconds);
+  return { type: "command", command: timer.label ? `ustaw timer na ${span}: ${timer.label}` : `ustaw timer na ${span}` };
+}
+
+const NOTE_MODES: Record<string, "add" | "search"> = {
+  dodaj: "add", zapisz: "add", add: "add", save: "add",
+  szukaj: "search", znajdz: "search", search: "search", find: "search",
+};
+
+function noteAction(args: string): SlashAction {
+  const [, first, rest] = /^(\S*)\s*([\s\S]*)$/.exec(args)!;
+  const mode = Object.hasOwn(NOTE_MODES, fold(first)) ? NOTE_MODES[fold(first)] : undefined;
+  if (mode) {
+    return rest || mode === "search"
+      ? { type: "note", mode, text: rest }
+      : error("Podaj treść notatki, np. /note dodaj ffmpeg -i film.mp4 audio.wav");
+  }
+  return args ? { type: "note", mode: "add", text: args } : { type: "note", mode: "open", text: "" };
+}
+
 function error(message: string): SlashAction {
   return { type: "error", message };
 }
@@ -152,17 +221,10 @@ export function parseSlash(input: string): SlashAction | null {
   const name = fold(match[1]);
   const args = match[2].trim();
   switch (name) {
-    case "timer": {
-      const timer = parseTimer(args);
-      if (!timer) {
-        return error("Podaj czas od 1 sekundy do 24 godzin, np. /timer 10m herbata.");
-      }
-      const span = spokenDuration(timer.seconds);
-      return {
-        type: "command",
-        command: timer.label ? `przypomnij mi za ${span}: ${timer.label}` : `ustaw timer na ${span}`,
-      };
-    }
+    case "timer":
+      return timerCommand(args);
+    case "briefing":
+      return { type: "command", command: "zrób briefing" };
     case "brief":
       return { type: "command", command: "szybki raport" };
     case "ask-docs":
@@ -178,11 +240,25 @@ export function parseSlash(input: string): SlashAction | null {
     case "ocr":
     case "voice-note":
     case "help":
+    case "hud":
+    case "audit":
       return { type: name };
+    case "mute":
+    case "wycisz": {
+      const state = fold(args);
+      if (!state) {
+        return { type: "mute" };
+      }
+      return state === "on" || state === "off"
+        ? { type: "mute", muted: state === "on" }
+        : error("Wpisz /mute, /mute on albo /mute off.");
+    }
     case "wyczysc":
       return { type: "clear" };
     case "note":
-      return { type: "note", text: args };
+      return noteAction(args);
+    case "karteczka":
+      return { type: "scratchpad", text: args };
     case "rubberduck":
       return args
         ? { type: "rubberduck", text: args }
@@ -238,6 +314,8 @@ export function parseSlash(input: string): SlashAction | null {
 
 /** The one command that also works while a presentation is running. */
 export const isClearCommand = (text: string) => parseSlash(text)?.type === "clear";
+/** Works at any moment, also while AETHER is answering. */
+export const isMuteCommand = (text: string) => parseSlash(text)?.type === "mute";
 
 /** Exact name first, then names starting with the text, then names containing it. */
 export function findByName<T extends { name: string }>(items: T[], name: string): T | undefined {
@@ -272,7 +350,8 @@ export function suggestSlash(input: string, context: SlashContext): SlashSuggest
     return COMMANDS.filter((item) => item.name.startsWith(name)).map((item) => ({
       value: `/${item.name}`,
       hint: item.args ? `${item.args} — ${item.hint}` : item.hint,
-      complete: !item.args,
+      // Optional arguments are in square brackets.
+      complete: !item.args || item.name === "mute" || item.name === "wycisz",
     }));
   }
   if (name === "voice") {
@@ -286,6 +365,19 @@ export function suggestSlash(input: string, context: SlashContext): SlashSuggest
   }
   if (name === "mood") {
     return matching(MOODS.map((item) => [item.id, item.label]), args, "/mood ");
+  }
+  if (name === "mute" || name === "wycisz") {
+    return matching([["on", "Wycisz mikrofon"], ["off", "Włącz mikrofon"]], args, `/${name} `);
+  }
+  if (name === "timer") {
+    return matching(
+      [["25m nauka", "Timer z nazwą"], ["pomodoro", "Praca 25 min, przerwa 5 min, 4 rundy"], ["list", "Ile zostało czasu"], ["pause", "Wstrzymaj timer"], ["resume", "Wznów timer"], ["cancel", "Anuluj timery"]],
+      args,
+      "/timer "
+    );
+  }
+  if (name === "note" && !/\s/.test(args)) {
+    return matching([["dodaj", "Zapisz tekst w skarbcu"], ["szukaj", "Znajdź notatkę"]], args, "/note ").map((item) => ({ ...item, complete: false }));
   }
   if (name === "run") {
     return matching(context.scenes.map((scene) => [scene, ""]), args, "/run ");

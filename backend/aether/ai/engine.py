@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
 from aether.ai import protocol
+from aether.ai.custom_prompt import CustomPrompt
 from aether.ai.prompts.system import (
     ChatModeId,
     DEFAULT_PERSONA,
@@ -127,6 +128,7 @@ class AIEngine:
         # A window rule may change the length of replies for a while without touching the saved setting.
         self.style_override: Callable[[], ResponseStyle | None] = lambda: None
         self.language: Callable[[], str] = lambda: "pl"
+        self.custom_prompt: CustomPrompt | None = None
         self._default_model = default_model or DEFAULT_GEMINI_MODEL
         self._secret_store = secret_store
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
@@ -655,6 +657,20 @@ class AIEngine:
             "messages": [],
         }
 
+    def system_prompt(self, chat_mode: ChatModeId | None = None) -> str:
+        """Exactly what is sent with a question, secrets already masked; also shown in Settings."""
+        memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
+        content = build_chat_system_prompt(
+            self.style_override() or self.get_response_style(),
+            persona=self.get_persona(),
+            persona_mode=self.get_persona_mode(),
+            chat_mode=chat_mode,
+            memory_context=memory,
+            language=self.language(),
+            custom=self.custom_prompt.text() if self.custom_prompt else "",
+        )
+        return self.redact_for_cloud(content)
+
     def _build_prompt_messages(
         self,
         cleaned_user_message: str,
@@ -676,18 +692,8 @@ class AIEngine:
             "model": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
-        system_content = build_chat_system_prompt(
-            self.style_override() or self.get_response_style(),
-            persona=self.get_persona(),
-            persona_mode=self.get_persona_mode(),
-            chat_mode=chat_mode,
-            memory_context=memory,
-            language=self.language(),
-        )
-
         prompt_messages: list[ChatMessage] = [
-            ChatMessage(role="system", content=self.redact_for_cloud(system_content)),
+            ChatMessage(role="system", content=self.system_prompt(chat_mode)),
             *[
                 ChatMessage(
                     role=m["role"] if m["role"] in {"user", "assistant"} else "user",

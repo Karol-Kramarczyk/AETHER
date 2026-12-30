@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 from aether.tools.deep_windows import is_critical_pid, is_critical_process_name
@@ -90,6 +91,23 @@ def list_ports(port: int | None = None) -> dict[str, Any]:
     else:
         summary = f"Zajęte porty TCP: {len(ports)}. " + ", ".join(f"{p['port']} {p['process']}" for p in ports[:6])
     return {"ports": ports, "summary": summary}
+
+
+def development_ports() -> list[dict[str, Any]]:
+    """What a developer runs, not what Windows runs."""
+    return [row for row in list_ports()["ports"] if 1024 <= row["port"] < 49_152 and row["protected"] != "proces systemowy"]
+
+
+_SERVERS = re.compile(
+    r"^(?:node|deno|bun|pythonw?|py|java|ruby|php|dotnet|go|cargo|nginx|httpd|caddy|postgres|mysqld|mariadbd|mongod|redis-server"
+    r"|ollama|wslrelay|com\.docker\.backend|docker.*|uvicorn|hugo|vite)[\d.]*(?:\.exe)?$",
+    re.IGNORECASE,
+)
+
+
+def development_servers() -> list[dict[str, Any]]:
+    """Only runtimes and databases, without the many programs that listen for themselves."""
+    return [row for row in development_ports() if _SERVERS.match(row["process"] or "")]
 
 
 def holder(port: int, pid: int) -> dict[str, Any]:

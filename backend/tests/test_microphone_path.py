@@ -134,7 +134,7 @@ def test_long_name_cut_by_mme_is_still_found(monkeypatch: pytest.MonkeyPatch) ->
     mic = LocalAudioInput()
     mic.set_device("Mikrofon USB z bardzo długą nazwą")
     assert mic.start()
-    assert (streams[0].options["device"], streams[0].options["samplerate"]) == (1, 16000)
+    assert (streams[0].options["device"], streams[0].options["samplerate"]) == (1, 48000)  # its real rate, not the one MME reports
     mic.release()
 
 

@@ -158,7 +158,7 @@ def derive_task_status(
     """Deterministically compute parent TaskStatus strictly from step states and verifications.
 
     Never returns ``TaskStatus.COMPLETED`` unless every step is ``completed`` AND
-    independently verified (``verification.verified is True``).
+    independently verified (``verification.verified is True``). Only a scene may also have skipped steps.
     """
     if unsupported:
         return TaskStatus.FAILED
@@ -178,7 +178,9 @@ def derive_task_status(
     if StepStatus.RUNNING in statuses:
         return TaskStatus.RUNNING
 
-    if all(status == StepStatus.COMPLETED for status in statuses):
+    # A step skipped without any failure belongs to a scene, where one missing thing does not stop the rest.
+    steps = [step for step, status in zip(steps, statuses, strict=True) if status != StepStatus.SKIPPED]
+    if steps and all(step.get("status") == StepStatus.COMPLETED for step in steps):
         all_verified = all(
             isinstance(step.get("verification"), Mapping)
             and step["verification"].get("verified") is True
@@ -186,6 +188,8 @@ def derive_task_status(
         )
         return TaskStatus.COMPLETED if all_verified else TaskStatus.FAILED
 
+    if not steps:
+        return TaskStatus.FAILED
     if pause_requested:
         return TaskStatus.PAUSED
     if StepStatus.READY in statuses:

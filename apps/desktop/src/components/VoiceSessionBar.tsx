@@ -1,3 +1,4 @@
+import { quoted } from "../services/i18n";
 import type { VoiceStatusResponse } from "../types/system";
 
 interface VoiceSessionBarProps {
@@ -107,7 +108,7 @@ export function VoiceSessionBar({
           <span className="text-[11px] text-muted">
             Ostatnia wypowiedź:{" "}
           </span>
-          <span className="text-accent-text">„{voiceStatus.last_transcript}”</span>
+          <span data-no-i18n className="text-accent-text">{quoted(voiceStatus.last_transcript)}</span>
         </p>
       )}
     </section>

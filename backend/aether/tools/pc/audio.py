@@ -14,10 +14,18 @@ from aether.tools.pc.common import Action, Args, allow, deny, pc_tool, report, s
 
 
 _BROWSERS = frozenset({"chrome.exe", "firefox.exe", "msedge.exe", "opera.exe", "brave.exe", "vivaldi.exe"})
+# What a game does not need. Everything else, above all the game itself and voice chats, keeps its sound.
+_PLAYERS = frozenset(
+    {"spotify.exe", "vlc.exe", "wmplayer.exe", "microsoft.media.player.exe", "itunes.exe", "applemusic.exe", "tidal.exe",
+     "deezer.exe", "foobar2000.exe", "aimp.exe", "winamp.exe", "musicbee.exe", "mpc-hc64.exe", "netflix.exe"}
+)  # fmt: skip
+_HEADPHONES = ("sluchawk", "headphone", "headset", "earphone", "earbud", "airpod", "buds")
 
 
 class MixerArgs(Args):
-    action: Literal["list_sessions", "set_app_volume", "mute_app", "unmute_app"] = Field(..., description="Akcja miksera.")
+    action: Literal[
+        "list_sessions", "set_app_volume", "mute_app", "unmute_app", "mute_background", "unmute_background"
+    ] = Field(..., description="Akcja miksera.")
     app: str | None = Field(None, min_length=1, max_length=120, description="Program, np. 'spotify'.")
     percent: int | None = Field(None, ge=0, le=100, description="Głośność programu 0–100.")
 
@@ -32,6 +40,10 @@ class RoutingArgs(Args):
 def _plan_mixer(args: MixerArgs, _ctx: ToolExecutionContext) -> ScopeAssessment:
     if args.action == "list_sessions":
         return allow("Odczyt programów, które używają dźwięku.", "mikser")
+    if args.action == "mute_background":
+        return allow("Wyciszenie przeglądarek i odtwarzaczy. Gry i rozmowy głosowe bez zmian.", "programy w tle")
+    if args.action == "unmute_background":
+        return allow("Włączenie dźwięku programom, które AETHER wyciszył w tle.", "programy w tle")
     if not args.app:
         return deny("Podaj nazwę programu.")
     if args.action == "set_app_volume" and args.percent is None:
@@ -76,6 +88,8 @@ def _run_mixer(args: MixerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
         muted = pc.say("wyciszony", "muted")
         lines = [f"{row['app']} · {row['volume']}%{f' · {muted}' if row['muted'] else ''}" for row in rows]
         return report(f"Programy z dźwiękiem: {len(rows)}.", lines, sessions=rows)
+    if args.action in {"mute_background", "unmute_background"}:
+        return _background(args.action == "mute_background", ctx)
     action = {"set_app_volume": "set", "mute_app": "mute", "unmute_app": "unmute"}[args.action]
     program = _program(str(args.app), ctx)
     state = resolve_platform_adapter(ctx).audio_control(action=action, volume=args.percent, app_name=program)
@@ -86,7 +100,34 @@ def _run_mixer(args: MixerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     return report(f"Głośność programu {program}: {state['volume']}%.", program=program, volume=state["volume"], muted=False)
 
 
+def _background(mute: bool, ctx: ToolExecutionContext) -> dict[str, Any]:
+    """Only programs silenced here get their sound back; one the user muted stays muted."""
+    pc = services(ctx)
+    playing = {str(row["app"]): row for row in _sessions(ctx)}
+    if mute:
+        chosen = [name for name, row in playing.items() if name.lower() in _BROWSERS | _PLAYERS and not row["muted"]]
+    else:
+        chosen = [name for name in playing if name.lower() in pc.muted_programs]
+    adapter = resolve_platform_adapter(ctx)
+    for name in chosen:
+        if not adapter.audio_control(action="mute" if mute else "unmute", app_name=name).get("supported"):
+            raise ToolExecutionError("Sterowanie dźwiękiem jest niedostępne: brak biblioteki pycaw.")
+        if mute:
+            pc.muted_programs.add(name.lower())
+    if not mute:
+        pc.muted_programs.clear()
+    if not chosen:
+        text = "Żaden program w tle nie używa dźwięku." if mute else "Nie było programów do przywrócenia."
+        return report(text, programs=[])
+    names = ", ".join(chosen)
+    return report(f"Wyciszono w tle: {names}." if mute else f"Przywrócono dźwięk: {names}.", programs=chosen)
+
+
 def _check_mixer(args: MixerArgs, output: dict[str, Any], ctx: ToolExecutionContext) -> str | None:
+    if args.action in {"mute_background", "unmute_background"}:
+        muted = {row["app"] for row in _sessions(ctx) if row["muted"]}
+        wrong = [name for name in output["programs"] if (name in muted) is not (args.action == "mute_background")]
+        return f"Program {wrong[0]} nie przyjął zmiany głośności." if wrong else None
     now = resolve_platform_adapter(ctx).audio_control(action="get", app_name=output["program"])
     right = {
         "set_app_volume": abs(now["volume"] - (args.percent or 0)) <= 1, "mute_app": now["muted"], "unmute_app": not now["muted"],
@@ -107,6 +148,11 @@ def _plan_routing(args: RoutingArgs, _ctx: ToolExecutionContext) -> ScopeAssessm
 
 def _output(name: str, devices: list[dict[str, Any]]) -> dict[str, Any]:
     outputs = [item for item in devices if item["kind"] == "output"]
+
+    if fold(name) in {"sluchawki", "headphones"}:  # any headphones, whatever their model is called
+        worn = [item for item in outputs if any(word in fold(item["name"]) for word in _HEADPHONES)]
+        if worn:
+            return next((item for item in worn if item["default"]), worn[0])
 
     def score(item: dict[str, Any]) -> int:
         return 100 if fold(name) in fold(item["name"]) else match_score(name, item["name"])
@@ -156,7 +202,7 @@ def build() -> tuple[ToolSpec, ...]:
         pc_tool(
             {
                 "list_sessions": Action(RiskLevel.R0, _plan_mixer, _run_mixer), "set_app_volume": change, "mute_app": change,
-                "unmute_app": change,
+                "unmute_app": change, "mute_background": change, "unmute_background": change,
             },  # fmt: skip
             args_model=MixerArgs,
             name="windows.audio_mixer",

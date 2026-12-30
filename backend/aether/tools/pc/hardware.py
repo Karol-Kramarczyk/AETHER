@@ -103,9 +103,7 @@ def _plan_port(args: DevOpsArgs, ctx: ToolExecutionContext) -> ScopeAssessment:
 
 
 def _inspect(args: DevOpsArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
-    rows = dev_ports.list_ports(args.port)["ports"]
-    if args.port is None:  # what a developer runs, not what Windows runs
-        rows = [row for row in rows if 1024 <= row["port"] < 49_152 and row["protected"] != "proces systemowy"]
+    rows = dev_ports.development_ports() if args.port is None else dev_ports.list_ports(args.port)["ports"]
     lines = [f"{row['port']} · {row['process']} · PID {row['pid']} · {row['addresses']} · LISTEN" for row in rows]
     if args.port is None:
         return report(f"Porty programistyczne w użyciu: {len(rows)}.", lines, ports=rows)

@@ -1,4 +1,4 @@
-"""Speech-to-Text interface and lazy optional faster-whisper adapter."""
+"""Speech-to-Text interface and the local multilingual faster-whisper engine (CPU, int8, no torch)."""
 
 from __future__ import annotations
 
@@ -7,20 +7,26 @@ import io
 import os
 import threading
 import wave
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from aether.voice.models import STTResult, VoiceEngineCapability
+from aether.voice.stt_text import PROMPTS, is_hallucination
+from aether.voice.whisper_model import MODEL_MB, MODEL_NAME, WhisperModelFiles
 
-
-DEFAULT_STT_MODEL = "base"
-_ALLOWED_STT_MODELS: tuple[str, ...] = ("tiny", "base", "small", "medium")
+SpokenLanguage = Literal["pl", "en", "auto"]
+LANGUAGES = ("pl", "en")
+COMPUTE_TYPE = "int8"
+BEAM_SIZE = 5
+_WAKE_MAX_TOKENS = 32
 _WHISPER_SAMPLE_RATE = 16000
+_VAD = {"min_silence_duration_ms": 500, "speech_pad_ms": 300}
+# The other language has to be clearly more likely than the preferred one.
+_LANGUAGE_MARGIN = 1.5
 
 
-def resolve_stt_model_size() -> str:
-    """Whisper size from ``AETHER_STT_MODEL`` (tiny/base/small/medium), defaulting to ``base``."""
-    configured = os.environ.get("AETHER_STT_MODEL", "").strip().lower()
-    return configured if configured in _ALLOWED_STT_MODELS else DEFAULT_STT_MODEL
+def _threads() -> int:
+    """Four are nearly as fast as eight, and the interface and the speaker keep their share."""
+    return max(2, min(4, (os.cpu_count() or 4) - 1))
 
 
 def _wav_pcm16_mono_16k(audio_bytes: bytes) -> bytes | None:
@@ -38,7 +44,7 @@ class STTUnavailableError(RuntimeError):
 
 
 class STTEngine(Protocol):
-    """Contract for Speech-to-Text engines."""
+    """Contract for Speech-to-Text engines. ``language`` is "pl", "en" or "auto" (one of these two)."""
 
     @property
     def name(self) -> str: ...
@@ -55,64 +61,69 @@ class STTEngine(Protocol):
     ) -> STTResult: ...
 
 
-class FasterWhisperSTTEngine:
-    """Lazy optional faster-whisper adapter (never loads models at backend startup)."""
+def polish_or_english(probabilities: dict[str, float], preferred: str = "pl") -> str:
+    """Only the two supported languages compete; a near tie goes to the preferred one."""
+    other = "en" if preferred == "pl" else "pl"
+    return other if probabilities.get(other, 0.0) > probabilities.get(preferred, 0.0) * _LANGUAGE_MARGIN else preferred
 
-    def __init__(self, *, model_size: str | None = None, device: str = "cpu") -> None:
-        self._model_size = model_size or resolve_stt_model_size()
-        self._device = device
+
+class FasterWhisperSTTEngine:
+    """Whisper "small": the smallest size that writes Polish without mangling it. Loaded on first use."""
+
+    def __init__(self, files: WhisperModelFiles | None = None, *, factory: Any = None) -> None:
+        self.files = files or WhisperModelFiles()
+        self._factory = factory
         self._lock = threading.Lock()
+        self._busy = threading.Lock()
         self._model: Any = None
 
     @property
     def name(self) -> str:
         return "faster-whisper"
 
+    def _installed(self) -> bool:
+        return self._factory is not None or importlib.util.find_spec("faster_whisper") is not None
+
+    def _ready(self) -> bool:
+        return self._model is not None or self.files.path() is not None
+
     def capability(self) -> VoiceEngineCapability:
-        if importlib.util.find_spec("faster_whisper") is None:
-            return VoiceEngineCapability(
-                name=self.name,
-                available=False,
-                reason=(
-                    "Opcjonalny pakiet 'faster-whisper' nie jest zainstalowany — "
-                    "lokalne rozpoznawanie audio jest niedostępne (działa tryb transkrypcji tekstowej/UI)."
-                ),
+        if not self._installed():
+            reason = (
+                "Opcjonalny pakiet 'faster-whisper' nie jest zainstalowany — "
+                "lokalne rozpoznawanie audio jest niedostępne (działa tryb transkrypcji tekstowej/UI)."
             )
-        location = (
-            "model jest pobrany, działa bez internetu"
-            if self._model is not None or self._model_downloaded()
-            else "model zostanie jednorazowo pobrany z Hugging Face przy pierwszym użyciu"
-        )
-        return VoiceEngineCapability(
-            name=self.name,
-            available=True,
-            reason=f"Lokalne rozpoznawanie mowy faster-whisper ({self._model_size}, {self._device}) — {location}.",
-        )
+            return VoiceEngineCapability(name=self.name, available=False, reason=reason)
+        if not self._ready():
+            reason = f"Model mowy nie jest jeszcze pobrany (około {MODEL_MB} MB). Pobierz go w Ustawienia → Głos."
+            return VoiceEngineCapability(name=self.name, available=False, reason=reason)
+        reason = f"Lokalne rozpoznawanie mowy faster-whisper ({MODEL_NAME}, {COMPUTE_TYPE}, cpu) — działa bez internetu."
+        return VoiceEngineCapability(name=self.name, available=True, reason=reason)
 
-    def _model_downloaded(self) -> bool:
-        try:
-            from huggingface_hub import try_to_load_from_cache  # type: ignore[import-not-found]
-
-            cached = try_to_load_from_cache(f"Systran/faster-whisper-{self._model_size}", "model.bin")
-            return isinstance(cached, str)
-        except Exception:
-            return False
+    def details(self) -> dict[str, Any]:
+        """For the diagnostics in Settings."""
+        return {
+            "engine": self.name, "model": MODEL_NAME, "compute_type": COMPUTE_TYPE, "beam_size": BEAM_SIZE,
+            "installed": self._installed(), **self.files.status(),
+        }  # fmt: skip
 
     def _ensure_model(self) -> Any:
         with self._lock:
             if self._model is not None:
                 return self._model
-            if importlib.util.find_spec("faster_whisper") is None:
-                raise STTUnavailableError(
-                    "Lokalny silnik STT (faster-whisper) nie jest zainstalowany."
-                )
-            from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+            if not self._installed():
+                raise STTUnavailableError("Lokalny silnik STT (faster-whisper) nie jest zainstalowany.")
+            folder = self.files.path()
+            if folder is None:
+                raise STTUnavailableError("Model mowy nie jest jeszcze pobrany. Pobierz go w Ustawienia → Głos.")
+            if self._factory is not None:
+                self._model = self._factory(str(folder))
+            else:
+                from faster_whisper import WhisperModel  # type: ignore[import-not-found]
 
-            self._model = WhisperModel(
-                self._model_size,
-                device=self._device,
-                compute_type="int8",
-            )
+                self._model = WhisperModel(
+                    str(folder), device="cpu", compute_type=COMPUTE_TYPE, cpu_threads=_threads(), local_files_only=True
+                )
             return self._model
 
     def preload(self) -> None:
@@ -126,8 +137,9 @@ class FasterWhisperSTTEngine:
         mime_type: str = "audio/wav",
         language: str = "pl",
         wake_prompt: str | None = None,
+        preferred: str = "pl",
     ) -> STTResult:
-        """Transcribe speech; ``wake_prompt`` hints at a short expected phrase."""
+        """Transcribe speech; ``wake_prompt`` hints at a short expected phrase and skips the slow search."""
         if not audio_bytes:
             raise ValueError("Przekazany bufor audio jest pusty.")
         try:
@@ -135,33 +147,45 @@ class FasterWhisperSTTEngine:
         except STTUnavailableError:
             raise
         except Exception as exc:
-            raise STTUnavailableError(
-                f"Nie udało się załadować modelu mowy '{self._model_size}' (pierwsze użycie wymaga internetu): {exc}"
-            ) from exc
+            raise STTUnavailableError(f"Nie udało się załadować modelu mowy '{MODEL_NAME}': {exc}") from exc
 
         # Decoded from RAM only; microphone audio is never written to disk.
-        source: Any = io.BytesIO(audio_bytes)
         pcm = _wav_pcm16_mono_16k(audio_bytes)
         if pcm is not None:
             import numpy as np  # type: ignore[import-not-found]
 
-            source = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, info = model.transcribe(
-            source,
-            language=language or None,
-            beam_size=1,
-            vad_filter=True,
-            condition_on_previous_text=False,
-            initial_prompt=wake_prompt,
-            max_new_tokens=32 if wake_prompt else None,
-        )
-        text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
+            source: Any = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        else:
+            from faster_whisper.audio import decode_audio  # type: ignore[import-not-found]
+
+            source = decode_audio(io.BytesIO(audio_bytes), sampling_rate=_WHISPER_SAMPLE_RATE)
+
+        # One recognition at a time: two at once would only slow each other down.
+        with self._busy:
+            spoken = language if language in LANGUAGES else None
+            if spoken is None:
+                likely = dict(model.detect_language(source)[2])
+                spoken = polish_or_english(likely, preferred)
+            segments, info = model.transcribe(
+                source,
+                language=spoken,
+                beam_size=1 if wake_prompt else BEAM_SIZE,
+                vad_filter=True,
+                vad_parameters=dict(_VAD),
+                condition_on_previous_text=False,
+                initial_prompt=wake_prompt or PROMPTS[spoken],
+                max_new_tokens=_WAKE_MAX_TOKENS if wake_prompt else None,
+                no_speech_threshold=0.6,
+            )
+            segments = list(segments)
+        kept = [
+            segment.text.strip() for segment in segments
+            if wake_prompt or not is_hallucination(
+                segment.text, getattr(segment, "no_speech_prob", None), getattr(segment, "avg_logprob", None)
+            )
+        ]  # fmt: skip
         prob = getattr(info, "language_probability", None)
-        confidence = float(prob) if isinstance(prob, (int, float)) else None
-        detected_lang = getattr(info, "language", language)
+        confidence = max(0.0, min(1.0, float(prob))) if isinstance(prob, (int, float)) else None
         return STTResult(
-            transcript=text,
-            engine=self.name,
-            confidence=max(0.0, min(1.0, confidence)) if confidence is not None else None,
-            language=str(detected_lang) if detected_lang else language,
+            transcript=" ".join(text for text in kept if text), engine=self.name, confidence=confidence, language=spoken
         )

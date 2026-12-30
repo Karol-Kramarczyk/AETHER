@@ -6,6 +6,7 @@ import re
 import unicodedata
 from dataclasses import replace
 from typing import Any
+from urllib.parse import quote_plus
 
 from aether.core.tasks.models import PlannedStep, TaskPlan
 
@@ -22,7 +23,31 @@ _TYPE = re.compile(
     r"(?::\s*(?P<text>.+)|[\"„](?P<quoted>.+)[\"”])$",
     re.IGNORECASE | re.DOTALL,
 )
-_URL = re.compile(r"^(?:otw[oó]rz|w[lł][aą]cz)\s+(?P<url>https?://\S+|(?:[a-z0-9-]+\.)+[a-z]{2,10}(?:/\S*)?)$", re.IGNORECASE)
+_URL = re.compile(r"^(?:otw[oó]rz|w[lł][aą]cz|open|go to|visit)\s+(?P<url>https?://\S+|(?:[a-z0-9-]+\.)+[a-z]{2,10}(?:/\S*)?)$", re.IGNORECASE)
+_WEB_PLACE = r"(?P<place>przegl[aą]darce|internecie|sieci|google|googlu|youtube|browser|internet|web)"
+_WEB_SEARCH = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        rf"^(?:wyszukaj|poszukaj|szukaj|znajd[zź])\s+(?:mi\s+)?(?:w|na)\s+{_WEB_PLACE}\s*:?\s+(?P<query>\S.*)$",
+        rf"^(?:wyszukaj|poszukaj|szukaj|znajd[zź])\s+(?:mi\s+)?(?P<query>\S.*?)\s+(?:w|na)\s+{_WEB_PLACE}$",
+        rf"^search\s+(?:the\s+|my\s+)?{_WEB_PLACE}\s+for\s+(?P<query>\S.*)$",
+        rf"^(?:search\s+for|search|look\s+up|find)\s+(?P<query>\S.*?)\s+(?:in|on)\s+(?:the\s+|my\s+)?{_WEB_PLACE}$",
+        r"^(?:wygoogluj|google)\s+(?P<query>\S.*)$",
+    )
+)
+_SITE = re.compile(
+    r"^(?:otworz|wlacz|odpal|uruchom|wejdz na|open|go to|visit)(?: mi)?(?: strone| the)? (?P<site>\w+?(?: \w+?)??)"
+    r"(?: page| website)?(?: (?:w|in)(?: the| my)? (?:przegladarce|browser))?$"
+)
+# Only names that mean a page, not a program that may be installed (Spotify, Discord, Steam).
+_SITES = {
+    "youtube": "www.youtube.com", "google": "www.google.com", "gmail": "mail.google.com", "github": "github.com",
+    "facebook": "www.facebook.com", "instagram": "www.instagram.com", "allegro": "allegro.pl", "onet": "www.onet.pl",
+    "wikipedia": "www.wikipedia.org", "wikipedie": "www.wikipedia.org", "reddit": "www.reddit.com",
+    "twitch": "www.twitch.tv", "netflix": "www.netflix.com", "linkedin": "www.linkedin.com",
+    "stack overflow": "stackoverflow.com", "mapy google": "maps.google.com", "google maps": "maps.google.com",
+    "dysk google": "drive.google.com", "google drive": "drive.google.com",
+}  # fmt: skip
 _FILE_SUFFIXES = frozenset({"txt", "md", "py", "js", "ts", "json", "csv", "pdf", "docx", "xlsx", "html", "exe", "log", "zip"})
 _KEYS = re.compile(r"^(?:naci[sś]nij|wci[sś]nij)\s+(?:klawisze?\s+|skr[oó]t\s+)?(?P<keys>[\w+ ]{1,40})$", re.IGNORECASE)
 _CLICK = re.compile(
@@ -80,6 +105,47 @@ def single_step_plan(title: str, tool: str, args: dict[str, Any], *, mutates: bo
     )
 
 
+def _plan_web(raw: str) -> TaskPlan | None:
+    """A known page or a search in the user's own browser (R1), without AI."""
+    if "://" in raw:
+        return None
+    text = raw.strip().rstrip(".!?")
+    for pattern in _WEB_SEARCH:
+        if match := pattern.match(text):
+            query = match["query"].strip(" \"'„”“")
+            if not query:
+                return None
+            video = "youtube" in (match.groupdict().get("place") or "").lower()
+            base = "https://www.youtube.com/results?search_query=" if video else "https://www.google.com/search?q="
+            return single_step_plan(f"Wyszukiwanie: {query[:80]}", "computer.open_url", {"url": base + quote_plus(query)})
+    match = _SITE.match(fold(text))
+    if match and (host := _SITES.get(match["site"])):
+        return single_step_plan(f"Otwarcie strony {host}", "computer.open_url", {"url": f"https://{host}"})
+    return None
+
+
+_VAGUE = re.compile(
+    r"^(?:otworz|wlacz|uruchom|odpal|wejdz na|open|launch|start|run|go to)"
+    r"(?: (?:mi|prosze|please|me|up))*(?: (?:to|tamto|cos|to cos|te rzecz|tamta rzecz|strone|program|aplikacje|"
+    r"it|that|this|something|the page|a page|the app|an app|(?:that|this|the) (?:thing|one|page|app)))?(?: prosze| please)?$"
+)
+_WEB_WORDS = re.compile(
+    r"\b(?:przegladar\w*|browser|internec\w*|internet|stron[aey]|web|website|webpage|page|google|googlu|youtube|url|www|"
+    r"wejdz na|go to|look up|wyszukaj|search)\b"
+)
+UNCLEAR_TARGET = "Brak konkretnego celu. Podaj nazwę programu lub adres."
+
+
+def names_no_target(raw: str) -> bool:
+    """"Open that thing": there is nothing to open, so AETHER asks instead of guessing."""
+    return bool(_VAGUE.match(fold(raw)))
+
+
+def wants_browser(raw: str) -> bool:
+    """The sentence speaks about a page or a search on the web."""
+    return bool(_WEB_WORDS.search(fold(raw)))
+
+
 def plan_computer_command(raw: str) -> TaskPlan | None:
     """Return a one-step plan for a recognized phrase; chains are composed by the main planner."""
     raw = raw.strip()
@@ -96,6 +162,8 @@ def plan_computer_command(raw: str) -> TaskPlan | None:
                 return None
             url = f"https://{url}"
         return single_step_plan(f"Otwarcie strony {url[:80]}", "computer.open_url", {"url": url})
+    if (plan := _plan_web(raw)) is not None:
+        return plan
     if match := _KEYS.match(raw):
         keys = match["keys"].strip().lower()
         return single_step_plan(f"Naciśnięcie {keys}", "computer.hotkey", {"keys": keys})

@@ -396,7 +396,7 @@ fn wait_for_mouse_release() {
 #[cfg(target_os = "windows")]
 mod foreground {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicPtr, Ordering};
+    use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -406,6 +406,19 @@ mod foreground {
     };
 
     static LAST_EXTERNAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+    /// How many times another program came to the foreground.
+    static CHANGES: AtomicU32 = AtomicU32::new(0);
+
+    pub fn changes() -> u32 {
+        CHANGES.load(Ordering::SeqCst)
+    }
+
+    pub fn is_external() -> bool {
+        let mut pid = 0u32;
+        // SAFETY: `pid` is a valid out pointer; a null window leaves it at 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        pid != 0 && pid != std::process::id()
+    }
 
     /// Taskbar and tray surfaces get focus on the way to AETHER; they are not what the user looks at.
     fn is_shell_surface(hwnd: HWND) -> bool {
@@ -441,6 +454,7 @@ mod foreground {
         _time: u32,
     ) {
         remember(hwnd);
+        CHANGES.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Must run on the main thread: out-of-context hooks are delivered through its message loop.
@@ -482,6 +496,78 @@ mod foreground {
         }
         false
     }
+}
+
+/// Where the user's attention is, read only while a bar by the Orb is open.
+///
+/// Windows gives the time of the last input, never which key it was. Nothing is hooked or recorded.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct OrbAttention {
+    /// Cursor in logical pixels.
+    x: f64,
+    y: f64,
+    /// Logical distance between the cursor and the nearest edge of the Orb window; 0 inside it.
+    distance: f64,
+    button_down: bool,
+    /// Another program is in the foreground.
+    external: bool,
+    foreground_changes: u32,
+    last_input: u32,
+}
+
+/// Distance from a point to a rectangle `(x, y, w, h)`; 0 inside.
+fn distance_to(point: (i32, i32), rect: (i32, i32, i32, i32)) -> f64 {
+    let gap = |value: i32, start: i32, len: i32| (start - value).max(value - (start + len)).max(0) as f64;
+    gap(point.0, rect.0, rect.2).hypot(gap(point.1, rect.1, rect.3))
+}
+
+#[tauri::command]
+pub fn get_orb_attention(app: AppHandle, state: State<'_, OrbWindowState>) -> Result<OrbAttention, String> {
+    if !state.is_floating() {
+        return Err("Floating Orb mode is not active".to_string());
+    }
+    let win = main_window(&app)?;
+    let at = win.outer_position().map_err(|e| e.to_string())?;
+    let size = win.outer_size().map_err(|e| e.to_string())?;
+    let scale = win.scale_factor().map_err(|e| e.to_string())?;
+    attention((at.x, at.y, size.width as i32, size.height as i32), scale)
+}
+
+#[cfg(target_os = "windows")]
+fn attention(window: (i32, i32, i32, i32), scale: f64) -> Result<OrbAttention, String> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut cursor = POINT { x: 0, y: 0 };
+    let mut input = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: both pointers are valid for the calls; only the two mouse buttons are asked about.
+    let (known, button_down) = unsafe {
+        (
+            GetCursorPos(&mut cursor) != 0 && GetLastInputInfo(&mut input) != 0,
+            GetAsyncKeyState(VK_LBUTTON as i32) < 0 || GetAsyncKeyState(VK_RBUTTON as i32) < 0,
+        )
+    };
+    if !known {
+        // A locked screen has no cursor.
+        return Err("Cursor position is unavailable".to_string());
+    }
+    Ok(OrbAttention {
+        x: cursor.x as f64 / scale,
+        y: cursor.y as f64 / scale,
+        distance: distance_to((cursor.x, cursor.y), window) / scale,
+        button_down,
+        external: foreground::is_external(),
+        foreground_changes: foreground::changes(),
+        last_input: input.dwTime,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn attention(_window: (i32, i32, i32, i32), _scale: f64) -> Result<OrbAttention, String> {
+    Err("Only available on Windows".to_string())
 }
 
 pub fn start_foreground_tracking() {
@@ -527,6 +613,14 @@ mod tests {
         assert_eq!(clamp_to_area((-15, 400), FHD, true), (-36, 400));
         assert_eq!(clamp_to_area((-15, 400), FHD, false), (-15, 400));
         assert_eq!(clamp_to_area((600, 400), FHD, true), (600, 400));
+    }
+
+    #[test]
+    fn distance_is_measured_from_the_nearest_edge() {
+        let window = (100, 100, 380, 180);
+        assert_eq!(distance_to((200, 150), window), 0.0);
+        assert_eq!(distance_to((610, 150), window), 130.0);
+        assert_eq!(distance_to((97, 96), window), 5.0);
     }
 
     #[test]

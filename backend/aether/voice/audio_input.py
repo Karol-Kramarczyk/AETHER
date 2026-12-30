@@ -17,13 +17,14 @@ from aether.voice.audio_devices import (
     stream_closed,
     stream_opened,
 )
-from aether.voice.resample import StreamResampler
+from aether.voice.resample import StreamResampler, is_clipped
 
 INPUT_SAMPLE_RATE = 16000
 INPUT_BLOCK_SAMPLES = 1280  # 80 ms: native frame size of openWakeWord
 _PROBE_TTL_SECONDS = 15.0
 _QUEUE_BLOCKS = 250  # ~20 s in RAM, enough to cover one transcription
 _STALLED_SECONDS = 3.0
+_CLIPPING_SHOWN_SECONDS = 1.5
 MICROPHONE_BLOCKED = (
     "Windows blokuje mikrofon dla programów. Włącz go w Ustawieniach Windows → Prywatność i zabezpieczenia → "
     "Mikrofon („Zezwalaj aplikacjom klasycznym na dostęp do mikrofonu”)."
@@ -71,6 +72,7 @@ class LocalAudioInput:
         self._device_name: str | None = None
         self._last_block_at = 0.0
         self._sound_seen = False
+        self._clipped_at = float("-inf")
         self.source_rate: int | None = None
 
     def set_device(self, name: str | None) -> None:
@@ -101,6 +103,12 @@ class LocalAudioInput:
         """True when only digital zeros have arrived since opening: muted, or blocked by Windows."""
         with self._lock:
             return self._active and not self._sound_seen
+
+    @property
+    def clipping(self) -> bool:
+        """True for a moment after the microphone reached the end of its scale."""
+        with self._lock:
+            return self._active and time.monotonic() - self._clipped_at < _CLIPPING_SHOWN_SECONDS
 
     def set_consumer(self, consumer: AudioChunkConsumer | None) -> None:
         """Register the callback receiving PCM16 mono 16 kHz blocks on a worker thread."""
@@ -164,13 +172,13 @@ class LocalAudioInput:
                     continue
 
     def _open_stream(self, blocks: queue.Queue[bytes | None]) -> Any:
-        """Try every driver of the device, first at 16 kHz and then at its own rate."""
+        """Try every driver of the device at its own rate: our filter is cleaner than the one of an old driver."""
         import sounddevice as sd  # type: ignore[import-not-found]
 
         problem: Exception = RuntimeError("nie znaleziono urządzenia")
         for index, native_rate, channels in input_candidates(self._device_name):
             for rate, width in dict.fromkeys(
-                [(INPUT_SAMPLE_RATE, 1), (native_rate, 1), (native_rate, channels), (48000, channels), (44100, channels)]
+                [(native_rate, 1), (native_rate, channels), (INPUT_SAMPLE_RATE, 1), (48000, channels), (44100, channels)]
             ):
                 try:
                     return self._open_format(sd, blocks, index, rate, width)
@@ -179,15 +187,17 @@ class LocalAudioInput:
         raise problem
 
     def _open_format(self, sd: Any, blocks: queue.Queue[bytes | None], index: int, rate: int, channels: int) -> Any:
-        convert = None if (rate, channels) == (INPUT_SAMPLE_RATE, 1) else StreamResampler(rate, channels).process
+        convert = StreamResampler(rate, channels).process
 
         def on_audio(indata: Any, _frames: int, _time: Any, _status: Any) -> None:
             block = bytes(indata)
             self._last_block_at = time.monotonic()
             if not self._sound_seen and block.count(0) != len(block):
                 self._sound_seen = True
+            if is_clipped(block):
+                self._clipped_at = self._last_block_at
             try:
-                blocks.put_nowait(convert(block) if convert else block)
+                blocks.put_nowait(convert(block))
             except queue.Full:
                 pass
 

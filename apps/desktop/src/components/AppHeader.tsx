@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { PERSONA_OPTIONS } from "../services/slashCommands";
-import type { AppView, DndStatus, PersonaId, XPStats } from "../types/system";
+import { PERSONA_MODES } from "../services/slashCommands";
+import type { AppView, DndStatus, PersonaMode, ReminderItem, XPStats } from "../types/system";
 import {
   ClipboardIcon,
   CommandIcon,
   CubeIcon,
+  ChevronIcon,
   EyeIcon,
   HideIcon,
   MoonIcon,
@@ -13,6 +14,8 @@ import {
   PopOutIcon,
   SpeakerIcon,
 } from "./icons";
+import { useNearest } from "./OrbWidget";
+import { runningName } from "./RemindersPanel";
 
 const TITLES: Record<AppView, string> = {
   assistant: "AETHER Czat",
@@ -20,7 +23,34 @@ const TITLES: Record<AppView, string> = {
   activity: "Pliki i historia",
   settings: "Ustawienia",
   aetherspace: "AetherSpace",
+  hud: "HUD systemu",
+  audit: "Centrum Audytu",
+  vault: "Skarbiec Notatek",
 };
+
+const NO_TIMERS: ReminderItem[] = [];
+
+/** The nearest countdown; there is no pill while nothing counts down. */
+function TimerPill({ timers, onOpen }: { timers: ReminderItem[]; onOpen: () => void }) {
+  const nearest = useNearest(timers);
+  if (!nearest) {
+    return null;
+  }
+  const name = runningName(nearest.item);
+  return (
+    <button
+      type="button"
+      data-testid="header-timer-pill"
+      aria-label={`${name}: zostało ${nearest.left}`}
+      onClick={onOpen}
+      className="flex shrink-0 items-center gap-1.5 rounded-full border border-edge bg-surface px-2.5 py-1 text-[11px] whitespace-nowrap text-muted hover:border-edge-strong hover:text-fg"
+    >
+      <span className="hidden max-w-28 truncate lg:inline">{name}</span>
+      <span className="font-medium text-fg tabular-nums">{nearest.left}</span>
+      {timers.length > 1 && <span className="tabular-nums">+{timers.length - 1}</span>}
+    </button>
+  );
+}
 
 /** Slim bar over the workspace: where you are on the left, tools in the middle. */
 export function AppHeader({
@@ -29,12 +59,14 @@ export function AppHeader({
   dnd,
   eyesEnabled,
   orbOpen,
-  persona,
+  personaMode,
   xpStats,
   scratchpadOpen,
   ambientOpen,
   ambientPlaying,
-  onSelectPersona,
+  timers = NO_TIMERS,
+  onOpenTimers,
+  onSelectPersonaMode,
   onToggleScratchpad,
   onToggleAmbient,
   onNavigate,
@@ -51,12 +83,15 @@ export function AppHeader({
   dnd: DndStatus | null;
   eyesEnabled: boolean;
   orbOpen?: boolean;
-  persona?: PersonaId;
+  personaMode?: PersonaMode;
   xpStats?: XPStats | null;
   scratchpadOpen?: boolean;
   ambientOpen?: boolean;
   ambientPlaying?: boolean;
-  onSelectPersona?: (persona: PersonaId) => void;
+  /** Running countdowns; the nearest one is shown. */
+  timers?: ReminderItem[];
+  onOpenTimers?: () => void;
+  onSelectPersonaMode?: (mode: PersonaMode) => void;
   onToggleScratchpad?: () => void;
   onToggleAmbient?: () => void;
   onNavigate: (view: AppView) => void;
@@ -93,25 +128,29 @@ export function AppHeader({
     </button>
   );
   return (
-    <header className="relative z-30 grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-edge px-3 sm:px-4">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <header className="relative z-30 grid h-13 shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b border-edge px-3 sm:px-4">
+      <div className="flex items-center gap-2.5">
         <p data-testid="workspace-title" className="text-sm font-semibold whitespace-nowrap">
           {TITLES[view]}
         </p>
-        {view === "assistant" && onSelectPersona && (
-          <select
-            aria-label="Persona odpowiedzi"
-            data-testid="persona-switcher"
-            value={persona ?? "konkret"}
-            onChange={(e) => onSelectPersona(e.target.value as PersonaId)}
-            className="hidden rounded-full border border-edge bg-surface px-2.5 py-1 text-[11px] text-fg hover:border-edge-strong sm:block"
-          >
-            {PERSONA_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+        {view === "assistant" && onSelectPersonaMode && (
+          // The arrow has its own padding, so it never covers the name of the mode, however long it is.
+          <span className="relative hidden shrink-0 sm:block">
+            <select
+              aria-label="Osobowość"
+              data-testid="persona-switcher"
+              value={personaMode ?? "protocol"}
+              onChange={(e) => onSelectPersonaMode(e.target.value as PersonaMode)}
+              className="appearance-none rounded-full border border-edge bg-surface py-1 pr-7 pl-3 text-[11px] whitespace-nowrap text-fg hover:border-edge-strong"
+            >
+              {PERSONA_MODES.map((mode) => (
+                <option key={mode.value} value={mode.value}>
+                  {mode.label}
+                </option>
+              ))}
+            </select>
+            <ChevronIcon className="pointer-events-none absolute top-1/2 right-2.5 h-3 w-3 -translate-y-1/2 text-muted" />
+          </span>
         )}
       </div>
 
@@ -129,7 +168,7 @@ export function AppHeader({
           <kbd className="hidden font-mono sm:inline">Ctrl+K</kbd>
         </button>
         {onToggleScratchpad &&
-          tool("Szybka karteczka (/note)", <ClipboardIcon />, onToggleScratchpad, {
+          tool("Szybka karteczka (/karteczka)", <ClipboardIcon />, onToggleScratchpad, {
             pressed: Boolean(scratchpadOpen),
             testId: "header-scratchpad-btn",
           })}
@@ -146,7 +185,8 @@ export function AppHeader({
         {bell}
       </div>
 
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-end gap-2">
+        {onOpenTimers && <TimerPill timers={timers} onOpen={onOpenTimers} />}
         {xpStats && (
           <span
             data-testid="xp-streak-badge"

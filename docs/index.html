@@ -582,7 +582,11 @@ const T = {
       "/brief": "Twój dzień w skrócie.",
       "/pick": "Kolor z ekranu.",
       "/ocr": "Tekst z obrazka.",
-      "/note": "Szybka karteczka.",
+      "/note": "Skarbiec notatek i kodu.",
+      "/timer": "Odliczanie i Pomodoro.",
+      "/hud": "Komputer na żywo.",
+      "/briefing": "Krótki meldunek.",
+      "/audit": "Co zrobiły narzędzia.",
       "/voice-note": "Notatka nagrana głosem.",
       "/persona": "Zmienia styl odpowiedzi.",
       "/mood boop": "Szturcha Orba.",
@@ -592,7 +596,11 @@ const T = {
       "/brief": "Raport „Twój Dzień” zbiera najważniejsze sprawy w jednym miejscu. Zobaczysz go po uruchomieniu AETHER.",
       "/pick": "Wskazujesz dowolny punkt ekranu, a AETHER podaje jego kolor. Zmierzy też odległość, jak linijka.",
       "/ocr": "Zaznaczasz fragment ekranu, a AETHER zamienia go w zwykły tekst.",
-      "/note": "Karteczka pojawia się obok i czeka na myśl, której szkoda zgubić.",
+      "/note": "Notatki, listy i fragmenty kodu trafiają do lokalnego skarbca. Potem znajdziesz je po jednym słowie.",
+      "/timer": "Wpisujesz /timer 25m nauka albo /timer pomodoro, a czas odlicza się przy Orbie.",
+      "/hud": "Procesor, pamięć, temperatura karty, procesy, porty i timery w jednym widoku, na żywo.",
+      "/briefing": "Dostajesz krótki meldunek: stan komputera, timery, mikrofon, porty i repozytorium.",
+      "/audit": "Widzisz, co zrobiły narzędzia i co zostało zablokowane. Ostatnie zmiany możesz cofnąć.",
       "/voice-note": "Mówisz, a AETHER zapisuje. Dobre na pomysły w biegu.",
       "/help": "Na początek wypróbuj /decide, /brief, /pick albo /ocr. Pełna ściągawka czeka w aplikacji.",
     },
@@ -676,6 +684,7 @@ const T = {
     "orb.label": "AETHER Orb: command bar",
     "orb.hint": '<span class="mouse"><b>Click</b> opens the bar, <b>double-click</b> opens chat, <b>Shift&nbsp;+&nbsp;click</b> is a boop.</span><span class="touch"><b>Tap</b> to open the bar. <b>Tap twice</b>: chat. <b>Press and hold</b>: boop.</span>',
     "bar.label": "Mini command bar", "bar.input": "Quick command for AETHER", "bar.placeholder": "Message AETHER or type /…",
+    "tool.note": "Notes",
     send: "Send", "send.title": "Send (Enter)", "bar.commands": "Commands",
     "tool.voice": "Voice note", "tool.ocr": "Text from screen", "tool.pick": "Color Picker and Ruler", "tool.brief": "Your Day", "tool.briefLong": "Your Day report",
     "pillars.title": "Helps when you want it. Disappears when you don’t.",
@@ -740,7 +749,11 @@ const T = {
       "/brief": "Your day in short.",
       "/pick": "A color from the screen.",
       "/ocr": "Text from an image.",
-      "/note": "A quick sticky note.",
+      "/note": "A vault for notes and code.",
+      "/timer": "Countdown and Pomodoro.",
+      "/hud": "Your computer, live.",
+      "/briefing": "A short report.",
+      "/audit": "What the tools did.",
       "/voice-note": "A note recorded by voice.",
       "/persona": "Changes the answer style.",
       "/mood boop": "Pokes the Orb.",
@@ -750,7 +763,11 @@ const T = {
       "/brief": "The “Your Day” report gathers the most important things in one place. You’ll see it once you run AETHER.",
       "/pick": "Point at any spot on the screen and AETHER gives you its color. It also measures distance, like a ruler.",
       "/ocr": "Select part of the screen and AETHER turns it into plain text.",
-      "/note": "A sticky note appears at the side and waits for a thought worth keeping.",
+      "/note": "Notes, lists and code snippets go to a local vault. Later you find them by a single word.",
+      "/timer": "Type /timer 25m study or /timer pomodoro and the time counts down by the Orb.",
+      "/hud": "CPU, memory, GPU temperature, processes, ports and timers in one live view.",
+      "/briefing": "You get a short report: the computer, timers, microphone, ports and repository.",
+      "/audit": "See what the tools did and what was blocked. The latest changes can be undone.",
       "/voice-note": "You talk, AETHER writes it down. Good for ideas on the go.",
       "/help": "To start, try /decide, /brief, /pick or /ocr. The full cheat sheet is in the app.",
     },
@@ -949,7 +966,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
             <button type="button" data-cmd="/voice-note" data-tip="Notatka głosowa" data-t-tip="tool.voice" aria-label="Notatka głosowa" data-t-label="tool.voice"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
             <button type="button" data-cmd="/ocr" data-tip="Tekst z ekranu" data-t-tip="tool.ocr" aria-label="Tekst z ekranu" data-t-label="tool.ocr"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg></button>
             <button type="button" data-cmd="/pick" data-tip="Color Picker" aria-label="Color Picker i Linijka" data-t-label="tool.pick"><svg class="i" aria-hidden="true"><use href="#i-pick"/></svg></button>
-            <button type="button" data-cmd="/note" data-tip="Scratchpad" aria-label="Scratchpad"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
+            <button type="button" data-cmd="/note" data-tip="Notatki" aria-label="Notatki" data-t-tip="tool.note" data-t-label="tool.note"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
             <button type="button" data-cmd="/brief" data-tip="Twój Dzień" data-t-tip="tool.brief" aria-label="Raport Twój Dzień" data-t-label="tool.briefLong"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
           </div>
         </div>

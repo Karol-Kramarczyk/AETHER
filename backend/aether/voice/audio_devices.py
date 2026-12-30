@@ -137,8 +137,12 @@ def input_candidates(name: str | None) -> list[tuple[int, int, int]]:
             # MME cuts names to 31 characters.
             if shown == name or (api == "MME" and len(shown) >= 30 and name.startswith(shown)):
                 indexes.append(index)
+    # MME and DirectSound report 44100 for everything; WASAPI knows what the microphone really sends.
+    real = {str(devices[i].get("name", "")).strip(): devices[i].get("default_samplerate") for i in usable.get("WASAPI", [])}
+    chosen = defaults.get("WASAPI", -1)
+    follows = devices[chosen].get("default_samplerate") if name is None and chosen in usable.get("WASAPI", []) else real.get(name or "")
     return [
-        (i, int(devices[i].get("default_samplerate") or 48000), min(2, _channels(devices[i], "input"))) for i in indexes
+        (i, int(follows or devices[i].get("default_samplerate") or 48000), min(2, _channels(devices[i], "input"))) for i in indexes
     ]
 
 

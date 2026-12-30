@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -16,6 +17,7 @@ _PLANS = {
     "power_saver": "a1841308-3541-4fab-bc81-f71556f20b4a",
 }  # fmt: skip
 DEFAULT_DELAY_SECONDS = 30
+MAX_DISPLAY_DELAY_SECONDS = 10
 
 
 class ControlsArgs(Args):
@@ -30,6 +32,8 @@ class ControlsArgs(Args):
 
 def _plan(args: ControlsArgs, ctx: ToolExecutionContext) -> ScopeAssessment:
     if args.action == "display_off":
+        if (args.delay_seconds or 0) > MAX_DISPLAY_DELAY_SECONDS:
+            return deny("Wygaszenie ekranu można opóźnić najwyżej o 10 sekund.", "ekrany")
         return allow("Wygaszenie ekranów bez usypiania komputera.", "ekrany")
     if args.action == "lock_workstation":
         return allow("Blokada komputera. Odblokowanie wymaga hasła lub PIN-u Windows.", "sesja Windows")
@@ -60,7 +64,9 @@ def _delay(args: ControlsArgs) -> int:
     return DEFAULT_DELAY_SECONDS if args.delay_seconds is None else args.delay_seconds
 
 
-def _display(_args: ControlsArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
+def _display(args: ControlsArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
+    if args.delay_seconds:
+        time.sleep(args.delay_seconds)  # letting go of the shortcut would wake the screens up again
     if not services(ctx).system.display_off():
         raise ToolExecutionError("Windows odrzucił wygaszenie ekranu.")
     return report("Ekrany wygaszone. Ruch myszy je włączy.")

@@ -400,6 +400,8 @@ LEVELS: list[tuple[str, str, dict[str, Any]]] = [
     ("R0", "windows.audio_routing", {"action": "list_devices"}),
     ("R1", "windows.audio_routing", {"action": "set_default_output", "device": "słuchawki"}),
     ("R0", "windows.audio_routing", {"action": "mic_status"}),
+    ("R1", "windows.audio_mixer", {"action": "mute_background"}),
+    ("R1", "windows.audio_mixer", {"action": "unmute_background"}),
     ("R1", "windows.audio_routing", {"action": "mic_mute"}),
     ("R1", "windows.audio_routing", {"action": "mic_unmute"}),
     ("R0", "windows.media_capture", {"action": "media_now_playing"}),
@@ -451,7 +453,7 @@ def test_every_action_has_its_documented_risk_level(bench: Bench, ports: list[di
         for action in spec.args_model.model_json_schema()["properties"]["action"]["enum"]
     }
     # These two need something saved before; their levels are checked in the tests below.
-    assert actions - named == {("windows.workspaces", "restore_layout"), ("files.batch_ops", "organize_undo")}
+    assert actions - named == {("windows.workspaces", "restore_layout"), ("windows.workspaces", "undo_layout"), ("files.batch_ops", "organize_undo")}
 
 
 def test_arguments_outside_of_the_schema_are_refused(bench: Bench) -> None:
@@ -481,6 +483,7 @@ def test_missing_details_are_named_instead_of_guessed(bench: Bench) -> None:
         ("windows.media_capture", {"action": "media_control"}),
         ("windows.workspaces", {"action": "virtual_desktop"}),
         ("windows.workspaces", {"action": "restore_layout", "name": "Nieznany"}),
+        ("windows.workspaces", {"action": "undo_layout"}),
         ("windows.storage_audit", {"action": "largest_items"}),
         ("windows.dev_ops", {"action": "free_port"}),
         ("windows.peripherals", {"action": "open_windows_settings"}),
@@ -1123,7 +1126,7 @@ def test_other_sentences_are_left_alone(bench: Bench, command: str) -> None:
 
 BACKEND = Path(__file__).parents[1] / "aether"
 _TECHNICAL = re.compile(
-    r"^(?:SystemRoot|System32|ProgramData|Software|Microsoft|AppsUse|SystemUses|ImmersiveColorSet|Device$|Flags$|Monitor$|Work$|"
+    r"^(?:Shell\.Application$|SystemRoot|System32|ProgramData|Software|Microsoft|AppsUse|SystemUses|ImmersiveColorSet|Device$|Flags$|Monitor$|Work$|"
     r"VirtualDesktopIDs|CurrentVirtualDesktop|Audio|Dhcp|Dnscache|WlanSvc|Bluetooth$|\{0\}\.zip|\{0\}:Zone|\{0\}\{1\} ·)"
 )
 
@@ -1151,6 +1154,12 @@ def _texts(node: ast.AST) -> Iterator[str]:
             yield from _texts(child)
 
 
+_MORE_TEXTS = (
+    "core/scenes.py", "core/tasks/operator_commands.py", "core/watchers.py", "core/dev_operator.py",
+    "core/environment.py", "core/quick_context.py", "ai/custom_prompt.py", "voice/microphone.py",
+)  # fmt: skip
+
+
 def test_every_text_of_the_tools_has_an_english_version() -> None:
     english = json.loads((BACKEND.parents[1] / "apps/desktop/src/i18n/en.json").read_text("utf-8"))
     shown = {
@@ -1162,6 +1171,11 @@ def test_every_text_of_the_tools_has_an_english_version() -> None:
     letters = re.compile(r"[a-ząćęłńóśźż]{3}")
     missing = [text for text in shown if sentence.match(text) and letters.search(text) and not _TECHNICAL.match(text)
                and text not in english]  # fmt: skip
+    # Reports have both languages in the code, so here only a text with Polish letters is surely Polish.
+    for name in _MORE_TEXTS:
+        for text in map(str.strip, _texts(ast.parse((BACKEND / name).read_text("utf-8")))):
+            if sentence.match(text) and re.search(r"[ąćęłńóśźż]", text) and text not in english:
+                missing.append(text)
     for spec in build_pc_tools():
         missing += [text for text in (spec.title, spec.short_description, spec.description) if text and text not in english]
     assert sorted(missing) == []
