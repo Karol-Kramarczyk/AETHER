@@ -34,7 +34,6 @@ from aether.api.extensions import router as extensions_router
 from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.system import (
-    NoOpAutostartAdapter,
     _read_local_clipboard_text,
     load_desktop_settings,
     plan_clipboard_action,
@@ -46,6 +45,7 @@ from aether.api.tool_runs import run_without_consent
 from aether.api.vision import router as vision_router
 from aether.api.daily import router as daily_router
 from aether.api.documents import DocumentStore
+from aether.api.demo import router as demo_router
 from aether.api.documents import router as documents_router
 from aether.api.voice import router as voice_router
 from aether.camera.adapter import CameraAdapter, OpenCVCameraAdapter
@@ -55,6 +55,7 @@ from aether.computer.control import ComputerControl
 from aether.config.logging_setup import configure_logging, redact_text
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
+from aether.core.autostart import AutostartService
 from aether.core.backup import BackupService
 from aether.core.brief import BriefService
 from aether.core.clipboard_history import ClipboardHistory
@@ -76,7 +77,9 @@ from aether.core.tasks.reminder_commands import plan_reminder_command
 from aether.core.usage_stats import UsageStats
 from aether.core.window_context import WindowContext
 from aether.core.workspaces import WorkspaceService
+from aether.core.language import LanguageService
 from aether.core.xp_stats import XPService
+from aether.extensions.host_bridge import HostBridge
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.manager import (
     ExtensionManager,
@@ -98,6 +101,7 @@ from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, ElevenLabsTTS, Gem
 from aether.voice.controller import MAX_SPOKEN_CHARS, VoiceEngine
 from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
+from aether.voice.supertonic_tts import SupertonicTTS
 from aether.voice.tts_router import TTSRouter
 from aether.voice.xtts_local import XttsLocalTTS
 
@@ -129,7 +133,8 @@ def create_app(
     browser_adapter: Any | None = None,
     browser_allowed_private_hosts: frozenset[str] | tuple[str, ...] = (),
     browser_dns_resolver: Any | None = None,
-    autostart_adapter: Any | None = None,
+    autostart: AutostartService | None = None,
+    language_service: LanguageService | None = None,
     clipboard_reader: Callable[[], str] | None = None,
     tts_transport: httpx.BaseTransport | None = None,
     plugin_transport: httpx.BaseTransport | None = None,
@@ -147,6 +152,7 @@ def create_app(
         extra_secrets=(resolved_settings.session_token,),
     )
     store = SQLiteStore(resolved_settings.db_path)
+    language = language_service or LanguageService(store)
 
     app = FastAPI(
         title="AETHER Local Backend",
@@ -179,21 +185,30 @@ def create_app(
         store,
         tts_engine=TTSRouter(
             base=NeuralTTSEngine(redact=_redact_for_cloud),
+            supertonic=SupertonicTTS(resolved_settings.data_dir / "models" / "supertonic-3", transport=tts_transport),
             gemini=GeminiTTS(store, resolved_secret_store.get_secret, redact=_redact_for_cloud, transport=tts_transport),
             elevenlabs=ElevenLabsTTS(
                 store, resolved_secret_store.get_secret, redact=_redact_for_cloud, transport=tts_transport
             ),
             piper=PiperTTS(resolved_settings.data_dir / "models" / "piper", transport=tts_transport),
             xtts=XttsLocalTTS(store, transport=tts_transport),
+            language=language.current,
         ),
         session_id_provider=lambda: app.state.session_id,
+        language=language.current,
     )
 
     notifications = NotificationCenter(store)
     usage = UsageStats(store)
     xp_service = XPService(store)
     store.on_r4_block = lambda reason: notifications.add("security", reason)
-    resolved_registry.on_executed = usage.tool
+
+    def _on_tool_executed(name: str) -> None:
+        usage.tool(name)
+        if name == "system.brief":
+            xp_service.award("brief")
+
+    resolved_registry.on_executed = _on_tool_executed
     for engine in {resolved_voice_engine.tts_engine, getattr(resolved_voice_engine.tts_engine, "base", None)}:
         if hasattr(engine, "on_fallback"):
             engine.on_fallback = lambda text: notifications.add("voice", text, quiet_seconds=600)
@@ -202,7 +217,8 @@ def create_app(
 
     def _announce(reminder: dict[str, Any]) -> None:
         """Read a due reminder aloud when voice is on; the Orb shows it either way."""
-        prefix = "Koniec czasu" if reminder["kind"] == "timer" else "Przypomnienie"
+        timer, english = reminder["kind"] == "timer", language.current() == "en"
+        prefix = "Koniec czasu" if timer else "Przypomnienie"
         store.record_event(
             event_type="reminder_due", source="aether.reminders", message=prefix, session_id=app.state.session_id
         )
@@ -210,7 +226,8 @@ def create_app(
         if window_context.quiet():
             return
         if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
-            text = f"{prefix}." if reminder["kind"] == "timer" else f"{prefix}: {reminder['text']}"
+            said = ("Time is up" if timer else "Reminder") if english else prefix
+            text = f"{said}." if timer else f"{said}: {reminder['text']}"
             resolved_voice_engine.speak(text, wait=False)
 
     local_model = LocalModel(local_model_transport)
@@ -242,7 +259,8 @@ def create_app(
     host_services.monitor.on_alert = lambda text: notifications.add("system", text)
 
     def _on_reminder_due(reminder: dict[str, Any]) -> None:
-        host_services.focus.on_timer(reminder)
+        if host_services.focus.on_timer(reminder):
+            xp_service.award("focus")
         _announce(reminder)
 
     reminder_service.on_due = _on_reminder_due
@@ -431,6 +449,7 @@ def create_app(
         quiet=window_context.quiet,
         notify=lambda text: (notifications.add("routine", text), xp_service.award("routine")),
         speak=_speak_quietly,
+        language=language.current,
     )
 
     def _apply_imported(saved: dict[str, str]) -> None:
@@ -554,6 +573,7 @@ def create_app(
     )
     ai_holder["engine"] = ai_engine
     ai_engine.style_override = window_context.response_style
+    ai_engine.language = language.current
     intent_planner = HybridIntentPlanner(
         ai_engine=ai_engine,
         tool_registry=resolved_registry,
@@ -651,6 +671,7 @@ def create_app(
 
     app.router.lifespan_context = lifespan
     app.state.settings = resolved_settings
+    app.state.project_root = project_root
     app.state.store = store
     app.state.secret_store = resolved_secret_store
     app.state.tool_registry = resolved_registry
@@ -672,11 +693,15 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
         pip_runner=extension_pip_runner,
         http_transport=extension_http_transport,
+        xp=xp_service,
+        language=language.current,
     )
 
     app.state.plugin_manager = plugin_manager
     app.state.plugin_factory = plugin_factory
     app.state.extension_manager = extension_manager
+    app.state.host_bridge = HostBridge(app.state, extension_manager)
+    app.state.language = language
     app.state.host_services = host_services
     app.state.notifications = notifications
     app.state.usage_stats = usage
@@ -703,7 +728,7 @@ def create_app(
     app.state.aether_space_service = aether_space_service
     app.state.hand_steering_service = hand_steering_service
     app.state.document_store = DocumentStore()
-    app.state.autostart_adapter = autostart_adapter or NoOpAutostartAdapter()
+    app.state.autostart = autostart or AutostartService()
     app.state.clipboard_reader = clipboard_reader
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
@@ -734,6 +759,7 @@ def create_app(
     app.include_router(hand_steering_router)
     app.include_router(system_router)
     app.include_router(documents_router)
+    app.include_router(demo_router)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -748,6 +774,7 @@ def create_app(
             content={"detail": "Internal server error"},
         )
 
+    @app.get("/api/health")
     @app.get("/health")
     def health() -> dict[str, Any]:
         """Minimal liveness probe without sensitive environment data."""

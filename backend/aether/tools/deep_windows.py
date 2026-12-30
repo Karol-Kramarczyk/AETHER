@@ -308,6 +308,7 @@ def _query_processes_via_tasklist() -> list[dict[str, Any]]:
     try:
         completed = subprocess.run(
             [tasklist_exe, "/FO", "CSV", "/NH"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             shell=False,
             capture_output=True,
             text=True,
@@ -432,6 +433,7 @@ def _query_nvidia_smi() -> list[dict[str, Any]] | None:
                 "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
                 "--format=csv,noheader,nounits",
             ],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             shell=False,
             capture_output=True,
             text=True,

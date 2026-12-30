@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orb Forge — AETHER Ultra</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    .forge { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 12px; flex: 1; }
+    @media (max-width: 640px) { .forge { grid-template-columns: 1fr; } }
+    .stage { display: grid; place-items: center; align-content: center; gap: 14px; text-align: center; }
+    .orb { position: relative; width: 170px; aspect-ratio: 1; }
+    .orb.small { width: 54px; }
+    .orb > * { position: absolute; inset: 0; border-radius: 50%; }
+    .orb .aura { inset: -14%; background: radial-gradient(circle closest-side, transparent 58%, color-mix(in srgb, var(--a) 34%, transparent) 72%, transparent); }
+    .orb .glass { inset: 4%; background: radial-gradient(circle closest-side, var(--g1) 0 46%, var(--g2) 62%, var(--g3) 80%, var(--g4) 94%, var(--g5)); }
+    .orb .depth { inset: 5%; background: radial-gradient(circle at 74% 84%, color-mix(in srgb, var(--a) 42%, transparent), transparent 36%), radial-gradient(circle at 14% 70%, color-mix(in srgb, var(--b) 34%, transparent), transparent 32%); }
+    .orb svg { width: 100%; height: 100%; }
+    .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .skins button, .eyes button { display: flex; align-items: center; gap: 12px; padding: 12px; text-align: left; border-radius: 14px; }
+    .eyes { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+    .eyes svg { width: 48px; height: 36px; flex: none; }
+    [aria-pressed="true"] { border-color: var(--gold) !important; background: rgba(167, 139, 250, 0.14); }
+  </style>
+</head>
+<body>
+  <header class="stack" style="gap:2px"><h1 data-t="title"></h1><p class="muted" data-t="intro"></p></header>
+  <main class="forge">
+    <section class="card stage">
+      <div class="orb" id="preview"></div>
+      <div><h2 id="chosen"></h2><p class="muted" id="about"></p></div>
+      <button id="reset" data-t="reset"></button>
+    </section>
+    <section class="card stack">
+      <h2 data-t="skins"></h2><div class="skins" id="skins"></div>
+      <h2 data-t="eyes"></h2><div class="eyes" id="eyes"></div>
+    </section>
+  </main>
+  <p id="status" class="muted" role="status"></p>
+  <script>
+    const EXTENSION_ID = "ultra-orb-forge";
+    const TEXT = {
+      pl: {
+        title: "Kuźnia Orba", intro: "Wybierz szkło i oczy. Zmiana od razu trafia na Twojego Orba i zostaje w ustawieniach AETHER.",
+        skins: "Skórki", eyes: "Styl oczu", reset: "Przywróć wygląd domyślny", saved: "Zapisano nowy wygląd Orba.", failed: "Nie udało się zmienić wyglądu.",
+        "default": "AETHER", "default+": "Dymne szkło z błękitnym światłem", "obsidian-eclipse+": "Czarny dysk i ciepła korona zaćmienia",
+        "cryo-prism+": "Lodowe szkło o turkusowym brzegu", "solar-ember+": "Żar zastygający pod ciemną skorupą", "ghost-violet+": "Blady fiolet z różowym odbiciem",
+        classic: "Klasyczne", round: "Okrągłe", narrow: "Wąskie", soft: "Łagodne",
+      },
+      en: {
+        title: "Orb Forge", intro: "Pick the glass and the eyes. Your Orb changes right away and the look stays in AETHER's settings.",
+        skins: "Skins", eyes: "Eye style", reset: "Restore the default look", saved: "The new Orb look is saved.", failed: "The look could not be changed.",
+        "default": "AETHER", "default+": "Smoked glass with blue light", "obsidian-eclipse+": "A black disc and a warm eclipse corona",
+        "cryo-prism+": "Icy glass with a turquoise edge", "solar-ember+": "Embers cooling under a dark crust", "ghost-violet+": "Pale violet with a pink reflection",
+        classic: "Classic", round: "Round", narrow: "Narrow", soft: "Soft",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    // Light, second light, five steps of the glass from the centre out, eyes, their shade. The same values as in the app.
+    const SKINS = {
+      "default": ["#38bdf8", "#7b3fe4", "#030912", "#050d19", "#0a1829", "#16304a", "#2c5575", "#f0f8ff", "#bfe3fa"],
+      "obsidian-eclipse": ["#f5d08a", "#6b4a1f", "#000000", "#050505", "#0e0c0a", "#241e15", "#66522f", "#fff8e8", "#f0d9a4"],
+      "cryo-prism": ["#7ef0ff", "#4f7cff", "#021016", "#041c26", "#0a3342", "#155c70", "#5cc3d8", "#f4ffff", "#bdf3fb"],
+      "solar-ember": ["#ff8a3d", "#c2262e", "#0d0402", "#1a0804", "#361106", "#692208", "#b04d19", "#fff4e6", "#ffd0a1"],
+      "ghost-violet": ["#b79cff", "#e86bd0", "#08050f", "#110a20", "#21143c", "#402769", "#7857b0", "#faf5ff", "#dccbff"],
+    };
+    const NAMES = { "obsidian-eclipse": "Obsidian Eclipse", "cryo-prism": "Cryo Prism", "solar-ember": "Solar Ember", "ghost-violet": "Ghost Violet" };
+    // x, y, width, height, radius of the left eye.
+    const EYES = { classic: [-27.5, -17, 17, 34, 8.5], round: [-32, -13, 26, 26, 13], narrow: [-24.5, -18, 11, 36, 5.5], soft: [-31, -8, 24, 16, 8] };
+    const NS = "http://www.w3.org/2000/svg";
+    let look = { skin: "default", eyes: "classic" };
+
+    const eyes = (style, fill, box) => {
+      const [x, y, width, height, rx] = EYES[style];
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", box);
+      svg.setAttribute("aria-hidden", "true");
+      for (const side of [x, -x - width]) {
+        const eye = document.createElementNS(NS, "rect");
+        Object.entries({ x: side, y, width, height, rx, fill }).forEach(([name, value]) => eye.setAttribute(name, value));
+        svg.append(eye);
+      }
+      return svg;
+    };
+    const paint = (node, skin, style) => {
+      const [a, b, ...rest] = SKINS[skin];
+      node.style.setProperty("--a", a);
+      node.style.setProperty("--b", b);
+      rest.slice(0, 5).forEach((color, index) => node.style.setProperty(`--g${index + 1}`, color));
+      node.replaceChildren(...["aura", "glass", "depth"].map((name) => el("span", { className: name })), eyes(style, rest[5], "-100 -100 200 200"));
+    };
+    const skinName = (skin) => NAMES[skin] || t(skin);
+
+    function draw() {
+      paint($("preview"), look.skin, look.eyes);
+      $("chosen").textContent = skinName(look.skin);
+      $("about").textContent = t(`${look.skin}+`);
+      $("skins").replaceChildren(...Object.keys(SKINS).map((skin) => {
+        const orb = el("span", { className: "orb small" });
+        paint(orb, skin, look.eyes);
+        const button = el("button", { onclick: () => apply({ ...look, skin }) }, orb, el("span", { textContent: skinName(skin) }));
+        button.dataset.skin = skin;
+        button.setAttribute("aria-pressed", skin === look.skin);
+        return button;
+      }));
+      $("eyes").replaceChildren(...Object.keys(EYES).map((style) => {
+        const button = el("button", { onclick: () => apply({ ...look, eyes: style }) }, eyes(style, SKINS[look.skin][7], "-36 -22 72 44"), el("span", { textContent: t(style) }));
+        button.dataset.eyes = style;
+        button.setAttribute("aria-pressed", style === look.eyes);
+        return button;
+      }));
+    }
+    async function apply(next) {
+      const before = look;
+      look = next;
+      draw();
+      try {
+        await aether.act("orb_style", next);
+        say(t("saved"), "ok");
+      } catch (error) {
+        look = before;
+        draw();
+        say(error.message, "error");
+      }
+    }
+    function start(_state, { orb }) {
+      look = { skin: orb?.skin in SKINS ? orb.skin : "default", eyes: orb?.eyes in EYES ? orb.eyes : "classic" };
+      $("reset").onclick = () => apply({ skin: "default", eyes: "classic" });
+      draw();
+    }
+    aether.ready();
+  </script>
+</body>
+</html>

@@ -173,6 +173,48 @@ REFLEX_PULSE_HTML = """<!doctype html>
 """
 
 
+# id → English name, description and, where there is one, the label of a heavy module.
+_ENGLISH_TEXTS: dict[str, tuple[str, ...]] = {
+    "duplicate-finder": ("Duplicate Finder", "Finds identical files by SHA-256 in a chosen folder and moves the extra copies to a quarantine after R2 consent."),
+    "git-scribe": ("Git Scribe", "Drafts commit messages and change summaries from a local Git repository (read only)."),
+    "study-pdf": ("Study PDF", "Turns notes into printable study cards in PDF.", "Needs fpdf2 (isolated)"),
+    "reflex-pulse": ("Reflex Test", "Measures your reaction time in milliseconds in an isolated window without access to the session token."),
+    "dev-monitor": ("Ports & Processes", "Local listening ports, top RAM/CPU/GPU VRAM users and safe process termination (R3, with a hard R4 block for Windows processes)."),
+    "offline-inspector": ("Offline Inspector (JSON / Diff / JWT / Hash)", "Four fully local tabs: JSON validation and formatting, line-by-line diff, Base64/JWT/Unix decoder and SHA-256/SHA-1/MD5."),
+    "regex-cron-lab": ("RegEx & Cron Lab", "Regular expression tester protected from backtracking (250 ms Web Worker) and a cron builder with a description and the next 5 runs."),
+    "arcade-timer": ("Mini Timer (ao5/ao12) + orb-arcade", "A precise timer (hold Space, ao5/ao12, SVG chart) and orb-arcade, a light 60 fps skill game."),
+    "ear-circle": ("Ear Trainer & Circle of Fifths", "An interactive circle of fifths with chord progressions (I–V–vi–IV, ii–V–I) and an interval quiz in Web Audio, without samples."),
+    "maker-calc": ("Maker Calculator", "Scale and dimensions (mm/cm/in/px DPI), material and electricity cost, and an SVG QR code generator, all offline."),
+    "blitz-notes": ("60-second Notes Blitz", "A 60-second review sprint from pasted term — definition pairs, with missed cards repeated and export to Markdown and printable HTML."),
+    "ultra-orb-forge": ("Orb Forge", "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style. Only colours change, so the graphics card does no extra work."),
+    "ultra-command-center": ("PC Command Center", "Live processor, memory, graphics card and disk charts plus the Focus, Game and Work modes. Programs are closed only after R3 consent."),
+    "ultra-second-brain": ("Second Brain", "A map of links between your notes, scratchpad and conversations, with topic search and summaries. Built on this computer after R2 consent."),
+    "ultra-macro-studio": ("Macro Studio", "A visual macro builder: sound, daily brief, programs, websites and a timer in one chain, with a step preview and consent before it runs."),
+    "xtts-local-bridge": ("XTTS-v2 Local Bridge", "A light status and settings bridge to an external voice clone server on 127.0.0.1:8770. No torch or XTTS in the Basic core.", "External XTTS-v2 server (0 MB in Core)"),
+    "aether-space": ("AetherSpace (AR and hand gestures)", "An AR scene with a live camera, hand skeleton and floating windows on the CPU (0 MB VRAM). Loaded only when needed.", "Needs mediapipe"),
+    "gcode-inspector": ("G-code Inspector", "Print time, filament use, model size and layer preview for G-code (read only)."),
+    "music-chord-lab": ("Chord Lab", "Chords, scales, progressions and the circle of fifths with Web Audio playback."),
+    "metronome-studio": ("Metronome Studio", "A precise metronome with tap tempo, subdivisions and accents."),
+    "speed-scramble": ("Speedcubing & Timer", "WCA scrambles, a cube timer and Ao5 and Ao12 statistics."),
+    "sqlite-inspector": ("SQLite Inspector", "Browse tables and run safe SELECT queries in local SQLite databases."),
+    "http-scratchpad": ("HTTP Scratchpad", "Single HTTP requests with headers, response time and JSON preview."),
+    "regex-log-tailer": ("Log Viewer (Regex)", "The end of a log file with a regex filter and an error counter."),
+    "qr-barcode-lab": ("QR & Barcode Generator", "Create QR codes (text, Wi-Fi, contact card) and EAN-13 codes and save them."),
+    "net-pulse": ("NetPulse (Network Diagnostics)", "Network adapters, DNS response time and connection checks."),
+    "markdown-studio": ("Markdown Studio", "A Markdown editor with preview, table of contents and export."),
+    "notes-quickpad": ("Quick Notes", "Local notes with tags, pinning, trash and .md export."),
+    "habit-streak": ("Habits & Streaks", "Track daily habits, streaks and a progress calendar."),
+    "flashcard-deck": ("Flashcards (Spaced Repetition)", "Flashcard decks with spaced repetition and CSV and Markdown import."),
+    "focus-tracker": ("Focus Tracker", "Deep work sessions linked to a timer and daily statistics."),
+    "cron-date-lab": ("Dates, Time Zones & Cron", "Date differences, working days, time zones, cron schedules and countdowns."),
+    "file-organizer": ("File Organizer", "Preview a tidy folder, move files after R2 consent and undo safely."),
+}
+
+
+def _english(ext_id: str) -> dict[str, str]:
+    return dict(zip(("name_en", "description_en", "heavy_label_en"), _ENGLISH_TEXTS[ext_id]))
+
+
 def _write_deterministic_zip(dest: Path, files: dict[str, bytes]) -> tuple[str, int]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -353,6 +395,14 @@ def _lazy_builtin_entry(
     }
 
 
+def _with_shared(html: bytes) -> bytes:
+    """The Ultra extensions share a stylesheet and the messages to AETHER; each package gets its own copy."""
+    for marker, name in ((b"/*{{ULTRA_CSS}}*/", "ultra.css"), (b"/*{{ULTRA_JS}}*/", "ultra.js")):
+        if marker in html:
+            html = html.replace(marker, (EXT_SOURCES_DIR / "_shared" / name).read_bytes().rstrip())
+    return html
+
+
 def _package_sandbox_html(
     *,
     ext_id: str,
@@ -364,9 +414,11 @@ def _package_sandbox_html(
     has_backend: bool = False,
     tools: list[dict[str, Any]] | None = None,
     version: str = "1.0.0",
+    host_services: list[str] | None = None,
+    xp_cost: int = 0,
 ) -> dict[str, Any]:
     src_dir = EXT_SOURCES_DIR / ext_id
-    ui_html = (src_dir / "ui" / "index.html").read_bytes()
+    ui_html = _with_shared((src_dir / "ui" / "index.html").read_bytes())
     ext_manifest: dict[str, Any] = {
         "schema_version": "2.0",
         "id": ext_id,
@@ -377,7 +429,7 @@ def _package_sandbox_html(
         "min_aether_version": "1.0.0",
         "max_risk": max_risk,
         "permissions": list(permissions or []),
-        "host_services": [],
+        "host_services": list(host_services or []),
         "python_deps": [],
         "python_deps_size_mb": 0.0,
         "ui_mode": "sandbox_html",
@@ -387,6 +439,9 @@ def _package_sandbox_html(
         "heavy_label": None,
         "tools": list(tools or []),
     }
+    if xp_cost:
+        ext_manifest["xp_cost"] = xp_cost
+        ext_manifest |= _english(ext_id)
     files: dict[str, bytes] = {
         "manifest.json": json.dumps(ext_manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         "ui/index.html": ui_html,
@@ -406,7 +461,8 @@ def _package_sandbox_html(
         "min_aether_version": ext_manifest["min_aether_version"],
         "max_risk": ext_manifest["max_risk"],
         "permissions": ext_manifest["permissions"],
-        "host_services": [],
+        "host_services": ext_manifest["host_services"],
+        "xp_cost": xp_cost,
         "python_deps": [],
         "python_deps_size_mb": 0.0,
         "ui_mode": "sandbox_html",
@@ -509,6 +565,46 @@ def build_catalog() -> None:
             description="Sprint powtórkowy 60 s z wklejonych par pojęcie — definicja, powtórka błędnych kart oraz eksport do Markdown i HTML do druku.",
             max_risk="R0",
             permissions=[],
+        ),
+        # Ultra shelf: the prices are also written in the backend (aether.core.xp_stats.ULTRA_PRICES).
+        _package_sandbox_html(
+            ext_id="ultra-orb-forge",
+            name="Kuźnia Orba",
+            category="hobby",
+            description="Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
+            max_risk="R0",
+            host_services=["orb_style"],
+            xp_cost=200,
+        ),
+        _package_sandbox_html(
+            ext_id="ultra-command-center",
+            name="Centrum Dowodzenia PC",
+            category="system",
+            description="Wykresy procesora, pamięci, karty graficznej i dysku na żywo oraz tryby Skupienie, Gra i Praca. Programy zamyka tylko po zgodzie R3.",
+            max_risk="R3",
+            permissions=["os_control"],
+            host_services=["metrics", "run_steps"],
+            xp_cost=300,
+        ),
+        _package_sandbox_html(
+            ext_id="ultra-second-brain",
+            name="Drugi Mózg",
+            category="productivity",
+            description="Mapa powiązań między notatkami, karteczką i historią rozmów z wyszukiwaniem tematów i podsumowaniem. Powstaje na tym komputerze po zgodzie R2.",
+            max_risk="R2",
+            permissions=["fs_read"],
+            host_services=["knowledge_graph"],
+            xp_cost=400,
+        ),
+        _package_sandbox_html(
+            ext_id="ultra-macro-studio",
+            name="Studio Makr",
+            category="productivity",
+            description="Wizualny kreator makr: dźwięk, raport dnia, programy, strony i stoper w jednym ciągu, z podglądem kroków i zgodą przed uruchomieniem.",
+            max_risk="R3",
+            permissions=["os_control"],
+            host_services=["run_steps"],
+            xp_cost=500,
         ),
         # External local XTTS-v2 bridge card (zero torch in Core)
         _lazy_builtin_entry(
@@ -687,6 +783,8 @@ def build_catalog() -> None:
         ),
     ]
 
+    for entry in extensions:
+        entry |= _english(entry["id"])
     catalog = {
         "schema_version": "1.0",
         "generated_at": datetime(2026, 12, 30, 0, 0, 0, tzinfo=timezone.utc).isoformat(),

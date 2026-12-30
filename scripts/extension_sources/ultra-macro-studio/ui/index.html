@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Macro Studio — AETHER Ultra</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    .studio { display: grid; grid-template-columns: 210px 1fr; gap: 12px; flex: 1; }
+    @media (max-width: 640px) { .studio { grid-template-columns: 1fr; } }
+    #macros { display: flex; flex-direction: column; gap: 6px; }
+    #macros button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #macros [aria-current="true"] { border-color: var(--gold); background: rgba(167, 139, 250, 0.14); }
+    #steps { list-style: none; margin: 0; padding: 0; }
+    #steps li { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+    #steps li + li { margin-top: 18px; }
+    #steps li + li::before { content: ""; position: absolute; left: 25px; top: -19px; height: 18px; border-left: 2px solid rgba(167, 139, 250, 0.55); }
+    .number { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--gold); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .what { flex: none; width: 118px; }
+    .risk { flex: none; margin-left: auto; font-size: 11px; color: var(--muted); }
+    .palette button::before { content: "+ "; color: var(--gold); }
+  </style>
+</head>
+<body>
+  <header><h1 data-t="title"></h1><p class="muted" data-t="intro"></p></header>
+  <main class="studio">
+    <aside class="card stack"><h2 data-t="mine"></h2><div id="macros"></div><button id="add" data-t="add"></button></aside>
+    <section class="card stack">
+      <div class="row"><input id="name" class="grow" maxlength="60" data-label="name" /><button id="remove" data-t="remove"></button><button id="run" class="primary" data-t="run"></button></div>
+      <div class="row palette" id="palette"></div>
+      <ol id="steps"></ol>
+      <p id="empty" class="muted" data-t="empty"></p>
+    </section>
+  </main>
+  <p id="status" class="muted" role="status"></p>
+  <script>
+    const EXTENSION_ID = "ultra-macro-studio";
+    const TEXT = {
+      pl: {
+        title: "Studio Makr", intro: "Ułóż kroki jeden pod drugim. Przed uruchomieniem AETHER pokaże, co dokładnie zrobi, i poprosi o zgodę.",
+        mine: "Moje makra", add: "Nowe makro", name: "Nazwa makra", remove: "Usuń", run: "Podgląd i uruchomienie", empty: "Dodaj pierwszy krok przyciskiem powyżej.",
+        untitled: "Nowe makro", morning: "Poranny start", morningTimer: "Koniec porannego przeglądu",
+        sound: "Dźwięk", brief: "Raport dnia", app: "Program", url: "Strona", timer: "Stoper", volume: "Głośność", dnd: "Nie przeszkadzać", close: "Zamknij program",
+        briefInfo: "Pogoda, przypomnienia i stan komputera", minutes: "Minuty", timerText: "Tekst po czasie", address: "Adres strony", process: "Nazwa, np. Spotify.exe",
+        on: "Włącz", off: "Wyłącz", stop: "Zatrzymaj", rain: "Deszcz", brown: "Szum brązowy", pink: "Szum różowy", drone: "Ciepły ton",
+        notepad: "Notatnik", calc: "Kalkulator", explorer: "Eksplorator plików", browser: "Przeglądarka",
+        up: "Wyżej", down: "Niżej", drop: "Usuń krok", full: "Makro może mieć najwyżej 10 kroków.", noSteps: "To makro nie ma jeszcze kroków.",
+        done: "Makro „{0}” uruchomione.", failed: "Nie udało się uruchomić makra.", limit: "Możesz mieć najwyżej 20 makr.", missing: "Uzupełnij krok {0}.",
+      },
+      en: {
+        title: "Macro Studio", intro: "Stack the steps one under another. Before it runs, AETHER shows exactly what it will do and asks for consent.",
+        mine: "My macros", add: "New macro", name: "Macro name", remove: "Delete", run: "Preview and run", empty: "Add the first step with a button above.",
+        untitled: "New macro", morning: "Morning start", morningTimer: "Morning review is over",
+        sound: "Sound", brief: "Daily brief", app: "Program", url: "Website", timer: "Timer", volume: "Volume", dnd: "Do Not Disturb", close: "Close program",
+        briefInfo: "Weather, reminders and the state of the computer", minutes: "Minutes", timerText: "Text when time is up", address: "Website address", process: "Name, e.g. Spotify.exe",
+        on: "Turn on", off: "Turn off", stop: "Stop", rain: "Rain", brown: "Brown noise", pink: "Pink noise", drone: "Warm drone",
+        notepad: "Notepad", calc: "Calculator", explorer: "File Explorer", browser: "Web browser",
+        up: "Move up", down: "Move down", drop: "Delete step", full: "A macro can have at most 10 steps.", noSteps: "This macro has no steps yet.",
+        done: "Macro “{0}” has started.", failed: "The macro could not be started.", limit: "You can have at most 20 macros.", missing: "Fill in step {0}.",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    let macros = [];
+    let current = 0;
+    const macro = () => macros[current];
+    const save = () => aether.save({ macros, current });
+
+    const bind = (step, key, input) => {
+      input.dataset.field = key;
+      input.value = String(step[key]);
+      input.onchange = () => {
+        const { value } = input;
+        step[key] = input.type === "number" ? Math.min(+input.max, Math.max(+input.min, Math.round(+value) || 0)) : value === "true" ? true : value === "false" ? false : value.trim();
+        if (input.type === "number") input.value = step[key];
+        save();
+      };
+      return input;
+    };
+    const pick = (label, options) => {
+      const node = el("select", { className: "grow" }, ...options.map(([value, text]) => el("option", { value, textContent: text })));
+      node.setAttribute("aria-label", label);
+      return node;
+    };
+    const text = (label, maxLength) => {
+      const node = el("input", { type: "text", className: "grow", placeholder: label, maxLength });
+      node.setAttribute("aria-label", label);
+      return node;
+    };
+    const number = (label, min, max) => {
+      const node = el("input", { type: "number", min, max, style: "width:84px" });
+      node.setAttribute("aria-label", label);
+      return node;
+    };
+    // What a new step starts with, its fields, and the consent AETHER will ask for at most.
+    const KINDS = {
+      sound: { make: () => ({ preset: "rain" }), risk: "R1", fields: (s) => [bind(s, "preset", pick(t("sound"), ["rain", "brown", "pink", "drone", "stop"].map((id) => [id, t(id)])))] },
+      brief: { make: () => ({}), risk: "R0", fields: () => [el("span", { className: "muted grow", textContent: t("briefInfo") })] },
+      app: { make: () => ({ app: "browser" }), risk: "R1", fields: (s) => [bind(s, "app", pick(t("app"), [["code", "Visual Studio Code"], ["wt", "Windows Terminal"], ...["browser", "explorer", "notepad", "calc"].map((id) => [id, t(id)])]))] },
+      url: { make: () => ({ url: "https://" }), risk: "R1", ok: (s) => /^https?:\/\/[^\s/]+\.\S+$/.test(s.url), fields: (s) => [bind(s, "url", text(t("address"), 500))] },
+      timer: { make: () => ({ minutes: 10, text: "" }), risk: "R1", fields: (s) => [bind(s, "minutes", number(t("minutes"), 1, 600)), bind(s, "text", text(t("timerText"), 120))] },
+      volume: { make: () => ({ volume: 40 }), risk: "R1", fields: (s) => [bind(s, "volume", number(t("volume"), 0, 100)), el("span", { textContent: "%" })] },
+      dnd: { make: () => ({ enabled: true }), risk: "R1", fields: (s) => [bind(s, "enabled", pick(t("dnd"), [["true", t("on")], ["false", t("off")]]))] },
+      close: { make: () => ({ process: "" }), risk: "R3", ok: (s) => /^[\w .+-]+$/.test(s.process), fields: (s) => [bind(s, "process", text(t("process"), 80))] },
+    };
+
+    function draw() {
+      $("macros").replaceChildren(...macros.map((item, index) => {
+        const button = el("button", { textContent: item.name || t("untitled"), onclick: () => { current = index; save(); draw(); } });
+        button.setAttribute("aria-current", index === current);
+        return button;
+      }));
+      const chosen = macro();
+      for (const id of ["name", "remove", "run"]) $(id).disabled = !chosen;
+      $("palette").hidden = !chosen;
+      $("name").value = chosen?.name || "";
+      const steps = chosen?.steps || [];
+      $("empty").hidden = steps.length > 0;
+      $("steps").replaceChildren(...steps.map((step, index) => {
+        const kind = KINDS[step.kind];
+        const tool = (icon, label, change, off) => {
+          const button = el("button", { className: "icon", textContent: icon, title: t(label), disabled: off, onclick: () => { change(); save(); draw(); } });
+          button.setAttribute("aria-label", `${t(label)}: ${index + 1}`);
+          return button;
+        };
+        const move = (by) => () => steps.splice(index + by, 0, ...steps.splice(index, 1));
+        const row = el("li", {},
+          el("span", { className: "number", textContent: index + 1 }), el("strong", { className: "what", textContent: t(step.kind) }),
+          ...kind.fields(step), el("span", { className: "risk", textContent: kind.risk }),
+          tool("↑", "up", move(-1), index === 0), tool("↓", "down", move(1), index === steps.length - 1), tool("×", "drop", () => steps.splice(index, 1)));
+        row.dataset.kind = step.kind;
+        return row;
+      }));
+    }
+    async function run() {
+      const { name, steps } = macro();
+      if (!steps.length) return say(t("noSteps"), "error");
+      const wrong = steps.findIndex((step) => KINDS[step.kind].ok && !KINDS[step.kind].ok(step));
+      if (wrong >= 0) return say(t("missing", wrong + 1), "error");
+      try {
+        await aether.act("run_steps", { title: name || t("untitled"), steps });
+        say(t("done", name || t("untitled")), "ok");
+      } catch (error) {
+        say(error.message, "error");
+      }
+    }
+    function start(state) {
+      const known = Array.isArray(state.macros) ? state.macros : null;
+      macros = known
+        ? known.filter((item) => Array.isArray(item?.steps)).map((item) => ({ name: String(item.name || ""), steps: item.steps.filter((step) => step?.kind in KINDS) }))
+        : [{ name: t("morning"), steps: [{ kind: "sound", preset: "rain" }, { kind: "brief" }, { kind: "app", app: "browser" }, { kind: "timer", minutes: 15, text: t("morningTimer") }] }];
+      current = macros[state.current] ? state.current : 0;
+      $("palette").replaceChildren(...Object.keys(KINDS).map((kind) => {
+        const button = el("button", { textContent: t(kind), onclick: () => {
+          if (macro().steps.length >= 10) return say(t("full"), "error");
+          macro().steps.push({ kind, ...KINDS[kind].make() });
+          say(""); save(); draw();
+        } });
+        button.dataset.add = kind;
+        return button;
+      }));
+      $("add").onclick = () => {
+        if (macros.length >= 20) return say(t("limit"), "error");
+        macros.push({ name: t("untitled"), steps: [] });
+        current = macros.length - 1;
+        save(); draw(); $("name").select();
+      };
+      $("remove").onclick = () => { macros.splice(current, 1); current = Math.max(0, current - 1); save(); draw(); };
+      $("name").oninput = () => { macro().name = $("name").value.slice(0, 60); $("macros").children[current].textContent = macro().name || t("untitled"); save(); };
+      $("run").onclick = run;
+      draw();
+    }
+    aether.ready();
+  </script>
+</body>
+</html>

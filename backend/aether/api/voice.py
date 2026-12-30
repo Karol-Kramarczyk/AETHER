@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
@@ -17,7 +17,8 @@ from aether.voice.controller import VoiceEngine, VoiceStateError
 from aether.voice.dsp import VoiceEffect
 from aether.voice.stt import STTUnavailableError
 from aether.voice.tts_router import TTSRouter
-from aether.voice.xtts_local import Language, XttsLocalTTS
+from aether.voice.xtts_local import Language as XttsLanguage
+from aether.voice.xtts_local import XttsLocalTTS
 
 router = APIRouter(
     prefix="/api/v1/voice",
@@ -42,6 +43,7 @@ class UpdateVoiceSettingsRequest(BaseModel):
     auto_speak_replies: bool | None = None
     standby_autostart: bool | None = None
     voice_effect: VoiceEffect | None = None
+    input_device: str | None = Field(default=None, max_length=200, description='"" = Windows default')
 
 
 class StandbyRequest(BaseModel):
@@ -64,6 +66,9 @@ class VoiceSpeakRequest(BaseModel):
     speech_rate: float | None = Field(default=None, ge=0.5, le=2.0)
     volume: float | None = Field(default=None, ge=0.0, le=1.0)
     wait: bool = True
+    # Only for this text; the saved settings do not change.
+    language: Literal["pl", "en"] | None = None
+    voice_effect: VoiceEffect | None = None
 
 
 class VoiceUtteranceRequest(BaseModel):
@@ -131,6 +136,37 @@ def stream_audio_level(engine: VoiceEngine = Depends(_get_voice_engine)) -> Stre
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
 
+_INPUT_LEVEL_MAX_SECONDS = 120.0
+
+
+@router.get("/input-devices")
+def list_input_devices(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
+    """Microphones available now, including ones plugged in after AETHER started."""
+    return {"devices": engine.input_devices(rescan=True)}
+
+
+@router.post("/input-level/stream")
+def stream_input_level(engine: VoiceEngine = Depends(_get_voice_engine)) -> StreamingResponse:
+    """Live microphone meter for Settings; the microphone closes when the caller disconnects."""
+    try:
+        watcher = engine.watch_input_level()
+    except VoiceStateError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            for _ in range(int(_INPUT_LEVEL_MAX_SECONDS / _LEVEL_INTERVAL_SECONDS)):
+                reading = engine.input_level(watcher)
+                if reading is None:
+                    return
+                yield f"data: {json.dumps(reading)}\n\n"
+                await asyncio.sleep(_LEVEL_INTERVAL_SECONDS)
+        finally:
+            engine.unwatch_input_level(watcher)
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/settings")
 def update_voice_settings(
     payload: UpdateVoiceSettingsRequest,
@@ -153,6 +189,7 @@ def update_voice_settings(
             auto_speak_replies=payload.auto_speak_replies,
             standby_autostart=payload.standby_autostart,
             voice_effect=payload.voice_effect,
+            input_device=payload.input_device,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -211,7 +248,7 @@ class XttsConfigRequest(BaseModel):
     """Settings of the user's own voice server on this computer."""
 
     url: str | None = Field(default=None, max_length=100)
-    language: Language | None = None
+    language: XttsLanguage | None = None
     voice: str | None = Field(default=None, max_length=120)
 
 
@@ -229,6 +266,7 @@ def _get_tts(request: Request) -> TTSRouter:
 def _tts_overview(tts: TTSRouter, message: str | None = None) -> dict[str, Any]:
     return {
         "engines": [engine.model_dump() for engine in tts.engines()],
+        "supertonic": tts.supertonic.status() if tts.supertonic else None,
         "gemini": {
             "key_configured": tts.gemini.has_key(),
             "model": tts.gemini.model(),
@@ -292,6 +330,19 @@ def discover_elevenlabs_voices(tts: TTSRouter = Depends(_get_tts)) -> dict[str, 
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     tts.retry_now("elevenlabs")
     return _tts_overview(tts, f"Pobrano głosy z konta: {len(voices)}.")
+
+
+@router.post("/tts/supertonic/download")
+def download_supertonic(tts: TTSRouter = Depends(_get_tts)) -> dict[str, Any]:
+    """Start downloading the free default voice (about 400 MB); poll GET /tts for progress."""
+    if tts.supertonic is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Głos Supertonic nie jest dostępny.")
+    try:
+        tts.supertonic.start_download()
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    tts.retry_now(tts.supertonic.id)
+    return _tts_overview(tts)
 
 
 @router.post("/tts/piper/download")
@@ -362,7 +413,7 @@ def set_standby(payload: StandbyRequest, engine: VoiceEngine = Depends(_get_voic
 
 @router.post("/standby/test")
 def test_standby(engine: VoiceEngine = Depends(_get_voice_engine)) -> dict[str, Any]:
-    """Listen for one phrase (at most about 10 s) and report whether it would wake AETHER."""
+    """Record 3 s and report whether it would wake AETHER."""
     try:
         return engine.test_standby()
     except VoiceStateError as exc:
@@ -388,6 +439,8 @@ def speak_text(
             speech_rate=payload.speech_rate,
             volume=payload.volume,
             wait=payload.wait,
+            language=payload.language,
+            voice_effect=payload.voice_effect,
         )
     except ValueError as exc:
         raise HTTPException(

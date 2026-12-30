@@ -262,7 +262,7 @@ def _test_in_background(rig: Rig, timeout: float) -> tuple[threading.Thread, lis
 
 
 def test_wake_test_reports_what_was_heard_without_waking(rig: Rig) -> None:
-    thread, results = _test_in_background(rig, 3)
+    thread, results = _test_in_background(rig, 0.5)
     rig.say()
     thread.join(3)
     assert results[0]["matched"] is True

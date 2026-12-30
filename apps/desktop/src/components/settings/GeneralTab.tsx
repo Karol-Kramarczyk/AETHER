@@ -7,6 +7,7 @@ import type {
 } from "../../types/system";
 import { AccentPicker, ThemePicker } from "./AccentPicker";
 import { BackupCard } from "./BackupCard";
+import { LanguageCard, StartupCard } from "./StartupCard";
 import { Card, DANGER_BUTTON, FIELD, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
 
 const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
@@ -47,16 +48,14 @@ export function GeneralTab({
   const locked = busy || !onUpdate;
   return (
     <div data-testid="desktop-native-settings-card" className="space-y-4">
-      <Card title="Uruchamianie">
-        <ToggleRow
-          label="Autostart z Windows 11"
-          description="AETHER uruchomi się w zasobniku systemowym po zalogowaniu."
-          checked={Boolean(settings?.autostart_enabled)}
-          disabled={locked}
-          testId="desktop-autostart-toggle"
-          onChange={(next) => void onUpdate?.({ autostart_enabled: next })}
-        />
-      </Card>
+      {transport?.getLanguage && <LanguageCard transport={transport} />}
+
+      <StartupCard
+        transport={transport}
+        saved={Boolean(settings?.autostart_enabled)}
+        disabled={locked}
+        onChange={(next) => onUpdate?.({ autostart_enabled: next })}
+      />
 
       <Card title="Wygląd" description="Motyw ustala tło, powierzchnie i tekst. Akcent zmienia tylko przyciski, zaznaczenia i Orba.">
         <ThemePicker

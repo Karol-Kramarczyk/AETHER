@@ -16,10 +16,11 @@
   - **Szybka karteczka (*Scratchpad*, `/note`):** kompaktowy wysuwany panel notatek zapisywanych w SQLite (`zero localStorage`), z przyciskami **Wyczyść formatowanie** i **Wrzuć do czatu**.
   - **Generator dźwięków skupienia (Web Audio API):** czysto w przeglądarce (0 plików audio, 0 obciążenia GPU) — **Deszcz**, **Szum brązowy**, **Szum różowy**, **Ambientowy dron** z suwakiem głośności i wyciszeniem przez `Esc`, Stop oraz Kill-Switch.
   - **Dźwięki optycznego szkła:** ultra-subtelne dźwięki interfejsu syntetyzowane w locie przez Web Audio API (otwarcie paska, `boop`, zakończenie rutyny, kliknięcie), z przełącznikiem w *Ustawienia → Ogólne i Orb* i pełnym poszanowaniem DND.
-- **Persony odpowiedzi + dyskretny licznik XP / streak:** przełącznik stylu w nagłówku czatu, w *Ustawienia → AI / Gemini* lub przez `/persona` (**Konkret** | **Nauczyciel** | **Senior Dev** | **Minimal**, zapis w SQLite). Dyskretny licznik **XP i dziennej serii** w nagłówku (za ukończone zadania, rutyny, fokus, blitz i tryby `/`, bez spamowania powiadomieniami).
+- **Persony odpowiedzi + dyskretny licznik XP / streak:** przełącznik stylu w nagłówku czatu, w *Ustawienia → AI / Gemini* lub przez `/persona` (**Konkret** | **Nauczyciel** | **Senior Dev** | **Minimal**, zapis w SQLite). Dyskretny licznik **XP i dziennej serii** w nagłówku (za ukończone zadania, rutyny, fokus, blitz, poranny raport i tryby `/`, bez spamowania powiadomieniami). Punkty liczy wyłącznie backend: każde źródło ma przerwę i limit dzienny, a łącznie można zdobyć do 200 XP dziennie plus premię za serię dni.
+- **Dwa języki (PL / EN):** *Ustawienia → Ogólne → Język* ma trzy opcje: `Automatyczny (system)`, `Polski`, `English`. Automatyczny bierze język wybrany w instalatorze, a bez niego język Windows (polski → `pl`, każdy inny → `en`). Wybór dotyczy interfejsu, odpowiedzi AI, zapasowego głosu Windows i rozszerzeń Ultra. Starsze paczki `sandbox_html` mają po angielsku opis w Sklepie, ale wnętrze nadal po polsku.
 - **Sklep rozszerzeń `.aext` (0 kB w rdzeniu Core):** instalowalne paczki `.aext` (`schema_version: "2.0"`, weryfikacja **SHA-256**, ochrona zip-slip/symlink, izolowane `site-packages`, `sandbox_html` w `<iframe sandbox="allow-scripts">`). Zakładka **Sklep** obsługuje zaznaczanie wielu paczek, przycisk **Zaznacz wszystkie** na przefiltrowanym widoku, zbiorczą **Kartę uprawnień** (z eskalacją do R3 i blokadą R4) oraz sekwencyjną instalację `k / N` z raportem błędów bez przerywania pozostałych paczek.
 - **Lokalna aktywacja głosowa „Hej AETHER” (i alias „AETHER”):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, tryb uśpienia **„Hej AETHER”** (`faster-whisper` na CPU + obsługa krótkiego aliasu **„AETHER”**), lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** (150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza RAM.
-- **Czytanie odpowiedzi na głos (opcjonalne):** domyślny głos Basic (**Gemini TTS** + **Windows SAPI5** offline), a także głosy **Edge Neural** (Marek, Zofia), **ElevenLabs**, **Piper** (offline) oraz zewnętrzny **lokalny klon XTTS-v2** (`http://127.0.0.1:8770`, którego AETHER nie modyfikuje ani sam nie uruchamia).
+- **Czytanie odpowiedzi na głos (opcjonalne):** domyślny jest darmowy głos lokalny **Supertonic 3** (`M1`), a do czasu pobrania modelu czyta **Windows SAPI5**. Do wyboru są też **Gemini TTS**, **Edge Neural** (Marek, Zofia), **ElevenLabs**, **Piper** (offline) oraz zewnętrzny **lokalny klon XTTS-v2** (`http://127.0.0.1:8770`, którego AETHER nie modyfikuje ani sam nie uruchamia).
 - **Obsługa komputera (Computer Control), Screen Vision, Dokumenty, Rutyny, Paleta `Ctrl+K`:** pełna kontrola okien, multimediów, plików w wybranym katalogu, lokalny OCR (`/ocr`), notatki głosowe (`/voice-note`), indeksowanie własnych plików (`/ask-docs`), porównanie z lokalną Ollamą, AetherSpace AR i Hand Steering (CPU, 0 MB VRAM).
 - **Dwa motywy przyjazne GTX 1650 Super (4 GB VRAM):** *Obsidian Glass* (domyślny — lekki `blur(12px)` wyłącznie na małych pływających warstwach `.aether-float`) i *Obsidian Matte* (zero `backdrop-filter`). Animowane wyłącznie `transform` i `opacity`, z pełnym poszanowaniem `prefers-reduced-motion` i wygaszaniem w ukrytym oknie.
 
@@ -94,6 +95,9 @@ backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe
 :: Aktywacja głosowa CPU (Wake Word + mikrofon + lokalny STT faster-whisper)
 backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper "av<17"
 
+:: Domyślny głos lokalny Supertonic 3 (model ~400 MB pobierasz przyciskiem w Ustawienia → Głos)
+backend\.venv\Scripts\python.exe -m pip install "supertonic>=1.3.1,<2" sounddevice
+
 :: Naturalne głosy Neural (Edge TTS) i offline Piper
 backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
 backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
@@ -121,8 +125,23 @@ AETHER udostępnia dwie w 100% lokalne (CPU, RAM-only) ścieżki wybudzania:
      2. Wskaż pełną ścieżkę przez zmienną środowiskową `AETHER_WAKE_MODEL_PATH=C:\sciezka\do\hej_aether.onnx`.
      3. Adapter wykryje plik automatycznie przy starcie i zgłosi status *„własny model .onnx”* w *Ustawienia → Głos i Audio*.
 
-### 4.3. Silniki TTS i zewnętrzny mostek XTTS-v2
-- **Basic domyślnie:** Gemini TTS + Windows SAPI5 (offline). Dodatkowo dostępne: Edge Neural (Marek/Zofia), ElevenLabs, Piper (offline).
+### 4.3. Mikrofon, czułość i test wybudzania
+- *Ustawienia → Głos i Audio → Mikrofon*: wybór urządzenia (domyślne Windows albo konkretne) i **Pokaż poziom**, czyli miernik na żywo. Mikrofon jest otwarty tylko na czas podglądu.
+- *Tryb uśpienia*: suwak **Czułość wybudzania**, alias „AETHER” i **Testuj wybudzanie (3 s)**. Test pokazuje, co usłyszał lokalny STT i czy to wybudza.
+- Rozpoznawane formy: po polsku „hej aether”, „ej aether”, „hej eter”, „hej aeter”, a przy włączonym aliasie „aether”, „eter”, „ether”; po angielsku „hey aether”, „hi aether”, a przy włączonym aliasie „aether”, „ether”, „either”.
+- Gdy globalny skrót `Ctrl+Shift+Space` zajął inny program, ta sama strona ustawień o tym informuje.
+
+### 4.4. Autostart z Windows
+- *Ustawienia → Ogólne → Uruchamianie z Windows* pokazuje rzeczywisty wpis w rejestrze, a nie tylko zapisaną preferencję. Wpis może utworzyć wyłącznie zbudowana wersja (`release`); w `tauri dev` przełącznik jest zablokowany z wyjaśnieniem.
+- Po starcie systemu okno czeka, aż odpowie `GET /api/health` (sprawdzane co 500 ms, najdłużej 30 s).
+- **Napraw / wyczyść stary autostart** (zgoda R2) usuwa zepsute wpisy AETHER z folderu `debug` oraz pozostałości `JARVIS_AI` i `JARVIS_ClapListener`. Innych programów nie dotyka.
+
+### 4.5. Silniki TTS i zewnętrzny mostek XTTS-v2
+- **Domyślnie: Supertonic 3** (offline, na procesorze, bez limitów). Głosy: `M1` (domyślny), `M5`, `M2`, `M3`, `M4`, `F1`–`F5`, po polsku i angielsku.
+- **Pobieranie:** AETHER używa modelu, który już jest w `%USERPROFILE%\.cache\supertonic3`. Gdy go nie ma, w Ustawienia → Głos jest przycisk **Pobierz darmowy głos Supertonic 3 (~400 MB)**; pliki trafiają do katalogu danych aplikacji i są sprawdzane sumą SHA-256. Do tego czasu czyta Windows SAPI5, a zapisany wybór `M1` się nie zmienia.
+- **Charakter głosu:** „AETHER AI (lekko syntetyczny)” to domyślny, lokalny filtr dźwięku, a „Naturalny” go wyłącza. Działa też z innymi głosami na tym komputerze.
+- **Testuj głos** pokazuje, który silnik naprawdę przeczytał próbkę, także gdy był to głos zastępczy.
+- **Opcjonalnie:** Gemini TTS, Edge Neural (Marek/Zofia), ElevenLabs, Piper (offline). Po wyczerpaniu limitu Gemini (HTTP 429) czyta głos lokalny, a zapisany wybór zostaje.
 - **Lokalny klon XTTS-v2:** zewnętrzny serwer użytkownika pod `http://127.0.0.1:8770`. AETHER jedynie sprawdza jego status i wysyła tekst przez loopback `127.0.0.1`.
 
 ---
@@ -140,6 +159,17 @@ AETHER udostępnia dwie w 100% lokalne (CPU, RAM-only) ścieżki wybudzania:
 | `Ctrl+Alt+F9` | **Globalny Kill-Switch** — natychmiast zatrzymuje zadania, sandbox, przeglądarkę, głos, kamerę i dźwięki skupienia |
 | Klik / Dwuklik / `Shift`+klik na Orbie | Pasek poleceń / pełny czat / szturchnięcie (`boop`) |
 
+### Prezentacja do nagrania wideo
+| Wyzwalacz | Działanie |
+|---|---|
+| `/demo` lub `/showcase` w dowolnym miejscu polecenia | Pełna prezentacja, ok. 70 s; znacznik znika z dymku |
+| dopisek `--fast` | Skrót, ok. 35 s |
+| dopisek `--interactive` | Karta zgody czeka na kliknięcie |
+| `Ctrl+Shift+Enter` / `Ctrl+Alt+Shift+Enter` | Pełna prezentacja / wersja `--interactive` z dowolnym tekstem w polu |
+| `Esc` / `Ctrl+Alt+F9` | Natychmiast przerywa i przywraca paletę Orba |
+
+Prawdziwe i mierzone na żywo są: stan komputera, audyt kodu w `python -I`, maskowanie testowego klucza przez `redact_text` i odmowa R4 dla `lsass.exe` (`POST /api/demo/live-snapshot`, tylko odczyt). Według scenariusza idą: kolejność, wypowiadane zdania, tabela porównawcza i karta zgody R2, która po 3,5 s zatwierdza się sama i zmienia wyłącznie wygląd oraz dźwięk tego okna. Przed finałem AETHER naprawdę otwiera w domyślnej przeglądarce artykuł o Pythonie na Wikipedii (`POST /api/demo/open-reference`, akcja R1 zapisana w dzienniku bezpieczeństwa). Backend zna tylko dwa stałe adresy, po polsku i angielsku, i nie przyjmuje żadnego innego. To jedyny krok, który łączy się z internetem; po odrzuceniu zgody R2 albo przerwaniu nie wykonuje się wcale. Prezentacja nie tworzy zadań, wpisów w pamięci ani XP.
+
 ### Komendy `/`
 | Komenda | Działanie |
 |---|---|
@@ -153,8 +183,9 @@ AETHER udostępnia dwie w 100% lokalne (CPU, RAM-only) ścieżki wybudzania:
 | `/clip` · `/brief` | Historia schowka (RAM) · szybki raport dnia |
 | `/ask-docs <pytanie>` | Pytanie do własnych zaindeksowanych plików i notatek (R2) |
 | `/ocr` · `/voice-note` | Lokalny OCR wycinka ekranu do schowka · notatka głosowa do 60 s |
+| `/clear` (`/wyczysc`) | Wyczyść czat z widoku. Rozmowa zostaje w Historii i w kontekście AI; `/new` zaczyna nową. Działa też w trakcie prezentacji |
 | `/space` · `/new` · `/export` | AetherSpace · nowa rozmowa · eksport rozmowy do `.md` |
-| `/voice <tryb>` · `/style <styl>` | Efekt głosu (`naturalny`, `asystent`, `robot`, `radio`) · długość odpowiedzi |
+| `/voice <tryb>` · `/style <styl>` | Efekt głosu (`aether`, `naturalny`, `asystent`, `robot`, `radio`) · długość odpowiedzi |
 | `/run <scena>` · `/routine [nazwa]` | Uruchomienie sceny/układu okien · lista lub uruchomienie rutyny |
 | `/plugin <id> [akcja]` | Otwarcie włączonej wtyczki |
 | `/mood <mina>` · `/help` | Mina Orba (np. `/mood boop`) · ściąga ze skrótami i komendami |
@@ -228,7 +259,7 @@ Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie kli
 
 ## 6. Sklep rozszerzeń (`.aext`) i Plugin SDK
 
-Katalog lokalny `catalog/catalog.json` zawiera 11 gotowych paczek z kontrolną sumą **SHA-256** `.aext` (w tym 7 narzędzi `sandbox_html` o zerowym narzucie w głównym bundlu JS):
+Katalog lokalny `catalog/catalog.json` zawiera 15 gotowych paczek z kontrolną sumą **SHA-256** `.aext` (w tym 12 `sandbox_html` o zerowym narzucie w głównym bundlu JS):
 
 | Paczka `.aext` | Tryb UI | Ryzyko | Funkcja |
 |---|---|---|---|
@@ -240,9 +271,15 @@ Katalog lokalny `catalog/catalog.json` zawiera 11 gotowych paczek z kontrolną s
 | `maker-calc` | `sandbox_html` | **R0** | Skala i wymiary (`mm/cm/in/px DPI`), koszt materiału i prądu + generator QR SVG offline |
 | `blitz-notes` | `sandbox_html` | **R0** | 60-sekundowy sprint powtórkowy, powtórka błędnych kart, eksport Markdown / HTML do druku |
 | `reflex-pulse` | `sandbox_html` | **R0** | Test czasu reakcji w ms |
+| `ultra-orb-forge` | `sandbox_html` | **R0** · 200 XP | Skórki i style oczu Orba |
+| `ultra-command-center` | `sandbox_html` | **R3** · 300 XP | Wykresy CPU, RAM, GPU i dysku na żywo oraz sceny (gra, skupienie, praca) po zgodzie |
+| `ultra-second-brain` | `sandbox_html` | **R2** · 400 XP | Lokalna mapa powiązań notatek, karteczki i rozmów |
+| `ultra-macro-studio` | `sandbox_html` | **R3** · 500 XP | Makra z kroków AETHER z podglądem i zgodą przed uruchomieniem |
 | `duplicate-finder` | `builtin_lazy` | **R2** | Wyszukiwarka duplikatów plików |
 | `git-scribe` | `builtin_lazy` | **R0** | Podsumowanie zmian Git |
 | `study-pdf` | `builtin_lazy` | **R1 (R3 deps)** | Karty powtórek PDF z izolowaną zależnością `fpdf2` |
+
+Rozszerzenia **Ultra** odblokowuje się za XP w Sklepie (*Ultra (XP)*). Cenę, saldo i odblokowanie sprawdza backend, także przy instalacji i aktualizacji. Po odblokowaniu instalacja przebiega jak zwykle: karta uprawnień i SHA-256. Odinstalowanie nie cofa odblokowania.
 
 Budowanie deterministycznego katalogu `.aext`:
 ```cmd
@@ -266,7 +303,7 @@ Więcej: [EXTENSIONS.md](EXTENSIONS.md) oraz [PLUGINS.md](PLUGINS.md).
 - `session_token` istnieje wyłącznie w pamięci Rusta (`BackendState`) lub proxy Vite — **zero sekretów w frontendzie i puste `localStorage`**.
 - Każdy tekst wysyłany do Google Gemini API przechodzi obowiązkowe maskowanie `redact_text`.
 - **Zero cichej transmisji:** tryb uśpienia, Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu bez zgody R2.
-- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Windows SAPI5 i Piper nie wysyłają niczego. Lokalny klon XTTS-v2 dostaje tekst wyłącznie przez `127.0.0.1`.
+- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Supertonic 3, Windows SAPI5 i Piper nie wysyłają niczego. Lokalny klon XTTS-v2 dostaje tekst wyłącznie przez `127.0.0.1`.
 
 Szczegóły: [SECURITY.md](SECURITY.md).
 
@@ -301,9 +338,9 @@ npm.cmd --prefix apps\desktop run build
 | `cargo is not recognized` | Brak `%USERPROFILE%\.cargo\bin` w PATH | Uruchom ponownie terminal po instalacji `rustup` lub dodaj katalog do `PATH`. |
 | `HTTP 429` lub `HTTP 503` z Gemini API | Limit Free Tier / przeciążenie Google | AETHER automatycznie ponawia (`1s → 2s → 4s`); w razie potrzeby przełącz model w *Ustawienia → AI / Gemini*. |
 | `Blokada R4` w Vision lub `/pick` | W obszarze jest okno Incognito, bank, menedżer haseł lub UAC | Zminimalizuj lub zamknij okno wrażliwe przed ponownym przechwyceniem. |
-| „Hej AETHER” nie wybudza | Inny domyślny mikrofon lub zbyt niska czułość | Użyj *Testuj wybudzanie* w *Ustawienia → Głos i Audio* i sprawdź, co usłyszał lokalny STT. |
+| „Hej AETHER” nie wybudza | Zły lub wyciszony mikrofon albo zbyt niska czułość | W *Ustawienia → Głos i Audio* wybierz mikrofon i włącz **Pokaż poziom**. Jeśli pasek się rusza, użyj **Testuj wybudzanie (3 s)**, sprawdź, co usłyszał lokalny STT, i w razie potrzeby podnieś czułość. |
+| Po starcie Windows AETHER się nie pojawia | Wpis autostartu wskazuje nieistniejący plik, wersję `debug` albo jest wyłączony w Menedżerze zadań | *Ustawienia → Ogólne → Napraw / wyczyść stary autostart*, potem włącz przełącznik ponownie w zainstalowanej wersji. |
 | Lokalny klon XTTS-v2 milczy | Zewnętrzny serwer nie działa (AETHER go nie uruchamia) lub czeka na akceptację licencji modelu | W folderze serwera klonu uruchom `powershell -ExecutionPolicy Bypass -File start_voice_server.ps1`. Przeczytaj licencję Coqui i odpowiedz `y` albo ustaw wcześniej `COQUI_TOS_AGREED=1`. Pierwsze zdanie może trwać około 40 s. |
 | AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Ustawienia → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
 | Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Ustawienia → Głos i Audio* (domyślnie `60%`). |
-| Rozszerzenie `sandbox_html` jest puste w zbudowanej aplikacji | Polityka CSP w `tauri.conf.json` blokuje skrypty w ramce. Dotyczy tylko zbudowanej wersji, nie `scripts\dev.cmd` ani `tauri dev` | Znane ograniczenie. Do czasu poprawki używaj tych rozszerzeń w trybie developerskim. |
 | Port `8765` zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

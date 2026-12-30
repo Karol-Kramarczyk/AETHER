@@ -362,7 +362,7 @@ def test_workspace_restore_opens_missing_programs_and_never_touches_r4(rig: Rig)
     assert task["status"] == "completed", task.get("error")
     assert rig.launched == ["code"]
     assert rig.desktop.placed == {1: (EDITOR.rect, "normal"), 22: (CODE.rect, "normal")}
-    assert rig.app.state.voice_engine.get_status()["settings"]["voice_effect"] == "natural"
+    assert rig.app.state.voice_engine.get_status()["settings"]["voice_effect"] == "aether_ai"
     assert rig.app.state.ai_engine.get_response_style() != "detailed"
     assert not [event for event in rig.desktop.log if event[0] in {"minimize", "key", "button"}]
     assert call(rig, "DELETE", f"/workspaces/{created['id']}")["workspaces"] == []

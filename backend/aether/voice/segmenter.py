@@ -51,6 +51,10 @@ class UtteranceSegmenter:
         self._noise = 0.004
         self.reset()
 
+    def set_min_level(self, level: float) -> None:
+        """Quietest sound treated as speech."""
+        self._min_level = level
+
     def reset(self) -> None:
         self._pre_roll: deque[bytes] = deque()
         self._pre_roll_total_ms = 0.0

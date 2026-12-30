@@ -548,6 +548,7 @@ export function FloatingGlassOrb({
         className="pointer-events-none absolute flex h-[180px] w-[180px] items-center justify-center transition-opacity duration-300"
         style={{ [horizontal]: 0, [vertical]: 0, opacity: dimmed ? 0.78 : 1 }}
         data-testid="floating-orb-sphere"
+        data-orb-light=""
         data-dimmed={dimmed}
       >
         <span

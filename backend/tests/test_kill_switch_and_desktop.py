@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from aether.browser.adapter import BrowserAdapter
 from aether.browser.models import BrowserAgentArgs
 from aether.config.secrets import SecretStore
 from aether.config.settings import load_settings
+from aether.core.autostart import AutostartService, MemoryRunRegistry
 from aether.sandbox.runner import execute_ephemeral_script
 
 TEST_TOKEN = "aether_kill_switch_test_token_0123456789"
@@ -160,6 +162,7 @@ def test_desktop_settings_and_clipboard_quick_actions_privacy_invariant(tmp_path
         ai_provider=_make_mock_gemini(captured_gemini),
         secret_store=secret_store,
         clipboard_reader=lambda: clipboard_holder["text"],
+        autostart=AutostartService(MemoryRunRegistry(), executable=sys.executable),
     )
 
     with TestClient(app, base_url=BASE_URL) as client:

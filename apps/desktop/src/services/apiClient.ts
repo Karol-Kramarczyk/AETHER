@@ -1,5 +1,10 @@
 import { isTauriRuntime, tauriApiRequest, tauriApiStream } from "./tauriBridge";
 import type {
+  AutostartStatus,
+  HostActionPreview,
+  HostActionResult,
+  LanguageChoice,
+  LanguageStatus,
   AetherSpaceFrameResponse,
   AetherSpaceSettings,
   AetherSpaceStatus,
@@ -25,6 +30,8 @@ import type {
   HandSteeringSettingsUpdate,
   HandSteeringStatus,
   KillSwitchResponse,
+  LiveSnapshot,
+  OpenedReference,
   MemoryCategory,
   MemoryEntryRecord,
   MemoryListResponse,
@@ -53,6 +60,8 @@ import type {
   ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
+  InputDevice,
+  InputLevel,
   StandbyTestResult,
   StatusResponse,
   SystemMetrics,
@@ -242,6 +251,9 @@ export interface AetherTransport {
   /** `null` flips the current state. */
   setStandby?(enabled: boolean | null): Promise<VoiceStatusResponse>;
   testStandby?(): Promise<StandbyTestResult>;
+  getInputDevices?(): Promise<{ devices: InputDevice[] }>;
+  /** Microphone level for Settings; the microphone is released when `signal` aborts. */
+  streamInputLevel?(onLevel: (level: InputLevel) => void, signal: AbortSignal): Promise<void>;
   getTTS?(): Promise<TTSOverview>;
   getXtts?(): Promise<XttsStatus>;
   updateXtts?(payload: XttsConfigPayload): Promise<XttsStatus>;
@@ -249,6 +261,10 @@ export interface AetherTransport {
   findGeminiTTSModels?(): Promise<TTSOverview>;
   findElevenLabsVoices?(): Promise<TTSOverview>;
   downloadPiperVoice?(voice: string): Promise<TTSOverview>;
+  downloadSupertonic?(): Promise<TTSOverview>;
+  getLiveSnapshot?(): Promise<LiveSnapshot>;
+  /** Opens one of the fixed pages; there is no way to pass an address. */
+  openReference?(target: "wikipedia_python", lang: "pl" | "en"): Promise<OpenedReference>;
   getComputerSettings?(): Promise<ComputerSettings>;
   updateComputerSettings?(payload: {
     dry_run?: boolean;
@@ -357,7 +373,19 @@ export interface AetherTransport {
   saveScratchpad?(content: string): Promise<{ content: string; saved: boolean }>;
   pickScreenImage?(): Promise<ScreenPickImage>;
   getXPStats?(): Promise<XPStats>;
-  awardXP?(source: XPSource, points?: number): Promise<XPStats>;
+  awardXP?(source: XPSource): Promise<XPStats>;
+  unlockExtension?(extensionId: string): Promise<XPStats>;
+  previewHostAction?(extensionId: string, action: string, args: Record<string, unknown>): Promise<HostActionPreview>;
+  runHostAction?(
+    extensionId: string,
+    action: string,
+    args: Record<string, unknown>,
+    confirmedRisk?: "R2" | "R3"
+  ): Promise<HostActionResult>;
+  getAutostart?(): Promise<AutostartStatus>;
+  repairAutostart?(): Promise<AutostartStatus & { removed: string[] }>;
+  getLanguage?(): Promise<LanguageStatus>;
+  setLanguage?(choice: LanguageChoice): Promise<LanguageStatus>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -1152,6 +1180,8 @@ export const httpTransport: AetherTransport = {
     (await send<{ task: TaskRecord }>("POST", `/api/v1/workspaces/${encodeURIComponent(id)}/run`))
       .task,
 
+  getInputDevices: () => send("GET", "/api/v1/voice/input-devices"),
+  streamInputLevel: (onLevel, signal) => streamJson("/api/v1/voice/input-level/stream", {}, onLevel, signal),
   setStandby: (enabled) => send("POST", "/api/v1/voice/standby", { enabled }),
   testStandby: () => send("POST", "/api/v1/voice/standby/test"),
 
@@ -1162,6 +1192,9 @@ export const httpTransport: AetherTransport = {
   findGeminiTTSModels: () => send("POST", "/api/v1/voice/tts/gemini/models"),
   findElevenLabsVoices: () => send("POST", "/api/v1/voice/tts/elevenlabs/voices"),
   downloadPiperVoice: (voice) => send("POST", "/api/v1/voice/tts/piper/download", { voice }),
+  downloadSupertonic: () => send("POST", "/api/v1/voice/tts/supertonic/download"),
+  getLiveSnapshot: () => send("POST", "/api/demo/live-snapshot"),
+  openReference: (target, lang) => send("POST", "/api/demo/open-reference", { target, lang }),
 
   getComputerSettings: () => send("GET", "/api/v1/computer/settings"),
   updateComputerSettings: (payload) => send("POST", "/api/v1/computer/settings", payload),
@@ -1350,6 +1383,18 @@ export const httpTransport: AetherTransport = {
   saveScratchpad: (content) => send("PUT", "/api/v1/scratchpad", { content }),
   pickScreenImage: () => send("POST", "/api/v1/vision/pick-image"),
   getXPStats: () => send("GET", "/api/v1/system/xp"),
-  awardXP: (source, points) =>
-    send("POST", "/api/v1/system/xp/award", { source, ...(points !== undefined ? { points } : {}) }),
+  awardXP: (source) => send("POST", "/api/v1/system/xp/award", { source }),
+  unlockExtension: (extensionId) => send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/unlock`),
+  previewHostAction: (extensionId, action, args) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/host-action`, { action, args, preview: true }),
+  runHostAction: (extensionId, action, args, confirmedRisk) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/host-action`, {
+      action,
+      args,
+      ...(confirmedRisk ? { confirmed_risk: confirmedRisk } : {}),
+    }),
+  getAutostart: () => send("GET", "/api/v1/system/autostart"),
+  repairAutostart: () => send("POST", "/api/v1/system/autostart/repair", { confirmed_risk: "R2" }),
+  getLanguage: () => send("GET", "/api/v1/system/language"),
+  setLanguage: (choice) => send("PUT", "/api/v1/system/language", { choice }),
 };

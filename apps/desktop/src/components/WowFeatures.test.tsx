@@ -139,7 +139,7 @@ describe("slash commands in the command field and the Orb", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSubmit).toHaveBeenCalledWith("/voice asystent");
+    expect(onSubmit).toHaveBeenCalledWith("/voice naturalny");
     await waitFor(() => expect(input).toHaveValue(""));
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input).toHaveValue("stare");
@@ -290,9 +290,9 @@ describe("Orb rings", () => {
     const transport = asTransport({ streamVoiceLevel });
     const { rerender } = render(<OrbRings transport={transport} audioActive reminders={[]} size={98} />);
     act(() => send({ state: "speaking", level: 1 }));
-    expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.250)");
+    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.250)"));
     act(() => send({ state: "speaking", level: 0 }));
-    expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.030)");
+    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.030)"), { timeout: 4000 });
     rerender(<OrbRings transport={transport} audioActive={false} reminders={[]} size={98} />);
     expect(signal?.aborted).toBe(true);
     expect(screen.queryByTestId("orb-audio-ring")).not.toBeInTheDocument();
@@ -396,10 +396,10 @@ describe("voice effect and window layouts", () => {
     render(
       <VoiceTab voiceStatus={status} updating={false} speaking={false} feedback={null} onUpdate={onUpdate} onTestSpeak={onTestSpeak} />
     );
-    expect(screen.getByTestId("voice-effect-natural")).toBeChecked();
+    expect(screen.getByTestId("voice-effect-aether_ai")).toBeChecked();
     fireEvent.click(screen.getByTestId("voice-effect-robot"));
     expect(onUpdate).toHaveBeenCalledWith({ voice_effect: "robot" });
-    fireEvent.click(screen.getByRole("button", { name: "Przetestuj efekt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Testuj charakter" }));
     expect(onTestSpeak).toHaveBeenCalled();
   });
 

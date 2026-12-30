@@ -18,7 +18,8 @@ export function countdownShare(active: ReminderItem[], now: number): number | nu
 
 /**
  * Two thin rings around the sphere: one follows the real loudness of speech or the microphone, the
- * other shrinks with the nearest timer. Loudness goes straight to the DOM, without React renders.
+ * other shrinks with the nearest timer. Loudness goes straight to the DOM, without React renders,
+ * and lights the whole Orb through `--orb-audio-level`.
  */
 export function OrbRings({
   transport,
@@ -44,13 +45,33 @@ export function OrbRings({
     }
     const controller = new AbortController();
     let retry: number | undefined;
-    const paint = (level: number) => {
-      publishVoiceLevel(level);
+    // The level comes about 16 times a second; frames in between are filled in, so the light never jumps.
+    const orb = ringRef.current?.closest<HTMLElement>("[data-orb-light]") ?? null;
+    let wanted = 0;
+    let shown = 0;
+    let frame = 0;
+    const draw = () => {
+      shown += (wanted - shown) * (wanted > shown ? 0.4 : 0.14);
+      if (Math.abs(wanted - shown) > 0.003) {
+        frame = window.requestAnimationFrame(draw);
+      } else {
+        shown = wanted;
+        frame = 0;
+      }
+      orb?.style.setProperty("--orb-audio-level", shown.toFixed(3));
       const ring = ringRef.current;
       if (ring) {
-        ring.style.transform = `scale(${(1.03 + level * 0.22).toFixed(3)})`;
-        ring.style.opacity = (0.3 + level * 0.7).toFixed(2);
+        ring.style.transform = `scale(${(1.03 + shown * 0.22).toFixed(3)})`;
+        ring.style.opacity = (0.3 + shown * 0.7).toFixed(2);
       }
+    };
+    const paint = (level: number) => {
+      publishVoiceLevel(level);
+      wanted = Math.min(1, Math.max(0, level));
+      if (level > 0) {
+        orb?.setAttribute("data-orb-light", "live");
+      }
+      frame ||= window.requestAnimationFrame(draw);
     };
     const open = async () => {
       try {
@@ -67,6 +88,9 @@ export function OrbRings({
     return () => {
       controller.abort();
       window.clearTimeout(retry);
+      window.cancelAnimationFrame(frame);
+      orb?.setAttribute("data-orb-light", "");
+      orb?.style.removeProperty("--orb-audio-level");
     };
   }, [follow, transport]);
 
@@ -93,7 +117,7 @@ export function OrbRings({
           ref={ringRef}
           data-testid="orb-audio-ring"
           data-live={follow}
-          className="absolute inset-0 rounded-full border-2 border-accent-soft transition-[transform,opacity] duration-75 ease-linear"
+          className="absolute inset-0 rounded-full border-2 border-accent-soft"
           style={{ transform: "scale(1.06)", opacity: 0.55 }}
         />
       )}

@@ -110,6 +110,11 @@ _TOKEN_QUERY, _TOKEN_ELEVATION = 0x0008, 20
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
+def browser_dry_run() -> bool:
+    """Automated runs go through the whole path, but no tab opens on the user's screen."""
+    return "PYTEST_CURRENT_TEST" in os.environ or os.environ.get("AETHER_BROWSER_DRY_RUN") == "1"
+
+
 class Win32Backend:
     """Win32 implementation. Coordinates are physical screen pixels."""
 
@@ -442,4 +447,6 @@ class Win32Backend:
 
     def open_url(self, url: str) -> None:
         self._user32()
+        if browser_dry_run():
+            return
         os.startfile(url)  # type: ignore[attr-defined]  # http(s) only, checked by the tool

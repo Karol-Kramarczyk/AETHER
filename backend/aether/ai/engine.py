@@ -21,6 +21,7 @@ from aether.ai.prompts.system import (
     RESPONSE_STYLES,
     ResponseStyle,
     build_chat_system_prompt,
+    in_language,
 )
 from aether.ai.providers.base import (
     AIProvider,
@@ -120,6 +121,7 @@ class AIEngine:
         self._memory_context_provider = memory_context_provider
         # A window rule may change the length of replies for a while without touching the saved setting.
         self.style_override: Callable[[], ResponseStyle | None] = lambda: None
+        self.language: Callable[[], str] = lambda: "pl"
         self._default_model = default_model or DEFAULT_GEMINI_MODEL
         self._secret_store = secret_store
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
@@ -482,6 +484,7 @@ class AIEngine:
             self.last_vision_error = "Klucz API Gemini nie jest skonfigurowany." if allow_cloud else None
             return None, None, False
         self.last_vision_error = None
+        system_prompt = in_language(system_prompt, self.language())
         try:
             model = self.get_configured_model()
             images = ((mime_type or "image/png", image_bytes),) if image_bytes else ()
@@ -542,7 +545,7 @@ class AIEngine:
         result = asyncio.run(
             self._provider.generate(
                 [
-                    ChatMessage(role="system", content=system_prompt),
+                    ChatMessage(role="system", content=in_language(system_prompt, self.language())),
                     ChatMessage(role="user", content=self.redact_for_cloud(user_prompt)),
                 ],
                 model=model,
@@ -661,6 +664,7 @@ class AIEngine:
             persona=self.get_persona(),
             chat_mode=chat_mode,
             memory_context=memory,
+            language=self.language(),
         )
 
         prompt_messages: list[ChatMessage] = [

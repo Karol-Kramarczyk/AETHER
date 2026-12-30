@@ -18,7 +18,10 @@ def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("aether.voice.audio_input.find_default_device", no_device)
     monkeypatch.setattr("aether.voice.audio_output.find_default_device", no_device)
+    monkeypatch.setattr("aether.core.language.installer_language", lambda: None)
+    monkeypatch.setattr("aether.core.language.system_language", lambda: "pl")
     monkeypatch.setattr("aether.voice.tts.LocalTTSEngine._installed_voices", lambda self: [])
+    monkeypatch.setattr("aether.voice.supertonic_tts.PACKAGE_CACHE_DIRS", ())
     monkeypatch.setattr("aether.voice.neural_tts.NeuralTTSEngine._fetch_mp3", no_network)
     monkeypatch.setattr("aether.camera.adapter.OpenCVCameraAdapter.open", lambda self, config: False)
     monkeypatch.setattr("aether.computer.backend.Win32Backend._user32", staticmethod(no_input))

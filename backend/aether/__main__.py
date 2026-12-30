@@ -6,12 +6,13 @@ import uvicorn
 
 from aether.api.server import create_app
 from aether.config.settings import load_settings
+from aether.core.autostart import AutostartService
 
 
 def main() -> None:
     """Start Uvicorn bound strictly to 127.0.0.1."""
     settings = load_settings()
-    app = create_app(settings)
+    app = create_app(settings, autostart=AutostartService.from_environment())
     uvicorn.run(
         app,
         host=settings.host,

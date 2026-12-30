@@ -52,6 +52,23 @@ _IDENTITY = (
     "Odpowiadaj po polsku (chyba że użytkownik pisze w innym języku)."
 )
 
+_ENGLISH = (
+    "LANGUAGE: The AETHER interface is in English. Always answer in English, unless the user writes in another "
+    "language. This overrides every earlier remark about answering or asking questions in Polish."
+)
+
+_ENGLISH_ANSWER = (
+    "The user reads English: write your own descriptions, summaries and explanations in English, even where the "
+    "instructions above say Polish. Keep the requested format, and never translate a text the user only wants "
+    "corrected, or change the language a translation was asked for."
+)
+
+
+def in_language(system_prompt: str, language: str) -> str:
+    """A one-off instruction (documents, images, tools) for the language of the interface."""
+    return f"{system_prompt}\n\n{_ENGLISH_ANSWER}" if language == "en" else system_prompt
+
+
 _SAFETY_RULES = (
     "WAŻNE ZASADY BEZPIECZEŃSTWA (Etap 6 — Agent Engine i Windows Control): Wszystkie zadania "
     "wieloetapowe i operacje narzędziowe przechodzą wyłącznie przez Tool Registry oraz Permission Manager "
@@ -88,6 +105,7 @@ def build_chat_system_prompt(
     persona: PersonaId = DEFAULT_PERSONA,
     chat_mode: ChatModeId | None = None,
     memory_context: str = "",
+    language: str = "pl",
 ) -> str:
     """Compose the chat prompt; safety rules are identical for every response style and persona."""
     persona_block = PERSONA_RULES.get(persona, PERSONA_RULES[DEFAULT_PERSONA])
@@ -99,5 +117,6 @@ def build_chat_system_prompt(
         _STYLE_RULES + length_block,
         persona_block,
         mode_block,
+        _ENGLISH if language == "en" else "",
     ]
     return "\n\n".join(part for part in parts if part)

@@ -12,10 +12,12 @@ import type {
   PluginListResponse,
   TaskRecord,
   XPSource,
+  XPStats,
 } from "../../types/system";
 import type { SettingsTabId } from "../settings/SettingsSidebar";
 import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, Switch } from "../settings/ui";
-import { SandboxHtmlHost } from "./SandboxHtmlHost";
+import { SandboxHtmlHost, type OrbStyle } from "./SandboxHtmlHost";
+import { UltraUnlock, XPBar } from "./UltraShelf";
 
 const PluginSettingsCard = lazy(async () => ({
   default: (await import("../PluginSettingsCard")).PluginSettingsCard,
@@ -28,7 +30,7 @@ const PluginPanel = lazy(async () => ({
 }));
 
 type StoreTab = "installed" | "store";
-type StoreCategoryFilter = "all" | "productivity" | "dev" | "hobby" | "heavy";
+type StoreCategoryFilter = "all" | "productivity" | "dev" | "hobby" | "heavy" | "ultra";
 
 const STORE_CATEGORIES: Array<{ id: StoreCategoryFilter; label: string }> = [
   { id: "all", label: "Wszystkie" },
@@ -36,7 +38,11 @@ const STORE_CATEGORIES: Array<{ id: StoreCategoryFilter; label: string }> = [
   { id: "dev", label: "Deweloperskie" },
   { id: "hobby", label: "Hobby & Studio" },
   { id: "heavy", label: "Ciężkie / AI i AR" },
+  { id: "ultra", label: "Ultra (XP)" },
 ];
+
+const canSelect = (item: ExtensionCatalogItem) =>
+  item.installable && !item.installed && item.max_risk !== "R4" && item.unlocked !== false;
 
 const PERMISSION_LABELS: Record<string, string> = {
   fs_read: "Odczyt wskazanych plików",
@@ -75,6 +81,10 @@ export interface ExtensionsViewProps {
   onTaskStarted?: (task: TaskRecord) => void;
   onSendToChat?: (prompt: string) => void;
   onXPAwarded?: (source: XPSource) => void;
+  xpStats?: XPStats | null;
+  onXPChanged?: (stats: XPStats) => void;
+  orbStyle?: OrbStyle;
+  onOrbStyle?: (style: OrbStyle) => void;
   onOpenSettingsTab?: (tab: SettingsTabId) => void;
   onOpenAetherSpace?: () => void;
   onExtensionsChanged?: (summary: { total: number; enabled: number }) => void;
@@ -107,6 +117,10 @@ export function ExtensionsView({
   onTaskStarted,
   onSendToChat,
   onXPAwarded,
+  xpStats = null,
+  onXPChanged,
+  orbStyle,
+  onOrbStyle,
   onOpenSettingsTab,
   onOpenAetherSpace,
   onExtensionsChanged,
@@ -213,7 +227,9 @@ export function ExtensionsView({
   const filteredCatalog = useMemo(() => {
     const q = query.trim().toLowerCase();
     return catalog.filter((item) => {
-      if (category === "heavy") {
+      if (category === "ultra") {
+        if (!item.xp_cost) return false;
+      } else if (category === "heavy") {
         if (!item.heavy && item.category !== "ai_media") return false;
       } else if (category !== "all" && item.category !== category) {
         return false;
@@ -225,12 +241,12 @@ export function ExtensionsView({
   }, [catalog, category, query]);
 
   const visibleSelectable = useMemo(
-    () => filteredCatalog.filter((item) => item.installable && !item.installed && item.max_risk !== "R4"),
+    () => filteredCatalog.filter(canSelect),
     [filteredCatalog]
   );
 
   const selectedItems = useMemo(
-    () => catalog.filter((item) => selectedIds.has(item.id) && item.installable && !item.installed && item.max_risk !== "R4"),
+    () => catalog.filter((item) => selectedIds.has(item.id) && canSelect(item)),
     [catalog, selectedIds]
   );
 
@@ -318,6 +334,29 @@ export function ExtensionsView({
       setStoreNotice(`Zainstalowano pomyślnie ${succeeded.length} rozszerzeń.`);
     }
   };
+
+  const unlockUltra = async (item: ExtensionCatalogItem) => {
+    if (!transport?.unlockExtension) return;
+    setStoreError(null);
+    setStoreNotice(null);
+    setBusyId(item.id);
+    try {
+      onXPChanged?.(await transport.unlockExtension(item.id));
+      await loadStoreData(false);
+      setStoreNotice(`Odblokowano „${item.name}”. Teraz możesz je zainstalować.`);
+    } catch (err) {
+      setStoreError(err instanceof Error ? err.message : "Nie udało się odblokować rozszerzenia.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Points earned while another view was open.
+  useEffect(() => {
+    if (tab === "store" && transport?.getXPStats) {
+      transport.getXPStats().then(onXPChanged, () => undefined);
+    }
+  }, [onXPChanged, tab, transport]);
 
   const openInstallPreview = async (extensionId: string, mode: "install" | "update" = "install") => {
     if (!transport?.previewExtensionInstall) return;
@@ -627,6 +666,9 @@ export function ExtensionsView({
             transport={transport}
             onSendToChat={onSendToChat}
             onXPAwarded={onXPAwarded}
+            onTaskStarted={onTaskStarted}
+            orbStyle={orbStyle}
+            onOrbStyle={onOrbStyle}
             onClose={() => setActiveSandboxUI(null)}
           />
         )}
@@ -887,6 +929,8 @@ export function ExtensionsView({
               </div>
             </div>
 
+            {xpStats && <XPBar xp={xpStats} names={(id) => catalog.find((item) => item.id === id)?.name ?? id} />}
+
             {/* Multi-select toolbar */}
             {visibleSelectable.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-surface px-3.5 py-2 text-xs">
@@ -994,11 +1038,11 @@ export function ExtensionsView({
                   <article
                     key={item.id}
                     data-testid={`store-card-${item.id}`}
-                    className="aether-card flex flex-col gap-3 bg-surface p-4 text-xs"
+                    className={`aether-card flex flex-col gap-3 bg-surface p-4 text-xs ${item.xp_cost ? "aether-ultra" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2.5">
-                        {item.installable && (
+                        {item.installable && item.unlocked !== false && (
                           <input
                             type="checkbox"
                             data-testid={`store-checkbox-${item.id}`}
@@ -1015,6 +1059,11 @@ export function ExtensionsView({
                             <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
                               v{item.version}
                             </span>
+                            {Boolean(item.xp_cost) && (
+                              <span data-testid={`store-ultra-${item.id}`} className="aether-ultra-badge rounded-full px-2 py-0.5 text-[10px] font-medium">
+                                Ultra · {item.xp_cost} XP
+                              </span>
+                            )}
                             {item.installed && (
                               <span
                                 data-testid={`store-installed-badge-${item.id}`}
@@ -1064,6 +1113,14 @@ export function ExtensionsView({
                     </div>
 
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
+                      {item.unlocked === false && (
+                        <UltraUnlock
+                          item={item}
+                          available={xpStats?.xp_available ?? 0}
+                          busy={busyId === item.id}
+                          onUnlock={() => void unlockUltra(item)}
+                        />
+                      )}
                       <span className="text-[11px] text-muted">
                         {item.installable
                           ? `Zgoda instalacji: ${item.required_consent}`
@@ -1072,7 +1129,7 @@ export function ExtensionsView({
                             : "Moduł opcjonalny (leniwy)"}
                       </span>
 
-                      {item.installable ? (
+                      {item.unlocked === false ? null : item.installable ? (
                         item.installed ? (
                           <div className="flex items-center gap-2">
                             <span className="text-[11px] font-medium text-ok-text">Zainstalowano</span>

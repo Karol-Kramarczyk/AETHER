@@ -30,7 +30,9 @@
       "size_bytes": 2019,
       "package_file": "packages/duplicate-finder-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": "duplicate-finder"
+      "builtin_plugin_id": "duplicate-finder",
+      "name_en": "Duplicate Finder",
+      "description_en": "Finds identical files by SHA-256 in a chosen folder and moves the extra copies to a quarantine after R2 consent."
     },
     {
       "id": "git-scribe",
@@ -60,7 +62,9 @@
       "size_bytes": 1925,
       "package_file": "packages/git-scribe-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": "git-scribe"
+      "builtin_plugin_id": "git-scribe",
+      "name_en": "Git Scribe",
+      "description_en": "Drafts commit messages and change summaries from a local Git repository (read only)."
     },
     {
       "id": "study-pdf",
@@ -93,7 +97,10 @@
       "size_bytes": 2250,
       "package_file": "packages/study-pdf-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": "study-pdf"
+      "builtin_plugin_id": "study-pdf",
+      "name_en": "Study PDF",
+      "description_en": "Turns notes into printable study cards in PDF.",
+      "heavy_label_en": "Needs fpdf2 (isolated)"
     },
     {
       "id": "reflex-pulse",
@@ -116,7 +123,9 @@
       "size_bytes": 2392,
       "package_file": "packages/reflex-pulse-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Reflex Test",
+      "description_en": "Measures your reaction time in milliseconds in an isolated window without access to the session token."
     },
     {
       "id": "dev-monitor",
@@ -131,6 +140,7 @@
         "subprocess"
       ],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -142,7 +152,9 @@
       "size_bytes": 6520,
       "package_file": "packages/dev-monitor-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Ports & Processes",
+      "description_en": "Local listening ports, top RAM/CPU/GPU VRAM users and safe process termination (R3, with a hard R4 block for Windows processes)."
     },
     {
       "id": "offline-inspector",
@@ -154,6 +166,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -165,7 +178,9 @@
       "size_bytes": 4851,
       "package_file": "packages/offline-inspector-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Offline Inspector (JSON / Diff / JWT / Hash)",
+      "description_en": "Four fully local tabs: JSON validation and formatting, line-by-line diff, Base64/JWT/Unix decoder and SHA-256/SHA-1/MD5."
     },
     {
       "id": "regex-cron-lab",
@@ -177,6 +192,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -188,7 +204,9 @@
       "size_bytes": 4956,
       "package_file": "packages/regex-cron-lab-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "RegEx & Cron Lab",
+      "description_en": "Regular expression tester protected from backtracking (250 ms Web Worker) and a cron builder with a description and the next 5 runs."
     },
     {
       "id": "arcade-timer",
@@ -200,6 +218,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -211,7 +230,9 @@
       "size_bytes": 4415,
       "package_file": "packages/arcade-timer-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Mini Timer (ao5/ao12) + orb-arcade",
+      "description_en": "A precise timer (hold Space, ao5/ao12, SVG chart) and orb-arcade, a light 60 fps skill game."
     },
     {
       "id": "ear-circle",
@@ -223,6 +244,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -234,7 +256,9 @@
       "size_bytes": 4661,
       "package_file": "packages/ear-circle-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Ear Trainer & Circle of Fifths",
+      "description_en": "An interactive circle of fifths with chord progressions (I–V–vi–IV, ii–V–I) and an interval quiz in Web Audio, without samples."
     },
     {
       "id": "maker-calc",
@@ -246,6 +270,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -257,7 +282,9 @@
       "size_bytes": 4847,
       "package_file": "packages/maker-calc-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "Maker Calculator",
+      "description_en": "Scale and dimensions (mm/cm/in/px DPI), material and electricity cost, and an SVG QR code generator, all offline."
     },
     {
       "id": "blitz-notes",
@@ -269,6 +296,7 @@
       "max_risk": "R0",
       "permissions": [],
       "host_services": [],
+      "xp_cost": 0,
       "python_deps": [],
       "python_deps_size_mb": 0.0,
       "ui_mode": "sandbox_html",
@@ -280,7 +308,128 @@
       "size_bytes": 3879,
       "package_file": "packages/blitz-notes-1.0.0.aext",
       "installable": true,
-      "builtin_plugin_id": null
+      "builtin_plugin_id": null,
+      "name_en": "60-second Notes Blitz",
+      "description_en": "A 60-second review sprint from pasted term — definition pairs, with missed cards repeated and export to Markdown and printable HTML."
+    },
+    {
+      "id": "ultra-orb-forge",
+      "name": "Kuźnia Orba",
+      "version": "1.0.0",
+      "category": "hobby",
+      "description": "Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R0",
+      "permissions": [],
+      "host_services": [
+        "orb_style"
+      ],
+      "xp_cost": 200,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "11eb1cf2cd75cc8bfb309066848093a1c8449731e4838bde6e77e6a51eb4a547",
+      "size_bytes": 5634,
+      "package_file": "packages/ultra-orb-forge-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "Orb Forge",
+      "description_en": "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style. Only colours change, so the graphics card does no extra work."
+    },
+    {
+      "id": "ultra-command-center",
+      "name": "Centrum Dowodzenia PC",
+      "version": "1.0.0",
+      "category": "system",
+      "description": "Wykresy procesora, pamięci, karty graficznej i dysku na żywo oraz tryby Skupienie, Gra i Praca. Programy zamyka tylko po zgodzie R3.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R3",
+      "permissions": [
+        "os_control"
+      ],
+      "host_services": [
+        "metrics",
+        "run_steps"
+      ],
+      "xp_cost": 300,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "83828c1fe9f8514e5410a0d0d3a7a2bb65377db92265407f8bf1df789af211f9",
+      "size_bytes": 7899,
+      "package_file": "packages/ultra-command-center-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "PC Command Center",
+      "description_en": "Live processor, memory, graphics card and disk charts plus the Focus, Game and Work modes. Programs are closed only after R3 consent."
+    },
+    {
+      "id": "ultra-second-brain",
+      "name": "Drugi Mózg",
+      "version": "1.0.0",
+      "category": "productivity",
+      "description": "Mapa powiązań między notatkami, karteczką i historią rozmów z wyszukiwaniem tematów i podsumowaniem. Powstaje na tym komputerze po zgodzie R2.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R2",
+      "permissions": [
+        "fs_read"
+      ],
+      "host_services": [
+        "knowledge_graph"
+      ],
+      "xp_cost": 400,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "f73ef7620ff6fa50c0b00d9fec87cce4dc76566e9158329d1a688de4f98aa944",
+      "size_bytes": 8380,
+      "package_file": "packages/ultra-second-brain-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "Second Brain",
+      "description_en": "A map of links between your notes, scratchpad and conversations, with topic search and summaries. Built on this computer after R2 consent."
+    },
+    {
+      "id": "ultra-macro-studio",
+      "name": "Studio Makr",
+      "version": "1.0.0",
+      "category": "productivity",
+      "description": "Wizualny kreator makr: dźwięk, raport dnia, programy, strony i stoper w jednym ciągu, z podglądem kroków i zgodą przed uruchomieniem.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R3",
+      "permissions": [
+        "os_control"
+      ],
+      "host_services": [
+        "run_steps"
+      ],
+      "xp_cost": 500,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "fb8c1a8d6d654137e75872b5b6355350130000336a1df2778827dc152191f6b3",
+      "size_bytes": 6656,
+      "package_file": "packages/ultra-macro-studio-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "Macro Studio",
+      "description_en": "A visual macro builder: sound, daily brief, programs, websites and a timer in one chain, with a step preview and consent before it runs."
     },
     {
       "id": "xtts-local-bridge",
@@ -311,7 +460,10 @@
         "default_url": "http://127.0.0.1:8770",
         "external_path": "C:\\Users\\Dinoz\\aether-voice-clone",
         "settings_tab": "voice"
-      }
+      },
+      "name_en": "XTTS-v2 Local Bridge",
+      "description_en": "A light status and settings bridge to an external voice clone server on 127.0.0.1:8770. No torch or XTTS in the Basic core.",
+      "heavy_label_en": "External XTTS-v2 server (0 MB in Core)"
     },
     {
       "id": "aether-space",
@@ -340,7 +492,10 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": null,
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "AetherSpace (AR and hand gestures)",
+      "description_en": "An AR scene with a live camera, hand skeleton and floating windows on the CPU (0 MB VRAM). Loaded only when needed.",
+      "heavy_label_en": "Needs mediapipe"
     },
     {
       "id": "gcode-inspector",
@@ -366,7 +521,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "gcode-inspector",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "G-code Inspector",
+      "description_en": "Print time, filament use, model size and layer preview for G-code (read only)."
     },
     {
       "id": "music-chord-lab",
@@ -390,7 +547,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "music-chord-lab",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Chord Lab",
+      "description_en": "Chords, scales, progressions and the circle of fifths with Web Audio playback."
     },
     {
       "id": "metronome-studio",
@@ -414,7 +573,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "metronome-studio",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Metronome Studio",
+      "description_en": "A precise metronome with tap tempo, subdivisions and accents."
     },
     {
       "id": "speed-scramble",
@@ -438,7 +599,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "speed-scramble",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Speedcubing & Timer",
+      "description_en": "WCA scrambles, a cube timer and Ao5 and Ao12 statistics."
     },
     {
       "id": "sqlite-inspector",
@@ -464,7 +627,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "sqlite-inspector",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "SQLite Inspector",
+      "description_en": "Browse tables and run safe SELECT queries in local SQLite databases."
     },
     {
       "id": "http-scratchpad",
@@ -490,7 +655,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "http-scratchpad",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "HTTP Scratchpad",
+      "description_en": "Single HTTP requests with headers, response time and JSON preview."
     },
     {
       "id": "regex-log-tailer",
@@ -516,7 +683,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "regex-log-tailer",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Log Viewer (Regex)",
+      "description_en": "The end of a log file with a regex filter and an error counter."
     },
     {
       "id": "qr-barcode-lab",
@@ -542,7 +711,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "qr-barcode-lab",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "QR & Barcode Generator",
+      "description_en": "Create QR codes (text, Wi-Fi, contact card) and EAN-13 codes and save them."
     },
     {
       "id": "net-pulse",
@@ -568,7 +739,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "net-pulse",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "NetPulse (Network Diagnostics)",
+      "description_en": "Network adapters, DNS response time and connection checks."
     },
     {
       "id": "markdown-studio",
@@ -592,7 +765,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "markdown-studio",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Markdown Studio",
+      "description_en": "A Markdown editor with preview, table of contents and export."
     },
     {
       "id": "notes-quickpad",
@@ -616,7 +791,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "notes-quickpad",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Quick Notes",
+      "description_en": "Local notes with tags, pinning, trash and .md export."
     },
     {
       "id": "habit-streak",
@@ -640,7 +817,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "habit-streak",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Habits & Streaks",
+      "description_en": "Track daily habits, streaks and a progress calendar."
     },
     {
       "id": "flashcard-deck",
@@ -664,7 +843,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "flashcard-deck",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Flashcards (Spaced Repetition)",
+      "description_en": "Flashcard decks with spaced repetition and CSV and Markdown import."
     },
     {
       "id": "focus-tracker",
@@ -688,7 +869,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "focus-tracker",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Focus Tracker",
+      "description_en": "Deep work sessions linked to a timer and daily statistics."
     },
     {
       "id": "cron-date-lab",
@@ -712,7 +895,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "cron-date-lab",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "Dates, Time Zones & Cron",
+      "description_en": "Date differences, working days, time zones, cron schedules and countdowns."
     },
     {
       "id": "file-organizer",
@@ -739,7 +924,9 @@
       "package_file": null,
       "installable": false,
       "builtin_plugin_id": "file-organizer",
-      "external_bridge": null
+      "external_bridge": null,
+      "name_en": "File Organizer",
+      "description_en": "Preview a tidy folder, move files after R2 consent and undo safely."
     }
   ]
 }

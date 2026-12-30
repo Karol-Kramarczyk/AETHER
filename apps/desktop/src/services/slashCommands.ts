@@ -16,7 +16,7 @@ const MOODS: Array<{ id: OrbFeeling | "idle"; label: string }> = [
 export type SlashAction =
   /** Sent through the ordinary command router. */
   | { type: "command"; command: string }
-  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" | "help" | "pick" }
+  | { type: "clip" | "space" | "new" | "clear" | "export" | "ocr" | "voice-note" | "help" | "pick" }
   | { type: "note"; text: string }
   | { type: "rubberduck"; text: string }
   | { type: "roast-code"; code: string }
@@ -55,6 +55,7 @@ export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "decide", args: "<opcja 1 | opcja 2>", hint: "Macierz plusów/minusów, ryzyka i werdykt (2–4 opcje)" },
   { name: "persona", args: "<tryb>", hint: "Persona: konkret, nauczyciel, senior, minimal" },
   { name: "clip", hint: "Historia schowka" },
+  { name: "clear", hint: "Wyczyść czat z widoku" },
   { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
   { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
   { name: "brief", hint: "Szybki raport dnia" },
@@ -86,6 +87,7 @@ export function parseDecideOptions(raw: string): string[] {
 }
 
 export const VOICE_EFFECTS: Array<{ id: VoiceEffect; slash: string; label: string; description: string }> = [
+  { id: "aether_ai", slash: "aether", label: "AETHER AI (lekko syntetyczny)", description: "Domyślny. Wyraźny głos z bardzo cichym odbiciem po 12 ms." },
   { id: "natural", slash: "naturalny", label: "Naturalny", description: "Bez zmian, tak jak mówi silnik." },
   { id: "assistant", slash: "asystent", label: "Asystent AI", description: "Lekko cyfrowy, czysty głos z krótkim echem." },
   { id: "robot", slash: "robot", label: "Lekki robot", description: "Metaliczna barwa, słowa pozostają zrozumiałe." },
@@ -171,11 +173,14 @@ export function parseSlash(input: string): SlashAction | null {
     case "clip":
     case "space":
     case "new":
+    case "clear":
     case "export":
     case "ocr":
     case "voice-note":
     case "help":
       return { type: name };
+    case "wyczysc":
+      return { type: "clear" };
     case "note":
       return { type: "note", text: args };
     case "rubberduck":
@@ -210,7 +215,7 @@ export function parseSlash(input: string): SlashAction | null {
       const effect = args && VOICE_EFFECTS.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));
       return effect
         ? { type: "voice", effect: effect.id }
-        : error("Wybierz efekt: naturalny, asystent, robot albo radio.");
+        : error("Wybierz efekt: aether, naturalny, asystent, robot albo radio.");
     }
     case "style": {
       const style = args && STYLES.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));
@@ -230,6 +235,9 @@ export function parseSlash(input: string): SlashAction | null {
       return error(`Nie znam komendy /${match[1]}. Wpisz /, aby zobaczyć listę.`);
   }
 }
+
+/** The one command that also works while a presentation is running. */
+export const isClearCommand = (text: string) => parseSlash(text)?.type === "clear";
 
 /** Exact name first, then names starting with the text, then names containing it. */
 export function findByName<T extends { name: string }>(items: T[], name: string): T | undefined {

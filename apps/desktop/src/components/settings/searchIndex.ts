@@ -1,3 +1,4 @@
+import { t } from "../../services/i18n";
 import { fold } from "../../services/text";
 import { SETTINGS_TABS, type SettingsTabId } from "./SettingsSidebar";
 
@@ -14,7 +15,8 @@ const list = (tab: SettingsTabId, entries: Record<string, string>): SettingsEntr
 /** Tabs load on demand, so their options are listed here. A test compares the labels with the sources. */
 export const SETTINGS_INDEX: SettingsEntry[] = [
   ...list("general", {
-    "Autostart z Windows 11": "uruchamianie start logowanie zasobnik",
+    "Język aplikacji": "language english polski angielski tłumaczenie",
+    "Autostart z Windows 11": "uruchamianie start logowanie zasobnik napraw rejestr",
     Wygląd: "motyw kolor akcent blur rozmycie szkło glass matte mat gpu wydajność",
     "Tryb pływającej kuli": "orb okno odczepiony",
     "Zawsze na wierzchu": "orb okno",
@@ -45,12 +47,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     "Głos lektora": "głos prywatność xtts edge windows adam",
     "Szybkość mówienia": "głos tempo",
     Głośność: "głos cicho głośno",
-    "Efekt głosu": "głos robot radio asystent",
+    "Charakter głosu": "głos efekt robot radio asystent aether ai naturalny syntetyczny",
     "Silniki głosu": "głos elevenlabs edge gemini tts klucz",
     "Lokalny klon (XTTS-v2 — offline)": "głos xtts klonowanie serwer cuda",
+    Mikrofon: "urządzenie poziom sygnału miernik vu test",
     "Mikrofon i rozmowa": "nagrywanie stt mowa",
-    "Tryb uśpienia": "standby hej aether wybudzanie",
-    "Inne sposoby wybudzania": "hej aether aether alias klaśnięcie wake word",
+    "Tryb uśpienia": "standby hej hey aether wybudzanie wake word alias czułość test",
+    "Inne sposoby wybudzania": "klaśnięcie klaskanie",
     "Wykryte urządzenia i silniki": "głos mikrofon głośnik diagnostyka",
   }),
   ...list("vision", {
@@ -92,9 +95,9 @@ export function searchSettings(query: string): SettingsEntry[] {
     return [];
   }
   const tabName = (id: SettingsTabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.label;
-  const rank = (entry: SettingsEntry) => (fold(entry.label).includes(wanted[0]) ? 0 : 1);
+  const rank = (entry: SettingsEntry) => (fold(`${entry.label} ${t(entry.label)}`).includes(wanted[0]) ? 0 : 1);
   return SETTINGS_INDEX.filter((entry) => {
-    const text = fold(`${entry.label} ${entry.words} ${tabName(entry.tab)}`);
+    const text = fold(`${entry.label} ${t(entry.label)} ${entry.words} ${tabName(entry.tab)} ${t(tabName(entry.tab))}`);
     return wanted.every((word) => text.includes(word));
   }).sort((a, b) => rank(a) - rank(b));
 }

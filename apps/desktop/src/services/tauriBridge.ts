@@ -1,5 +1,5 @@
 /**
- * Safe bridge to the Tauri 2 native runtime (window, tray, IPC proxy, autostart, Kill-Switch).
+ * Safe bridge to the Tauri 2 native runtime (window, tray, IPC proxy, Kill-Switch).
  *
  * Security invariant: session tokens stay strictly inside Rust memory (`BackendState`)
  * and are NEVER exposed to WebView2 JavaScript, localStorage, or bundles.
@@ -66,17 +66,6 @@ export async function setNativeOrbWindowMode(
     });
   } catch {
     // Graceful no-op outside native window permissions.
-  }
-}
-
-export async function setNativeAutostart(enabled: boolean): Promise<boolean | null> {
-  if (!isTauriRuntime()) {
-    return null;
-  }
-  try {
-    return await invokeTauri<boolean>("set_windows_autostart", { enabled });
-  } catch {
-    return null;
   }
 }
 
@@ -267,6 +256,21 @@ export async function setNativeCommandBarShortcut(preset: string): Promise<void>
 /** Forget the saved Orb position and return it to the default screen corner. */
 export async function resetNativeOrbPosition(): Promise<void> {
   await invokeOptional("reset_orb_position");
+}
+
+/** The tray menu is drawn by the shell, so it has to be told the language. */
+export async function setNativeLanguage(language: "pl" | "en"): Promise<void> {
+  await invokeOptional("set_shell_language", { language });
+}
+
+export interface NativeShellStatus {
+  kill_switch: boolean;
+  push_to_talk: boolean;
+}
+
+/** Which global shortcuts Windows really gave to AETHER; null outside the desktop app. */
+export function getNativeShellStatus(): Promise<NativeShellStatus | null> {
+  return invokeOptional("get_shell_status");
 }
 
 export async function hideNativeToTray(): Promise<void> {

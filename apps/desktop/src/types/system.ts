@@ -334,16 +334,68 @@ export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 export type ResponseStyle = "short" | "normal" | "detailed";
 export type PersonaId = "konkret" | "nauczyciel" | "senior_dev" | "minimal";
 export type ChatModeId = "rubberduck" | "roast_code" | "decide";
-export type XPSource = "task" | "routine" | "focus" | "blitz" | "mode";
+export type XPSource = "task" | "routine" | "focus" | "blitz" | "mode" | "brief";
+
+export interface AutostartStatus {
+  enabled: boolean;
+  command: string | null;
+  disabled_in_task_manager: boolean;
+  stale: Array<{ name: string; command: string; problem: string }>;
+  /** Why autostart cannot be switched on here, for example in a development build. */
+  blocked_reason: string | null;
+}
+
+export type LanguageChoice = "auto" | "pl" | "en";
+
+export interface LanguageStatus {
+  choice: LanguageChoice;
+  language: "pl" | "en";
+  source: "user" | "installer" | "system";
+}
+
+export type OrbSkin = "default" | "obsidian-eclipse" | "cryo-prism" | "solar-ember" | "ghost-violet";
+export type OrbEyeStyle = "classic" | "round" | "narrow" | "soft";
+
+export interface HostActionStep {
+  title: string;
+  risk: "R0" | "R1" | "R2" | "R3";
+}
+
+export interface HostActionPreview {
+  action: string;
+  risk: "R0" | "R2" | "R3";
+  steps: HostActionStep[];
+}
+
+export interface HostActionResult {
+  action: string;
+  result: Record<string, unknown>;
+  task?: TaskRecord | null;
+}
+
+export interface XPHistoryEntry {
+  kind: "earned" | "spent";
+  /** Where the points came from, or the id of the extension they were spent on. */
+  source: string;
+  points: number;
+  at: number;
+}
 
 export interface XPStats {
   xp: number;
+  xp_total?: number;
+  xp_spent?: number;
+  xp_available?: number;
+  unlocked?: string[];
+  today_points?: number;
+  daily_limit?: number;
+  history?: XPHistoryEntry[];
   level: number;
   next_level_xp: number;
   level_progress: number;
   streak_days: number;
   last_active_day: string | null;
-  counts: Record<XPSource, number>;
+  counts: Partial<Record<XPSource, number>>;
 }
 
 export interface ScreenPickImage {
@@ -521,7 +573,7 @@ export interface ScreenRegion {
 
 export type RegionAnalysisResponse = { result: VisionAnalysisResponse } | { task: TaskRecord };
 
-export type VoiceEffect = "natural" | "assistant" | "robot" | "radio";
+export type VoiceEffect = "aether_ai" | "natural" | "assistant" | "robot" | "radio";
 
 export interface VoiceLevel {
   state: "speaking" | "listening" | "idle";
@@ -627,6 +679,20 @@ export interface VoiceSettings {
   auto_speak_replies?: boolean;
   standby_autostart?: boolean;
   voice_effect?: VoiceEffect;
+  /** `null` follows the Windows default microphone. */
+  input_device?: string | null;
+}
+
+export interface InputDevice {
+  name: string;
+  is_default: boolean;
+}
+
+export interface InputLevel {
+  /** 0–1; ordinary speech reaches about 0.4. */
+  level: number;
+  /** The microphone is open but has sent nothing except zeros. */
+  silent: boolean;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -644,6 +710,8 @@ export interface VoiceSettingsUpdatePayload {
   auto_speak_replies?: boolean;
   standby_autostart?: boolean;
   voice_effect?: VoiceEffect;
+  /** An empty string goes back to the Windows default. */
+  input_device?: string;
 }
 
 /** Local "Hej AETHER" listener; audio is never stored, only the last recognized phrase. */
@@ -662,6 +730,8 @@ export interface StandbyTestResult {
   heard: string | null;
   matched: boolean;
   message: string;
+  level?: number;
+  device?: string | null;
 }
 
 export interface TTSEngineInfo {
@@ -682,11 +752,22 @@ export interface PiperVoiceInfo {
   error: string | null;
 }
 
+/** The free local voice; `ready` means that its model is on this computer. */
+export interface SupertonicState {
+  installed: boolean;
+  ready: boolean;
+  size_mb: number;
+  downloading: boolean;
+  percent: number | null;
+  error: string | null;
+}
+
 export interface TTSOverview {
   engines: TTSEngineInfo[];
   gemini: { key_configured: boolean; model: string | null; models: string[] };
   elevenlabs: { key_configured: boolean; voice_id: string | null; voice_count: number };
   piper: { installed: boolean; voices: PiperVoiceInfo[] };
+  supertonic?: SupertonicState | null;
   message: string | null;
 }
 
@@ -735,6 +816,9 @@ export interface VoiceStatusResponse {
   voices: VoiceProfile[];
   last_transcript: string | null;
   last_spoken_text: string | null;
+  /** Engine really heard in the latest speech, a fallback included. */
+  last_engine?: string | null;
+  last_voice_id?: string | null;
   last_error: string | null;
   /** Increments with each utterance transcribed from the local microphone. */
   transcript_seq?: number;
@@ -755,6 +839,48 @@ export interface VoiceSpeakPayload {
   volume?: number;
   /** false = play in the background; poll `speaking` in the voice status. */
   wait?: boolean;
+  /** Only for this text; the saved settings do not change. */
+  language?: "pl" | "en";
+  voice_effect?: VoiceEffect;
+}
+
+/** Real read-only measurements; a part that failed is `null`. */
+export interface OpenedReference {
+  opened: boolean;
+  url: string;
+  risk: "R1";
+  /** True in automated runs, when no tab is really opened. */
+  dry_run: boolean;
+}
+
+export interface LiveSnapshot {
+  system: {
+    cpu_percent: number;
+    ram_percent: number;
+    ram_used_gb: number;
+    ram_total_gb: number;
+    disk: string;
+    disk_free_gb: number;
+    disk_total_gb: number;
+    processes: number;
+    apps: string[];
+    hidden_windows: number;
+  } | null;
+  audit: {
+    files: { python: number; typescript: number; rust: number };
+    tests: number;
+    branch: string | null;
+    commit: string | null;
+    packages: number;
+    verified_packages: number;
+    ast_valid: boolean;
+    exit_code: number;
+    duration_ms: number;
+  } | null;
+  redaction: { before: string; after: string; masked: boolean } | null;
+  r4: { target: string; tool: string; blocked: boolean; risk: string | null; reason: string } | null;
+  errors: Record<string, string>;
+  elapsed_ms: number;
 }
 
 export interface VoiceSpeakResponse {
@@ -1063,6 +1189,8 @@ export interface DesktopSettings {
   theme?: ThemeId;
   accent?: AccentId;
   orb_widget_enabled?: boolean;
+  orb_skin?: OrbSkin;
+  orb_eye_style?: OrbEyeStyle;
   orb_eyes_enabled?: boolean;
   ui_sounds_enabled?: boolean;
   auto_dnd_fullscreen?: boolean;
@@ -1344,6 +1472,9 @@ export interface ExtensionCatalogItem {
     settings_tab?: string;
   } | null;
   source: string;
+  /** More than 0 for the Ultra shelf; such an extension has to be unlocked before it can be installed. */
+  xp_cost?: number;
+  unlocked?: boolean;
   installed: boolean;
   installed_version: string | null;
   enabled: boolean;

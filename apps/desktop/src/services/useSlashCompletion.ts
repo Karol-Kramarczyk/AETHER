@@ -45,7 +45,7 @@ export function useSlashCompletion(
   useEffect(() => setIndex(0), [value]);
 
   const suggestions = useMemo<SlashSuggestion[]>(
-    () => (active && closedFor !== value ? suggestSlash(value, context).slice(0, 14) : []),
+    () => (active && closedFor !== value ? suggestSlash(value, context).slice(0, 15) : []),
     [active, closedFor, context, value]
   );
   const selected = suggestions[Math.min(index, suggestions.length - 1)];

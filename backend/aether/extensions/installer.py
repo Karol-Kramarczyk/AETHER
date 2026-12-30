@@ -127,6 +127,7 @@ def default_pip_runner(deps: list[str], site_packages_dir: Path) -> None:
     try:
         completed = subprocess.run(
             cmd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             env=env,
             capture_output=True,
             text=True,

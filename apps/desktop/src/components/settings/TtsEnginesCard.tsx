@@ -6,6 +6,9 @@ import { Card, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON, StatusDot } from ".
 
 const DOWNLOAD_POLL_MS = 1000;
 
+const isDownloading = (tts: TTSOverview | null): boolean =>
+  Boolean(tts?.supertonic?.downloading || tts?.piper.voices.some((voice) => voice.downloading));
+
 interface TtsEnginesCardProps {
   transport: AetherTransport;
   /** The list of voices depends on models, keys and downloads made here. */
@@ -44,7 +47,7 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
     };
   }, [show, transport]);
 
-  const downloading = Boolean(tts?.piper.voices.some((voice) => voice.downloading));
+  const downloading = isDownloading(tts);
   useEffect(() => {
     if (!downloading) {
       return;
@@ -54,7 +57,7 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
         .getTTS?.()
         .then((next) => {
           setTts(next);
-          if (!next.piper.voices.some((voice) => voice.downloading)) {
+          if (!isDownloading(next)) {
             onVoicesChanged();
           }
         })
@@ -84,7 +87,8 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
   if (!transport.getTTS) {
     return null;
   }
-  const { updateTTS, findGeminiTTSModels, findElevenLabsVoices, downloadPiperVoice } = transport;
+  const { updateTTS, findGeminiTTSModels, findElevenLabsVoices, downloadPiperVoice, downloadSupertonic } = transport;
+  const supertonic = tts?.supertonic;
   return (
     <Card
       testId="tts-engines-card"
@@ -93,6 +97,45 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
     >
       {tts && (
         <>
+          {supertonic?.installed && !supertonic.ready && downloadSupertonic && (
+            <div data-testid="supertonic-download-card" className="space-y-3 rounded-lg border border-accent/40 bg-accent/8 p-3">
+              <p className="text-muted">
+                Supertonic 3 to domyślny, darmowy głos: działa na procesorze, bez internetu i bez limitów. Model pobiera się
+                raz z Hugging Face (licencja OpenRAIL-M). Do tego czasu czyta głos Windows, a Twój wybór zostaje zapisany.
+              </p>
+              <button
+                type="button"
+                data-testid="supertonic-download"
+                disabled={busy || supertonic.downloading}
+                onClick={() => void run(downloadSupertonic)}
+                className={PRIMARY_BUTTON}
+              >
+                {supertonic.downloading
+                  ? `Pobieram Supertonic 3… ${supertonic.percent ?? 0}%`
+                  : `Pobierz darmowy głos Supertonic 3 (~${supertonic.size_mb} MB)`}
+              </button>
+              {supertonic.downloading && (
+                <div
+                  role="progressbar"
+                  aria-label="Pobieranie głosu Supertonic 3"
+                  aria-valuenow={supertonic.percent ?? 0}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-1.5 overflow-hidden rounded-full bg-tint/10"
+                >
+                  <div
+                    className="h-full w-full origin-left bg-accent transition-transform"
+                    style={{ transform: `scaleX(${(supertonic.percent ?? 0) / 100})` }}
+                  />
+                </div>
+              )}
+              {supertonic.error && (
+                <p role="alert" className="text-danger-text">
+                  {supertonic.error}
+                </p>
+              )}
+            </div>
+          )}
           <ul className="divide-y divide-edge/60">
             {tts.engines.map((engine) => (
               <li

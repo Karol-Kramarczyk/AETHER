@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import type { AetherTransport } from "../services/apiClient";
 import { useDraft, type Draft } from "../services/draft";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
+import { isClearCommand } from "../services/slashCommands";
 import { usePromptHistory } from "../services/usePromptHistory";
 import { useSlashCompletion } from "../services/useSlashCompletion";
 import {
@@ -18,8 +19,12 @@ import { SlashSuggestions } from "./SlashSuggestions";
 
 interface CommandInputProps {
   onSubmit: (command: string) => Promise<void> | void;
+  /** Ctrl+Shift+Enter, or with Alt when `interactive`. */
+  onSubmitLive?: (command: string, interactive: boolean) => void;
   disabled: boolean;
   submitting: boolean;
+  /** Only `/clear` can be sent, even when `disabled`. */
+  clearOnly?: boolean;
   /** Given while a reply is being written; replaces the send button. */
   onStop?: () => void;
   /** No answer yet; the button breathes calmly. */
@@ -65,8 +70,10 @@ const ROUND = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full di
 
 export function CommandInput({
   onSubmit,
+  onSubmitLive,
   disabled,
   submitting,
+  clearOnly = false,
   onStop,
   waiting = false,
   draft,
@@ -102,9 +109,13 @@ export function CommandInput({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const trimmed = value.trim();
-  const canSubmit = !disabled && !submitting && trimmed.length > 0;
+  const canSend = (text: string) => (clearOnly ? isClearCommand(text) : !disabled && !submitting && text.length > 0);
+  const canSubmit = canSend(trimmed);
 
   const send = async (nextCommand: string) => {
+    if (!canSend(nextCommand)) {
+      return;
+    }
     setValue("");
     past.reset();
     await onSubmit(nextCommand);
@@ -139,6 +150,15 @@ export function CommandInput({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (onSubmitLive && e.key === "Enter" && e.ctrlKey && e.shiftKey) {
+      e.preventDefault();
+      if (!disabled && !submitting) {
+        setValue("");
+        past.reset();
+        onSubmitLive(trimmed, e.altKey);
+      }
+      return;
+    }
     // Browsing the history must not jump into the list of commands.
     if (past.browsing || !slash.onKeyDown(e)) {
       past.onKeyDown(e);
@@ -264,7 +284,7 @@ export function CommandInput({
             past.reset();
           }}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
+          disabled={disabled && !clearOnly}
           aria-label="Polecenie dla AETHER"
           placeholder={
             onStop

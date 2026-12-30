@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { useDraft, type Draft } from "../services/draft";
+import { isClearCommand } from "../services/slashCommands";
 import { usePromptHistory } from "../services/usePromptHistory";
 import { useSlashCompletion } from "../services/useSlashCompletion";
 import { ActionRow, type QuickAction } from "./ActionRow";
@@ -14,6 +15,8 @@ export interface QuickCommandBarProps {
   onSubmit: (command: string) => void;
   /** AETHER is busy: the text stays in the field. */
   disabled?: boolean;
+  /** Only `/clear` can be sent, even when `disabled`. */
+  clearOnly?: boolean;
   /** No answer yet; the button breathes calmly. */
   waiting?: boolean;
   /** Given while AETHER speaks or writes; replaces the send button. */
@@ -28,6 +31,7 @@ export function QuickCommandBar({
   actions,
   onSubmit,
   disabled = false,
+  clearOnly = false,
   waiting = false,
   onStop,
   transport,
@@ -51,7 +55,7 @@ export function QuickCommandBar({
 
   const send = (text: string) => {
     const command = text.trim();
-    if (command && !disabled) {
+    if (clearOnly ? isClearCommand(command) : command && !disabled) {
       setValue("");
       past.reset();
       onSubmit(command);

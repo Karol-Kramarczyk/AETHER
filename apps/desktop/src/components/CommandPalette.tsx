@@ -1,3 +1,4 @@
+import { t } from "../services/i18n";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
@@ -284,13 +285,13 @@ export function CommandPalette({
   } else {
     const words = fold(text).split(" ");
     const score = (item: PaletteItem) => {
-      const label = fold(item.label);
+      const label = fold(t(item.label));
       return label.startsWith(words[0]) ? 0 : label.includes(words[0]) ? 1 : 2;
     };
     const counts = new Map<string, number>();
     const matching = [...fixedItems, ...searchOnlyItems]
       .filter((item) => {
-        const haystack = fold(`${item.label} ${item.hint ?? ""} ${item.keywords ?? ""}`);
+        const haystack = fold(`${item.label} ${t(item.label)} ${item.hint ?? ""} ${item.keywords ?? ""}`);
         return words.every((word) => haystack.includes(word));
       })
       .sort((a, b) => score(a) - score(b))

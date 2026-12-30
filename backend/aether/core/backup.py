@@ -25,6 +25,7 @@ from aether.core.workspaces import MAX_WINDOWS, MAX_WORKSPACES
 from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.host import HostServices
 from aether.tools.models import ToolExecutionError
+from aether.voice.dsp import VOICE_EFFECTS
 
 VERSION = 1
 # Appearance and comfort only; each value is checked again when it is imported.
@@ -45,7 +46,7 @@ _SETTINGS: dict[str, Callable[[str], bool]] = {
     "desktop.command_bar_shortcut": lambda v: v in {"Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"},
     "voice.speech_rate": lambda v: _number(v, 0.5, 2.0),
     "voice.volume": lambda v: _number(v, 0.0, 1.0),
-    "voice.effect": lambda v: v in {"natural", "assistant", "robot", "radio"},
+    "voice.effect": VOICE_EFFECTS.__contains__,
     "voice.wake_alias_enabled": _BOOL.__contains__,
 }
 

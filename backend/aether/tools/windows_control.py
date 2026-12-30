@@ -806,6 +806,7 @@ def _terminal_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, A
     try:
         completed = subprocess.run(
             argv,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             cwd=str(cwd),
             shell=False,
             capture_output=True,

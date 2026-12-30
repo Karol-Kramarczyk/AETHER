@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Second Brain — AETHER Ultra</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    .brain { display: grid; grid-template-columns: 1fr minmax(230px, 300px); gap: 12px; flex: 1; min-height: 380px; }
+    @media (max-width: 700px) { .brain { grid-template-columns: 1fr; } }
+    #map { position: relative; padding: 0; overflow: hidden; min-height: 320px; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    #intro { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+    #intro p { max-width: 380px; }
+    .legend { font-size: 12px; color: var(--muted); }
+    .legend i { width: 10px; height: 10px; display: inline-block; }
+    .side { overflow: auto; max-height: 560px; }
+    .list { display: flex; flex-direction: column; gap: 5px; }
+    .list button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tags span { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--border); font-size: 12px; }
+    #detail p { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <div class="grow"><h1 data-t="title"></h1><p class="muted" data-t="intro"></p></div>
+    <input id="search" type="search" data-label="search" disabled />
+    <button id="refresh" data-t="refresh" hidden></button>
+  </header>
+  <main class="brain">
+    <section class="card" id="map">
+      <canvas id="canvas" aria-hidden="true"></canvas>
+      <div id="intro"><p data-t="ask"></p><button id="build" class="primary" data-t="build"></button></div>
+    </section>
+    <aside class="card side stack">
+      <div class="legend row" id="legend"></div>
+      <div id="detail" class="stack"></div>
+      <h2 id="listTitle"></h2><div class="list" id="list"></div>
+    </aside>
+  </main>
+  <p id="status" class="muted" role="status"></p>
+  <script>
+    const EXTENSION_ID = "ultra-second-brain";
+    const TEXT = {
+      pl: {
+        title: "Drugi Mózg", intro: "Mapa powiązań między notatkami, karteczką i rozmowami, liczona na tym komputerze.",
+        ask: "AETHER znajdzie wspólne tematy w Twoich notatkach, karteczce i historii rozmów. Nic nie opuszcza komputera.", build: "Zbuduj mapę", refresh: "Odśwież",
+        search: "Szukaj tematu", note: "Notatka", scratchpad: "Karteczka", conversation: "Rozmowa", all: "Najbardziej powiązane", found: "Znalezione: {0}", nothing: "Nic nie pasuje do tego tematu.",
+        empty: "Nie ma jeszcze czego połączyć. Zapisz kilka notatek albo porozmawiaj z AETHER-em i wróć tutaj.", built: "Mapa: {0} elementów, {1} powiązań.",
+        related: "Powiązane", cluster: "Podsumuj temat", chat: "Omów na czacie", back: "Wróć do listy", failed: "Nie udało się zbudować mapy.",
+        clusterTitle: "Temat: {0}", clusterInfo: "{0} elementów: notatki {1}, karteczka {2}, rozmowy {3}.", essence: "Najważniejsze", alone: "bez nazwy",
+        prompt: "Podsumuj, co łączy te moje zapiski na temat „{0}”, i zaproponuj następny krok:", sent: "Przekazano do czatu.",
+      },
+      en: {
+        title: "Second Brain", intro: "A map of links between your notes, scratchpad and conversations, computed on this computer.",
+        ask: "AETHER will find shared topics in your notes, scratchpad and conversation history. Nothing leaves the computer.", build: "Build the map", refresh: "Refresh",
+        search: "Search a topic", note: "Note", scratchpad: "Scratchpad", conversation: "Conversation", all: "Most connected", found: "Found: {0}", nothing: "Nothing matches this topic.",
+        empty: "There is nothing to link yet. Save a few notes or talk to AETHER, then come back.", built: "Map: {0} items, {1} links.",
+        related: "Related", cluster: "Summarize topic", chat: "Discuss in chat", back: "Back to the list", failed: "The map could not be built.",
+        clusterTitle: "Topic: {0}", clusterInfo: "{0} items: notes {1}, scratchpad {2}, conversations {3}.", essence: "Key points", alone: "unnamed",
+        prompt: "Summarize what connects these notes of mine about “{0}” and suggest the next step:", sent: "Sent to the chat.",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    const COLORS = { note: "#3987e5", scratchpad: "#199e70", conversation: "#c98500" };
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canvas = $("canvas"), pen = canvas.getContext("2d");
+    const fold = (text) => text.toLowerCase().replaceAll("ł", "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let nodes = [], links = [], byId = new Map(), chosen = null, lit = null, heat = 0, frame = 0;
+    const view = { x: 0, y: 0, zoom: 1, own: false };
+
+    const shape = (kind, x, y, r) => {
+      pen.beginPath();
+      if (kind === "note") pen.arc(x, y, r, 0, 7);
+      else if (kind === "scratchpad") pen.rect(x - r * 0.88, y - r * 0.88, r * 1.76, r * 1.76);
+      else { pen.moveTo(x, y - r * 1.25); pen.lineTo(x + r * 1.25, y); pen.lineTo(x, y + r * 1.25); pen.lineTo(x - r * 1.25, y); pen.closePath(); }
+    };
+    function step() {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        a.vx -= a.x * 0.006; a.vy -= a.y * 0.009;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j], dx = a.x - b.x || 0.1, dy = a.y - b.y || 0.1, near = Math.max(80, dx * dx + dy * dy), push = 3200 / near / Math.sqrt(near);
+          a.vx += dx * push; a.vy += dy * push; b.vx -= dx * push; b.vy -= dy * push;
+        }
+      }
+      for (const link of links) {
+        const { a, b } = link, dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy) || 1, pull = ((far - 95) / far) * 0.05;
+        a.vx += dx * pull; a.vy += dy * pull; b.vx -= dx * pull; b.vy -= dy * pull;
+      }
+      for (const node of nodes) {
+        node.vx *= 0.8; node.vy *= 0.8;
+        if (node.held) continue;
+        node.x += Math.max(-14, Math.min(14, node.vx)) * heat; node.y += Math.max(-14, Math.min(14, node.vy)) * heat;
+      }
+      heat *= 0.985;
+    }
+    // Until the user moves or zooms the map, all of it stays in view, with room for the labels.
+    function fit(width, height) {
+      if (view.own || !nodes.length) return;
+      const xs = nodes.map((node) => node.x), ys = nodes.map((node) => node.y);
+      const [left, right, up, down] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      view.zoom = Math.max(0.4, Math.min(1.5, (width - 170) / (right - left || 1), (height - 90) / (down - up || 1)));
+      view.x = (-(left + right) / 2) * view.zoom; view.y = (-(up + down) / 2) * view.zoom - 6;
+    }
+    function paint() {
+      const { width, height } = canvas.getBoundingClientRect(), dense = Math.min(devicePixelRatio || 1, 2);
+      fit(width, height);
+      if (canvas.width !== Math.round(width * dense) || canvas.height !== Math.round(height * dense)) { canvas.width = Math.round(width * dense); canvas.height = Math.round(height * dense); }
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      pen.clearRect(0, 0, canvas.width, canvas.height);
+      pen.setTransform(dense * view.zoom, 0, 0, dense * view.zoom, dense * (width / 2 + view.x), dense * (height / 2 + view.y));
+      for (const { a, b } of links) {
+        const strong = !lit || (lit.has(a) && lit.has(b));
+        pen.strokeStyle = strong ? "rgba(186,210,240,0.34)" : "rgba(186,210,240,0.06)";
+        pen.lineWidth = 1.2; pen.beginPath(); pen.moveTo(a.x, a.y); pen.lineTo(b.x, b.y); pen.stroke();
+      }
+      pen.textAlign = "center";
+      const top = new Set([...nodes].sort((a, b) => b.near.length - a.near.length).slice(0, 7));
+      const taken = [], labels = [];
+      for (const node of nodes) {
+        const strong = !lit || lit.has(node);
+        pen.globalAlpha = strong ? 1 : 0.16;
+        shape(node.kind, node.x, node.y, node.r);
+        pen.fillStyle = COLORS[node.kind]; pen.fill();
+        pen.lineWidth = node === chosen ? 3 : 2; pen.strokeStyle = node === chosen ? "#f0f6fc" : "#0b1322"; pen.stroke();
+        if (node === chosen || (strong && (lit ? lit.size < 14 : top.has(node)))) {
+          labels.push(node);
+        }
+        pen.globalAlpha = 1;
+      }
+      // Names keep their size at every zoom; one that would cover another name is left out.
+      const px = 1 / view.zoom;
+      pen.font = `${12 * px}px "Segoe UI", sans-serif`;
+      for (const node of labels.sort((a, b) => (b === chosen) - (a === chosen) || b.near.length - a.near.length)) {
+        const label = node.title.length > 24 ? `${node.title.slice(0, 23)}…` : node.title;
+        const half = pen.measureText(label).width / 2 + 4 * px, y = node.y + node.r + 15 * px;
+        if (taken.some((other) => Math.abs(other.x - node.x) < other.half + half && Math.abs(other.y - y) < 16 * px)) continue;
+        taken.push({ x: node.x, y, half });
+        pen.lineWidth = 3 * px; pen.strokeStyle = "#07101d"; pen.strokeText(label, node.x, y);
+        pen.fillStyle = "#dce7f3"; pen.fillText(label, node.x, y);
+      }
+    }
+    // The simulation cools down and then stops; a still map costs nothing.
+    function loop() {
+      frame = 0;
+      if (heat > 0.02) step();
+      paint();
+      if (heat > 0.02) frame = requestAnimationFrame(loop);
+    }
+    const wake = (warm = 0) => { heat = Math.max(heat, warm); frame ||= requestAnimationFrame(loop); };
+
+    const nodeButton = (node) => {
+      const button = el("button", { textContent: node.title, title: `${t(node.kind)}: ${node.title}`, onclick: () => select(node) });
+      button.dataset.node = node.id;
+      return button;
+    };
+    function showList() {
+      const words = fold($("search").value).split(/\s+/).filter(Boolean);
+      const hits = words.length ? nodes.filter((node) => words.every((word) => node.text.includes(word))) : [...nodes].sort((a, b) => b.near.length - a.near.length).slice(0, 8);
+      lit = words.length ? new Set(hits) : null;
+      $("listTitle").textContent = words.length ? t("found", hits.length) : t("all");
+      $("list").replaceChildren(...(hits.length ? hits.slice(0, 40).map(nodeButton) : [el("p", { className: "muted", textContent: t("nothing") })]));
+      wake();
+    }
+    const tags = (words) => el("div", { className: "tags" }, ...words.map((word) => el("span", { textContent: word })));
+    const back = () => el("button", { textContent: t("back"), onclick: () => { chosen = null; $("detail").replaceChildren(); showList(); } });
+    function select(node) {
+      chosen = node;
+      lit = new Set([node, ...node.near]);
+      const summary = el("button", { className: "primary", id: "summary", textContent: t("cluster"), onclick: () => summarize(node) });
+      $("detail").replaceChildren(el("h2", { textContent: node.title }), el("p", { className: "muted", textContent: [t(node.kind), node.updated.slice(0, 10)].filter(Boolean).join(" · ") }),
+        el("p", { textContent: node.excerpt }), tags(node.terms), el("div", { className: "row" }, summary, back()));
+      $("listTitle").textContent = node.near.length ? t("related") : "";
+      $("list").replaceChildren(...node.near.map(nodeButton));
+      wake();
+    }
+    const group = (node) => nodes.filter((other) => other.cluster === node.cluster);
+    const leading = (members) => {
+      const count = new Map();
+      for (const member of members) for (const term of member.terms) count.set(term, (count.get(term) || 0) + 1);
+      return [...count].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([term]) => term);
+    };
+    function summarize(node) {
+      const members = group(node).sort((a, b) => b.near.length - a.near.length), terms = leading(members), topic = terms.slice(0, 2).join(", ") || t("alone");
+      lit = new Set(members);
+      const many = (kind) => members.filter((member) => member.kind === kind).length;
+      const said = members.slice(0, 5).map((member) => {
+        const sentence = member.excerpt.match(/^.{20,170}?[.!?](?=\s|$)/)?.[0] || member.excerpt.slice(0, 140);
+        return el("p", { textContent: `• ${sentence}` });
+      });
+      const chat = el("button", { textContent: t("chat"), onclick: () => {
+        aether.chat(`${t("prompt", topic)}\n${members.slice(0, 6).map((member) => `- ${member.title}: ${member.excerpt.slice(0, 110)}`).join("\n")}`);
+        say(t("sent"), "ok");
+      } });
+      $("detail").replaceChildren(el("h2", { textContent: t("clusterTitle", topic) }), el("p", { className: "muted", textContent: t("clusterInfo", members.length, many("note"), many("scratchpad"), many("conversation")) }),
+        tags(terms), el("h2", { textContent: t("essence") }), ...said, el("div", { className: "row" }, chat, back()));
+      $("listTitle").textContent = t("related");
+      $("list").replaceChildren(...members.map(nodeButton));
+      wake();
+    }
+    async function build() {
+      $("build").disabled = $("refresh").disabled = true;
+      try {
+        const graph = await aether.act("knowledge_graph");
+        nodes = graph.nodes.map((node, index) => ({ ...node, x: Math.cos(index * 2.4) * (30 + index * 5), y: Math.sin(index * 2.4) * (30 + index * 5), vx: 0, vy: 0, near: [], text: fold([node.title, node.excerpt, ...node.terms].join(" ")) }));
+        byId = new Map(nodes.map((node) => [node.id, node]));
+        links = graph.links.map((link) => ({ a: byId.get(link.source), b: byId.get(link.target) }));
+        for (const { a, b } of links) { a.near.push(b); b.near.push(a); }
+        for (const node of nodes) node.r = 6 + Math.min(8, node.near.length * 1.3);
+        chosen = null;
+        view.own = false;
+        $("intro").hidden = nodes.length > 0;
+        if (!nodes.length) $("intro").querySelector("p").textContent = t("empty");
+        $("search").disabled = !nodes.length;
+        $("refresh").hidden = !nodes.length;
+        $("detail").replaceChildren();
+        heat = 1;
+        for (let i = 0; i < (calm ? 260 : 60); i++) step();
+        if (calm) heat = 0;
+        if (nodes.length) showList();
+        say(t("built", nodes.length, links.length), "ok");
+      } catch (error) {
+        say(error.message, "error");
+      } finally {
+        $("build").disabled = $("refresh").disabled = false;
+      }
+    }
+    const place = (event) => {
+      const box = canvas.getBoundingClientRect();
+      return { x: (event.clientX - box.left - box.width / 2 - view.x) / view.zoom, y: (event.clientY - box.top - box.height / 2 - view.y) / view.zoom };
+    };
+    let grip = null;
+    canvas.onpointerdown = (event) => {
+      const at = place(event);
+      const node = nodes.findLast((item) => Math.hypot(item.x - at.x, item.y - at.y) < item.r + 6) || null;
+      grip = { node, x: event.clientX, y: event.clientY, moved: false };
+      if (node) node.held = true;
+      canvas.setPointerCapture(event.pointerId);
+    };
+    canvas.onpointermove = (event) => {
+      if (!grip) return;
+      const dx = event.clientX - grip.x, dy = event.clientY - grip.y;
+      if (!grip.moved && Math.hypot(dx, dy) < 4) return;
+      grip.moved = view.own = true; grip.x = event.clientX; grip.y = event.clientY;
+      if (grip.node) { grip.node.x += dx / view.zoom; grip.node.y += dy / view.zoom; wake(0.25); }
+      else { view.x += dx; view.y += dy; wake(); }
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => {
+      if (grip?.node) { grip.node.held = false; if (!grip.moved) select(grip.node); }
+      grip = null;
+    };
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      view.own = true;
+      const before = place(event);
+      view.zoom = Math.max(0.4, Math.min(3, view.zoom * (event.deltaY < 0 ? 1.12 : 0.89)));
+      const after = place(event);
+      view.x += (after.x - before.x) * view.zoom; view.y += (after.y - before.y) * view.zoom;
+      wake();
+    }, { passive: false });
+    new ResizeObserver(() => wake()).observe(canvas);
+
+    function start() {
+      $("legend").replaceChildren(...Object.keys(COLORS).map((kind) => {
+        const mark = el("i");
+        mark.style.cssText = `background:${COLORS[kind]};${kind === "note" ? "border-radius:50%" : kind === "conversation" ? "transform:rotate(45deg) scale(.85)" : ""}`;
+        return el("span", {}, mark, ` ${t(kind)}`);
+      }));
+      $("build").onclick = $("refresh").onclick = build;
+      $("search").oninput = () => { chosen = null; $("detail").replaceChildren(); showList(); };
+    }
+    aether.ready();
+  </script>
+</body>
+</html>

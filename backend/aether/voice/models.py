@@ -40,7 +40,7 @@ class VoiceSettingsModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     voice_enabled: bool = True
-    default_voice_id: str = "pl-PL-MarekNeural"
+    default_voice_id: str = "supertonic:M1"
     speech_rate: float = Field(default=1.0, ge=0.5, le=2.0)
     volume: float = Field(default=0.85, ge=0.0, le=1.0)
     conversation_mode: bool = True
@@ -52,7 +52,8 @@ class VoiceSettingsModel(BaseModel):
     clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
     auto_speak_replies: bool = False
     standby_autostart: bool = False
-    voice_effect: VoiceEffect = "natural"
+    voice_effect: VoiceEffect = "aether_ai"
+    input_device: str | None = Field(default=None, max_length=200, description="None follows the Windows default.")
 
 
 class StandbyStatus(BaseModel):
@@ -76,6 +77,9 @@ class StandbyTestResult(BaseModel):
     heard: str | None
     matched: bool
     message: str
+    # Loudest moment of the recording, on the same 0–1 scale as the live meter.
+    level: float = 0.0
+    device: str | None = None
 
 
 class WakeEventRecord(BaseModel):
@@ -138,6 +142,8 @@ class VoiceStatusResponse(BaseModel):
     voices: list[VoiceProfile]
     last_transcript: str | None = None
     last_spoken_text: str | None = None
+    last_engine: str | None = Field(default=None, description="Engine heard in the latest speech; a fallback included.")
+    last_voice_id: str | None = None
     last_error: str | None = None
     transcript_seq: int = Field(default=0, ge=0)
     live_microphone: bool = False

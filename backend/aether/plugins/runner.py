@@ -119,6 +119,7 @@ def execute_plugin_tool(
     try:
         completed = subprocess.run(
             cmd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             input=stdin_payload,
             cwd=str(root),
             env=build_sanitized_plugin_env(),
@@ -247,6 +248,7 @@ def run_isolated_tests(
     try:
         probe = subprocess.run(
             [sys.executable, "-I", "-c", _ENV_ISOLATION_PROBE_CODE],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             env=build_sanitized_plugin_env(),
             capture_output=True,
             text=True,

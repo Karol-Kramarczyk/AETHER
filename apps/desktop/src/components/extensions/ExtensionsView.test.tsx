@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AetherTransport } from "../../services/apiClient";
 import type {
   ExtensionCatalogItem,
   ExtensionInstallPreview,
   InstalledExtensionRecord,
+  XPStats,
 } from "../../types/system";
 import { ExtensionsView } from "./ExtensionsView";
 import { SandboxHtmlHost } from "./SandboxHtmlHost";
@@ -321,5 +322,87 @@ describe("SandboxHtmlHost", () => {
       })
     );
     expect(screen.queryByTestId("sandbox-last-notice")).not.toBeInTheDocument();
+  });
+
+  it("asks before a host action, shows AETHER's own description and never forwards undeclared actions", async () => {
+    const runHostAction = vi.fn().mockResolvedValue({ action: "run_steps", result: { sound: null }, task: { id: "t1" } });
+    const previewHostAction = vi.fn().mockResolvedValue({
+      action: "run_steps",
+      risk: "R3",
+      steps: [{ title: "Zamknij program: gra.exe", risk: "R3" }],
+    });
+    const onTaskStarted = vi.fn();
+    render(
+      <SandboxHtmlHost
+        extensionId="ultra-macro-studio"
+        name="Studio Makr"
+        version="1.0.0"
+        html="<html><head></head><body></body></html>"
+        transport={{ runHostAction, previewHostAction } as unknown as AetherTransport}
+        onTaskStarted={onTaskStarted}
+      />
+    );
+    const frame = screen.getByTestId("sandbox-iframe-ultra-macro-studio") as HTMLIFrameElement;
+    expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+    const ask = (action: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: frame.contentWindow,
+            data: { type: "aether:ext:host_action", extensionId: "ultra-macro-studio", requestId: 1, payload: { action, args: { a: 1 } } },
+          })
+        );
+      });
+    ask("knowledge_graph");
+    ask("orb_style");
+    expect(previewHostAction).not.toHaveBeenCalled();
+    ask("run_steps");
+    expect(await screen.findByTestId("host-action-steps")).toHaveTextContent("Zamknij program: gra.exe");
+    expect(runHostAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("host-action-confirm"));
+    await waitFor(() => expect(onTaskStarted).toHaveBeenCalledWith({ id: "t1" }));
+    expect(runHostAction).toHaveBeenCalledWith("ultra-macro-studio", "run_steps", { a: 1 }, "R3");
+  });
+});
+
+describe("Ultra shelf", () => {
+  const ultra = {
+    ...CATALOG_ITEMS[0], id: "ultra-orb-forge", name: "Kuźnia Orba", xp_cost: 200, unlocked: false, installed: false, installable: true,
+  };
+  const stats = (available: number): XPStats => ({
+    xp: 250, xp_total: 250, xp_spent: 250 - available, xp_available: available, level: 3, next_level_xp: 300, level_progress: 50,
+    streak_days: 1, last_active_day: null, counts: {}, history: [{ kind: "earned", source: "brief", points: 10, at: 1 }],
+  });
+  const show = async (available: number, unlockExtension = vi.fn()) => {
+    const transport = {
+      getExtensionCatalog: vi.fn().mockResolvedValue({ extensions: [ultra], total: 1, offline_mode: true, source_errors: [] }),
+      getInstalledExtensions: vi.fn().mockResolvedValue({ extensions: [], total: 0, enabled_count: 0 }),
+      unlockExtension,
+    } as unknown as AetherTransport;
+    const onXPChanged = vi.fn();
+    render(<ExtensionsView transport={transport} xpStats={stats(available)} onXPChanged={onXPChanged} />);
+    fireEvent.click(screen.getByTestId("extensions-tab-store"));
+    fireEvent.click(screen.getByTestId("store-cat-ultra"));
+    await screen.findByTestId("store-card-ultra-orb-forge");
+    return onXPChanged;
+  };
+
+  it("cannot be installed or selected before it is unlocked", async () => {
+    await show(50);
+    expect(screen.getByTestId("xp-available")).toHaveTextContent("50 XP");
+    expect(screen.getByTestId("store-unlock-btn-ultra-orb-forge")).toBeDisabled();
+    expect(screen.getByText("Brakuje 150 XP")).toBeInTheDocument();
+    expect(screen.queryByTestId("store-install-btn-ultra-orb-forge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("store-checkbox-ultra-orb-forge")).not.toBeInTheDocument();
+    expect(screen.getByTestId("xp-history")).toHaveTextContent("Raport dnia (/brief)+10");
+  });
+
+  it("spends XP with one click and reports the new balance", async () => {
+    const after = stats(50);
+    const unlock = vi.fn().mockResolvedValue(after);
+    const onXPChanged = await show(250, unlock);
+    fireEvent.click(screen.getByTestId("store-unlock-btn-ultra-orb-forge"));
+    await waitFor(() => expect(onXPChanged).toHaveBeenCalledWith(after));
+    expect(unlock).toHaveBeenCalledWith("ultra-orb-forge");
   });
 });
