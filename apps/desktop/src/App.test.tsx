@@ -1524,6 +1524,7 @@ describe("AETHER Stage 3 App", () => {
       expect(transport.speakVoice).toHaveBeenCalledWith({
         text: "Odpowiadam głosowo.",
         wait: false,
+        reply: true,
       });
     });
     expect(screen.getByTestId("voice-session-bar")).toBeInTheDocument();
@@ -2165,7 +2166,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     await waitFor(() =>
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Mówię...")
     );
-    expect(transport.speakVoice).toHaveBeenCalledWith({ text: "Odpowiedź testowa.", wait: false });
+    expect(transport.speakVoice).toHaveBeenCalledWith({ text: "Odpowiedź testowa.", wait: false, reply: true });
     expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "talk");
 
     fireEvent.keyDown(window, { key: "Escape" });

@@ -204,7 +204,8 @@ class WorkspaceService:
         wanted = " ".join(words[2:]).removeprefix("okien ")
         return next((self.plan(item["id"]) for item in self._load() if fold(item["name"]) == wanted), None)
 
-    def restore(self, workspace_id: str) -> dict[str, Any]:
+    def restore(self, workspace_id: str, *, wait: bool = True) -> dict[str, Any]:
+        """``wait`` gives programs started a moment ago time to show their windows."""
         item = self._find(workspace_id)
         if item is None or self._backend is None:
             raise ToolExecutionError("Nie ma takiego układu.")
@@ -214,7 +215,7 @@ class WorkspaceService:
         opened = self._open_windows()
         waited = 0.0
         # Programs that were just started need a moment to show their window.
-        while waited < _LAUNCH_WAIT_SECONDS and any(_app(key) and key not in opened for key in wanted):
+        while wait and waited < _LAUNCH_WAIT_SECONDS and any(_app(key) and key not in opened for key in wanted):
             self._sleep(0.4)
             waited += 0.4
             opened = self._open_windows()

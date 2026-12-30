@@ -5,7 +5,7 @@ Provides five structured, security-gated tools:
 - ``windows.audio`` (R1): master and per-application WASAPI/pycaw audio mixer control.
 - ``windows.processes`` (R1 -> R2 / R4): top CPU/RAM processes and guarded process termination
   with a hard R4 denylist for critical OS processes.
-- ``windows.clipboard`` (R1 read / R2 write): clipboard access with mandatory secret redaction.
+- ``windows.clipboard`` (R0 history of this session / R1 read and write): mandatory secret redaction.
 - ``windows.net_gpu_diag`` (R1): local network interface and GPU diagnostics (zero external packets).
 
 All Windows-only dependencies (``win32gui``, ``win32con``, ``win32api``, ``win32process``,
@@ -25,6 +25,7 @@ import shutil
 import socket
 import subprocess
 from abc import ABC, abstractmethod
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -207,9 +208,12 @@ class ProcessesArgs(BaseModel):
 class ClipboardArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["read", "write"] = Field(
+    action: Literal["read", "write", "clipboard_history_session"] = Field(
         ...,
-        description="Akcja schowka: 'read' (odczyt z maskowaniem sekretów) lub 'write' (zapis R2).",
+        description=(
+            "Akcja schowka: 'read' (odczyt z maskowaniem sekretów), 'write' (zapis) lub "
+            "'clipboard_history_session' (co kopiowano w tej sesji)."
+        ),
     )
     text: str | None = Field(
         default=None,
@@ -1711,12 +1715,39 @@ def _processes_verifier(
 
 
 # ---------------------------------------------------------------------------
-# 4. windows.clipboard (R1 read with secret masking, R2 write with masked preview)
+# 4. windows.clipboard (R0 session history, R1 read with secret masking, R1 write with masked preview)
 # ---------------------------------------------------------------------------
+
+
+MAX_SESSION_ENTRIES = 10
+
+
+def _clipboard_history(ctx: ToolExecutionContext) -> dict[str, Any]:
+    """What was copied, without the texts: results of tools are saved in the database, the history never is."""
+    history = getattr(ctx.pc, "clipboard_history", None)
+    base = {"action": "clipboard_history_session", "platform": "windows", "supported": history is not None}
+    if history is None or not history.enabled:
+        text = "Historia schowka jest wyłączona. Włączysz ją w Ustawienia → Ogólne."
+        return base | {"entries": [], "message": text, "summary": text}
+    entries = history.entries()[:MAX_SESSION_ENTRIES]
+    lines = [f"{datetime.fromtimestamp(item['at']):%H:%M:%S} · {item['source'] or '?'} · {item['chars']}" for item in entries]
+    return base | {
+        "entries": [{"at": item["at"], "source": item["source"], "chars": item["chars"]} for item in entries],
+        "content": "\n".join(lines) or None,
+        "message": None,
+        "summary": f"Skopiowane teksty w tej sesji: {len(entries)}. Treść jest tylko w pamięci, w panelu Historia schowka (/clip).",
+    }
 
 
 def _clipboard_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, ClipboardArgs)
+    if args.action == "clipboard_history_session":
+        return ScopeAssessment(
+            allowed=True,
+            scope_path="windows:clipboard:history",
+            target_resources=("clipboard",),
+            expected_effect="Odczyt listy ostatnio skopiowanych tekstów z pamięci, bez ich treści.",
+        )
     if args.action == "read":
         return ScopeAssessment(
             allowed=True,
@@ -1745,13 +1776,15 @@ def _clipboard_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssess
         expected_effect=(
             f"Zapis tekstu do schowka ({len(args.text)} znaków, podgląd: {masked_preview})."
         ),
-        effective_risk_level=RiskLevel.R2,
-        reversible_override=True,
+        effective_risk_level=RiskLevel.R1,
+        reversible_override=False,
     )
 
 
 def _clipboard_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
     assert isinstance(args, ClipboardArgs)
+    if args.action == "clipboard_history_session":
+        return _clipboard_history(ctx)
     adapter = resolve_platform_adapter(ctx)
     if args.action == "read":
         res = adapter.read_clipboard()
@@ -1762,7 +1795,7 @@ def _clipboard_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, 
             summary = str(res.get("message") or "Odczyt schowka niedostępny na tej platformie.")
         elif redacted:
             summary = (
-                f"Odczytano schowek ({len(masked_text)} znaków); wykryte sekrety zostały zamaskowane."
+                f"Ostrzeżenie: schowek zawiera hasło, klucz lub token. Zamaskowano. Znaki: {len(masked_text)}."
             )
         else:
             summary = f"Odczytano schowek ({len(masked_text)} znaków)."
@@ -1807,6 +1840,9 @@ def _clipboard_verifier(
     assert isinstance(args, ClipboardArgs)
     if "supported" not in output or "platform" not in output:
         return VerificationOutcome(False, "Brak metadanych platformy w wyniku schowka.")
+    if args.action == "clipboard_history_session":
+        clean = all(set(item) == {"at", "source", "chars"} for item in output["entries"])
+        return VerificationOutcome(clean, "Lista bez treści tekstów." if clean else "Wynik zawiera treść schowka.")
     if args.action == "read":
         text = output.get("text")
         if not isinstance(text, str) or not isinstance(output.get("redacted"), bool):
@@ -2032,17 +2068,18 @@ def build_deep_windows_tools() -> tuple[ToolSpec, ...]:
             name="windows.clipboard",
             title="Schowek systemowy (z maskowaniem sekretów)",
             description=(
-                "Odczytuje tekst ze schowka (R1, z automatycznym maskowaniem wykrytych tokenów/kluczy) "
-                "lub zapisuje tekst w schowku po zgodzie R2."
+                "Odczytuje schowek z maskowaniem tokenów i kluczy lub zapisuje w nim tekst (R1); podaje listę "
+                "tekstów skopiowanych w tej sesji, bez ich treści (R0)."
             ),
             short_description="Schowek OS",
             examples=(
                 "co w schowku",
                 "skopiuj to",
                 "odczytaj tekst ze schowka",
+                "co ostatnio kopiowałem",
             ),
             tags=("schowek", "clipboard", "skopiuj", "wklej", "skopiowane"),
-            risk_level=RiskLevel.R1,
+            risk_level=RiskLevel.R0,
             args_model=ClipboardArgs,
             required_capabilities=frozenset({"windows_clipboard"}),
             reversible=True,

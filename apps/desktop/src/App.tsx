@@ -546,10 +546,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, []);
 
   const speakText = useCallback(
-    async (text: string) => {
+    async (text: string, reply = true) => {
       const resp = await transport.speakVoice({
         text: t(text).slice(0, MAX_SPOKEN_CHARS),
         wait: false,
+        reply,
       });
       setVoiceStatus(resp.status);
       if (resp.fallback_to_browser_tts && !resp.interrupted) {
@@ -2561,7 +2562,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsError(null);
     setVoiceFeedback(null);
     try {
-      const resp = await speakText("Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.");
+      const resp = await speakText("Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.", false);
       setVoiceFeedback(
         resp.fallback_to_browser_tts
           ? `Przekazano próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x) do syntezy przeglądarkowej.`

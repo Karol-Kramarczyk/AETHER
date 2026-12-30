@@ -26,6 +26,7 @@ class Window:
     class_name: str = ""
     elevated: bool = False
     rect: Rect = (0, 0, 800, 600)
+    pid: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +204,8 @@ class Win32Backend:
         info = info or _read_window(int(hwnd))
         rect = wintypes.RECT()
         user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
         return Window(
             hwnd=int(hwnd),
             title=info.title or "",
@@ -210,6 +213,7 @@ class Win32Backend:
             class_name=info.class_name,
             elevated=self._elevated(user32, int(hwnd)),
             rect=(rect.left, rect.top, rect.right, rect.bottom),
+            pid=int(pid.value),
         )
 
     def active_window(self) -> Window | None:

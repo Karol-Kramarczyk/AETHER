@@ -20,6 +20,7 @@
 | **AETHER Basic + Extension Store (`.aext`)** | Ultralekki rdzeń (**< 500 kB JS**) z leniwym ładowaniem `/pick` (Color Picker & Linijka), Scratchpadem (`/note`), Web Audio Ambientem, Personami i XP — rozbudowywany o 15 paczek `.aext`, w tym 4 rozszerzenia **Ultra** odblokowywane za XP (izolowane `sandbox_html` lub panele ładowane na żądanie, weryfikacja SHA-256, instalacja zbiorcza). |
 | **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), domyślny darmowy głos lokalny **Supertonic 3** (`M1`, bez internetu i limitów; zapasowo Windows SAPI5), opcjonalnie Gemini TTS oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). Wybór mikrofonu z miernikiem poziomu na żywo. |
 | **Polski i angielski** | Język z wyboru w Ustawieniach, z instalatora albo z Windows. Angielski słownik ładuje się tylko wtedy, gdy jest potrzebny. |
+| **Osobowość „Protokół” i 13 narzędzi Windows 11** | Domyślny, formalny styl meldunku (do zmiany w *Ustawienia → AI*). Programy po nazwie, okna i dwa monitory, dźwięk programów, zasilanie, porty, ZIP, porządki w folderze i czyszczenie TEMP — każde polecenie przez bramkę R0–R4. |
 | **Prywatność Local-First & Bramka R0–R4** | `session_token` wyłącznie w pamięci Rusta, **puste `localStorage`**, obowiązkowe `redact_text` przed wysłaniem tekstu do Gemini, twarda blokada **R4** okien wrażliwych i procesów Windows oraz globalny Kill-Switch **`Ctrl+Alt+F9`**. |
 
 ---
@@ -63,6 +64,7 @@ scripts\dev.cmd
 | `/pick` | Kolor piksela (`#HEX`, `RGB`, `HSL`) i pomiar odległości w pikselach |
 | `/decide React \| Vue \| Svelte` | Plusy, minusy, ryzyka i werdykt |
 | `/rubberduck <problem>` | Pytania naprowadzające zamiast gotowej odpowiedzi |
+| *raport systemu* · *odpal discorda* · *uporządkuj pobrane* | Odczyt (R0), uruchomienie (R1), plan przeniesień do zatwierdzenia (R2) |
 | `Ctrl+K` · `/help` | Szukanie wszędzie · ściąga ze skrótami i komendami |
 | `Ctrl+Alt+F9` | Kill-Switch: zatrzymuje zadania, głos i kamerę |
 
@@ -71,8 +73,8 @@ scripts\dev.cmd
 | Poziom | Przykład | Zasada |
 |---|---|---|
 | **R0–R1** | Odczyt stanu, timer, głośność | Automatycznie |
-| **R2** | Zapis pliku, wysłanie zrzutu do Gemini | Twoja zgoda |
-| **R3** | Zakończenie procesu, zależności Pythona | Zawsze osobne, ręczne potwierdzenie |
+| **R2** | Zapis pliku, blokada komputera, zwolnienie portu | Twoja zgoda |
+| **R3** | Wyłączenie komputera, czyszczenie TEMP | Zawsze osobne, ręczne potwierdzenie |
 | **R4** | Procesy Windows, okna banków i menedżerów haseł | Zawsze zablokowane |
 
 ### Testy

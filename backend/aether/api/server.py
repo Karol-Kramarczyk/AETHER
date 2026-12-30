@@ -71,6 +71,7 @@ from aether.core.scenes import SceneService
 from aether.core.tasks.computer_commands import fold, plan_computer_command, single_step_plan
 from aether.core.tasks.manager import TaskManager
 from aether.core.tasks.models import TaskPlan
+from aether.core.tasks.pc_commands import PcCommands
 from aether.core.tasks.planner import RuleBasedTaskPlanner
 from aether.core.tasks.plugin_commands import PluginCommands
 from aether.core.tasks.reminder_commands import plan_reminder_command
@@ -94,6 +95,8 @@ from aether.tools.builtin import build_default_tool_registry
 from aether.tools.daily import ClipboardAI, ClipboardAction
 from aether.tools.deep_windows import resolve_platform_adapter
 from aether.tools.models import ToolError, ToolExecutionContext, ToolExecutionError
+from aether.tools.pc.common import PcServices
+from aether.tools.pc.system import PcSystem
 from aether.tools.registry import ToolRegistry
 from aether.vision.region import RegionPicker
 from aether.vision.service import VisionService
@@ -139,6 +142,7 @@ def create_app(
     tts_transport: httpx.BaseTransport | None = None,
     plugin_transport: httpx.BaseTransport | None = None,
     computer_backend: ComputerBackend | None = None,
+    pc_system: PcSystem | None = None,
     local_model_transport: httpx.BaseTransport | None = None,
     catalog_dir: Path | None = None,
     extensions_root: Path | None = None,
@@ -331,6 +335,14 @@ def create_app(
     clipboard_history = (
         ClipboardHistory(computer.backend, extra_secrets=lambda: _collect_extra_secrets()) if computer else None
     )
+    # Outside Windows, and in contexts without these services, the Windows tools report that they are unavailable.
+    pc_services = (
+        PcServices(
+            pc_system, protected=(resolved_settings.data_dir,), clipboard_history=clipboard_history, language=language.current
+        )
+        if pc_system is not None or Win32Backend.available()
+        else None
+    )
     brief = BriefService(
         store, reminder_service, host_services, _plugin_enabled,
         xtts=getattr(resolved_voice_engine.tts_engine, "xtts", None), ollama=local_model, notes_dir=workspace_notes_dir,
@@ -390,6 +402,7 @@ def create_app(
         brief=brief,
         workspaces=workspace_service,
         knowledge=knowledge,
+        pc=pc_services,
     )
     tool_context.clipboard_ai.private_log = lambda: load_desktop_settings(store).clipboard_private_log
     memory_manager = MemoryManager(
@@ -511,10 +524,12 @@ def create_app(
             (
                 plan_computer_command, plan_reminder_command, plugin_commands.plan, workspace_service.plan_command,
                 scene_service.plan_command, _plan_clipboard_command, _plan_knowledge_question,
+                PcCommands(pc_services).plan,
             )  # fmt: skip
         ),
         step_delay_seconds=task_step_delay_seconds,
         on_task_finished=_on_task_finished,
+        formal=lambda: "engine" in ai_holder and ai_holder["engine"].get_persona_mode() == "protocol",
         task_guard=computer.guard_task if computer else None,
         on_cancel=computer.emergency_stop if computer else None,
     )
@@ -658,6 +673,8 @@ def create_app(
             region_picker.cancel()
             if clipboard_history is not None:
                 clipboard_history.set_enabled(False)
+            if pc_services is not None and pc_services.power_timer is not None:
+                pc_services.power_timer.cancel()  # the consent was given to this running AETHER
             resolved_voice_engine.shutdown()
             task_manager.shutdown(timeout=2.0)
             await ai_engine.close()
@@ -715,6 +732,7 @@ def create_app(
     app.state.workspace_service = workspace_service
     app.state.region_picker = region_picker
     app.state.clipboard_history = clipboard_history
+    app.state.pc_services = pc_services
     app.state.memory_manager = memory_manager
     app.state.playbook_service = playbook_service
     app.state.task_manager = task_manager

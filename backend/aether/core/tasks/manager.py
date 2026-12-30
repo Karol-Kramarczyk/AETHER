@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+from aether.ai.protocol import refusal, styled_result
 from aether.core.permissions.manager import (
     ApprovalReplayError,
     PermissionDecisionKind,
@@ -131,6 +132,7 @@ class TaskManager:
         on_task_finished: Callable[[dict[str, Any]], None] | None = None,
         task_guard: Callable[[list[str]], AbstractContextManager[None]] | None = None,
         on_cancel: Callable[[], None] | None = None,
+        formal: Callable[[], bool] = lambda: False,
     ) -> None:
         self._store = store
         self._host = host
@@ -142,6 +144,7 @@ class TaskManager:
         self._planner: TaskPlanner = planner or RuleBasedTaskPlanner()
         self._step_delay_seconds = max(0.0, step_delay_seconds)
         self._on_task_finished = on_task_finished
+        self._formal = formal  # results and refusals in the "Protocol" manner
         self._task_guard = task_guard or (lambda _tools: nullcontext())
         self._on_cancel = on_cancel or (lambda: None)
         self._lock = threading.Lock()
@@ -356,7 +359,8 @@ class TaskManager:
                 step_id=step_id,
             )
         except (PermissionDeniedError, ToolError) as exc:
-            return None, str(exc), _classify_exception(exc), "ok"
+            message = refusal(str(exc)) if self._formal() else str(exc)
+            return None, message, _classify_exception(exc), "ok"
 
         token = auth.auth_token
         if auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL:
@@ -1011,6 +1015,9 @@ class TaskManager:
             now = _utc_now_iso()
             if derived_final == TaskStatus.COMPLETED:
                 result_payload = self._build_final_result(final_task, context)
+                if self._formal():
+                    changed = any(step.get("mutates_state") for step in final_task["steps"])
+                    result_payload = styled_result(result_payload, changed=changed)
                 self._store.update_task(
                     task_id,
                     status=TaskStatus.COMPLETED,

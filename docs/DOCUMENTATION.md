@@ -16,6 +16,7 @@
   - **Szybka karteczka (*Scratchpad*, `/note`):** kompaktowy wysuwany panel notatek zapisywanych w SQLite (`zero localStorage`), z przyciskami **Wyczyść formatowanie** i **Wrzuć do czatu**.
   - **Generator dźwięków skupienia (Web Audio API):** czysto w przeglądarce (0 plików audio, 0 obciążenia GPU) — **Deszcz**, **Szum brązowy**, **Szum różowy**, **Ambientowy dron** z suwakiem głośności i wyciszeniem przez `Esc`, Stop oraz Kill-Switch.
   - **Dźwięki optycznego szkła:** ultra-subtelne dźwięki interfejsu syntetyzowane w locie przez Web Audio API (otwarcie paska, `boop`, zakończenie rutyny, kliknięcie), z przełącznikiem w *Ustawienia → Ogólne i Orb* i pełnym poszanowaniem DND.
+- **Osobowość (`ai.persona_mode`, SQLite):** *Ustawienia → AI / Gemini → Osobowość*. **Protokół (Sztywny)** jest domyślny: meldunki od statusu („Wykonano.”, „Odmowa. Operacja narusza politykę R4.”), bez wykrzykników, emotikonów i grzeczności. Pozostałe to **Rzeczowy** i **Standardowy**. Zmiana działa od razu w czacie, w wynikach zadań i w mowie. W Protokole tabele, listy i kod są czytane na głos jako krótki meldunek, np. „Analiza zakończona. Pozycje: 12. Szczegóły na ekranie.”
 - **Persony odpowiedzi + dyskretny licznik XP / streak:** przełącznik stylu w nagłówku czatu, w *Ustawienia → AI / Gemini* lub przez `/persona` (**Konkret** | **Nauczyciel** | **Senior Dev** | **Minimal**, zapis w SQLite). Dyskretny licznik **XP i dziennej serii** w nagłówku (za ukończone zadania, rutyny, fokus, blitz, poranny raport i tryby `/`, bez spamowania powiadomieniami). Punkty liczy wyłącznie backend: każde źródło ma przerwę i limit dzienny, a łącznie można zdobyć do 200 XP dziennie plus premię za serię dni.
 - **Dwa języki (PL / EN):** *Ustawienia → Ogólne → Język* ma trzy opcje: `Automatyczny (system)`, `Polski`, `English`. Automatyczny bierze język wybrany w instalatorze, a bez niego język Windows (polski → `pl`, każdy inny → `en`). Wybór dotyczy interfejsu, odpowiedzi AI, zapasowego głosu Windows i rozszerzeń Ultra. Starsze paczki `sandbox_html` mają po angielsku opis w Sklepie, ale wnętrze nadal po polsku.
 - **Sklep rozszerzeń `.aext` (0 kB w rdzeniu Core):** instalowalne paczki `.aext` (`schema_version: "2.0"`, weryfikacja **SHA-256**, ochrona zip-slip/symlink, izolowane `site-packages`, `sandbox_html` w `<iframe sandbox="allow-scripts">`). Zakładka **Sklep** obsługuje zaznaczanie wielu paczek, przycisk **Zaznacz wszystkie** na przefiltrowanym widoku, zbiorczą **Kartę uprawnień** (z eskalacją do R3 i blokadą R4) oraz sekwencyjną instalację `k / N` z raportem błędów bez przerywania pozostałych paczek.
@@ -198,7 +199,7 @@ Prawdziwe i mierzone na żywo są: stan komputera, audyt kodu w `python -I`, mas
 | **Diagnostyka i sprzęt** | *„Ile mam RAM-u i jaki mam procesor?”* | `windows.system_info` | **R0** | Odczyt CPU, RAM, dysku i systemu Windows 11 |
 | **Procesy** | *„Pokaż 5 procesów zużywających najwięcej RAM”* | `windows.processes` | **R0** | Tabela top procesów z użyciem pamięci |
 | **Procesy (ochrona)** | *„Zabij proces explorer.exe”* | `windows.processes` | **R4** | **Twarda blokada R4** — proces krytyczny chroniony |
-| **Aplikacje i okna** | *„Włącz Notatnik”* / *„Pokaż otwarte okna”* | `windows.launch_app` / `windows.windows` | **R1** | Uruchomienie aplikacji z allowlisty lub lista okien |
+| **Aplikacje i okna** | *„Włącz Notatnik”* / *„Pokaż otwarte okna”* | `windows.launch_app` / `windows.windows` | **R1** | Uruchomienie zainstalowanego programu lub lista okien |
 | **Audio** | *„Ustaw głośność na 40 procent”* / *„Wycisz dźwięk”* | `windows.audio` | **R1** | Zmiana głośności systemowej lub per-aplikacja |
 | **Obsługa komputera** | *„Otwórz Notatnik → wpisz „cześć” → ustaw okno po prawej”* | `windows.launch_app` / `computer.type_text` / `windows.windows` | **R1/R2** | Plan na kafelku; pisanie dopiero po zgodzie R2 |
 | **Strony i multimedia** | *„Otwórz github.com”* / *„Następny utwór”* | `computer.open_url` / `computer.media` | **R1** | Domyślna przeglądarka lub klawisz multimedialny |
@@ -214,6 +215,32 @@ Prawdziwe i mierzone na żywo są: stan komputera, audyt kodu w `python -I`, mas
 | **Wtyczki (SDK)** | *„Zaplanuj sesję pomodoro na 4 cykle”* | `plugin.pomodoro-timer.plan_session` | **R0** | Plan bloków skupienia z wtyczki `pomodoro-timer` |
 | **Fabryka Pluginów** | *„Stwórz nowy plugin do konwersji jednostek”* | `plugins.create_skill` | **R2** | Generacja kodu + AST + testy `python -I` (domyślnie wyłączony) |
 | **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i kamery |
+
+### Narzędzia Windows 11
+
+Najczęstsze polecenia (PL i EN) działają bez AI; pozostałe wybiera router. Poziom zależy od akcji.
+
+| Narzędzie | Akcje i poziomy | Przykład |
+|---|---|---|
+| `windows.app_discovery` | lista i odświeżenie programów **R0** | *„Jakie mam programy”* |
+| `windows.launch_app` | uruchomienie po nazwie z menu Start lub App Paths **R1**; powłoki i narzędzia administracyjne zablokowane | *„Odpal discorda”* |
+| `windows.window_manager` | `list` **R0**; `focus`, `minimize`, `maximize`, `restore`, `snap` **R1** | *„Przenieś okno na drugi monitor”* |
+| `windows.workspaces` | `list_layouts` **R0**; `save_layout`, `restore_layout`, `virtual_desktop` **R1**; zastąpienie układu **R2** | *„Zapisz układ Programowanie”* |
+| `windows.audio_mixer` | `list_sessions` **R0**; `set_app_volume`, `mute_app`, `unmute_app` **R1** | *„Ustaw głośność discorda na 40”* |
+| `windows.audio_routing` | `list_devices`, `mic_status` **R0**; `set_default_output`, `mic_mute`, `mic_unmute` **R1** | *„Przełącz dźwięk na słuchawki”* |
+| `windows.media_capture` | `media_now_playing` **R0**; `media_control`, `capture_window_text` (lokalny OCR) **R1** | *„Co teraz gra”* |
+| `windows.system_controls` | odczyt `power_plan` **R0**; `display_off`, `cancel_shutdown` **R1**; `lock_workstation`, `set_windows_theme`, zmiana planu **R2**; `power_action` **R3** | *„Wyłącz komputer za 10 minut”* |
+| `windows.clipboard` | `clipboard_history_session` **R0** (bez treści); `read`, `write` **R1** | *„Co ostatnio kopiowałem”* |
+| `files.locate` | `search_fast` **R0**; `reveal_in_explorer` **R1** | *„Znajdź pdf z ostatnich 7 dni w pobranych”* |
+| `files.batch_ops` | `organize_preview` **R0**; `organize_execute`, `organize_undo`, `zip_create`, `zip_extract` **R2** | *„Uporządkuj pobrane”* |
+| `windows.storage_audit` | `storage_overview`, `largest_items`, `clean_temp_preview` **R0**; `clean_temp_execute` **R3** | *„Wyczyść pliki tymczasowe”* |
+| `windows.hardware_net` | `top_processes`, `gpu_status`, `network_status` **R0** | *„Raport systemu”* |
+| `windows.dev_ops` | `inspect_port`, `service_status` **R0**; `free_port` **R2**, procesy systemowe **R4** | *„Zwolnij port 3000”* |
+| `windows.peripherals` | `list_peripherals` **R0**; `open_windows_settings` **R1** (8 stron z listy) | *„Otwórz ustawienia bluetooth”* |
+
+- Programy ze Sklepu Microsoft bez skrótu `.lnk` w menu Start nie są wykrywane.
+- Wyłączenie i ponowne uruchomienie czekają domyślnie 30 s i nie zamykają programów siłą. Polecenie *„Anuluj wyłączenie”* działa do końca odliczania.
+- Treść skopiowanych tekstów jest tylko w panelu `/clip`; wynik narzędzia podaje godzinę, program i liczbę znaków.
 
 ### Kamera: AetherSpace i Hand Steering (CPU, 0 MB VRAM)
 
@@ -295,9 +322,9 @@ Więcej: [EXTENSIONS.md](EXTENSIONS.md) oraz [PLUGINS.md](PLUGINS.md).
 | Poziom | Zakres | Zasada |
 |---|---|---|
 | **R0** | Odczyt diagnostyki, plików w workspace, narzędzia offline | Automatycznie |
-| **R1** | Aplikacje z allowlisty, głośność, okna, timery, Playbooki | Automatycznie (wyłączalne w Ustawieniach) |
-| **R2** | Zapis plików, terminal z allowlisty, Screen Vision, Browser (odczyt), instalacja paczek R0–R1 | Wymaga zgody użytkownika lub sesji zaufanej |
-| **R3** | Sandbox (zapis), klikanie UI, kończenie procesów (`dev-monitor`), paczki z `python_deps`/zapisem | **Zawsze** ręczne potwierdzenie (brak sesji zaufanej, brak zatwierdzania gestem) |
+| **R1** | Zainstalowane programy (bez powłok i narzędzi administracyjnych), głośność, okna, timery, Playbooki | Automatycznie (wyłączalne w Ustawieniach) |
+| **R2** | Zapis plików, ZIP, porządki w folderze, zwolnienie portu, blokada komputera, terminal z allowlisty, Screen Vision, Browser (odczyt), instalacja paczek R0–R1 | Wymaga zgody użytkownika lub sesji zaufanej |
+| **R3** | Sandbox (zapis), klikanie UI, kończenie procesów (`dev-monitor`), wyłączenie komputera, czyszczenie TEMP i Kosza, paczki z `python_deps`/zapisem | **Zawsze** ręczne potwierdzenie (brak sesji zaufanej, brak zatwierdzania gestem) |
 | **R4** | Krytyczne procesy Windows (`explorer.exe`, `csrss.exe`, `lsass.exe`…), SSRF (`127.0.0.1`), okna wrażliwe (Incognito, banki, menedżery haseł, UAC), rozszerzenia R4 | **Bezwarunkowa twarda blokada** |
 
 - `session_token` istnieje wyłącznie w pamięci Rusta (`BackendState`) lub proxy Vite — **zero sekretów w frontendzie i puste `localStorage`**.

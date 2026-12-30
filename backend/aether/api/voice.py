@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from aether.ai.protocol import spoken_report
 from aether.api.security import require_session_token
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, CloudTTSError
 from aether.voice.controller import VoiceEngine, VoiceStateError
@@ -69,6 +70,8 @@ class VoiceSpeakRequest(BaseModel):
     # Only for this text; the saved settings do not change.
     language: Literal["pl", "en"] | None = None
     voice_effect: VoiceEffect | None = None
+    # An answer read by itself, not at the user's request: in the Protocol manner only a short report of it.
+    reply: bool = False
 
 
 class VoiceUtteranceRequest(BaseModel):
@@ -429,12 +432,16 @@ def interrupt_voice_playback(engine: VoiceEngine = Depends(_get_voice_engine)) -
 @router.post("/speak")
 def speak_text(
     payload: VoiceSpeakRequest,
+    request: Request,
     engine: VoiceEngine = Depends(_get_voice_engine),
 ) -> dict[str, Any]:
     """Speak text using configured voice, speech rate, and volume (or signal browser TTS fallback)."""
+    ai = request.app.state.ai_engine
+    formal = payload.reply and ai.get_persona_mode() == "protocol"
+    text = spoken_report(payload.text, english=ai.language() == "en") if formal else payload.text
     try:
         return engine.speak(
-            payload.text,
+            text,
             voice_id=payload.voice_id,
             speech_rate=payload.speech_rate,
             volume=payload.volume,

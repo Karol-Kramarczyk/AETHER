@@ -26,3 +26,12 @@ def _headless_media(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("aether.camera.adapter.OpenCVCameraAdapter.open", lambda self, config: False)
     monkeypatch.setattr("aether.computer.backend.Win32Backend._user32", staticmethod(no_input))
     monkeypatch.setattr("aether.hand_steering.pointer.WindowsPointer._user32", staticmethod(no_input))
+    # Windows tools: no program is started, nothing in the registry, sound or settings changes, no real folders are read.
+    def no_windows(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("Testy nie mogą zmieniać prawdziwego Windows.")
+
+    system = "aether.tools.pc.system.PcSystem"
+    for name in ("_run", "_spawn", "_open", "_library", "_registry_write", "_audio", "user_folders", "recycle_bin"):
+        monkeypatch.setattr(f"{system}.{name}", no_windows)
+    monkeypatch.setattr(f"{system}.start_menu", lambda self: [])
+    monkeypatch.setattr(f"{system}.app_paths", lambda self: [])

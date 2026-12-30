@@ -36,6 +36,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   ...list("ai", {
     "Połączenie z Gemini API": "klucz api google test",
     "Model Google Gemini": "ai model flash pro",
+    Osobowość: "protokół protocol sztywny formalny rzeczowy standardowy ton styl persona",
     "Styl odpowiedzi": "długość krótkie szczegółowe",
     "Persona odpowiedzi": "persona konkret nauczyciel senior dev minimal",
     "Co trafia do Google": "prywatność chmura dane",

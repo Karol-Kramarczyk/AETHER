@@ -52,8 +52,8 @@ function lookUp(text: string): string {
     }
   }
   if (result === text) {
-    // Joined texts are looked up part by part: chains of steps, "state — detail", sentences of a report.
-    const joint = [" → ", " — "].find((mark) => text.includes(mark));
+    // Joined texts are looked up part by part: notes with dots, chains of steps, "state — detail", sentences of a report.
+    const joint = [" · ", " → ", " — "].find((mark) => text.includes(mark));
     const sentences = text.split(/(?<=[.!?…])\s+(?=\p{Lu})/u);
     if (joint) {
       const at = text.indexOf(joint);

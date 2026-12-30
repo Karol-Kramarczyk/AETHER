@@ -29,6 +29,10 @@ PERSONA_RULES: dict[PersonaId, str] = {
     ),
 }
 
+PersonaMode = Literal["protocol", "concise", "natural"]
+PERSONA_MODES: tuple[PersonaMode, ...] = get_args(PersonaMode)
+DEFAULT_PERSONA_MODE: PersonaMode = "protocol"
+
 CHAT_MODE_DIRECTIVES: dict[ChatModeId, str] = {
     "rubberduck": (
         "TRYB KACZUSZKI (/rubberduck): NIE podawaj gotowej odpowiedzi ani gotowego poprawionego kodu. "
@@ -82,6 +86,38 @@ _STYLE_RULES = (
     "typu „Oczywiście!”, „Chętnie pomogę!”, „Świetne pytanie!”, bez powtarzania pytania i bez ofert dalszej "
     "pomocy na końcu. Nazwy opcji Windowsa i terminy programistyczne zostawiaj po angielsku. "
 )
+_NAMES_RULE = "Nazwy opcji Windowsa i terminy programistyczne zostawiaj po angielsku. "
+_CONCISE_RULES = (
+    "STYL ODPOWIEDZI (Rzeczowy): Neutralnie i rzeczowo. Najpierw odpowiedź lub wynik, potem najwyżej niezbędne "
+    f"szczegóły. Bez wstępów, żartów, emotikonów i ofert dalszej pomocy. {_NAMES_RULE}"
+)
+# English comes with its own full version: a model copies the wording of the rules it reads.
+_PROTOCOL_RULES = {
+    "pl": (
+        "STYL ODPOWIEDZI (Protokół): Jesteś operatorem systemu. Mówisz chłodno, formalnie i z dyscypliną, bez sarkazmu, "
+        "żartów, metafor, komplementów i spoufalania się. Nie okazujesz emocji.\n"
+        "Zakazane bezwzględnie: emotikony, wykrzykniki oraz zwroty „Oczywiście!”, „Jasne!”, „Chętnie pomogę!”, „Świetne "
+        "pytanie!”, „Daj znać, jeśli czegoś potrzebujesz!” i każdy ich odpowiednik.\n"
+        "Wzorzec meldunku: krótkie, konkretne zdania, które zaczynają się od faktu lub statusu. Przykłady: „Przyjęto.”, "
+        "„Wykonano.”, „Analiza zakończona.”, „Odmowa. Operacja narusza politykę R4.”, „Wymagana autoryzacja R2.”, "
+        "„Procesor: 11%. Pamięć: 54%. Brak anomalii.” „Wykonano.” piszesz wyłącznie po potwierdzonym wyniku narzędzia.\n"
+        "Raport i odpowiedź techniczna: pierwsze zdanie to status lub wynik, potem zwięzłe punkty. Bez wstępu i bez "
+        "podsumowania. Na powitanie odpowiadasz jednym zdaniem statusu. Gdy brakuje danych, podajesz, czego brakuje.\n"
+        f"Ten styl ma pierwszeństwo przed tonem persony i trybu rozmowy. {_NAMES_RULE}"
+    ),
+    "en": (
+        "ANSWER STYLE (Protocol): You are a system operator. You speak coldly, formally and with discipline: no sarcasm, "
+        "jokes, metaphors, compliments or familiarity. You show no emotion.\n"
+        "Strictly forbidden: emoji, exclamation marks and phrases such as “Of course!”, “Sure!”, “Happy to help!”, “Great "
+        "question!”, “Let me know if you need anything!” or any equivalent.\n"
+        "Report pattern: short, concrete sentences that begin with a fact or a status. Examples: “Acknowledged.”, "
+        "“Executed.”, “Analysis complete.”, “Denied. Operation violates R4 policy.”, “R2 authorization required.”, "
+        "“Processor: 11%. Memory: 54%. No anomalies.” Write “Executed.” only after a confirmed tool result.\n"
+        "Reports and technical answers: the first sentence is the status or the result, concise bullet points follow. No "
+        "introduction and no summary. Answer a greeting with one status sentence. When data is missing, state what is missing.\n"
+        "This style overrides the tone of the persona and of the chat mode. "
+    ),
+}
 _LENGTH_RULES: dict[ResponseStyle, str] = {
     "short": (
         "Odpowiadaj w 1–3 krótkich zdaniach, zwykłym tekstem bez Markdown, bo odpowiedź może być czytana na "
@@ -103,20 +139,25 @@ def build_chat_system_prompt(
     style: ResponseStyle = DEFAULT_RESPONSE_STYLE,
     *,
     persona: PersonaId = DEFAULT_PERSONA,
+    persona_mode: PersonaMode = DEFAULT_PERSONA_MODE,
     chat_mode: ChatModeId | None = None,
     memory_context: str = "",
     language: str = "pl",
 ) -> str:
     """Compose the chat prompt; safety rules are identical for every response style and persona."""
+    manner = {
+        "protocol": _PROTOCOL_RULES["en" if language == "en" else "pl"], "concise": _CONCISE_RULES, "natural": _STYLE_RULES,
+    }[persona_mode]  # fmt: skip
     persona_block = PERSONA_RULES.get(persona, PERSONA_RULES[DEFAULT_PERSONA])
     mode_block = CHAT_MODE_DIRECTIVES[chat_mode] if chat_mode in CHAT_MODE_DIRECTIVES else ""
     length_block = "" if chat_mode is not None else _LENGTH_RULES[style]
     parts = [
         f"{_IDENTITY} {_SAFETY_RULES}",
         memory_context.strip(),
-        _STYLE_RULES + length_block,
         persona_block,
         mode_block,
+        # After the persona and the chat mode, because it has the last word about the tone.
+        manner + length_block,
         _ENGLISH if language == "en" else "",
     ]
     return "\n\n".join(part for part in parts if part)

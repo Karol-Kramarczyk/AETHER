@@ -6,6 +6,7 @@ import type {
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
   PersonaId,
+  PersonaMode,
   ResponseStyle,
 } from "../../types/system";
 import { Badge, Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON } from "./ui";
@@ -21,6 +22,12 @@ const RESPONSE_STYLES: Array<{ value: ResponseStyle; label: string }> = [
   { value: "short", label: "Krótki (domyślny)" },
   { value: "normal", label: "Normalny" },
   { value: "detailed", label: "Szczegółowy" },
+];
+
+const PERSONA_MODES: Array<{ value: PersonaMode; label: string }> = [
+  { value: "protocol", label: "Protokół (Sztywny)" },
+  { value: "concise", label: "Rzeczowy" },
+  { value: "natural", label: "Standardowy" },
 ];
 
 interface GeminiTabProps {
@@ -168,6 +175,25 @@ export function GeminiTab({
             {models.map((name) => (
               <option key={name} value={name}>
                 {name}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row
+          label="Osobowość"
+          description="Protokół: chłodne, formalne raporty. Dotyczy rozmowy, wyników zadań i mowy, od razu po zmianie."
+        >
+          <select
+            aria-label="Osobowość"
+            data-testid="persona-mode-select"
+            value={aiStatus?.persona_mode ?? "protocol"}
+            disabled={updating || !onUpdate}
+            onChange={(e) => void onUpdate?.({ persona_mode: e.target.value as PersonaMode })}
+            className={FIELD}
+          >
+            {PERSONA_MODES.map((mode) => (
+              <option key={mode.value} value={mode.value}>
+                {mode.label}
               </option>
             ))}
           </select>

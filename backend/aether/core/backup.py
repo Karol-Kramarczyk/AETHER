@@ -33,6 +33,7 @@ _BOOL = frozenset({"true", "false"})
 _SETTINGS: dict[str, Callable[[str], bool]] = {
     "ai.response_style": lambda v: v in {"short", "normal", "detailed"},
     "ai.persona": lambda v: v in {"konkret", "nauczyciel", "senior_dev", "minimal"},
+    "ai.persona_mode": lambda v: v in {"protocol", "concise", "natural"},
     # The last two come from older versions and load as the default theme.
     "desktop.theme": lambda v: v in {"obsidian-glass", "obsidian-matte", "legacy-slate", "blueprint-midnight"},
     "desktop.accent": lambda v: v in {"theme", "violet", "ice", "emerald", "graphite"},

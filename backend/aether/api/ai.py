@@ -11,12 +11,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIConfigError, AIEngine, TaskKind
-from aether.ai.prompts.system import ChatModeId, PersonaId, ResponseStyle
+from aether.ai.prompts.system import ChatModeId, PersonaId, PersonaMode, ResponseStyle
 from aether.ai.providers.base import (
     AIProviderError,
     ModelNotFoundError,
     ProviderUnavailableError,
 )
+from aether.ai.protocol import ReportSplitter
 from aether.api.security import require_session_token
 
 router = APIRouter(
@@ -33,6 +34,7 @@ class UpdateGeminiAIConfigRequest(BaseModel):
     clear_api_key: bool = False
     response_style: ResponseStyle | None = None
     persona: PersonaId | None = None
+    persona_mode: PersonaMode | None = None
 
 
 class ChatStreamRequest(BaseModel):
@@ -77,6 +79,7 @@ async def update_ai_config(
             clear_api_key=payload.clear_api_key,
             response_style=payload.response_style,
             persona=payload.persona,
+            persona_mode=payload.persona_mode,
         )
     except AIConfigError as exc:
         raise HTTPException(
@@ -251,7 +254,9 @@ async def chat_stream(
         completed = False
         try:
             if payload.speak and not request.app.state.window_context.quiet():
-                speech = await run_in_threadpool(request.app.state.voice_engine.open_reply)
+                formal = engine.get_persona_mode() == "protocol"
+                splitter = ReportSplitter(english=engine.language() == "en") if formal else None
+                speech = await run_in_threadpool(request.app.state.voice_engine.open_reply, splitter)
             yield _format_sse(first_event["event"], first_event["data"])
             async for item in stream_iter:
                 if speech is not None and item["event"] == "token":

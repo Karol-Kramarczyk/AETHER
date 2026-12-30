@@ -21,11 +21,26 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 
 | Poziom | Zakres | Przykładowe narzędzia | Egzekwowana polityka w `PermissionManager` |
 |---|---|---|---|
-| **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
+| **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, odczyty narzędzi z sekcji 2.1, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
 | **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `computer.open_url`, `computer.media`, `reminders.manage`, `voice.pause_listening`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
 | **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen`, `computer.mouse`, `computer.type_text`, `computer.hotkey`, `computer.files` (zmiany), `clipboard.ai_action` (nigdy z sesji zaufanej) | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
 | **R3** | Wysokie ryzyko (modyfikacja UI/plików/zewnętrzne formularze) | `notes.delete`, `sandbox.run_ephemeral_script` (`modifies_files=True`), `windows.ui_automation` (`click`/`type_text`), `browser.agent` (`click`/`fill_form`/`submit_form`) | **Zawsze** wymaga osobnego, ręcznego kliknięcia „Zatwierdź”. Nigdy sesja zaufana; **nigdy gest dłoni**; blokada replay (`ApprovalReplayError`) |
 | **R4** | Krytyczne / zabronione | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), `system.elevated_maintenance` | **Bezwarunkowo zablokowane** — wykluczone z katalogu narzędzi LLM i zabronione dla wtyczek |
+
+### 2.1. Narzędzia Windows (`backend/aether/tools/pc/`)
+
+Pełna lista akcji i poziomów: [DOCUMENTATION.md](DOCUMENTATION.md#narzędzia-windows-11).
+
+- **Poziom można tylko podnieść.** Narzędzie ma poziom bazowy najłagodniejszej akcji, a akcja go podnosi. Narzędzia z poziomem bazowym R0 nie trafiają do sesji zaufanej, więc ich akcje R2 zawsze pytają.
+- **Wykonywane jest to, co było na karcie zgody.** Plan (lista przeniesień, wpisy ZIP, pliki do usunięcia, PID) jest trzymany w pamięci najwyżej 15 minut. Zmiana archiwum, Kosza lub procesu po zgodzie przerywa operację.
+- **Programy:** tylko z menu Start i App Paths. Powłoki, hosty skryptów, narzędzia administracyjne, programy z sieci, z katalogu Windows (poza akcesoriami) i wymagające administratora są odrzucane.
+- **Procesy:** `free_port` na procesie systemowym lub części AETHER-a to R4 bez możliwości zgody.
+- **Pliki:** Pulpit, Dokumenty, Pobrane, folder projektu i folder wskazany w ustawieniach. Linki są rozwiązywane przed sprawdzeniem; dane AETHER-a, klucze i foldery systemowe są niedostępne. Nic nie jest nadpisywane.
+- **ZIP:** jeden wpis poza folderem docelowym, link lub nazwa zastrzeżona odrzuca całe archiwum. Limity: 5000 plików, 2 GB, stosunek kompresji 200. Rozmiar jest liczony także podczas zapisu.
+- **Czyszczenie:** tylko pliki z `%TEMP%` starsze niż 24 godziny i niezmienione od podglądu albo cały Kosz, zawsze R3 z liczbą i rozmiarem.
+- **Tekst z okna:** jeden zrzut jednego okna w RAM i lokalny OCR; okna haseł, banków i prywatne to R4.
+- **Sieć:** jedyny wysyłany pakiet to ping do routera w sieci domowej.
+- **Ustawienia Windows:** osiem adresów `ms-settings:` z zamkniętej listy.
 
 ---
 

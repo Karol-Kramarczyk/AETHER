@@ -114,7 +114,10 @@ class SpokenReply:
     Interrupting (Stop, Esc, Kill-Switch, newer speech) drops the queue and all later text.
     """
 
-    def __init__(self, engine: VoiceEngine, voice_id: str, speech_rate: float, volume: float) -> None:
+    def __init__(
+        self, engine: VoiceEngine, voice_id: str, speech_rate: float, volume: float,
+        splitter: SentenceSplitter | None = None,
+    ) -> None:  # fmt: skip
         self.voice_id = voice_id
         self.speech_rate = speech_rate
         self.volume = volume
@@ -124,7 +127,7 @@ class SpokenReply:
         self.cancel_event = threading.Event()
         self.sentences: queue.Queue[str | None] = queue.Queue()
         self._engine = engine
-        self._splitter = SentenceSplitter()
+        self._splitter = splitter or SentenceSplitter()
         self._text = ""
 
     def feed(self, delta: str) -> None:
@@ -1096,8 +1099,10 @@ class VoiceEngine:
             "status": self.get_status(),
         }
 
-    def open_reply(self) -> SpokenReply | None:
+    def open_reply(self, splitter: SentenceSplitter | None = None) -> SpokenReply | None:
         """Start speaking a reply that is still being generated; feed it text as it arrives.
+
+        ``splitter`` decides what of the text is read; without it everything is.
 
         Returns None when nothing can be played here (the UI may then use the browser voice).
         """
@@ -1109,15 +1114,17 @@ class VoiceEngine:
                 and self._audio_output.device_available
             ):
                 return None
-            speech = self._new_speech(settings.default_voice_id, settings.speech_rate, settings.volume)
+            speech = self._new_speech(settings.default_voice_id, settings.speech_rate, settings.volume, splitter)
         self._run_in_background(speech)
         return speech
 
-    def _new_speech(self, voice_id: str, speech_rate: float, volume: float) -> SpokenReply:
+    def _new_speech(
+        self, voice_id: str, speech_rate: float, volume: float, splitter: SentenceSplitter | None = None
+    ) -> SpokenReply:
         """Replace whatever is being spoken. Call with the lock held."""
         if self._active_cancel_event is not None:
             self._active_cancel_event.set()
-        speech = SpokenReply(self, voice_id, speech_rate, volume)
+        speech = SpokenReply(self, voice_id, speech_rate, volume, splitter)
         self._active_cancel_event = speech.cancel_event
         self._active_speech = speech
         self._speaking = False

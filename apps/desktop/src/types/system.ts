@@ -333,6 +333,8 @@ export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 /** Length of chat replies, stored by the backend. */
 export type ResponseStyle = "short" | "normal" | "detailed";
 export type PersonaId = "konkret" | "nauczyciel" | "senior_dev" | "minimal";
+/** How the assistant speaks everywhere; stored only by the backend. */
+export type PersonaMode = "protocol" | "concise" | "natural";
 export type ChatModeId = "rubberduck" | "roast_code" | "decide";
 export type XPSource = "task" | "routine" | "focus" | "blitz" | "mode" | "brief";
 
@@ -411,6 +413,7 @@ export interface GeminiAIConfigUpdatePayload {
   clear_api_key?: boolean;
   response_style?: ResponseStyle;
   persona?: PersonaId;
+  persona_mode?: PersonaMode;
 }
 
 export interface GeminiAITestResult {
@@ -439,6 +442,7 @@ export interface AIStatusResponse {
   local_execution_notice?: string | null;
   response_style?: ResponseStyle;
   persona?: PersonaId;
+  persona_mode?: PersonaMode;
   capabilities: {
     streaming: boolean;
     local: boolean;
@@ -842,6 +846,8 @@ export interface VoiceSpeakPayload {
   /** Only for this text; the saved settings do not change. */
   language?: "pl" | "en";
   voice_effect?: VoiceEffect;
+  /** An answer of the assistant: the Protocol manner reads tables, lists and code as a short report. */
+  reply?: boolean;
 }
 
 /** Real read-only measurements; a part that failed is `null`. */
