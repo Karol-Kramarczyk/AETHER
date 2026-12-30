@@ -200,7 +200,9 @@ def test_json_tool_catalog_exports_complete_metadata_for_all_registered_tools(tm
         resp = client.get("/api/v1/tools/catalog", headers=AUTH_HEADERS)
         assert resp.status_code == 200
         api_catalog = resp.json()["catalog"]
-        assert len(api_catalog) == len(parsed)
+        app_state = client.app.state
+        assert len(api_catalog) == len(app_state.tool_registry.build_tool_catalog(app_state.tool_context))
+        assert {item["name"] for item in api_catalog} >= names
         assert all(
             {"name", "short_description", "examples", "args_schema"}.issubset(item.keys())
             for item in api_catalog

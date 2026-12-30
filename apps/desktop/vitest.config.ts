@@ -7,5 +7,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // theme.test.ts reads the real tokens; other tests do not load any styles.
+    css: { include: [/index\.css/] },
   },
 });

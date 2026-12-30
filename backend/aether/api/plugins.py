@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aether.api.security import require_session_token
+from aether.api.tool_runs import run_or_submit
+from aether.core.tasks.manager import TaskConflictError
 from aether.plugins.factory import (
     PluginFactoryConflictError,
     PluginFactoryError,
@@ -15,7 +18,9 @@ from aether.plugins.factory import (
     PluginFactoryService,
     PluginFactoryValidationError,
 )
+from aether.plugins.host import CONFIG_MODELS, HostServices
 from aether.plugins.manager import PluginManager, PluginNotFoundError, PluginPolicyError
+from aether.tools.models import ToolError, UnknownToolError
 
 router = APIRouter(
     prefix="/api/v1/plugins",
@@ -175,3 +180,59 @@ def revoke_plugin(
         return manager.revoke_plugin(plugin_id)
     except PluginNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+class PluginRunRequest(BaseModel):
+    """One tool of an enabled plugin, started by the user from its panel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str = Field(..., pattern=r"^[a-z][a-z0-9_]{1,48}$")
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/{plugin_id}/run")
+def run_plugin_tool(plugin_id: str, payload: PluginRunRequest, request: Request) -> dict[str, Any]:
+    """Return ``{result}`` for R0/R1 tools; anything that needs consent becomes an ordinary task: ``{task}``."""
+    try:
+        return run_or_submit(request.app.state, f"plugin.{plugin_id}.{payload.tool}", payload.args)
+    except UnknownToolError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Najpierw włącz tę wtyczkę.") from exc
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ToolError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
+def _config_payload(host: HostServices, plugin_id: str) -> dict[str, Any]:
+    if plugin_id not in CONFIG_MODELS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ta wtyczka nie ma ustawień.")
+    fields = []
+    for name, schema in CONFIG_MODELS[plugin_id].model_json_schema()["properties"].items():
+        fields.append(
+            {"name": name, "title": schema["title"], "type": schema["type"], "minimum": schema.get("minimum"),
+             "maximum": schema.get("maximum"), "options": schema.get("enum")}
+        )  # fmt: skip
+    return {"values": host.config(plugin_id).model_dump(), "fields": fields}
+
+
+@router.get("/{plugin_id}/config")
+def get_plugin_config(plugin_id: str, request: Request) -> dict[str, Any]:
+    """Settings of a built-in plugin with field descriptions for the form."""
+    return _config_payload(request.app.state.host_services, plugin_id)
+
+
+@router.put("/{plugin_id}/config")
+def save_plugin_config(plugin_id: str, values: dict[str, Any], request: Request) -> dict[str, Any]:
+    """Replace the settings; only the user's own form calls this, never a plugin or a model."""
+    host: HostServices = request.app.state.host_services
+    if plugin_id in CONFIG_MODELS:
+        try:
+            host.save_config(plugin_id, values)
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(first["msg"]).removeprefix("Value error, "),
+            ) from exc
+    return _config_payload(host, plugin_id)

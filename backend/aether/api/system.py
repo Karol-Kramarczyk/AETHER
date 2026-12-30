@@ -1,0 +1,484 @@
+"""System control endpoints: Global Kill-Switch, Desktop/Tray settings, and Clipboard Quick Actions."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Literal, Protocol, get_args
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from aether.api.security import require_session_token
+from aether.browser.adapter import abort_active_browser_sessions
+from aether.config.logging_setup import redact_text
+from aether.core.clipboard_history import ClipboardHistory
+from aether.core.tasks.computer_commands import single_step_plan
+from aether.core.tasks.manager import TaskConflictError
+from aether.core.tasks.models import TaskPlan
+from aether.sandbox.runner import terminate_active_sandbox_processes
+from aether.tools.daily import CLIPBOARD_ACTION_NAMES, MAX_CLIPBOARD_CHARS, ClipboardAction
+
+router = APIRouter(
+    prefix="/api/v1/system",
+    tags=["system"],
+    dependencies=[Depends(require_session_token)],
+)
+
+SETTING_AUTOSTART = "desktop.autostart_enabled"
+SETTING_CLIPBOARD_QUICK_ACTIONS = "desktop.clipboard_quick_actions_enabled"
+SETTING_FLOATING_ALWAYS_ON_TOP = "desktop.floating_orb_always_on_top"
+SETTING_MINIMIZE_TO_TRAY = "desktop.minimize_to_tray"
+SETTING_COMMAND_BAR_SHORTCUT = "desktop.command_bar_shortcut"
+SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
+
+SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
+SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
+SETTING_ORB_EYES = "desktop.orb_eyes_enabled"
+SETTING_ORB_SIDE = "desktop.orb_panel_side"
+SETTING_THEME = "desktop.theme"
+SETTING_ACCENT = "desktop.accent"
+
+Theme = Literal["obsidian-glass", "obsidian-matte"]
+DEFAULT_THEME: Theme = "obsidian-glass"  # also replaces the themes of older versions
+OrbPanelSide = Literal["right", "left"]
+Accent = Literal["theme", "violet", "ice", "emerald", "graphite"]
+CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
+DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
+
+class AutostartAdapter(Protocol):
+    """Injectable adapter for Windows Startup registration."""
+
+    def set_enabled(self, enabled: bool) -> bool: ...
+
+
+class NoOpAutostartAdapter:
+    """Safe default adapter used in dev/tests (never touches Windows Registry)."""
+
+    def __init__(self) -> None:
+        self.last_enabled: bool | None = None
+
+    def set_enabled(self, enabled: bool) -> bool:
+        self.last_enabled = bool(enabled)
+        return self.last_enabled
+
+
+class Win32RegistryAutostartAdapter:
+    """Windows HKCU\\...\\Run autostart manager for packaged desktop builds."""
+
+    RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    VALUE_NAME = "AETHER"
+
+    def __init__(self, executable_path: Path | None = None) -> None:
+        self._executable = executable_path or Path(sys.executable)
+
+    def set_enabled(self, enabled: bool) -> bool:
+        if os.name != "nt":
+            return False
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            self.RUN_KEY,
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            if enabled:
+                winreg.SetValueEx(key, self.VALUE_NAME, 0, winreg.REG_SZ, f'"{self._executable}"')
+            else:
+                try:
+                    winreg.DeleteValue(key, self.VALUE_NAME)
+                except FileNotFoundError:
+                    pass
+        return bool(enabled)
+
+
+class DesktopSettingsModel(BaseModel):
+    """Persisted non-secret native desktop, Floating Orb, and Clipboard settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    autostart_enabled: bool = False
+    clipboard_quick_actions_enabled: bool = False
+    floating_orb_always_on_top: bool = True
+    minimize_to_tray: bool = True
+    command_bar_shortcut: CommandBarShortcut = DEFAULT_COMMAND_BAR_SHORTCUT
+    clipboard_history_enabled: bool = False
+    clipboard_private_log: bool = False
+    orb_widget_enabled: bool = False
+    orb_eyes_enabled: bool = True
+    orb_panel_side: OrbPanelSide = "right"
+    theme: Theme = DEFAULT_THEME
+    accent: Accent = "theme"
+
+
+class DesktopSettingsUpdateRequest(BaseModel):
+    """Partial update payload for desktop settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    autostart_enabled: bool | None = None
+    clipboard_quick_actions_enabled: bool | None = None
+    floating_orb_always_on_top: bool | None = None
+    minimize_to_tray: bool | None = None
+    command_bar_shortcut: CommandBarShortcut | None = None
+    clipboard_history_enabled: bool | None = None
+    clipboard_private_log: bool | None = None
+    orb_widget_enabled: bool | None = None
+    orb_eyes_enabled: bool | None = None
+    orb_panel_side: OrbPanelSide | None = None
+    theme: Theme | None = None
+    accent: Accent | None = None
+
+
+class KillSwitchResponse(BaseModel):
+    """Structured audit response returned by POST /api/v1/system/kill-switch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    triggered: bool = True
+    orb_state: Literal["idle"] = "idle"
+    cancelled_tasks: list[str]
+    killed_sandbox_processes: int
+    aborted_browser_sessions: int
+    voice_stopped: bool
+    camera_stopped: bool
+    timestamp: str
+
+
+class ClipboardMonitorResponse(BaseModel):
+    """Privacy-safe local clipboard change probe (never calls Gemini API)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    has_text: bool
+    sequence_hash: str | None = None
+    char_count: int = 0
+    preview: str | None = None
+
+
+class ClipboardQuickActionRequest(BaseModel):
+    """Explicit user-clicked Clipboard Quick Action request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: ClipboardAction
+    text: str | None = Field(default=None, max_length=MAX_CLIPBOARD_CHARS)
+    history_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+def _read_bool_setting(store: Any, key: str, default: bool) -> bool:
+    raw = store.get_setting(key, "true" if default else "false")
+    if raw is None:
+        return default
+    return str(raw).strip().lower() == "true"
+
+
+def load_desktop_settings(store: Any) -> DesktopSettingsModel:
+    shortcut = store.get_setting(SETTING_COMMAND_BAR_SHORTCUT, DEFAULT_COMMAND_BAR_SHORTCUT)
+    if shortcut not in get_args(CommandBarShortcut):
+        shortcut = DEFAULT_COMMAND_BAR_SHORTCUT
+    theme = store.get_setting(SETTING_THEME)
+    accent = store.get_setting(SETTING_ACCENT, "theme")
+    side = store.get_setting(SETTING_ORB_SIDE, "right")
+    if theme is None and accent == "violet":
+        accent = "theme"  # saved before themes existed, when violet was simply the default look
+    return DesktopSettingsModel(
+        autostart_enabled=_read_bool_setting(store, SETTING_AUTOSTART, False),
+        clipboard_quick_actions_enabled=_read_bool_setting(
+            store, SETTING_CLIPBOARD_QUICK_ACTIONS, False
+        ),
+        floating_orb_always_on_top=_read_bool_setting(
+            store, SETTING_FLOATING_ALWAYS_ON_TOP, True
+        ),
+        minimize_to_tray=_read_bool_setting(store, SETTING_MINIMIZE_TO_TRAY, True),
+        command_bar_shortcut=shortcut,
+        clipboard_history_enabled=_read_bool_setting(store, SETTING_CLIPBOARD_HISTORY, False),
+        clipboard_private_log=_read_bool_setting(store, SETTING_CLIPBOARD_PRIVATE_LOG, False),
+        orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
+        orb_eyes_enabled=_read_bool_setting(store, SETTING_ORB_EYES, True),
+        orb_panel_side=side if side in get_args(OrbPanelSide) else "right",
+        theme=theme if theme in get_args(Theme) else DEFAULT_THEME,
+        accent=accent if accent in get_args(Accent) else "theme",
+    )
+
+
+def _read_local_clipboard_text(request: Any) -> str:
+    """Read plain text from local clipboard using injectable reader or deep_windows_adapter."""
+    custom_reader: Callable[[], str] | None = getattr(request.app.state, "clipboard_reader", None)
+    if callable(custom_reader):
+        return str(custom_reader() or "")
+
+    tool_ctx = getattr(request.app.state, "tool_context", None)
+    adapter = getattr(tool_ctx, "deep_windows_adapter", None) if tool_ctx is not None else None
+    if adapter is not None and hasattr(adapter, "read_clipboard"):
+        try:
+            res = adapter.read_clipboard()
+            if isinstance(res, dict):
+                return str(res.get("text") or "")
+        except Exception:
+            return ""
+
+    if os.name == "nt":
+        try:
+            import win32clipboard  # type: ignore[import-not-found]
+            import win32con  # type: ignore[import-not-found]
+
+            win32clipboard.OpenClipboard()
+            try:
+                if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+                    return str(win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) or "")
+            finally:
+                win32clipboard.CloseClipboard()
+        except Exception:
+            return ""
+    return ""
+
+
+@router.post("/kill-switch", response_model=KillSwitchResponse)
+def trigger_kill_switch(request: Request) -> dict[str, Any]:
+    """Global Kill-Switch (Ctrl+Alt+F9): halt tasks, sandbox, Playwright, voice, camera, and reset Orb."""
+    store = request.app.state.store
+    task_manager = request.app.state.task_manager
+    voice_engine = request.app.state.voice_engine
+    tool_ctx = getattr(request.app.state, "tool_context", None)
+
+    # Covers AetherSpace and Hand Steering alike; the release is confirmed once everything else stopped.
+    camera_pipeline = request.app.state.camera_pipeline
+    camera_pipeline.request_stop()
+    if tool_ctx is not None and tool_ctx.computer is not None:
+        tool_ctx.computer.emergency_stop()
+    request.app.state.region_picker.cancel()
+    cancelled_tasks = task_manager.cancel_all_active_tasks(
+        reason="Globalny Kill-Switch (Ctrl+Alt+F9)"
+    )
+    killed_sandbox = terminate_active_sandbox_processes()
+    browser_adapter = getattr(tool_ctx, "browser_adapter", None) if tool_ctx is not None else None
+    aborted_browsers = abort_active_browser_sessions(browser_adapter)
+
+    voice_stopped = False
+    try:
+        if hasattr(voice_engine, "emergency_stop"):
+            voice_engine.emergency_stop()
+        else:
+            voice_engine.stop_session()
+        voice_stopped = True
+    except Exception:
+        voice_stopped = False
+
+    camera_stopped = camera_pipeline.stop()
+
+    ts = datetime.now(timezone.utc).isoformat()
+    sid = getattr(request.app.state, "session_id", None)
+    resolved_sid = sid if sid and sid != "uninitialized" else None
+    store.record_security_event(
+        session_id=resolved_sid,
+        task_id=cancelled_tasks[0] if cancelled_tasks else None,
+        step_id=None,
+        tool_name="system.kill_switch",
+        risk_level="R0",
+        decision="kill_switch_triggered",
+        reason=(
+            f"Globalny Kill-Switch (Ctrl+Alt+F9): anulowano {len(cancelled_tasks)} zadań, "
+            f"zatrzymano {killed_sandbox} podprocesów sandboxa i {aborted_browsers} sesji przeglądarki."
+        ),
+    )
+
+    return KillSwitchResponse(
+        triggered=True,
+        orb_state="idle",
+        cancelled_tasks=cancelled_tasks,
+        killed_sandbox_processes=killed_sandbox,
+        aborted_browser_sessions=aborted_browsers,
+        voice_stopped=voice_stopped,
+        camera_stopped=camera_stopped,
+        timestamp=ts,
+    ).model_dump()
+
+
+class SystemMetricsResponse(BaseModel):
+    """Live local load; ``None`` means the value cannot be measured on this computer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cpu_percent: float | None = None
+    ram_percent: float | None = None
+    ram_used_gb: float | None = None
+    ram_total_gb: float | None = None
+    backend_ram_mb: float | None = None
+
+
+@router.get("/metrics", response_model=SystemMetricsResponse)
+def get_system_metrics() -> dict[str, Any]:
+    """Read CPU and RAM load for the AetherSpace system monitor."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+    except ImportError:
+        return SystemMetricsResponse().model_dump()
+    memory = psutil.virtual_memory()
+    return SystemMetricsResponse(
+        cpu_percent=psutil.cpu_percent(interval=0.2),
+        ram_percent=memory.percent,
+        ram_used_gb=round((memory.total - memory.available) / 1024**3, 1),
+        ram_total_gb=round(memory.total / 1024**3, 1),
+        backend_ram_mb=round(psutil.Process().memory_info().rss / 1024**2),
+    ).model_dump()
+
+
+@router.get("/desktop-settings", response_model=DesktopSettingsModel)
+def get_desktop_settings(request: Request) -> dict[str, Any]:
+    """Return persisted desktop/tray/Floating Orb/Clipboard preferences."""
+    return load_desktop_settings(request.app.state.store).model_dump()
+
+
+@router.post("/desktop-settings", response_model=DesktopSettingsModel)
+def update_desktop_settings(
+    payload: DesktopSettingsUpdateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Update desktop/tray/Floating Orb/Clipboard preferences."""
+    store = request.app.state.store
+    if payload.autostart_enabled is not None:
+        adapter: AutostartAdapter = getattr(
+            request.app.state, "autostart_adapter", NoOpAutostartAdapter()
+        )
+        adapter.set_enabled(payload.autostart_enabled)
+        store.set_setting(SETTING_AUTOSTART, "true" if payload.autostart_enabled else "false")
+    if payload.clipboard_quick_actions_enabled is not None:
+        store.set_setting(
+            SETTING_CLIPBOARD_QUICK_ACTIONS,
+            "true" if payload.clipboard_quick_actions_enabled else "false",
+        )
+    if payload.floating_orb_always_on_top is not None:
+        store.set_setting(
+            SETTING_FLOATING_ALWAYS_ON_TOP,
+            "true" if payload.floating_orb_always_on_top else "false",
+        )
+    if payload.minimize_to_tray is not None:
+        store.set_setting(
+            SETTING_MINIMIZE_TO_TRAY,
+            "true" if payload.minimize_to_tray else "false",
+        )
+    if payload.command_bar_shortcut is not None:
+        store.set_setting(SETTING_COMMAND_BAR_SHORTCUT, payload.command_bar_shortcut)
+    for key, value in (
+        (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log),
+        (SETTING_ORB_WIDGET, payload.orb_widget_enabled),
+        (SETTING_ORB_EYES, payload.orb_eyes_enabled),
+    ):
+        if value is not None:
+            store.set_setting(key, "true" if value else "false")
+    if payload.orb_panel_side is not None:
+        store.set_setting(SETTING_ORB_SIDE, payload.orb_panel_side)
+    if payload.theme is not None:
+        store.set_setting(SETTING_THEME, payload.theme)
+    if payload.accent is not None:
+        if store.get_setting(SETTING_THEME) is None:
+            store.set_setting(SETTING_THEME, load_desktop_settings(store).theme)  # makes this choice explicit
+        store.set_setting(SETTING_ACCENT, payload.accent)
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    if payload.clipboard_history_enabled is not None and history is not None:
+        store.set_setting(SETTING_CLIPBOARD_HISTORY, "true" if payload.clipboard_history_enabled else "false")
+        history.set_enabled(payload.clipboard_history_enabled)
+
+    sid = getattr(request.app.state, "session_id", None)
+    store.record_event(
+        event_type="desktop_settings_updated",
+        source="aether.system",
+        message="Zaktualizowano ustawienia trybu natywnego / Floating Orb / Schowka.",
+        session_id=sid if sid and sid != "uninitialized" else None,
+    )
+    return load_desktop_settings(store).model_dump()
+
+
+@router.get("/clipboard/monitor", response_model=ClipboardMonitorResponse)
+def monitor_clipboard(request: Request) -> dict[str, Any]:
+    """Lightweight local clipboard change probe. NEVER sends text to Gemini API."""
+    cfg = load_desktop_settings(request.app.state.store)
+    if not cfg.clipboard_quick_actions_enabled:
+        return ClipboardMonitorResponse(enabled=False, has_text=False).model_dump()
+
+    raw_text = _read_local_clipboard_text(request).strip()
+    if not raw_text:
+        return ClipboardMonitorResponse(enabled=True, has_text=False).model_dump()
+
+    digest = hashlib.sha256(raw_text.encode("utf-8", errors="replace")).hexdigest()[:24]
+    extra_secrets = (request.app.state.settings.session_token,)
+    safe_preview = redact_text(raw_text[:120], extra_secrets=extra_secrets)
+    return ClipboardMonitorResponse(
+        enabled=True,
+        has_text=True,
+        sequence_hash=digest,
+        char_count=len(raw_text),
+        preview=safe_preview,
+    ).model_dump()
+
+
+def plan_clipboard_action(request_state: Any, action: ClipboardAction, raw_text: str) -> TaskPlan:
+    """One-step plan that shows the masked text and asks for consent before anything is sent."""
+    masked = request_state.ai_engine.redact_for_cloud(raw_text[:MAX_CLIPBOARD_CHARS])
+    ref = request_state.tool_context.clipboard_ai.hold(masked)
+    title = f"Schowek: {CLIPBOARD_ACTION_NAMES[action]}"
+    return single_step_plan(title, "clipboard.ai_action", {"action": action, "text_ref": ref}, mutates=False)
+
+
+def _clipboard_history(request: Request) -> ClipboardHistory:
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    if history is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Historia schowka działa tylko w Windows.")
+    return history
+
+
+def _history_text(request: Request, entry_id: str) -> str:
+    text = _clipboard_history(request).text(entry_id)
+    if text is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tego tekstu nie ma już w historii.")
+    return text
+
+
+@router.get("/clipboard/history")
+def get_clipboard_history(request: Request) -> dict[str, Any]:
+    """Short previews of the texts copied since the history was turned on (memory only)."""
+    history: ClipboardHistory | None = request.app.state.clipboard_history
+    return {"enabled": history is not None and history.enabled, "entries": history.entries() if history else []}
+
+
+@router.delete("/clipboard/history")
+def clear_clipboard_history(request: Request) -> dict[str, Any]:
+    _clipboard_history(request).clear()
+    return get_clipboard_history(request)
+
+
+@router.post("/clipboard/history/{entry_id}/copy")
+def copy_from_clipboard_history(entry_id: str, request: Request) -> dict[str, Any]:
+    """Put a text from the history back on the clipboard."""
+    request.app.state.tool_context.computer.backend.set_clipboard(_history_text(request, entry_id))
+    return {"copied": True}
+
+
+@router.post("/clipboard/quick-action", status_code=status.HTTP_201_CREATED)
+def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: Request) -> dict[str, Any]:
+    """Start a clipboard action as a task; the text is sent to Gemini only after consent on the TaskTile."""
+    if payload.history_id is not None:
+        raw_text = _history_text(request, payload.history_id).strip()
+    else:
+        raw_text = (payload.text if payload.text is not None else _read_local_clipboard_text(request)).strip()
+    if not raw_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Schowek nie zawiera tekstu do przetworzenia.",
+        )
+    if not request.app.state.ai_engine.is_api_key_configured():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini.",
+        )
+    plan = plan_clipboard_action(request.app.state, payload.action, raw_text)
+    try:
+        return {"task": request.app.state.task_manager.submit_command(plan.title, resolved_plan=plan)}
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

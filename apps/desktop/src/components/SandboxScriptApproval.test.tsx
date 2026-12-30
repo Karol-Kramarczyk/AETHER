@@ -249,7 +249,8 @@ describe("SandboxScriptApproval inside TaskTile", () => {
     const prompt = screen.getByTestId("approval-prompt");
     expect(prompt).not.toHaveAttribute("data-approval-kind", "sandbox-script");
     expect(within(prompt).getByText(/Poziom R2/)).toBeInTheDocument();
-    expect(within(prompt).getByText(/Zapis notatki roboczej \(notes\.save\)/)).toBeInTheDocument();
+    expect(within(prompt).getByTestId("consent-rows")).toHaveTextContent("Zapis notatki roboczej");
+    expect(within(prompt).getByTestId("consent-rows")).toHaveTextContent("Narzędzie: notes.save");
     expect(screen.queryByTestId("sandbox-code-preview")).not.toBeInTheDocument();
     expect(screen.queryByTestId("sandbox-code-toggle")).not.toBeInTheDocument();
 

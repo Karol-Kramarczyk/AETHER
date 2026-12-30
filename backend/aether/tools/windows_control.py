@@ -44,8 +44,8 @@ class LaunchAppArgs(BaseModel):
         ...,
         min_length=1,
         max_length=64,
-        description="Identyfikator zatwierdzonej aplikacji z allowlisty: notepad, calc, explorer, code lub wt.",
-        json_schema_extra={"router_hint": "notepad|calc|explorer|code|wt"},
+        description="Identyfikator zatwierdzonej aplikacji z allowlisty: notepad, calc, explorer, browser, code lub wt.",
+        json_schema_extra={"router_hint": "notepad|calc|explorer|browser|code|wt"},
     )
 
 
@@ -156,7 +156,35 @@ APPROVED_WINDOWS_APPS: dict[str, dict[str, Any]] = {
         "display_name": "Windows Terminal",
         "candidates": ("wt.exe",),
     },
+    "browser": {
+        "display_name": "Przeglądarka internetowa",
+        "candidates": tuple(
+            rf"{root}\{path}"
+            for path in (
+                r"Google\Chrome\Application\chrome.exe",
+                r"Mozilla Firefox\firefox.exe",
+                r"Microsoft\Edge\Application\msedge.exe",
+            )
+            for root in (r"C:\Program Files", r"C:\Program Files (x86)", os.path.expandvars(r"%LOCALAPPDATA%"))
+        ),
+    },
 }
+_BROWSER_PROG_IDS = {"ChromeHTML": "chrome.exe", "FirefoxURL": "firefox.exe", "MSEdgeHTM": "msedge.exe"}
+
+
+def _default_browser_name() -> str | None:
+    """Executable name of the browser chosen in Windows settings."""
+    if os.name != "nt":
+        return None
+    import winreg
+
+    key = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            prog_id = str(winreg.QueryValueEx(handle, "ProgId")[0])
+    except OSError:
+        return None
+    return next((name for prefix, name in _BROWSER_PROG_IDS.items() if prog_id.startswith(prefix)), None)
 
 # Explicit allowlist of structured, read-only terminal commands (never shell=True).
 ALLOWED_TERMINAL_COMMANDS: dict[str, str] = {
@@ -177,7 +205,10 @@ def _resolve_approved_app_executable(app_id: str) -> Path | None:
     entry = APPROVED_WINDOWS_APPS.get(app_id)
     if not entry:
         return None
-    for candidate in entry["candidates"]:
+    candidates = entry["candidates"]
+    if app_id == "browser" and (preferred := _default_browser_name()):
+        candidates = sorted(candidates, key=lambda path: not path.endswith(preferred))
+    for candidate in candidates:
         if os.path.isabs(candidate):
             p = Path(candidate)
             if p.is_file():

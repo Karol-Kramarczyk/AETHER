@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from aether.plugins.host_api import host_request_of
 from aether.plugins.models import PluginManifest, PluginTestCheck, PluginTestReport
 
 MAX_PLUGIN_OUTPUT_BYTES = 65536
@@ -21,10 +22,17 @@ _ALLOWED_CHILD_ENV_KEYS = frozenset({"PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "T
 _HARNESS_CODE = r"""
 import importlib.util
 import json
+import os
 import sys
 
 def main():
     entry_path = sys.argv[1]
+    extra_paths = [os.path.dirname(entry_path)]
+    if len(sys.argv) > 2 and sys.argv[2]:
+        extra_paths.append(sys.argv[2])
+    for p in extra_paths:
+        if p and os.path.isdir(p) and p not in sys.path:
+            sys.path.insert(0, p)
     raw_in = sys.stdin.read()
     try:
         req = json.loads(raw_in)
@@ -93,10 +101,15 @@ def execute_plugin_tool(
     if not entry_path.is_relative_to(root) or not entry_path.is_file():
         return False, None, "Ścieżka entrypoint pluginu jest nieprawidłowa."
 
+    sdk_dir = Path(__file__).resolve().parents[3] / "packages" / "plugin-sdk"
+    cmd = [sys.executable, "-I", "-X", "utf8", "-c", _HARNESS_CODE, str(entry_path)]
+    if sdk_dir.is_dir():
+        cmd.append(str(sdk_dir))
+
     stdin_payload = json.dumps({"tool_name": tool_name, "args": args}, ensure_ascii=False)
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", _HARNESS_CODE, str(entry_path)],
+            cmd,
             input=stdin_payload,
             cwd=str(root),
             env=build_sanitized_plugin_env(),
@@ -130,7 +143,8 @@ def execute_plugin_tool(
     if parsed.get("ok") is True and isinstance(parsed.get("result"), dict):
         return True, parsed["result"], None
 
-    return False, None, str(parsed.get("error") or raw_err or "Nieznany błąd wykonania pluginu.")
+    error = str(parsed.get("error") or raw_err or "Nieznany błąd wykonania pluginu.")
+    return False, None, error.removeprefix("ValueError: ")
 
 
 def run_isolated_tests(
@@ -144,6 +158,7 @@ def run_isolated_tests(
     started = time.monotonic()
     ran_at = datetime.now(timezone.utc).isoformat()
     checks: list[PluginTestCheck] = []
+    declared_services = set(manifest.permissions.host_services)
 
     # 1. Smoke test each declared tool with its sample_args.
     for tool in manifest.tools:
@@ -154,6 +169,15 @@ def run_isolated_tests(
             dict(tool.sample_args),
             timeout_sec=timeout_sec,
         )
+        if ok and res is not None:
+            # The service itself is not run by the test; only the request is checked.
+            try:
+                request = host_request_of(res)
+            except ValueError as exc:
+                ok, err = False, str(exc)
+            else:
+                if request is not None and request[0] not in declared_services:
+                    ok, err = False, f"niezadeklarowana usługa hosta '{request[0]}'"
         checks.append(
             PluginTestCheck(
                 name=f"smoke:{tool.name}",

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from aether.plugins.host_api import HOST_SERVICES
 from aether.plugins.models import (
     PluginManifest,
     StaticValidationReport,
@@ -530,6 +531,27 @@ def validate_plugin_directory(plugin_dir: Path) -> tuple[PluginManifest | None, 
                 location="manifest.json",
             )
         )
+
+    for name in manifest.permissions.host_services:
+        service = HOST_SERVICES.get(name)
+        if service is None or service.owner != manifest.id:
+            issues.append(
+                ValidationIssue(
+                    severity="error",
+                    code="HOST_SERVICE_FORBIDDEN",
+                    message=f"Usługa hosta '{name}' nie jest dostępna dla pluginu '{manifest.id}'.",
+                    location="manifest.json",
+                )
+            )
+        elif service.network and not manifest.permissions.network:
+            issues.append(
+                ValidationIssue(
+                    severity="error",
+                    code="UNDECLARED_NETWORK_SERVICE",
+                    message=f"Usługa '{name}' korzysta z sieci, a manifest deklaruje permissions.network = false.",
+                    location="manifest.json",
+                )
+            )
 
     if not manifest.tools:
         issues.append(

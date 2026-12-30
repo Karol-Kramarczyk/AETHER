@@ -1,0 +1,138 @@
+{
+  "schema_version": "1.0",
+  "id": "pomodoro-timer",
+  "name": "Pomodoro Focus Planner",
+  "version": "1.0.0",
+  "description": "Bezpieczny planer sesji skupienia Pomodoro (R0, brak dostępu do plików i sieci).",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation",
+    "productivity"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "plan_session",
+      "title": "Planer sesji Pomodoro",
+      "short_description": "Tworzy plan bloków skupienia i przerw Pomodoro dla wybranego zadania.",
+      "examples": [
+        "zaplanuj sesję pomodoro na 4 cykle",
+        "rozpisz bloki pomodoro dla nauki Pythona"
+      ],
+      "tags": [
+        "pomodoro",
+        "timer",
+        "skupienie",
+        "focus",
+        "przerwa",
+        "cykle",
+        "sesja"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "Cel lub nazwa zadania do wykonania."
+          },
+          "cycles": {
+            "type": "integer",
+            "description": "Liczba cykli Pomodoro (1-12).",
+            "default": 4,
+            "minimum": 1,
+            "maximum": 12
+          },
+          "focus_minutes": {
+            "type": "integer",
+            "description": "Czas jednego bloku skupienia w minutach (10-90).",
+            "default": 25,
+            "minimum": 10,
+            "maximum": 90
+          },
+          "short_break_minutes": {
+            "type": "integer",
+            "description": "Krótka przerwa w minutach (3-20).",
+            "default": 5,
+            "minimum": 3,
+            "maximum": 20
+          },
+          "long_break_minutes": {
+            "type": "integer",
+            "description": "Długa przerwa po 4 cyklach w minutach (10-45).",
+            "default": 15,
+            "minimum": 10,
+            "maximum": 45
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "goal"
+        ]
+      },
+      "sample_args": {
+        "goal": "Refaktoryzacja modułu",
+        "cycles": 3,
+        "focus_minutes": 25
+      }
+    },
+    {
+      "name": "estimate_cycles",
+      "title": "Kalkulator cykli Pomodoro",
+      "short_description": "Oblicza ile cykli Pomodoro zmieści się w podanym budżecie czasu.",
+      "examples": [
+        "ile cykli pomodoro zmieści się w 120 minutach",
+        "policz cykle pomodoro dla 90 minut pracy"
+      ],
+      "tags": [
+        "pomodoro",
+        "cykle",
+        "czas",
+        "kalkulator",
+        "skupienie"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "available_minutes": {
+            "type": "integer",
+            "description": "Dostępny czas w minutach (15-600).",
+            "minimum": 15,
+            "maximum": 600
+          },
+          "focus_minutes": {
+            "type": "integer",
+            "description": "Długość bloku skupienia (10-90).",
+            "default": 25,
+            "minimum": 10,
+            "maximum": 90
+          },
+          "break_minutes": {
+            "type": "integer",
+            "description": "Długość przerwy (3-20).",
+            "default": 5,
+            "minimum": 3,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "available_minutes"
+        ]
+      },
+      "sample_args": {
+        "available_minutes": 90,
+        "focus_minutes": 25,
+        "break_minutes": 5
+      }
+    }
+  ]
+}

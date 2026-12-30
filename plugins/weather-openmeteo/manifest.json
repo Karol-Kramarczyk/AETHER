@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "id": "weather-openmeteo",
+  "name": "Pogoda",
+  "version": "1.0.0",
+  "description": "Aktualna pogoda oraz prognoza na 24 godziny i 3 dni. Do Open-Meteo trafia nazwa miejscowości i jej przybliżone współrzędne.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "network_read"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "weather.forecast"
+    ]
+  },
+  "risk_level": "R1",
+  "tools": [
+    {
+      "name": "forecast",
+      "title": "Pogoda i prognoza",
+      "short_description": "Podaje aktualną pogodę oraz prognozę na dziś i kolejne dni dla miejscowości.",
+      "examples": [
+        "jaka jest pogoda?",
+        "pogoda w Gdańsku",
+        "czy będzie padać"
+      ],
+      "tags": [
+        "pogoda",
+        "prognoza",
+        "temperatura",
+        "deszcz",
+        "weather"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "Miejscowość; pusta = z ustawień wtyczki"
+          },
+          "inflected": {
+            "type": "boolean",
+            "description": "Nazwa jest odmieniona, np. „w Krakowie”",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "network",
+  "icon": "cloud"
+}

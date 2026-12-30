@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "id": "net-pulse",
+  "name": "Puls sieci",
+  "version": "1.0.0",
+  "description": "Aktywny interfejs, lokalne adresy, test DNS i czas odpowiedzi hostów z ustawień. Bez skanowania portów.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "system_info",
+    "network"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "net.status",
+      "net.measure"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "status",
+      "title": "Połączenie sieciowe",
+      "short_description": "Pokazuje aktywny interfejs i adresy tego komputera.",
+      "examples": [
+        "jaki mam adres ip"
+      ],
+      "tags": [
+        "sieć",
+        "ip",
+        "interfejs"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "measure",
+      "title": "Zmierz opóźnienie",
+      "short_description": "Sprawdza DNS i czas połączenia z hostami z ustawień.",
+      "examples": [
+        "zmierz ping"
+      ],
+      "tags": [
+        "ping",
+        "opóźnienie",
+        "dns"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R1"
+    }
+  ],
+  "category": "network",
+  "icon": "globe"
+}

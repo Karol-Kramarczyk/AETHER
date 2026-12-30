@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIConfigError, AIEngine, TaskKind
+from aether.ai.prompts.system import ResponseStyle
 from aether.ai.providers.base import (
     AIProviderError,
     ModelNotFoundError,
@@ -29,6 +31,7 @@ class UpdateGeminiAIConfigRequest(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=120)
     api_key: str | None = Field(default=None, max_length=512)
     clear_api_key: bool = False
+    response_style: ResponseStyle | None = None
 
 
 class ChatStreamRequest(BaseModel):
@@ -36,6 +39,7 @@ class ChatStreamRequest(BaseModel):
 
     message: str = Field(..., min_length=1, max_length=8000)
     task_kind: TaskKind = "chat"
+    speak: bool = Field(default=False, description="Read the reply aloud, sentence by sentence, while it streams.")
 
 
 def _get_ai_engine(request: Request) -> AIEngine:
@@ -52,6 +56,12 @@ async def get_ai_status(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str,
     return await engine.get_status()
 
 
+@router.get("/usage")
+def get_ai_usage(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Return Gemini request/token counters of this session (numbers only, no prompt content)."""
+    return engine.get_usage()
+
+
 @router.post("/config")
 async def update_ai_config(
     payload: UpdateGeminiAIConfigRequest,
@@ -63,6 +73,7 @@ async def update_ai_config(
             model=payload.model,
             api_key=payload.api_key,
             clear_api_key=payload.clear_api_key,
+            response_style=payload.response_style,
         )
     except AIConfigError as exc:
         raise HTTPException(
@@ -93,6 +104,82 @@ def get_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict
 def clear_current_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
     """Reset the active conversation context in SQLite."""
     return engine.clear_conversation()
+
+
+class ExportedConversation(BaseModel):
+    path: str
+    filename: str
+
+
+_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nie ma takiej rozmowy albo jest pusta.")
+
+
+@router.get("/conversations")
+def list_conversations(
+    request: Request,
+    query: str = Query(default="", max_length=200),
+    engine: AIEngine = Depends(_get_ai_engine),
+) -> dict[str, Any]:
+    """Saved conversations, newest first, optionally filtered by their text."""
+    return {
+        "current_id": engine.current_conversation_id(),
+        "conversations": request.app.state.store.list_conversations(query),
+    }
+
+
+@router.post("/conversations")
+def start_new_conversation(engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Start an empty conversation and keep the previous one in the history."""
+    return engine.new_conversation()
+
+
+@router.post("/conversations/{conversation_id}/open")
+def open_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Continue an older conversation."""
+    opened = engine.open_conversation(conversation_id)
+    if opened is None:
+        raise _NOT_FOUND
+    return opened
+
+
+@router.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    if not engine.delete_conversation(conversation_id):
+        raise _NOT_FOUND
+    return {"deleted": True}
+
+
+@router.post("/conversations/{conversation_id}/restore")
+def restore_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Undo a deletion made a moment ago."""
+    if not engine.restore_conversation(conversation_id):
+        raise HTTPException(status_code=409, detail="Tej rozmowy nie da się już przywrócić.")
+    return {"restored": True}
+
+
+class PinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pinned: bool
+
+
+@router.put("/conversations/{conversation_id}/pin")
+def pin_conversation(conversation_id: str, payload: PinRequest, request: Request) -> dict[str, Any]:
+    if not request.app.state.store.pin_conversation(conversation_id, payload.pinned):
+        raise _NOT_FOUND
+    return {"pinned": payload.pinned}
+
+
+@router.post("/conversations/{conversation_id}/export", response_model=ExportedConversation)
+def export_conversation(
+    conversation_id: str, request: Request, engine: AIEngine = Depends(_get_ai_engine)
+) -> dict[str, Any]:
+    """Save the conversation as a Markdown file in the AETHER workspace."""
+    directory = request.app.state.tool_context.effective_workspace_dir() / "rozmowy"
+    path = engine.export_conversation(conversation_id, directory)
+    if path is None:
+        raise _NOT_FOUND
+    return ExportedConversation(path=str(path), filename=path.name).model_dump()
 
 
 @router.post("/chat")
@@ -128,6 +215,7 @@ async def chat_once(
 @router.post("/chat/stream")
 async def chat_stream(
     payload: ChatStreamRequest,
+    request: Request,
     engine: AIEngine = Depends(_get_ai_engine),
 ) -> StreamingResponse:
     """Stream a Google Gemini assistant reply as Server-Sent Events."""
@@ -156,12 +244,27 @@ async def chat_stream(
         ) from exc
 
     async def event_generator():
-        yield _format_sse(first_event["event"], first_event["data"])
+        speech = None
+        completed = False
         try:
+            if payload.speak and not request.app.state.window_context.quiet():
+                speech = await run_in_threadpool(request.app.state.voice_engine.open_reply)
+            yield _format_sse(first_event["event"], first_event["data"])
             async for item in stream_iter:
+                if speech is not None and item["event"] == "token":
+                    speech.feed(item["data"]["delta"])
+                elif item["event"] == "done":
+                    completed = True
+                    if speech is not None:
+                        speech.finish()
+                    # False tells the UI that it may still read the reply with the browser voice.
+                    item["data"]["speech_handled"] = speech is not None
                 yield _format_sse(item["event"], item["data"])
         except AIProviderError as exc:
             yield _format_sse("error", {"detail": str(exc)})
+        finally:
+            if speech is not None and not completed:
+                speech.cancel()  # failed or stopped by the user: do not read half a reply
 
     return StreamingResponse(
         event_generator(),

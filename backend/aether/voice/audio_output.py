@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
-import importlib.util
+import array
+import sys
 import threading
-from typing import Protocol
+import time
+from typing import Any, Protocol
+
+from aether.voice.audio_devices import PORTAUDIO_LOCK, find_default_device
+from aether.voice.dsp import VoiceProcessor, loudness
+from aether.voice.level import LevelMeter
+
+_CHUNK_SECONDS = 0.04
+_PROBE_TTL_SECONDS = 15.0
 
 
 class AudioOutputAdapter(Protocol):
@@ -39,48 +48,41 @@ class AudioOutputAdapter(Protocol):
     def release(self) -> None: ...
 
 
+def scale_pcm16(chunk: bytes, volume: float) -> bytes:
+    """Apply linear volume to little-endian PCM16 samples."""
+    if volume >= 0.999:
+        return chunk
+    samples = array.array("h")
+    samples.frombytes(chunk[: len(chunk) - (len(chunk) % 2)])
+    if sys.byteorder != "little":  # pragma: no cover - Windows is little-endian
+        samples.byteswap()
+    return array.array("h", (int(s * volume) for s in samples)).tobytes()
+
+
 class LocalAudioOutput:
-    """Hardware-safe audio output adapter with immediate interrupt and headless fallback."""
+    """Plays PCM16 through the Windows default speaker in short, interruptible chunks."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._play_lock = threading.Lock()
         self._playing = False
         self._released = True
         self._volume = 0.85
-        self._cancel_event = threading.Event()
-        self._cached_available: bool | None = None
-        self._cached_reason: str | None = None
+        self._effect = "natural"
+        self.meter = LevelMeter()
+        self._current_cancel: threading.Event | None = None
+        self._probe: tuple[float, int | None, str | None, str | None] | None = None
+        self._last_error: str | None = None
 
-    def _probe_hardware(self) -> tuple[bool, str | None]:
-        if self._cached_available is not None:
-            return self._cached_available, self._cached_reason
-
-        if importlib.util.find_spec("sounddevice") is not None:
-            try:
-                import sounddevice as sd  # type: ignore[import-not-found]
-
-                devices = sd.query_devices()
-                has_output = any(
-                    isinstance(d, dict) and int(d.get("max_output_channels", 0)) > 0
-                    for d in devices
-                )
-                if has_output:
-                    self._cached_available = True
-                    self._cached_reason = None
-                    return True, None
-                self._cached_available = False
-                self._cached_reason = "Nie wykryto urządzenia wyjściowego audio."
-                return False, self._cached_reason
-            except Exception:
-                self._cached_available = False
-                self._cached_reason = "Sterownik audio (sounddevice) nie może otworzyć urządzenia wyjściowego."
-                return False, self._cached_reason
-
-        self._cached_available = False
-        self._cached_reason = (
-            "Brak lokalnego sterownika wyjścia audio (sounddevice) — dostępny fallback Web Speech API w UI."
-        )
-        return False, self._cached_reason
+    def _probe_hardware(self) -> tuple[int | None, str | None, str | None]:
+        with self._lock:
+            cached = self._probe
+        if cached is not None and time.monotonic() - cached[0] < _PROBE_TTL_SECONDS:
+            return cached[1], cached[2], cached[3]
+        index, name, error = find_default_device("output")
+        with self._lock:
+            self._probe = (time.monotonic(), index, name, error)
+        return index, name, error
 
     @property
     def playing(self) -> bool:
@@ -94,16 +96,39 @@ class LocalAudioOutput:
 
     @property
     def device_available(self) -> bool:
-        available, _ = self._probe_hardware()
-        return available
+        return self._probe_hardware()[0] is not None
+
+    @property
+    def device_name(self) -> str | None:
+        return self._probe_hardware()[1]
+
+    @property
+    def last_error(self) -> str | None:
+        with self._lock:
+            return self._last_error
 
     def availability_reason(self) -> str | None:
-        _, reason = self._probe_hardware()
-        return reason
+        return self._probe_hardware()[2]
 
     def set_volume(self, volume: float) -> None:
+        """Change volume; also applies to speech that is already playing."""
         with self._lock:
             self._volume = max(0.0, min(1.0, float(volume)))
+
+    def set_effect(self, effect: str) -> None:
+        """Change the voice effect; also applies to speech that is already playing."""
+        with self._lock:
+            self._effect = effect
+
+    def _open_stream(self, device: int, sample_rate: int) -> Any:
+        import sounddevice as sd  # type: ignore[import-not-found]
+
+        with PORTAUDIO_LOCK:
+            stream = sd.RawOutputStream(
+                samplerate=sample_rate, channels=1, dtype="int16", device=device, latency=0.12
+            )
+            stream.start()
+            return stream
 
     def play(
         self,
@@ -113,62 +138,90 @@ class LocalAudioOutput:
         volume: float = 0.85,
         cancel_event: threading.Event | None = None,
     ) -> bool:
-        """Play synthesized audio bytes; returns False if interrupted or unavailable."""
-        if not audio_bytes or not self.device_available:
+        """Play PCM16 mono audio; returns False if interrupted or if the device failed."""
+        device = self._probe_hardware()[0]
+        if not audio_bytes or device is None:
             return False
+
+        own_cancel = threading.Event()
+
+        def cancelled() -> bool:
+            return own_cancel.is_set() or (cancel_event is not None and cancel_event.is_set())
 
         with self._lock:
-            self._volume = max(0.0, min(1.0, float(volume)))
-            self._cancel_event.clear()
-            self._playing = True
-            self._released = False
+            previous = self._current_cancel
+            self._current_cancel = own_cancel
+        if previous is not None:
+            previous.set()
 
-        try:
-            if (cancel_event is not None and cancel_event.is_set()) or self._cancel_event.is_set():
+        stream: Any = None
+        with self._play_lock:
+            if cancelled():
                 return False
-            # Optional sounddevice playback only when library & device exist.
-            import sounddevice as sd  # type: ignore[import-not-found]
-            import array
-
-            samples = array.array("h")
-            even_len = len(audio_bytes) - (len(audio_bytes) % 2)
-            samples.frombytes(audio_bytes[:even_len])
-            if not samples:
-                return False
-            scaled = [s * self._volume / 32768.0 for s in samples]
-            sd.play(scaled, samplerate=sample_rate)
-            sd.wait()
-            if (cancel_event is not None and cancel_event.is_set()) or self._cancel_event.is_set():
-                sd.stop()
-                return False
-            return True
-        except Exception:
-            return False
-        finally:
             with self._lock:
-                self._playing = False
+                self._volume = max(0.0, min(1.0, float(volume)))
+                self._playing = True
+                self._released = False
+                self._last_error = None
+            try:
+                stream = self._open_stream(device, sample_rate)
+                step = max(2, int(sample_rate * _CHUNK_SECONDS)) * 2
+                usable = len(audio_bytes) - (len(audio_bytes) % 2)
+                with self._lock:
+                    processor = VoiceProcessor(sample_rate, self._effect)
+                latency = float(getattr(stream, "latency", 0.12) or 0.12)
+                for offset in range(0, usable, step):
+                    if cancelled():
+                        return False
+                    with self._lock:
+                        current_volume, effect = self._volume, self._effect
+                    chunk = processor.process(audio_bytes[offset : min(offset + step, usable)], effect)
+                    self.meter.push(loudness(chunk), delay=latency)
+                    stream.write(scale_pcm16(chunk, current_volume))
+                # Buffered tail still sounds after the last write; keep it interruptible.
+                deadline = time.monotonic() + latency + 0.05
+                while time.monotonic() < deadline:
+                    if cancelled():
+                        return False
+                    time.sleep(0.02)
+                return True
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = f"Nie udało się odtworzyć dźwięku: {exc}"
+                    self._probe = None
+                return False
+            finally:
+                if stream is not None:
+                    with PORTAUDIO_LOCK:
+                        try:
+                            stream.abort()
+                        except Exception:
+                            pass
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
+                with self._lock:
+                    self._playing = False
+                    self._released = True
+                    self.meter.clear()
+                    if self._current_cancel is own_cancel:
+                        self._current_cancel = None
 
     def interrupt(self) -> bool:
         """Immediately halt ongoing speech playback."""
         with self._lock:
             was_playing = self._playing
-            self._cancel_event.set()
-            self._playing = False
-        if importlib.util.find_spec("sounddevice") is not None:
-            try:
-                import sounddevice as sd  # type: ignore[import-not-found]
-
-                sd.stop()
-            except Exception:
-                pass
+            if self._current_cancel is not None:
+                self._current_cancel.set()
         return was_playing
 
     def stop(self) -> None:
         self.interrupt()
 
     def release(self) -> None:
-        """Stop playback and mark audio output resources cleanly released."""
+        """Stop playback; the playing thread closes the device handle itself within one chunk."""
         self.interrupt()
         with self._lock:
-            self._playing = False
-            self._released = True
+            if not self._playing:
+                self._released = True

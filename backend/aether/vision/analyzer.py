@@ -104,6 +104,7 @@ class VisionAnalyzer:
         mode: VisionMode,
         prompt: str,
         ai_explanation: str | None = None,
+        ai_error: str | None = None,
     ) -> tuple[list[str], str, str | None]:
         """Compose observations list, concise summary, and honest warning when engines are unavailable."""
         observations: list[str] = []
@@ -123,20 +124,25 @@ class VisionAnalyzer:
             return observations, summary, " ".join(warnings)
 
         dims = f" ({capture.width}x{capture.height})" if capture.width and capture.height else ""
-        source_label = "przesłanego obrazu" if capture.source == "uploaded_image" else "bieżącego ekranu"
-        observations.append(
-            f"Przechwycono pojedynczą klatkę z {source_label}{dims} ({capture.engine})."
-        )
+        source_label = "przesłany obraz" if capture.source == "uploaded_image" else "bieżący ekran"
+        captured_line = f"Przechwycono {source_label}{dims}"
+        observations.append(f"{captured_line} — pojedyncza klatka ({capture.engine}).")
+
+        safe_ai = redact_text(ai_explanation or "").strip()
+        if ai_error and not safe_ai:
+            warnings.append(f"Gemini Vision nie opisało obrazu: {redact_text(ai_error)}")
 
         if not ocr.available:
+            # OCR is optional: Gemini Vision works on the image itself.
+            observations.append("Lokalny OCR jest niedostępny — tekst nie był odczytywany lokalnie.")
+            if safe_ai and mode != "ocr_only":
+                observations.append(f"Kontekstowa obserwacja AI: {safe_ai}")
+                return observations, safe_ai, None
             warnings.append(ocr.reason or "Lokalny silnik OCR nie jest zainstalowany.")
-            observations.append(
-                "Obserwacja: lokalny silnik OCR jest niedostępny — nie odczytano tekstu z obrazu."
-            )
-            summary = (
-                f"Przechwycono obraz ({source_label}{dims}), ale brak zainstalowanego silnika OCR "
-                "uniemożliwił odczyt tekstu."
-            )
+            if ai_error:
+                summary = f"{captured_line}, ale nie udało się go opisać: {redact_text(ai_error)}"
+            else:
+                summary = f"{captured_line}, ale brak silnika OCR uniemożliwił lokalny odczyt tekstu."
             return observations, summary, " ".join(warnings)
 
         safe_text = redact_text(ocr.text).strip()
@@ -155,10 +161,8 @@ class VisionAnalyzer:
                 f"Wykryto potencjalny błąd ({err.kind}): „{err.excerpt[:120]}”."
             )
 
-        if ai_explanation:
-            safe_ai = redact_text(ai_explanation).strip()
-            if safe_ai:
-                observations.append(f"Kontekstowa obserwacja AI: {safe_ai}")
+        if safe_ai:
+            observations.append(f"Kontekstowa obserwacja AI: {safe_ai}")
 
         if mode == "ocr_only":
             summary = (
@@ -172,10 +176,10 @@ class VisionAnalyzer:
                 f"Wykryto {len(detected_errors)} potencjalny(e) komunikat(y) błędu ({kinds}). "
                 f"{detected_errors[0].possible_cause}"
             )
-            if ai_explanation:
-                summary = f"{summary} {redact_text(ai_explanation).strip()}"
-        elif ai_explanation:
-            summary = redact_text(ai_explanation).strip()
+            if safe_ai:
+                summary = f"{summary} {safe_ai}"
+        elif safe_ai:
+            summary = safe_ai
         elif safe_text:
             preview = safe_text[:180].replace("\n", " ")
             prompt_note = f" (pytanie: „{prompt.strip()[:80]}”)" if prompt.strip() else ""

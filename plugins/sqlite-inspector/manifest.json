@@ -1,0 +1,87 @@
+{
+  "schema_version": "1.0",
+  "id": "sqlite-inspector",
+  "name": "Podgląd SQLite",
+  "version": "1.0.0",
+  "description": "Tabele, schematy i zapytania SELECT na bazach z ustawień. Plik jest zawsze otwierany tylko do odczytu.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "sqlite.tables",
+      "sqlite.query"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "tables",
+      "title": "Tabele",
+      "short_description": "Pokazuje tabele i kolumny wybranej bazy.",
+      "examples": [
+        "pokaż tabele bazy"
+      ],
+      "tags": [
+        "sqlite",
+        "baza",
+        "tabele"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "Ścieżka bazy z ustawień",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "query",
+      "title": "Zapytanie SELECT",
+      "short_description": "Wykonuje jedno zapytanie SELECT i zwraca najwyżej 200 wierszy.",
+      "examples": [],
+      "tags": [
+        "sql",
+        "select",
+        "zapytanie"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "Ścieżka bazy z ustawień"
+          },
+          "sql": {
+            "type": "string",
+            "description": "Zapytanie SELECT"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "database",
+          "sql"
+        ]
+      },
+      "sample_args": {
+        "database": "C:\\przyklad.db",
+        "sql": "SELECT 1"
+      }
+    }
+  ],
+  "category": "dev",
+  "icon": "database"
+}

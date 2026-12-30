@@ -112,7 +112,7 @@ const BASE_AI_STATUS: AIStatusResponse = {
   model_available: false,
   ready: false,
   status: "not_configured",
-  status_message: "Podaj klucz API w Settings → Gemini API.",
+  status_message: "Podaj klucz API w Settings → AI / Gemini.",
   warning: null,
   capabilities: { streaming: true, local: false, requires_network: true },
 };
@@ -359,11 +359,13 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
       expect(screen.queryByTestId("voice-session-bar")).not.toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId("composer-menu-btn"));
     fireEvent.click(screen.getByTestId("vision-analyze-btn"));
     await screen.findByTestId("vision-observation-card");
 
     // Go to Settings: save a dummy API key and validate a plugin.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
+    fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const keyInput = (await screen.findByTestId("gemini-api-key-input")) as HTMLInputElement;
     const dummySecret = "unit-test-ephemeral-secret-999";
     fireEvent.change(keyInput, { target: { value: dummySecret } });
@@ -373,13 +375,14 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
       expect(transport.updateAIConfig).toHaveBeenCalledWith({ api_key: dummySecret });
     });
 
-    fireEvent.click(screen.getByTestId("plugin-validate-btn-text-utils"));
+    expect(keyInput.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Wtyczki" }));
+    fireEvent.click(await screen.findByTestId("plugin-validate-btn-text-utils"));
     await waitFor(() => {
       expect(transport.validatePlugin).toHaveBeenCalledWith("text-utils");
     });
 
     // Strict browser storage & DOM leakage assertions.
-    expect(keyInput.value).toBe("");
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
     expect(container.textContent).not.toContain(dummySecret);
@@ -409,7 +412,8 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
     });
 
     // Settings also loads cleanly without crashing or showing a fatal diagnostics error.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
+    fireEvent.click(await screen.findByTestId("settings-tab-diagnostics"));
     const diagCard = await screen.findByTestId("diagnostics-card");
     expect(diagCard).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -423,7 +427,8 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
+    fireEvent.click(await screen.findByTestId("settings-tab-diagnostics"));
     const diagCard = await screen.findByTestId("diagnostics-card");
 
     expect(within(diagCard).getByTestId("diagnostics-plugins-summary")).toHaveTextContent(

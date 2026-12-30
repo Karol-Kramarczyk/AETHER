@@ -1,80 +1,102 @@
-# AETHER — Architektura bezpieczeństwa i audyt (`SECURITY.md`)
+# AETHER 1.0 — Architektura bezpieczeństwa i prywatności (`SECURITY.md`)
 
-Dokument opisuje model bezpieczeństwa, egzekwowane granice uprawnień, ochronę sekretów oraz znane ograniczenia systemu **AETHER 1.0** (zgodnie z `README.md` §10, §11, §19.3).
+Dokument opisuje model bezpieczeństwa, granice uprawnień **R0–R4**, ochronę sekretów oraz gwarancje prywatności systemu **AETHER 1.0 (Gemini-only, Tauri 2)**.
 
 ---
 
 ## 1. Podstawowa zasada: AI nie jest mechanizmem autoryzacji
 
-Model językowy (lokalny Ollama ani opcjonalny chmurowy Gemini) **nigdy nie wykonuje dowolnych poleceń powłoki ani kodu**. Każde działanie systemowe musi:
+Model **Google Gemini API** proponuje plan i parametry narzędzia, ale **nigdy nie wykonuje bezpośrednio poleceń powłoki ani kodu**. Każde działanie systemowe musi:
 1. zostać zamapowane na jawnie zarejestrowane narzędzie w `ToolRegistry`;
 2. przejść ścisłą walidację typowanych argumentów Pydantic (`ConfigDict(extra="forbid")`);
-3. przejść walidację zakresu zasobów (`scope_validator`, ochrona przed path traversal, plikami sekretów, niezatwierdzonymi aplikacjami i komendami spoza allowlisty);
-4. uzyskać decyzję i jednorazowy token zdolności z `PermissionManager` (R0–R4);
+3. przejść walidację zakresu zasobów (`scope_validator`, ochrona przed path traversal, plikami sekretów, niezatwierdzonymi aplikacjami, blokada SSRF R4 i okien wrażliwych R4);
+4. uzyskać decyzję oraz jednorazowy token zdolności z `PermissionManager` (R0–R4);
 5. przejść niezależną weryfikację rezultatu (`verifier`) po wykonaniu.
 
-Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omijających uprawnienia (`bypass_approval`, `auto_approve` itd.), uruchamiać narzędzi `R4` ani włączać sesji zaufanej.
+Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omijających uprawnienia, uruchamiać narzędzi `R4` ani włączać sesji zaufanej.
 
 ---
 
 ## 2. Macierz poziomów ryzyka (R0–R4)
 
-| Poziom | Znaczenie | Przykładowe narzędzia | Egzekwowana polityka w `PermissionManager` |
+| Poziom | Zakres | Przykładowe narzędzia | Egzekwowana polityka w `PermissionManager` |
 |---|---|---|---|
-| **R0** | Odczyt bez zmiany stanu systemu | `system.health_check`, `system.collect_diagnostics`, `tools.list_registered`, `windows.system_info`, `files.search`, `files.read`, `memory.search`, pluginy `R0` | Automatycznie w dozwolonym zakresie; brak możliwości modyfikacji plików. |
-| **R1** | Niskie ryzyko, ograniczone, odwracalne | `notes.list`, `windows.launch_app` (allowlista), `memory.remember` (z blokadą sekretów), `vision.analyze_screen` (wyłącznie lokalnie, bez chmury/zapisu) | Automatycznie tylko jeśli użytkownik nie wyłączył `r1_auto_allow`; w przeciwnym razie wymaga potwierdzenia. |
-| **R2** | Średnie ryzyko (modyfikacja danych lub terminal CLI) | `notes.save`, `files.write` (z kopią `.bak`), `terminal.run_allowed` (`shell=False`, jawna allowlista) | Wymaga jednorazowego potwierdzenia użytkownika **albo** aktywnej, ograniczonej czasowo i zakresowo **sesji zaufanej**. |
-| **R3** | Wysokie ryzyko (destrukcyjne / zewnętrzne) | `notes.delete` | **Zawsze** wymaga osobnego, jawnego potwierdzenia dla konkretnej operacji. Nigdy nie podlega sesji zaufanej; blokada ponownego użycia zgody (`ApprovalReplayError`). |
-| **R4** | Krytyczne / administracyjne | `system.elevated_maintenance` | **Bezwarunkowo zablokowane** w domyślnej konfiguracji; wykluczone z katalogu narzędzi LLM i zabronione dla pluginów. |
+| **R0** | Odczyt bez zmian w systemie | `system.health_check`, `windows.system_info`, `windows.processes` (odczyt), `files.read`, `memory.search`, wtyczki `R0` | Automatycznie w dozwolonym zakresie |
+| **R1** | Niskie ryzyko, odwracalne | `windows.launch_app`, `windows.windows`, `windows.audio`, `computer.open_url`, `computer.media`, `reminders.manage`, `voice.pause_listening`, `memory.save_playbook` | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R2** | Średnie ryzyko (zapis, terminal CLI, odczyt przeglądarki/UI, Screen Vision) | `files.write`, `notes.save`, `terminal.run_allowed`, `sandbox.run_ephemeral_script` (odczyt), `browser.agent` (odczyt), `windows.ui_automation` (odczyt), `vision.analyze_screen`, `computer.mouse`, `computer.type_text`, `computer.hotkey`, `computer.files` (zmiany), `clipboard.ai_action` (nigdy z sesji zaufanej) | Wymaga jednorazowego potwierdzenia użytkownika (wyłącznie ręczny klik) **albo** aktywnej sesji zaufanej |
+| **R3** | Wysokie ryzyko (modyfikacja UI/plików/zewnętrzne formularze) | `notes.delete`, `sandbox.run_ephemeral_script` (`modifies_files=True`), `windows.ui_automation` (`click`/`type_text`), `browser.agent` (`click`/`fill_form`/`submit_form`) | **Zawsze** wymaga osobnego, ręcznego kliknięcia „Zatwierdź”. Nigdy sesja zaufana; **nigdy gest dłoni**; blokada replay (`ApprovalReplayError`) |
+| **R4** | Krytyczne / zabronione | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), `system.elevated_maintenance` | **Bezwarunkowo zablokowane** — wykluczone z katalogu narzędzi LLM i zabronione dla wtyczek |
 
 ---
 
-## 3. Izolacja lokalnego API (`127.0.0.1` + Auth + Host + CSRF)
+## 3. Izolacja lokalnego API (`127.0.0.1`), Tauri IPC i Kill-Switch
 
-Obrona warstwowa backendu FastAPI (`backend/aether/api/security.py`, `config/settings.py`):
-- **Wyłącznie loopback:** `Settings.__post_init__` odrzuca każdy host inny niż `127.0.0.1` (blokada `0.0.0.0` oraz interfejsów LAN).
-- **Uwierzytelnianie tokenem sesyjnym:** wszystkie endpointy poza minimalnym `/health` wymagają nagłówka `Authorization: Bearer <token>` porównywanego w czasie stałym (`hmac.compare_digest`).
-- **Ochrona przed DNS rebindingiem:** `LocalIsolationMiddleware` weryfikuje nagłówek `Host` wobec ścisłej listy lokalnej (`127.0.0.1`, `localhost`).
-- **Ochrona przed CSRF (nie polegamy na samym CORS):** `LocalIsolationMiddleware` odrzuca nieautoryzowane nagłówki `Origin` oraz żądania z `Sec-Fetch-Site: cross-site` (HTTP 403). `CORS` nie zezwala na `allow_credentials=True` ani wildcard `*`.
-- **Brak sekretów we frontendzie:** jednorazowy token sesyjny wstrzykiwany jest wyłącznie po stronie procesu proxy Node/Vite; nie trafia do kodu przeglądarkowego, zmiennych `VITE_*`, `localStorage` ani `sessionStorage`.
+- **Wyłącznie loopback:** `Settings.__post_init__` odrzuca każdy host inny niż `127.0.0.1`.
+- **Zero-Secret Tauri IPC:** w natywnej aplikacji Tauri 2 losowy token sesyjny (32 bajty) istnieje wyłącznie w pamięci procesu Rust (`BackendState`) i jest wstrzykiwany przez komendy `aether_api_request` / `aether_api_stream`. W trybie `scripts\dev.cmd` token wstrzykuje wyłącznie serwer proxy Node/Vite. Token **nigdy** nie trafia do kodu przeglądarkowego, `VITE_*`, `localStorage`, `sessionStorage` ani logów.
+- **Obrona warstwowa HTTP:** `LocalIsolationMiddleware` sprawdza nagłówki `Host`, `Origin` (tylko jawna lista lokalnych źródeł Vite/Tauri, bez wildcard `*`) oraz `Sec-Fetch-Site: cross-site` (HTTP 403), obok uwierzytelniania `Authorization: Bearer <token>` porównywanego w czasie stałym (`hmac.compare_digest`).
+- **Globalny Kill-Switch (`Ctrl+Alt+F9`):** natychmiast wywołuje `POST /api/v1/system/kill-switch` — anuluje aktywne zadania, zabija podprocesy `python -I` Sandboxa, zamyka sesje Playwrighta, zatrzymuje sesję głosową oraz kamerę (AetherSpace i Hand Steering) i resetuje Orba do `idle`. Zatrzymuje też tryb uśpienia, TTS i rozpoczętą akcję na komputerze.
 
----
+### Obsługa komputera (`backend/aether/computer/`)
 
-## 4. Zarządzanie sekretami i redakcja logów
-
-- **Magazyn sekretów (`backend/aether/config/secrets.py`):** klucze API opcjonalnej chmury (np. Google Gemini) przechowywane są poza repozytorium i poza bazą SQLite — w systemowym `keyring` lub pliku `secrets.json` z uprawnieniami `0o600` w katalogu danych aplikacji (`%LOCALAPPDATA%\AETHER\data\secrets` / `~/.local/share/AETHER/data/secrets`).
-- **Nagłówek zamiast URL:** klucz Google Gemini przekazywany jest wyłącznie w nagłówku HTTP `x-goog-api-key` — nigdy w parametrze query `?key=`.
-- **Automatyczna redakcja (`backend/aether/config/logging_setup.py`):** filtr logowania maskuje `Bearer ...`, `Authorization`, `X-AETHER-Token`, `x-goog-api-key`, `?key=`, wzorce `token/api_key/secret/password` oraz surowe klucze `AIza...`.
-- **Blokada sekretów w pamięci i Vision:** `MemoryManager` odrzuca zapis haseł/kluczy/tokenów (HTTP 422), a `VisionAnalyzer` redaguje tekst OCR przed budowaniem obserwacji i zapytań do lokalnego AI.
-
----
-
-## 5. Gwarancje prywatności modułów Voice i Vision
-
-- **Voice Engine (Etap 8):**
-  - Mikrofon jest **domyślnie wyłączony** na starcie i po restarcie (`session_active=False`, `microphone_active=False`).
-  - Brak `wake word` (`wake_word_enabled=False` na stałe).
-  - Aktywacja wyłącznie przez jawny push-to-talk; zamknięcie sesji, wyłączenie głosu lub zamknięcie backendu (`lifespan finally`) zawsze przerywa odtwarzanie i zwalnia zasoby audio.
-- **Vision (Etap 9):**
-  - Brak nagrywania ekranu w tle (`background_recording=False` na stałe).
-  - Brak domyślnej wysyłki zrzutów do chmury (`cloud_upload_default=False`) — nawet gdy Gemini jest aktywny w czacie, analiza Vision z `allow_cloud=False` pozostaje w 100% lokalna.
-  - Zrzuty nie są domyślnie zapisywane na dysku (`save_screenshot=False`) ani nigdy w bazie SQLite.
-  - Narzędzie `vision.analyze_screen` (R1) bezwarunkowo odrzuca `allow_cloud=True` oraz `save_screenshot=True`.
+- Aktywne okno jest sprawdzane **przed każdym pojedynczym zdarzeniem** (klik, znak, klawisz), nie tylko przed zadaniem.
+- **Blokada R4:** menedżery haseł, bankowość, tryb prywatny, okna logowania, UAC i zabezpieczenia Windows, Rejestr, Menedżer zadań, Ustawienia, terminale, okno *Uruchamianie*, Start i wyszukiwarka, okna administratora lub nieznane oraz okna samego AETHER-a (nie może zatwierdzić własnej zgody).
+- **Zablokowane treści i skróty:** sekrety, niszczące polecenia, `Delete`, `Alt+F4`, `Ctrl+W`, `Ctrl+Alt+*`, `Win+R/X/L`, `Ctrl+Shift+Esc/Enter` i podobne.
+- **Zatrzymanie:** Kill-Switch, *Zatrzymaj* na kafelku, przesunięcie myszy w róg ekranu lub ręczne przejęcie myszy.
+- **Dry Run** (*Settings → Uprawnienia*) pokazuje plan i nie wykonuje żadnego kroku.
+- Operacje na plikach działają tylko w katalogu wskazanym przez użytkownika; domyślnie są wyłączone.
+- Sceny przyjmują wyłącznie kroki R0/R1 z zamkniętej listy i każdy krok przechodzi przez `PermissionManager`.
 
 ---
 
-## 6. Bezpieczeństwo systemu pluginów i znane ograniczenia
+## 4. Ochrona sekretów i maskowanie (`redact_text`)
 
-- **Brak samo-aktywacji:** nowo wykryte pluginy są zawsze wyłączone (`disabled`). Aktywacja wymaga kolejno: walidacji manifestu v1.0 i AST → testów izolowanych → jawnej akceptacji użytkownika dla bieżącego `SHA-256` → włączenia.
-- **Walidacja statyczna AST (`validator.py`):** blokuje `admin=true`, `risk_level="R4"`, path traversal, brak `run_tool`, niebezpieczne moduły/wywołania (`subprocess`, `ctypes`, `winreg`, `eval`, `exec`, `compile`, `__import__`, `importlib`, `pickle`, `os.system`, `shutil.rmtree`), niedeklarowane moduły sieciowe oraz wszelkie importy `aether.*`.
-- **Ochrona integralności (`SHA-256`):** modyfikacja plików po akceptacji automatycznie oznacza plugin jako `tampered`, wyłącza go i natychmiast wyrejestrowuje jego narzędzia z `ToolRegistry`.
-- **Izolowany podproces (`runner.py`):** uruchomienie przez `python -I` (`shell=False`) z okrojonym środowiskiem (bez `AETHER_SESSION_TOKEN` i kluczy API), timeoutem 5 s i limitem wyjścia 64 KB.
-
-### Jawne ograniczenie izolacji (README.md §11.3)
-> Uruchomienie pluginu w osobnym podprocesie Python (`-I`) z walidacją AST **nie stanowi pełnej piaskownicy na poziomie systemu operacyjnego** (OS sandbox / AppContainer / kontener) dla celowo złośliwego lub niezaufanego kodu. Użytkownik powinien akceptować wyłącznie zweryfikowane rozszerzenia ze znanych źródeł.
+- **Magazyn sekretów (`backend/aether/config/secrets.py`):** klucz Google Gemini API przechowywany jest poza repozytorium i poza bazą SQLite (systemowy `keyring` lub lokalny plik `secrets.json` z uprawnieniami `0o600`), przekazywany wyłącznie w nagłówku `x-goog-api-key` (nigdy w URL `?key=`).
+- **Obowiązkowe maskowanie przed każdym wywołaniem Gemini API:** `GeminiProvider._redact_outbound` oraz `AIEngine.redact_for_cloud` automatycznie maskują token sesyjny, klucze `AIza...`, `ghp_...`, `github_pat_...`, `sk-...`, `AKIA...`, klucze prywatne PEM, tokeny JWT oraz wzorce haseł przed wysłaniem jakiegokolwiek tekstu do Google Gemini.
+- **Redakcja logów:** filtr logowania (`logging_setup.py`) maskuje sekrety przed zapisem każdego rekordu logu.
 
 ---
 
-## 7. Audyt automatyczny
+## 5. Gwarancje prywatności sensorów i schowka
 
-Wszystkie 10 wymagań bezpieczeństwa z `README.md` §19.3 są weryfikowane automatycznie w `backend/tests/test_security_audit_1_0.py` wraz z testami modułowymi (`test_api_security.py`, `test_tools_and_permissions.py`, `test_windows_control.py`, `test_llm_first_routing.py`, `test_gemini_cloud_provider.py`, `test_voice_engine.py`, `test_vision.py`, `test_plugins.py`).
+- **Wake Word i Double Clap (CPU):** domyślnie **wyłączone** (`wake_word_enabled=False`, `double_clap_enabled=False`). Przed wybudzeniem audio jest przetwarzane wyłącznie lokalnie w pamięci RAM (0 MB VRAM, brak nagrywania na dysk, brak wysyłki do chmury).
+- **Tryb uśpienia «Hej AETHER»:** domyślnie wyłączony. Fragment mowy (do 2,5 s) rozpoznaje lokalny `faster-whisper`; dźwięk i ostatnia rozpoznana fraza pozostają w RAM. Kill-Switch i *Wstrzymaj nasłuch* zamykają mikrofon i wyłączają tryb.
+- **Kamera — AetherSpace i Hand Steering (MediaPipe Hands + OpenCV):** **zawsze startuje wyłączona** i działa wyłącznie po ręcznym włączeniu przez użytkownika. Obraz jest analizowany lokalnie na CPU; podgląd trafia tylko do okna AETHER przez uwierzytelnione API na `127.0.0.1`, bez wysyłki do chmury i bez zapisu klatek na dysk. Naraz kamery używa jeden tryb. `Esc`, Kill-Switch, przełączenie trybu, opuszczenie sceny i 5 sekund bez odbioru podglądu zwalniają urządzenie.
+- **Gesty nie dają uprawnień:** żaden gest nie zatwierdza zgody R2–R4 ani nie klika w Windows; może co najwyżej odrzucić zgodę. Gesty AetherSpace działają tylko wewnątrz sceny, a przewijanie i ruch kursora w Hand Steering są blokowane nad oknami wrażliwymi (R4).
+- **Screen Vision (`vision.analyze_screen`, R2):** brak nagrywania ekranu w tle (`background_recording=False`), brak cichego zapisu na dysk (`save_screenshot=False`). Przed każdym zrzutem ekranu lub aktywnego okna weryfikowana jest denylista R4 okien wrażliwych (Incognito, menedżery haseł, bankowość, UAC) — w razie dopasowania zrzut jest natychmiast blokowany przed przechwyceniem i wysłaniem.
+- **Mikrofon i mowa:** strumień mikrofonu jest otwarty tylko podczas sesji lub po włączeniu wybudzania; mowa jest rozpoznawana lokalnie (`faster-whisper`), a rozpoznany tekst przechodzi tę samą kontrolę R0–R4 co polecenie wpisane ręcznie. Głosy **Neural** (domyślny Marek oraz Zofia) wysyłają czytany tekst do usługi Microsoft (Edge TTS, `edge-tts`); wcześniej `redact_text` maskuje w nim sekrety, a dźwięk jest dekodowany wyłącznie w RAM. Gemini TTS i ElevenLabs działają na tych samych zasadach, a ich klucze są tylko w `SecretStore`. Głosy Windows SAPI5 i Piper nie używają internetu (Piper tylko raz pobiera model, po kliknięciu). Lokalny klon XTTS-v2 to osobny serwer użytkownika: adapter przyjmuje wyłącznie adres `http://127.0.0.1` lub `http://localhost` (z portem), łączy się zawsze z `127.0.0.1`, pomija proxy i przekierowania, a AETHER nigdy sam nie uruchamia tego serwera. Mowa uruchamia się tylko po włączeniu czytania odpowiedzi albo na żądanie.
+- **Dokumenty (`/api/v1/documents`):** odczyt odbywa się w izolowanym podprocesie `python -I`, bez wykonywania zawartości pliku; treść pozostaje w pamięci RAM (maks. 3 pliki, 30 minut). Wysłanie zamaskowanego tekstu do Gemini wymaga zgody `consent_cloud` (R2) — bez niej backend zwraca `403`.
+- **Clipboard Quick Actions:** domyślnie **wyłączone**. Lokalny monitor schowka nigdy nie wysyła tekstu do Gemini API — transmisja (z obowiązkowym `redact_text`) następuje wyłącznie po wybraniu akcji **i** osobnej zgodzie R2 na kafelku zadania. Zatwierdzany tekst jest dokładnie tym, który zostanie wysłany.
+- **Historia schowka:** domyślnie **wyłączona**. Najwyżej 20 tekstów w pamięci RAM backendu, nigdy na dysku ani w `localStorage`; wyłączenie, *Wyczyść historię* i zamknięcie AETHER-a usuwają wszystko.
+  - W całości **pomijane** (nie maskowane) są teksty wyglądające na klucze, tokeny, hasła lub numery kart (`config/secret_scan.py`), teksty oznaczone przez program jako prywatne oraz skopiowane z okna R4 lub do 5 s po jego opuszczeniu. Hasła wyglądającego jak zwykłe słowo filtr nie rozpozna.
+  - Akcja AI na wpisie wymaga zgody R2. Do 300 znaków zamaskowanego tekstu zostaje wtedy w dzienniku zgód w lokalnej bazie.
+- **Wycinek ekranu:** okna wrażliwe (R4) są sprawdzane przed zrzutem. Obraz pozostaje w RAM (`save_screenshot=False`), OCR działa lokalnie, a wysłanie do Gemini wymaga zgody R2.
+- **Prywatny dziennik zgód schowka:** po włączeniu w *Settings → Ogólne i Orb* dziennik R2 zawiera tylko nazwę akcji i liczbę znaków. Zgoda nadal jest wymagana.
+- **Własne pliki (`/ask-docs`, SQLite FTS5):** indeksowane są tylko wskazane foldery (najwyżej 10; pliki do 1 MB). Foldery systemowe, `AppData`, `.ssh`, `.env`, klucze i pliki o nazwach sugerujących sekrety są zablokowane. Wiersz wyglądający na sekret nie trafia ani do indeksu, ani do wyniku. Fragmenty wychodzą do Gemini po zgodzie R2 i są dokładnie tymi, które pokazano. Indeks pozostaje w lokalnej bazie i zawiera tekst plików bez szyfrowania.
+- **Obrazy i kod (przeciągnij i upuść):** pozostają w RAM. OCR działa lokalnie, a wysłanie obrazu lub zamaskowanego kodu do Gemini wymaga zgody R2. Na obrazie sekretów nie da się zamaskować.
+- **Upuszczanie plików na okno:** samo upuszczenie niczego nie wysyła; zgoda na chmurę jest domyślnie odznaczona.
+- **Cofanie usuniętej rozmowy:** ostatnia usunięta rozmowa pozostaje do 60 s w pamięci RAM backendu, potem nie da się jej przywrócić.
+- **Rutyny:** wykonują tylko cztery stałe akcje R0/R1; model AI nie może zaplanować dowolnego polecenia.
+- **`duplicate-finder`:** niczego nie usuwa ani nie nadpisuje. Przeniesienie do kwarantanny i cofnięcie wymagają zgody R2, a co najmniej jeden plik z każdej grupy zostaje na miejscu.
+- **`git-scribe`:** uruchamia tylko stałe polecenia odczytu Git. Wiersze wyglądające na sekrety są zastępowane przed opisem, a wysłanie zmian do Gemini wymaga zgody R2.
+- **`/ocr`:** ta sama blokada R4 co wycinek ekranu, lokalny Tesseract i schowek. Nie używa Gemini i nie zapisuje obrazu.
+- **`/voice-note`:** mikrofon włącza się tylko po komendzie lub kliknięciu, najdłużej na 60 s. `Esc` i *Stop* kończą nagranie, a Kill-Switch je odrzuca. Dźwięk jest tylko w RAM, a tekst znika po 10 minutach, jeśli nie zostanie zapisany.
+- **Powiadomienia:** tekst jest maskowany i pozostaje w lokalnej bazie. „Nie przeszkadzać” wycisza dymki i mowę, ale nie zgody ani blokady.
+- **Kopia danych:** plik JSON powstaje z listy dozwolonych pól. Nie zawiera kluczy, tokenów, rozmów, dzienników, włączonych wtyczek ani uprawnień, a wpisy wyglądające na sekrety są pomijane. Import niczego nie usuwa i nie może rozszerzyć uprawnień. Notatki w pliku nie są zaszyfrowane.
+- **Porównanie z lokalnym modelem:** łączy się tylko z Ollamą na `127.0.0.1`.
+- **Efekty głosu i pierścień audio** działają lokalnie; do interfejsu trafia tylko poziom głośności, nie dźwięk.
+
+---
+
+## 6. Bezpieczeństwo systemu wtyczek (`packages/plugin-sdk/`, `aether/plugins/`)
+
+- Nowe wtyczki zawsze startują jako wyłączone (`disabled`). Aktywacja wymaga kolejno: **Walidacji AST i manifestu v1.0 → Testów izolowanych `python -I` → Ręcznej akceptacji SHA-256 → Włączenia**.
+- Każda modyfikacja plików po akceptacji natychmiast oznacza wtyczkę jako `tampered`, wyłącza ją i wyrejestrowuje narzędzia z `ToolRegistry`.
+- Wtyczki wykonują się w osobnym podprocesie `python -I` (`shell=False`) z okrojonym środowiskiem (bez `AETHER_SESSION_TOKEN` i kluczy API), timeoutem 5 s i limitem wyjścia 64 KB.
+- **Usługi hosta (`plugins/host_api.py`):** wbudowana wtyczka nie dostaje procesów, bazy ani sieci. Może poprosić o usługę z zamkniętej listy; backend sprawdza właściciela, manifest zaakceptowany przez użytkownika i minimalny poziom ryzyka, którego manifest nie może obniżyć.
+- **Ochrona SSRF (`plugins/host/netguard.py`):** RSS łączy się wyłącznie z adresami publicznymi. Nazwa jest rozwiązywana raz, połączenie idzie do sprawdzonego adresu IP, a każde przekierowanie jest sprawdzane ponownie (maks. 3, 2 MB). Klipper przyjmuje tylko adres IPv4 z sieci domowej (RFC 1918) i wysyła wyłącznie zapytania odczytu.
+- **`dev-ports`** zamyka proces dopiero po zgodzie R2; procesy systemowe i sam AETHER są chronione. Kalkulator nie używa `eval()`.
+- **`sqlite-inspector`:** plik otwierany jest w trybie `mode=ro`, a autoryzator SQLite przepuszcza wyłącznie czytanie jednego `SELECT`. Limity to 200 wierszy i 5 s. Baza AETHER-a jest niedostępna.
+- **`file-organizer`:** bez zgody pokazuje tylko podgląd. Po zgodzie R2 wykonuje dokładnie ten podgląd: zmienia nazwy wewnątrz wskazanego folderu, niczego nie usuwa ani nie nadpisuje. Ostatnie przeniesienie można cofnąć do zamknięcia AETHER-a. Duplikaty są przenoszone, a nie kasowane.
+- **`http-scratchpad`:** korzysta z ochrony SSRF i nie podąża za przekierowaniami. Backend AETHER-a jest zawsze zablokowany, a inne usługi `localhost` wymagają osobnego ustawienia. POST, PUT, PATCH i DELETE wymagają zgody R2; odpowiedź na nie zostaje w lokalnej historii zadań, po zamaskowaniu sekretów.
+- **`regex-log-tailer`** maskuje sekrety, a wyrażenie działa najwyżej 2 s. **`net-pulse`** sprawdza tylko hosty z ustawień, każdy na jednym porcie. Hasło Wi-Fi w **`qr-barcode-lab`** nie jest zapisywane.
+- **Jawne ograniczenie:** izolowany podproces `python -I` z walidacją AST nie zastępuje pełnego OS sandboxa/kontenera dla celowo złośliwego kodu — aktywuj wyłącznie zweryfikowane wtyczki ze znanych źródeł.

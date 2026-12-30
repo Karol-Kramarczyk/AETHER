@@ -30,6 +30,11 @@ class ScreenCaptureAdapter(Protocol):
     def capture_screen(self) -> ScreenCaptureResult: ...
 
 
+def png_size(image: bytes) -> tuple[int, int]:
+    width, height = struct.unpack(">II", image[16:24])
+    return width, height
+
+
 def decode_uploaded_image(image_base64: str) -> ScreenCaptureResult:
     """Validate and decode a user-provided PNG or JPEG base64 screenshot safely."""
     raw_str = image_base64.strip()
@@ -118,8 +123,8 @@ class LocalScreenCapture:
         _, _, reason = self._detect_backend()
         return reason
 
-    def capture_screen(self) -> ScreenCaptureResult:
-        """Capture a single screenshot strictly on explicit demand (never in background)."""
+    def capture_screen(self, target: str = "screen") -> ScreenCaptureResult:
+        """Capture a single screenshot (primary monitor or active window) strictly on explicit demand."""
         backend, available, reason = self._detect_backend()
         if not available:
             return ScreenCaptureResult(
@@ -136,7 +141,31 @@ class LocalScreenCapture:
                 import mss.tools  # type: ignore[import-not-found]
 
                 with mss.mss() as sct:
-                    monitor = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                    region: dict[str, int] | None = None
+                    if target == "active_window" and os.name == "nt":
+                        try:
+                            import ctypes
+                            from ctypes import wintypes
+
+                            from aether.vision.foreground import find_user_window
+
+                            window = find_user_window()
+                            hwnd = window.hwnd if window is not None else 0
+                            if hwnd:
+                                rect = wintypes.RECT()
+                                if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                                    w = rect.right - rect.left
+                                    h = rect.bottom - rect.top
+                                    if w >= 64 and h >= 64:
+                                        region = {
+                                            "left": int(rect.left),
+                                            "top": int(rect.top),
+                                            "width": int(w),
+                                            "height": int(h),
+                                        }
+                        except Exception:
+                            region = None
+                    monitor = region or (sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0])
                     raw = sct.grab(monitor)
                     png_bytes = mss.tools.to_png(raw.rgb, raw.size)
                     return ScreenCaptureResult(

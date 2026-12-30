@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "id": "focus-tracker",
+  "name": "Dziennik skupienia",
+  "version": "1.0.0",
+  "description": "Sesje skupienia z timerem przy Orbie, passa dni oraz podsumowanie dnia i tygodnia. Historia zostaje w lokalnej bazie.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "focus.start",
+      "focus.stop",
+      "focus.stats"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "start",
+      "title": "Zacznij skupienie",
+      "short_description": "Rozpoczyna sesję skupienia i ustawia timer.",
+      "examples": [
+        "zacznij skupienie na 25 minut"
+      ],
+      "tags": [
+        "skupienie",
+        "focus",
+        "pomodoro",
+        "start"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "description": "Długość w minutach; pusta = z ustawień",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "label": {
+            "type": "string",
+            "description": "Nad czym pracujesz",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R1"
+    },
+    {
+      "name": "stop",
+      "title": "Zakończ skupienie",
+      "short_description": "Kończy trwającą sesję skupienia przed czasem.",
+      "examples": [
+        "zakończ skupienie"
+      ],
+      "tags": [
+        "skupienie",
+        "focus",
+        "koniec",
+        "stop"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {},
+      "risk_level": "R1"
+    },
+    {
+      "name": "stats",
+      "title": "Statystyki skupienia",
+      "short_description": "Pokazuje dzisiejsze i tygodniowe minuty skupienia, passę dni oraz ostatnie sesje.",
+      "examples": [
+        "ile się dziś skupiałem",
+        "statystyki skupienia"
+      ],
+      "tags": [
+        "skupienie",
+        "statystyki",
+        "passa",
+        "focus"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "productivity",
+  "icon": "target"
+}

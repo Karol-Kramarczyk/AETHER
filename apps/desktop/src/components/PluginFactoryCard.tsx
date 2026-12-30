@@ -31,24 +31,24 @@ const CANDIDATE_STATUS_LABEL: Record<PluginCandidateStatus, string> = {
 };
 
 const CANDIDATE_STATUS_STYLE: Record<PluginCandidateStatus, string> = {
-  ready_for_approval: "bg-[#9275E8]/25 text-[#D4C7FC] ring-1 ring-[#9275E8]/45",
-  installed: "bg-[#5AC89A]/20 text-[#7FDAB3] ring-1 ring-[#5AC89A]/35",
-  rejected: "bg-white/10 text-[#F2F2F5]/65",
-  failed: "bg-[#E05A6D]/20 text-[#F4A6B0] ring-1 ring-[#E05A6D]/40",
+  ready_for_approval: "bg-accent-soft/25 text-accent-pale ring-1 ring-accent-soft/45",
+  installed: "bg-ok/20 text-ok-text ring-1 ring-ok/35",
+  rejected: "bg-tint/10 text-muted",
+  failed: "bg-danger/20 text-danger-text ring-1 ring-danger/40",
 };
 
 function getRiskBadgeStyle(riskLevel: string): string {
   switch (riskLevel) {
     case "R3":
     case "R4":
-      return "border border-[#E05A6D]/45 bg-[#E05A6D]/15 text-[#F4A6B0]";
+      return "border border-danger/45 bg-danger/15 text-danger-text";
     case "R2":
-      return "border border-[#E5A93C]/40 bg-[#E5A93C]/15 text-[#F7DC9E]";
+      return "border border-warn/40 bg-warn/15 text-warn-text";
     case "R1":
-      return "border border-[#7AA7E8]/40 bg-[#7AA7E8]/15 text-[#A7C7F5]";
+      return "border border-info/40 bg-info/15 text-info-text";
     case "R0":
     default:
-      return "border border-[#9275E8]/40 bg-[#9275E8]/20 text-[#C5B4FA]";
+      return "border border-accent-soft/40 bg-accent-soft/20 text-accent-text";
   }
 }
 
@@ -90,7 +90,7 @@ function CandidateItem({
     <article
       data-testid={`plugin-candidate-item-${candidate.candidate_id}`}
       data-candidate-status={candidate.status}
-      className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3.5 text-xs"
+      className="space-y-3 rounded-lg border border-edge bg-canvas p-3.5 text-xs"
     >
       {/* Header: title, plugin_id, version, manifest version, risk & status */}
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -98,33 +98,33 @@ function CandidateItem({
           <div className="flex flex-wrap items-center gap-1.5">
             <h3
               data-testid={`plugin-candidate-name-${candidate.candidate_id}`}
-              className="text-sm font-semibold text-[#F2F2F5]"
+              className="text-sm font-semibold text-fg"
             >
               {candidate.name}
             </h3>
-            <code className="rounded-[2px] border border-white/10 bg-[#13151B] px-1.5 py-0.5 font-mono text-[10px] text-[#C5B4FA]">
+            <code className="rounded-lg border border-edge bg-surface px-1.5 py-0.5 font-mono text-[10px] text-accent-text">
               {candidate.plugin_id}
             </code>
             <span
               data-testid={`plugin-candidate-manifest-${candidate.candidate_id}`}
-              className="font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/55"
+              className="text-[11px] tabular-nums text-muted"
             >
               v{candidate.version} · Manifest {candidate.manifest_version}
             </span>
           </div>
-          <p className="text-[#F2F2F5]/75">{candidate.description}</p>
+          <p className="text-fg/75">{candidate.description}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             data-testid={`plugin-candidate-risk-${candidate.candidate_id}`}
-            className={`rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${getRiskBadgeStyle(candidate.risk_level)}`}
+            className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ${getRiskBadgeStyle(candidate.risk_level)}`}
           >
             {candidate.risk_level}
           </span>
           <span
             data-testid={`plugin-candidate-status-${candidate.candidate_id}`}
-            className={`rounded-[2px] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${CANDIDATE_STATUS_STYLE[candidate.status]}`}
+            className={`rounded-lg px-2.5 py-0.5 text-[11px] font-semibold ${CANDIDATE_STATUS_STYLE[candidate.status]}`}
           >
             {CANDIDATE_STATUS_LABEL[candidate.status]}
           </span>
@@ -132,13 +132,13 @@ function CandidateItem({
       </div>
 
       {/* Verification badges: AST, Pytest, Attempts, Heavy Brain */}
-      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em]">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] ">
         <span
           data-testid={`plugin-candidate-ast-${candidate.candidate_id}`}
-          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-semibold ${
+          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold ${
             candidate.ast_passed
-              ? "border-[#5AC89A]/45 bg-[#5AC89A]/15 text-[#7FDAB3]"
-              : "border-[#E05A6D]/50 bg-[#E05A6D]/15 text-[#F4A6B0]"
+              ? "border-ok/45 bg-ok/15 text-ok-text"
+              : "border-danger/50 bg-danger/15 text-danger-text"
           }`}
         >
           <span aria-hidden="true">{candidate.ast_passed ? "✓" : "✕"}</span>
@@ -147,10 +147,10 @@ function CandidateItem({
 
         <span
           data-testid={`plugin-candidate-pytest-${candidate.candidate_id}`}
-          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-semibold ${
+          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-semibold ${
             candidate.tests_passed
-              ? "border-[#7AA7E8]/50 bg-[#7AA7E8]/15 text-[#A7C7F5]"
-              : "border-[#E05A6D]/50 bg-[#E05A6D]/15 text-[#F4A6B0]"
+              ? "border-info/50 bg-info/15 text-info-text"
+              : "border-danger/50 bg-danger/15 text-danger-text"
           }`}
         >
           <span aria-hidden="true">{candidate.tests_passed ? "✓" : "✕"}</span>
@@ -159,7 +159,7 @@ function CandidateItem({
 
         <span
           data-testid={`plugin-candidate-attempts-${candidate.candidate_id}`}
-          className="rounded-[2px] border border-white/15 bg-[#13151B] px-2 py-0.5 tabular-nums text-[#F2F2F5]/85"
+          className="rounded-lg border border-edge bg-surface px-2 py-0.5 tabular-nums text-fg/85"
         >
           Próby: {candidate.attempts_used}/{candidate.max_attempts}
         </span>
@@ -169,9 +169,9 @@ function CandidateItem({
       {!candidate.enabled && (
         <p
           data-testid={`plugin-candidate-disabled-notice-${candidate.candidate_id}`}
-          className="rounded-[3px] border border-[#7B3FE4]/35 border-l-2 border-l-[#9275E8] bg-[#13151B] px-2.5 py-1.5 text-[11px] text-[#F2F2F5]/75"
+          className="rounded-lg border border-accent/35 bg-surface px-2.5 py-1.5 text-[11px] text-fg/75"
         >
-          <strong className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#C5B4FA]">
+          <strong className="text-[11px] text-accent-text">
             Domyślnie wyłączony (brak auto-aktywacji):
           </strong>{" "}
           {candidate.status === "installed"
@@ -185,42 +185,42 @@ function CandidateItem({
         <p
           data-testid={`plugin-candidate-error-${candidate.candidate_id}`}
           role="alert"
-          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/10 px-3 py-2 text-[11px] text-[#F4A6B0]"
+          className="rounded-lg border border-danger/45 bg-danger/10 px-3 py-2 text-[11px] text-danger-text"
         >
           {candidate.error}
         </p>
       )}
 
       {/* Expandable code / tests / manifest preview */}
-      <div className="overflow-hidden rounded-[3px] border border-white/15 bg-[#13151B]">
+      <div className="overflow-hidden rounded-lg border border-edge bg-surface">
         <button
           type="button"
           data-testid={`plugin-candidate-code-toggle-${candidate.candidate_id}`}
           aria-expanded={codeExpanded}
           aria-controls={codePanelId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:bg-[#7B3FE4]/15"
+          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-semibold text-fg/85 transition hover:bg-accent/15"
         >
           <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="font-mono text-[#9275E8]">
+            <span aria-hidden="true" className="font-mono text-accent-soft">
               {codeExpanded ? "▾" : "▸"}
             </span>
             <span>Podgląd kodu i manifestu</span>
           </span>
-          <span className="text-[#C5B4FA]">{codeExpanded ? "Zwiń kod" : "Rozwiń kod"}</span>
+          <span className="text-accent-text">{codeExpanded ? "Zwiń kod" : "Rozwiń kod"}</span>
         </button>
 
         {codeExpanded && (
-          <div id={codePanelId} className="space-y-2 border-t border-white/10 bg-[#0A0B0E] p-2.5">
+          <div id={codePanelId} className="space-y-2 border-t border-edge bg-canvas p-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 data-testid={`plugin-candidate-tab-code-${candidate.candidate_id}`}
                 onClick={() => setActiveTab("code")}
-                className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
+                className={`rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
                   activeTab === "code"
-                    ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                    : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                    ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
+                    : "border-edge bg-surface text-muted hover:text-fg"
                 }`}
               >
                 plugin.py
@@ -230,10 +230,10 @@ function CandidateItem({
                   type="button"
                   data-testid={`plugin-candidate-tab-tests-${candidate.candidate_id}`}
                   onClick={() => setActiveTab("tests")}
-                  className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
+                  className={`rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "tests"
-                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                      : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                      ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
+                      : "border-edge bg-surface text-muted hover:text-fg"
                   }`}
                 >
                   test_plugin.py
@@ -244,10 +244,10 @@ function CandidateItem({
                   type="button"
                   data-testid={`plugin-candidate-tab-manifest-${candidate.candidate_id}`}
                   onClick={() => setActiveTab("manifest")}
-                  className={`rounded-[2px] border px-2 py-0.5 font-mono text-[10px] transition ${
+                  className={`rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
                     activeTab === "manifest"
-                      ? "border-[#9275E8]/60 bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                      : "border-white/10 bg-[#13151B] text-[#F2F2F5]/65 hover:text-[#F2F2F5]"
+                      ? "border-accent-soft/60 bg-accent/25 text-accent-pale"
+                      : "border-edge bg-surface text-muted hover:text-fg"
                   }`}
                 >
                   manifest.json
@@ -257,7 +257,7 @@ function CandidateItem({
 
             <pre
               data-testid={`plugin-candidate-code-preview-${candidate.candidate_id}`}
-              className="max-h-56 overflow-auto whitespace-pre rounded-[2px] border border-white/10 bg-[#13151B] p-2.5 font-mono text-[11px] leading-relaxed text-[#F2F2F5]/90"
+              className="max-h-56 overflow-auto whitespace-pre rounded-lg border border-edge bg-surface p-2.5 font-mono text-[11px] leading-relaxed text-fg/90"
             >
               <code>{activePreviewContent}</code>
             </pre>
@@ -273,7 +273,7 @@ function CandidateItem({
             data-testid={`plugin-candidate-attempts-toggle-${candidate.candidate_id}`}
             aria-expanded={attemptsExpanded}
             onClick={() => setAttemptsExpanded((prev) => !prev)}
-            className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/60 transition hover:text-[#C5B4FA]"
+            className="text-[11px] text-muted transition hover:text-accent-text"
           >
             {attemptsExpanded ? "▾ Ukryj" : "▸ Pokaż"} przebieg pętli naprawczej (
             {candidate.attempts.length})
@@ -282,28 +282,28 @@ function CandidateItem({
           {attemptsExpanded && (
             <ul
               data-testid={`plugin-candidate-attempts-list-${candidate.candidate_id}`}
-              className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#13151B] p-2.5 text-[11px]"
+              className="space-y-1.5 rounded-lg border border-edge bg-surface p-2.5 text-[11px]"
             >
               {candidate.attempts.map((attempt) => (
                 <li
                   key={`${candidate.candidate_id}-attempt-${attempt.attempt}`}
-                  className="space-y-1 rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2"
+                  className="space-y-1 rounded-lg border border-edge bg-canvas p-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-medium text-[#F2F2F5]">
+                    <span className="font-mono text-[11px] font-medium text-fg">
                       Próba #{attempt.attempt} · AST: {attempt.ast_valid ? "OK" : "Błąd"} · Pytest:{" "}
                       {attempt.tests_passed ? "OK" : "Błąd"}
                     </span>
-                    <span className="font-mono text-[10px] tabular-nums text-[#F2F2F5]/50">
+                    <span className="font-mono text-[10px] tabular-nums text-muted">
                       {Math.round(attempt.duration_ms)} ms
                       {attempt.returncode !== null ? ` · kod ${attempt.returncode}` : ""}
                     </span>
                   </div>
                   {attempt.ast_issues.length > 0 && (
-                    <p className="text-[#F4A6B0]">AST: {attempt.ast_issues.join("; ")}</p>
+                    <p className="text-danger-text">AST: {attempt.ast_issues.join("; ")}</p>
                   )}
                   {attempt.traceback_excerpt.trim().length > 0 && (
-                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-[2px] bg-[#13151B] p-1.5 font-mono text-[10px] text-[#F7DC9E]">
+                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-1.5 font-mono text-[10px] text-warn-text">
                       {attempt.traceback_excerpt}
                     </pre>
                   )}
@@ -315,8 +315,8 @@ function CandidateItem({
       )}
 
       {/* Actions & timestamp */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-        <span className="font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/45">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-edge pt-2.5">
+        <span className="text-[11px] tabular-nums text-muted">
           Utworzono: {formatTimestamp(candidate.created_at)}
         </span>
 
@@ -327,7 +327,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-install-btn-${candidate.candidate_id}`}
               disabled={busy || !canInstall}
               onClick={() => void onInstall(candidate.candidate_id)}
-              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#F2F2F5]/40"
+              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-tint/10 disabled:text-muted"
             >
               {isCurrentAction ? "Przetwarzanie..." : "Zainstaluj / Akceptuj"}
             </button>
@@ -337,7 +337,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-reject-btn-${candidate.candidate_id}`}
               disabled={busy}
               onClick={() => void onReject(candidate.candidate_id)}
-              className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/12 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg border border-danger/55 bg-danger/12 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:cursor-not-allowed disabled:opacity-45"
             >
               Odrzuć
             </button>
@@ -379,17 +379,17 @@ export function PluginFactoryCard({
       <section
         data-testid="plugin-factory-hud-card"
         aria-label="Kandydat pluginu gotowy do akceptacji"
-        className="aether-tile-enter aether-tactical-panel aether-chamfer w-full space-y-3 border border-[#7B3FE4]/70 bg-[#13151B] p-4 text-xs text-[#F2F2F5]"
+        className="aether-tile-enter aether-card w-full space-y-3 border border-accent/70 bg-surface p-4 text-xs text-fg"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#7B3FE4]/60 bg-[#7B3FE4]/25 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#D4C7FC]">
-                <span aria-hidden="true" className="h-1.5 w-1.5 rotate-45 bg-[#C5B4FA]" />
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/60 bg-accent/25 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-accent-pale">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent-text" />
                 Fabryka Pluginów · Akceptacja ({pendingCandidates.length})
               </span>
             </div>
-            <h3 className="text-sm font-semibold text-[#F2F2F5]">
+            <h3 className="text-sm font-semibold text-fg">
               Nowe rozszerzenie przeszło walidację i czeka na Twoją decyzję
             </h3>
           </div>
@@ -399,7 +399,7 @@ export function PluginFactoryCard({
               type="button"
               data-testid="plugin-factory-hud-open-settings-btn"
               onClick={onOpenSettings}
-              className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/75 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+              className="rounded-lg shrink-0 border border-edge bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg/75 transition hover:border-accent-soft/70 hover:text-fg"
             >
               Settings
             </button>
@@ -410,7 +410,7 @@ export function PluginFactoryCard({
           <p
             role="alert"
             data-testid="plugin-factory-error-banner"
-            className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-[11px] text-[#F4A6B0]"
+            className="rounded-lg border border-danger/45 bg-danger/12 px-3 py-2 text-[11px] text-danger-text"
           >
             {errorMessage}
           </p>
@@ -461,14 +461,14 @@ export function PluginFactoryCard({
   return (
     <div
       data-testid="plugin-factory-settings-card"
-      className="aether-tactical-panel aether-chamfer space-y-4 border border-white/15 bg-[#13151B] p-4 text-xs"
+      className="aether-card space-y-4 border border-edge bg-surface p-4 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
+          <h2 className="text-[11px] font-semibold tabular-nums text-accent-soft">
             Self-Healing Plugin Factory ({totalCount})
           </h2>
-          <p className="mt-1 text-[#F2F2F5]/75">
+          <p className="mt-1 text-fg/75">
             Generowanie nowych umiejętności z walidacją AST i izolowaną pętlą naprawczą Pytest
             (maks. 3 próby). Kandydaci są pakowani jako{" "}
             <strong>domyślnie wyłączeni (enabled: false)</strong> i wymagają ręcznej akceptacji.
@@ -481,7 +481,7 @@ export function PluginFactoryCard({
             data-testid="plugin-factory-refresh-btn"
             disabled={loading || generating || actionCandidateId !== null}
             onClick={() => void onRefresh()}
-            className="aether-cut-sm shrink-0 border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież kandydatów"}
           </button>
@@ -493,9 +493,9 @@ export function PluginFactoryCard({
         <form
           data-testid="plugin-factory-generate-form"
           onSubmit={(e) => void handleGenerateSubmit(e)}
-          className="space-y-2.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+          className="space-y-2.5 rounded-lg border border-edge bg-canvas p-3"
         >
-          <div className="grid gap-2 sm:grid-cols-[1fr_180px]">
+          <div className="grid gap-2 @lg:grid-cols-[1fr_180px]">
             <input
               type="text"
               value={goalInput}
@@ -504,7 +504,7 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-goal-input"
               disabled={generating}
               placeholder="Opisz cel nowego pluginu (np. narzędzie do podsumowania plików CSV)..."
-              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none disabled:opacity-50"
             />
             <input
               type="text"
@@ -514,21 +514,21 @@ export function PluginFactoryCard({
               data-testid="plugin-factory-name-input"
               disabled={generating}
               placeholder="Nazwa (opcjonalnie)"
-              className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
+              className="w-full rounded-lg border border-edge bg-surface px-3 py-2 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none disabled:opacity-50"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-[#F2F2F5]/70">
-              Generacja kodu: <strong className="font-mono text-[#C5B4FA]">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
-              {!geminiConfigured ? " Skonfiguruj klucz w Settings → Gemini API." : ""}
+            <span className="text-[11px] text-fg/70">
+              Generacja kodu: <strong className="font-mono text-accent-text">Gemini API</strong> (z maskowaniem sekretów) · AST i testy <code className="font-mono">python -I</code> lokalnie.
+              {!geminiConfigured ? " Skonfiguruj klucz w Ustawienia → AI / Gemini." : ""}
             </span>
 
             <button
               type="submit"
               data-testid="plugin-factory-generate-btn"
               disabled={generating || !goalInput.trim()}
-              className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg bg-accent px-3.5 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-45"
             >
               {generating ? "Generowanie i testy..." : "Generuj plugin"}
             </button>
@@ -540,7 +540,7 @@ export function PluginFactoryCard({
         <p
           role="alert"
           data-testid="plugin-factory-error-banner"
-          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-[11px] text-[#F4A6B0]"
+          className="rounded-lg border border-danger/45 bg-danger/12 px-3 py-2 text-[11px] text-danger-text"
         >
           {errorMessage}
         </p>
@@ -549,7 +549,7 @@ export function PluginFactoryCard({
       {feedbackMessage && (
         <p
           data-testid="plugin-factory-feedback-banner"
-          className="rounded-[3px] border border-[#5AC89A]/45 bg-[#5AC89A]/12 px-3 py-2 text-[11px] text-[#BFEFD9]"
+          className="rounded-lg border border-ok/45 bg-ok/12 px-3 py-2 text-[11px] text-ok-text"
         >
           {feedbackMessage}
         </p>
@@ -558,14 +558,14 @@ export function PluginFactoryCard({
       {isInitialLoading ? (
         <div
           data-testid="plugin-factory-loading-state"
-          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/55"
+          className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted"
         >
           Ładowanie kandydatów pluginów...
         </div>
       ) : orderedCandidates.length === 0 ? (
         <div
           data-testid="plugin-factory-empty-state"
-          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/50"
+          className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted"
         >
           Brak wygenerowanych kandydatów pluginów. Opisz cel powyżej, aby zbudować i przetestować
           nową umiejętność w izolowanym sandboxie.

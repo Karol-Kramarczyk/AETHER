@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0",
+  "id": "git-scribe",
+  "name": "Git Scribe",
+  "version": "1.0.0",
+  "description": "Streszcza przygotowane zmiany i proponuje komunikaty commitów. Domyślnie lokalnie (Ollama lub reguły). Tylko czyta: bez commit i push.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "scribe.status",
+      "scribe.describe",
+      "scribe.result",
+      "scribe.cloud"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "status",
+      "title": "Stan zmian",
+      "short_description": "Pokazuje przygotowane i pozostałe zmiany repozytorium.",
+      "examples": [],
+      "tags": [
+        "git",
+        "zmiany"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repozytorium z ustawień",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "describe",
+      "title": "Opisz zmiany na tym komputerze",
+      "short_description": "Streszcza przygotowane zmiany i podaje komunikaty commita. Nic nie opuszcza komputera.",
+      "examples": [],
+      "tags": [
+        "git",
+        "commit",
+        "opis"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repozytorium z ustawień"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "repository"
+        ]
+      },
+      "sample_args": {
+        "repository": "C:/repo"
+      }
+    },
+    {
+      "name": "result",
+      "title": "Odbierz opis",
+      "short_description": "Zwraca opis przygotowany przez lokalny model, gdy jest gotowy.",
+      "examples": [],
+      "tags": [
+        "git",
+        "opis"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator opisu"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "describe_cloud",
+      "title": "Opisz zmiany przez Gemini",
+      "short_description": "Wysyła zamaskowane zmiany do Google Gemini. Za każdym razem wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "git",
+        "commit",
+        "gemini"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "description": "Repozytorium z ustawień"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "repository"
+        ]
+      },
+      "sample_args": {
+        "repository": "C:/repo"
+      },
+      "risk_level": "R2"
+    }
+  ],
+  "category": "dev",
+  "icon": "quill"
+}

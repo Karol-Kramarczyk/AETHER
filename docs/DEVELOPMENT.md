@@ -1,23 +1,21 @@
-# AETHER — Przewodnik instalacji, uruchamiania i rozwoju (`DEVELOPMENT.md`)
+# AETHER 1.0 — Przewodnik instalacji, uruchamiania i rozwoju (`DEVELOPMENT.md`)
 
-Dokument opisuje konfigurację środowiska developerskiego, uruchamianie testów oraz bezpieczne usuwanie danych lokalnych dla projektu **AETHER 1.0**.
+Dokument opisuje konfigurację środowiska developerskiego na **Windows 11** (oraz w środowiskach CI/Linux), budowanie natywnej aplikacji **Tauri 2**, uruchamianie testów oraz bezpieczne usuwanie danych lokalnych dla **AETHER 1.0 (Gemini-only)**.
 
 ---
 
-## 1. Wymagania sprzętowe i systemowe
+## 1. Wymagania sprzętowe i narzędziowe
 
-### Środowisko docelowe (Windows 11)
-- **System:** Windows 11 Pro (64-bit)
-- **Python:** **Python 3.13 (64-bit)** w dedykowanym środowisku `backend\.venv` (nie modyfikuj innych wersji Pythona w systemie)
-- **Node.js:** Node.js 22+ oraz `npm.cmd` (na Windows przy `ExecutionPolicy: Restricted` używaj `npm.cmd` oraz skryptów `.cmd`/`.bat` zamiast `.ps1`)
-- **Git:** Git for Windows
-- **Opcjonalny lokalny AI runtime:** [Ollama](https://ollama.com) z lekkim modelem dopasowanym do 4 GB VRAM (GTX 1650 SUPER), np.:
-  - `ollama pull qwen2.5:1.5b` (~1,0 GB, licencja Apache-2.0)
-  - `ollama pull qwen2.5:3b` (~1,9 GB, Qwen Research License — użycie niekomercyjne)
+### Windows 11 (środowisko docelowe)
+- **System:** Windows 11 Pro (64-bit) z WebView2 Runtime
+- **Python:** **Python 3.13 (64-bit)** w dedykowanym środowisku `backend\.venv` (nie modyfikuj globalnych instalacji Pythona)
+- **Node.js:** Node.js 22+ oraz `npm.cmd` (przy `ExecutionPolicy: Restricted` w PowerShell zawsze używaj `npm.cmd` i skryptów `.cmd`/`.bat`)
+- **Rust / Tauri 2:** `rustup` (`rustc` + `cargo`, toolchain `x86_64-pc-windows-msvc`) oraz Visual Studio Build Tools (*Desktop development with C++*)
+- **Klucz AI:** klucz **Google Gemini API** z [Google AI Studio](https://aistudio.google.com/apikey) (brak lokalnego GPU/VRAM wymaganego do LLM — 0 MB VRAM)
 
-### Środowisko Linux / CI (testy automatyczne bez sprzętu Windows)
+### Linux / CI (testy automatyczne bez sprzętu Windows)
 - Python 3.12+ (zalecany 3.13), Node.js 22+, Git
-- Testy backendu i frontendu działają w pełni bez lokalnej Ollamy, mikrofonu, głośników i ekranu (z użyciem deterministycznych mocków i bezpiecznych fallbacków).
+- Cały zestaw testów `pytest` i `vitest` działa w 100% bez klucza Gemini API, kamery, mikrofonu, Tesseracta i fizycznego wyświetlacza dzięki wstrzykiwanym mockom i syntetycznym testom sygnału/landmarks.
 
 ---
 
@@ -27,93 +25,93 @@ Dokument opisuje konfigurację środowiska developerskiego, uruchamianie testów
 
 ```cmd
 :: 1. Środowisko Python 3.13 dla backendu
-py -3.13 -m venv backend\.venv
+py -3.13-64 -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install --upgrade pip
 backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
 
-:: 2. Zależności frontendu (React + TypeScript + Vite)
+:: 2. Pakiety Windows Control, Screen Vision i Playwright
+backend\.venv\Scripts\python.exe -m pip install psutil pywin32 pycaw comtypes uiautomation mss pillow playwright
+backend\.venv\Scripts\python.exe -m playwright install chromium
+
+:: 3. Zależności frontendu (React + TypeScript + Vite)
 npm.cmd --prefix apps\desktop ci
 ```
 
-### Linux / Cloud / CI
+### Opcjonalne pakiety lokalnych sensorów CPU (0 MB VRAM)
 
-```bash
-python3 -m venv backend/.venv
-backend/.venv/bin/pip install --upgrade pip
-backend/.venv/bin/pip install --ignore-requires-python -e "backend[dev]"
-npm --prefix apps/desktop ci
+```cmd
+:: Mikrofon, rozpoznawanie mowy, Wake Word, OCR, gesty dłoni i czytanie dokumentów
+backend\.venv\Scripts\python.exe -m pip install -e "backend[media]"
+backend\.venv\Scripts\python.exe scripts\media_setup.py
+
+:: Silnik OCR (program systemowy); język polski: plik pol.traineddata w folderze tessdata
+winget install tesseract-ocr.tesseract
+
+:: Próba na prawdziwym sprzęcie: głośnik, mikrofon, STT, silniki TTS, tryb uśpienia, Wake Word, klaśnięcie, OCR, model dłoni
+:: (kamera tylko z flagą --camera, bez sieci z flagą --offline)
+backend\.venv\Scripts\python.exe scripts\media_diagnostics.py
 ```
 
 ---
 
 ## 3. Uruchamianie aplikacji
 
-### Windows 11 (zalecane)
-
+### Tryb developerski (web UI + backend przez proxy)
 ```cmd
 scripts\dev.cmd
 ```
+Uruchamia:
+- lokalny backend FastAPI **wyłącznie na `http://127.0.0.1:8765`** z jednorazowym losowym tokenem sesyjnym,
+- serwer Vite pod adresem `http://127.0.0.1:5173`, gdzie proxy Node wstrzykuje `Authorization: Bearer <token>` po stronie serwera.
 
-Skrypt uruchamia:
-- lokalny backend FastAPI **wyłącznie na `http://127.0.0.1:8765`** z jednorazowym, losowym tokenem sesyjnym,
-- serwer developerski UI (Vite) pod adresem `http://127.0.0.1:5173`, gdzie proxy Node/Vite wstrzykuje token sesyjny wyłącznie po stronie serwera (nigdy w przeglądarce ani `localStorage`).
-
----
-
-## 4. Konfiguracja AI (Local-first + opcjonalna chmura)
-
-### Domyślny tryb lokalny (Ollama — bez płatnych API)
-1. Zainstaluj i uruchom lokalnie `ollama`.
-2. Pobierz lekki model, np. `ollama pull qwen2.5:1.5b`.
-3. W zakładce **Settings** w AETHER wybierz model lokalny. Brak Ollamy nie blokuje startu rdzenia aplikacji ani planera deterministycznego.
-
-### Opcjonalny provider chmurowy (Google AI Studio / Gemini API)
-- Domyślnie **wyłączony** (`cloud_enabled=False`, `active_provider="ollama"`).
-- Aby włączyć: przejdź do **Settings → Opcjonalny provider chmurowy (Google AI Studio / Gemini)**, włącz przełącznik, wklej klucz API (przechowywany poza repozytorium i poza SQLite w systemowym `keyring` lub pliku `0o600` w katalogu danych użytkownika), kliknij **Testuj połączenie**, a następnie przełącz aktywnego providera na `Chmura (Google Gemini)`.
-- W dowolnym momencie możesz wrócić do `Lokalny (Ollama)` lub usunąć klucz przyciskiem **Usuń klucz**.
-
----
-
-## 5. Opcjonalne pakiety dla Voice Engine i Vision
-
-Rdzeń AETHER działa bez dodatkowych zależności ciężkich. Aby włączyć lokalny sprzęt na Windows 11:
-- **Voice Engine (Etap 8):** opcjonalnie `sounddevice` (wejście/wyjście audio), `faster-whisper` (lokalny STT), `piper` / `pyttsx3` (lokalny TTS). Gdy brak lokalnych silników, dostępny jest bezpieczny fallback UI (Web Speech API podczas jawnej sesji push-to-talk).
-- **Vision (Etap 9):** opcjonalnie `mss` lub `Pillow` (jednorazowy zrzut ekranu na żądanie) oraz `pytesseract` + Tesseract OCR lub `easyocr`. W środowisku bez ekranu działa analiza ręcznie przesłanych obrazów PNG/JPEG.
-
----
-
-## 6. Uruchamianie testów i kontrola jakości
-
-### Windows 11 (`ExecutionPolicy: Restricted`)
+### Tryb natywny desktopowy (Tauri 2 · System Tray + Floating Orb + Kill-Switch)
 ```cmd
-backend\.venv\Scripts\python.exe -m pytest backend\tests -v
+:: Zbuduj frontend przed uruchomieniem / sprawdzeniem Tauri
+npm.cmd --prefix apps\desktop run build
+
+:: Sprawdź kompilację powłoki Rust (w PowerShell dodaj .cargo\bin jeśli nie ma w PATH)
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
+
+:: Uruchom natywną aplikację desktopową
+cargo run --manifest-path apps\desktop\src-tauri\Cargo.toml
+```
+Tauri 2 automatycznie uruchamia backend Pythona w tle bez okna konsoli (`CREATE_NO_WINDOW`), dodaje ikonę w zasobniku systemowym Windows, rejestruje globalny skrót `Ctrl+Alt+F9` i zatrzymuje backend przy wyborze *Zakończ AETHER* w zasobniku.
+
+---
+
+## 4. Konfiguracja Google Gemini API
+
+1. Otwórz zakładkę **Settings → Gemini API**.
+2. Wklej klucz API (przechowywany poza repozytorium i poza SQLite w systemowym `keyring` lub lokalnym pliku z ograniczonymi uprawnieniami `secrets.json`) i kliknij **Zapisz klucz**.
+3. Kliknij **Testuj połączenie**, aby pobrać dostępne modele i wybrać aktywny model (domyślnie `gemini-3.5-flash-lite`).
+4. Klucz można w dowolnym momencie usunąć przyciskiem **Usuń klucz**.
+
+---
+
+## 5. Uruchamianie testów i kontrola jakości
+
+```cmd
+:: Backend (Pytest — w tym Kill-Switch, Double Clap, AetherSpace / Hand Steering, Screen Vision R4, Plugin SDK)
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+
+:: Frontend (TypeScript, Vitest, produkcyjny build Vite)
 npm.cmd --prefix apps\desktop run typecheck
 npm.cmd --prefix apps\desktop test
 npm.cmd --prefix apps\desktop run build
-```
 
-### Linux / CI
-```bash
-backend/.venv/bin/python -m pytest backend/tests -v
-npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop test
-npm --prefix apps/desktop run build
+:: Natywna powłoka Rust / Tauri 2
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 ```
 
 ---
 
-## 7. Przegląd, czyszczenie danych i odinstalowanie
+## 6. Przegląd, czyszczenie danych i odinstalowanie
 
-### Przegląd i usuwanie danych w aplikacji
-- **Pamięć i historia zadań:** w zakładce **Settings → Pamięć** można przeglądać, edytować, usuwać pojedyncze wpisy oraz wyczyścić wybraną kategorię pamięci (`user`, `project`, `system`).
-- **Rozmowy:** przycisk **Wyczyść kontekst** w widoku Assistant usuwa bieżącą historię rozmowy z SQLite.
-- **Klucz API chmury:** przycisk **Usuń klucz** usuwa klucz z magazynu sekretów i natychmiast wraca do lokalnej Ollamy.
-- **Pluginy:** przycisk **Cofnij akceptację** wyłącza plugin, usuwa jego narzędzia z `ToolRegistry` i czyści stan akceptacji.
-
-### Pełne usunięcie danych lokalnych i odinstalowanie
-1. Zamknij działającą aplikację AETHER (skrypt `scripts\dev.cmd` / procesy backendu i UI).
-2. Usuń katalog danych aplikacji (baza SQLite `aether.db`, notatki robocze `workspace_notes`, `workspace` oraz magazyn sekretów `secrets/`):
-   - **Windows 11:** `%LOCALAPPDATA%\AETHER`
-   - **Linux:** `~/.local/share/AETHER`
-3. Jeśli używałeś systemowego magazynu poświadczeń (`keyring`), usuń wpis usługi `AETHER-Local-Assistant`.
-4. Usuń katalog repozytorium z dysku (opcjonalnie usuń także pobrane modele poleceniem `ollama rm <model>`, jeśli nie używasz ich w innych projektach).
+- **Pamięć, Playbooki i rozmowy:** zarządzalne bezpośrednio w zakładce **Settings** oraz przyciskiem **Wyczyść kontekst** w Assistant.
+- **Klucz Gemini API:** przycisk **Usuń klucz** usuwa sekret z lokalnego magazynu.
+- **Pełne usunięcie danych lokalnych:**
+  1. Zamknij AETHER z zasobnika systemowego (*Zakończ AETHER*).
+  2. Usuń katalog danych: `%LOCALAPPDATA%\AETHER` (Windows 11) lub `~/.local/share/AETHER` (Linux).
+  3. Usuń ewentualny wpis z systemowego magazynu poświadczeń (`AETHER-Local-Assistant`).
+  4. Jeśli włączony był Autostart z Windows, wyłącz go wcześniej w *Settings → Tryb natywny*.

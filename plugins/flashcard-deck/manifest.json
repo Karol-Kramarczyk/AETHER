@@ -1,0 +1,258 @@
+{
+  "schema_version": "1.0",
+  "id": "flashcard-deck",
+  "name": "Fiszki",
+  "version": "1.0.0",
+  "description": "Talie fiszek z powtórkami SM-2, importem z CSV i Markdown oraz statystykami. Wszystko w lokalnej bazie.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "cards.overview",
+      "cards.study",
+      "cards.search",
+      "cards.review",
+      "cards.save",
+      "cards.remove",
+      "cards.import"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "overview",
+      "title": "Talie i statystyki",
+      "short_description": "Pokazuje talie, liczbę powtórek i passę.",
+      "examples": [
+        "ile mam fiszek do powtórki"
+      ],
+      "tags": [
+        "fiszki",
+        "talie",
+        "statystyki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "study",
+      "title": "Nauka",
+      "short_description": "Zwraca następną fiszkę do powtórki.",
+      "examples": [
+        "ucz mnie fiszek"
+      ],
+      "tags": [
+        "nauka",
+        "powtórka",
+        "fiszki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "Talia; puste = wszystkie",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "search",
+      "title": "Szukaj fiszek",
+      "short_description": "Wyszukuje fiszki po treści.",
+      "examples": [],
+      "tags": [
+        "szukaj",
+        "fiszki"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Szukany tekst",
+            "default": ""
+          },
+          "deck": {
+            "type": "string",
+            "description": "Talia",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "review",
+      "title": "Oceń odpowiedź",
+      "short_description": "Zapisuje ocenę i ustala termin następnej powtórki.",
+      "examples": [],
+      "tags": [
+        "ocena",
+        "powtórka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Numer fiszki",
+            "minimum": 1
+          },
+          "grade": {
+            "type": "string",
+            "description": "Ocena",
+            "enum": [
+              "again",
+              "hard",
+              "good",
+              "easy"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "card_id",
+          "grade"
+        ]
+      },
+      "sample_args": {
+        "card_id": 1,
+        "grade": "good"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "save",
+      "title": "Zapisz fiszkę",
+      "short_description": "Dodaje fiszkę albo zmienia istniejącą.",
+      "examples": [],
+      "tags": [
+        "dodaj",
+        "fiszka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "Talia",
+            "default": ""
+          },
+          "front": {
+            "type": "string",
+            "description": "Pytanie"
+          },
+          "back": {
+            "type": "string",
+            "description": "Odpowiedź"
+          },
+          "card_id": {
+            "type": "integer",
+            "description": "Numer zmienianej fiszki",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "front",
+          "back"
+        ]
+      },
+      "sample_args": {
+        "front": "Stolica Polski",
+        "back": "Warszawa"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "remove",
+      "title": "Usuń fiszkę",
+      "short_description": "Usuwa jedną fiszkę i zwraca jej treść, aby dało się to cofnąć.",
+      "examples": [],
+      "tags": [
+        "usuń",
+        "fiszka"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Numer fiszki",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "card_id"
+        ]
+      },
+      "sample_args": {
+        "card_id": 1
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "import_cards",
+      "title": "Import fiszek",
+      "short_description": "Dodaje fiszki z CSV (pytanie;odpowiedź) albo Markdown (pytanie :: odpowiedź).",
+      "examples": [],
+      "tags": [
+        "import",
+        "csv",
+        "markdown"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Treść pliku"
+          },
+          "deck": {
+            "type": "string",
+            "description": "Talia",
+            "default": ""
+          },
+          "format": {
+            "type": "string",
+            "description": "Format",
+            "default": "csv",
+            "enum": [
+              "csv",
+              "markdown"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "kot;cat"
+      },
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "cards"
+}

@@ -1,284 +1,123 @@
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { OrbState } from "../types/system";
+import { OrbEyes, type OrbEyesProps } from "./OrbEyes";
+
+type OrbMotion = "idle" | "listening" | "speaking" | "working" | "still";
+
+interface OrbPalette {
+  color: string;
+  text: string;
+  motion: OrbMotion;
+}
+
+const working: OrbPalette = {
+  color: "color-mix(in srgb, var(--accent-secondary) 55%, var(--accent-pale))",
+  text: "text-accent-pale",
+  motion: "working",
+};
+
+export const STATE_PALETTES: Record<OrbState, OrbPalette> = {
+  sleeping: { color: "var(--text-muted)", text: "text-muted", motion: "still" },
+  idle: { color: "var(--accent)", text: "text-fg/75", motion: "idle" },
+  listening: { color: "var(--accent)", text: "text-accent-pale", motion: "listening" },
+  thinking: working,
+  planning: working,
+  executing: working,
+  speaking: { color: "var(--accent)", text: "text-accent-pale", motion: "speaking" },
+  awaiting_approval: { color: "var(--warn)", text: "text-warn-text", motion: "still" },
+  paused: { color: "var(--info)", text: "text-info-text", motion: "still" },
+  completed: { color: "var(--ok)", text: "text-ok-text", motion: "idle" },
+  error: { color: "var(--danger)", text: "text-danger-text", motion: "still" },
+};
+
+/** Everything about the eyes except the state; `null` when they are switched off. */
+export type OrbEyesOptions = Omit<OrbEyesProps, "state"> | null;
+
+const gyro = (tilt: string, radius: number, dash: string) => (
+  <span className="orb-gyro" style={{ transform: tilt }}>
+    <svg viewBox="-100 -100 200 200">
+      <circle r={radius} strokeWidth="1" strokeOpacity="0.35" />
+      <circle r={radius} strokeWidth="3" strokeLinecap="round" pathLength="360" strokeDasharray={dash} />
+    </svg>
+  </span>
+);
+
+/** The sphere of smoked glass. CSS decides by `data-orb-motion` which layers are seen and which move. */
+export function OrbGeometry({ state, eyes = {} }: { state: OrbState; eyes?: OrbEyesOptions }) {
+  const id = useId().replace(/\W/g, "");
+  const { color, motion } = STATE_PALETTES[state];
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="orb-geometry"
+      data-orb-motion={motion}
+      className={`aether-orb ${eyes?.feeling === "boop" ? "orb-boop" : ""}`}
+      style={{ "--orb": color } as CSSProperties}
+    >
+      <span className="orb-aura" />
+      <span className="orb-glass" />
+      <span className="orb-depth" />
+      {gyro("rotateZ(-24deg) rotateX(70deg)", 76, "110 250")}
+      {gyro("rotateZ(38deg) rotateX(66deg)", 70, "70 290")}
+      {gyro("rotateZ(94deg) rotateX(72deg)", 64, "90 270")}
+      <span className="orb-halo" />
+
+      {eyes && <OrbEyes state={state} {...eyes} />}
+
+      <svg data-testid="orb-reflections" viewBox="-100 -100 200 200">
+        <defs>
+          <linearGradient id={`${id}rim`} x1="0.2" y1="0" x2="0.8" y2="1">
+            <stop stopColor="white" stopOpacity="0.75" />
+            <stop offset="0.35" stopColor="white" stopOpacity="0.1" />
+            <stop offset="0.65" stopColor="var(--orb)" stopOpacity="0.15" />
+            <stop offset="1" stopColor="var(--orb)" stopOpacity="0.9" />
+          </linearGradient>
+          <linearGradient id={`${id}arc`} x1="0" y1="1" x2="1" y2="0">
+            <stop stopColor="white" stopOpacity="0" />
+            <stop offset="0.5" stopColor="white" stopOpacity="0.8" />
+            <stop offset="1" stopColor="white" stopOpacity="0" />
+          </linearGradient>
+          <radialGradient id={`${id}sheen`} cx="0.45" cy="0.25" r="0.75">
+            <stop stopColor="white" stopOpacity="0.22" />
+            <stop offset="0.6" stopColor="white" stopOpacity="0.07" />
+            <stop offset="1" stopColor="white" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <ellipse cx="-4" cy="-34" rx="74" ry="48" transform="rotate(-10)" fill={`url(#${id}sheen)`} />
+        <path d="M-68 -38A78 78 0 0 1 26 -74A104 104 0 0 0 -68 -38Z" fill={`url(#${id}arc)`} />
+        <path d="M-76 -14A77 77 0 0 1 -73 -25" stroke="white" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />
+        <path d="M38 67A77 77 0 0 0 70 32" stroke="white" strokeOpacity="0.3" strokeWidth="2.5" strokeLinecap="round" />
+        <circle r="86" stroke="white" strokeOpacity="0.07" strokeWidth="4" />
+        <circle r="91" stroke={`url(#${id}rim)`} strokeWidth="2" />
+      </svg>
+    </span>
+  );
+}
 
 interface AetherOrbProps {
   state: OrbState;
   label: string;
+  /** Audio and timer rings drawn around the sphere, for the given diameter. */
+  rings?: (size: string) => ReactNode;
+  eyes?: OrbEyesOptions;
+  /** The button that covers the sphere. */
+  children?: ReactNode;
 }
 
-interface OrbStatePalette {
-  strokePrimary: string;
-  strokeSecondary: string;
-  ring: string;
-  core: string;
-  glow: string;
-  badge: string;
-  telemetryCode: string;
-  showOrbit: boolean;
-}
-
-const STATE_STYLES: Record<OrbState, OrbStatePalette> = {
-  idle: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/55",
-    core: "from-[#9275E8]/80 via-[#7B3FE4]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_52px_-6px_rgba(123,63,228,0.52)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "STANDBY",
-    showOrbit: false,
-  },
-  listening: {
-    strokePrimary: "#C5B4FA",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]",
-    core: "from-[#D4C7FC]/95 via-[#7B3FE4]/85 to-[#13151B]",
-    glow: "shadow-[0_0_72px_-4px_rgba(146,117,232,0.85)]",
-    badge: "text-[#D4C7FC]",
-    telemetryCode: "AUDIO LOCK",
-    showOrbit: true,
-  },
-  thinking: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/90",
-    core: "from-[#C5B4FA]/90 via-[#7B3FE4]/80 to-[#13151B]",
-    glow: "shadow-[0_0_68px_-4px_rgba(123,63,228,0.78)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "ANALYZING",
-    showOrbit: true,
-  },
-  planning: {
-    strokePrimary: "#9275E8",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]/85",
-    core: "from-[#B59FF5]/85 via-[#7B3FE4]/75 to-[#13151B]",
-    glow: "shadow-[0_0_64px_-4px_rgba(123,63,228,0.72)]",
-    badge: "text-[#C5B4FA]",
-    telemetryCode: "PLANNING",
-    showOrbit: true,
-  },
-  executing: {
-    strokePrimary: "#C5B4FA",
-    strokeSecondary: "#7B3FE4",
-    ring: "border-[#9275E8]",
-    core: "from-[#D4C7FC]/95 via-[#7B3FE4]/85 to-[#13151B]",
-    glow: "shadow-[0_0_76px_-2px_rgba(123,63,228,0.88)]",
-    badge: "text-[#D4C7FC]",
-    telemetryCode: "EXECUTING",
-    showOrbit: true,
-  },
-  awaiting_approval: {
-    strokePrimary: "#E5A93C",
-    strokeSecondary: "#B87E1E",
-    ring: "border-[#E5A93C]/85",
-    core: "from-[#F2C97D]/85 via-[#9B6B1E]/65 to-[#0A0B0E]",
-    glow: "shadow-[0_0_58px_-6px_rgba(229,169,60,0.58)]",
-    badge: "text-[#F2C97D]",
-    telemetryCode: "AUTH HOLD",
-    showOrbit: false,
-  },
-  paused: {
-    strokePrimary: "#7AA7E8",
-    strokeSecondary: "#4E6FA8",
-    ring: "border-[#7AA7E8]/75",
-    core: "from-[#A7C7F5]/75 via-[#4E6FA8]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_50px_-6px_rgba(122,167,232,0.5)]",
-    badge: "text-[#A7C7F5]",
-    telemetryCode: "PAUSED",
-    showOrbit: false,
-  },
-  completed: {
-    strokePrimary: "#5AC89A",
-    strokeSecondary: "#3B8F6D",
-    ring: "border-[#5AC89A]/80",
-    core: "from-[#7FDAB3]/80 via-[#3B8F6D]/60 to-[#0A0B0E]",
-    glow: "shadow-[0_0_56px_-6px_rgba(90,200,154,0.52)]",
-    badge: "text-[#7FDAB3]",
-    telemetryCode: "VERIFIED",
-    showOrbit: false,
-  },
-  error: {
-    strokePrimary: "#E05A6D",
-    strokeSecondary: "#9E2B3D",
-    ring: "border-[#E05A6D]/90",
-    core: "from-[#F4A6B0]/80 via-[#8E2334]/75 to-[#0A0B0E]",
-    glow: "shadow-[0_0_62px_-4px_rgba(224,90,109,0.68)]",
-    badge: "text-[#F4A6B0]",
-    telemetryCode: "ALERT",
-    showOrbit: false,
-  },
-};
-
-export function AetherOrb({ state, label }: AetherOrbProps) {
-  const palette = STATE_STYLES[state];
-  const isError = state === "error";
-  const activeStroke = palette.strokePrimary;
-  const secondaryStroke = palette.strokeSecondary;
-
+/** The big Orb of the main window; it grows with the window. Hovering wakes only its eyes. */
+export function AetherOrb({ state, label, rings, eyes, children }: AetherOrbProps) {
+  const [hovered, setHovered] = useState(false);
   return (
     <div
-      className="flex flex-col items-center gap-4"
-      data-orb-state={state}
+      className="relative aspect-square w-[clamp(190px,20vw,260px)] shrink-0 select-none"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     >
-      <div className="relative flex h-44 w-44 items-center justify-center sm:h-52 sm:w-52">
-
-        {/* Precision tactical SVG scanner rings, reticle ticks & angular radar arcs */}
-        <svg
-          aria-hidden="true"
-          data-testid="orb-tactical-svg"
-          viewBox="0 0 200 200"
-          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-        >
-          {/* Outer cardinal & diagonal reticle crosshair ticks */}
-          <g data-testid="orb-reticle-ticks" stroke={activeStroke} strokeOpacity={isError ? 0.9 : 0.6}>
-            <line x1="100" y1="2" x2="100" y2="14" strokeWidth="1.6" />
-            <line x1="100" y1="186" x2="100" y2="198" strokeWidth="1.6" />
-            <line x1="2" y1="100" x2="14" y2="100" strokeWidth="1.6" />
-            <line x1="186" y1="100" x2="198" y2="100" strokeWidth="1.6" />
-            <line x1="30" y1="30" x2="38" y2="38" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="170" y1="30" x2="162" y2="38" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="30" y1="170" x2="38" y2="162" strokeWidth="1.2" strokeOpacity="0.55" />
-            <line x1="170" y1="170" x2="162" y2="162" strokeWidth="1.2" strokeOpacity="0.55" />
-          </g>
-
-          {/* Outer segmented angular scanner ring */}
-          <g
-            data-testid="orb-scanner-ring"
-            style={{ transformOrigin: "100px 100px" }}
-            className={
-              palette.showOrbit
-                ? "aether-orb-thinking-ring"
-                : "aether-orb-scanner-slow"
-            }
-          >
-            <circle
-              cx="100"
-              cy="100"
-              r="86"
-              fill="none"
-              stroke={activeStroke}
-              strokeWidth={palette.showOrbit ? "1.8" : "1.2"}
-              strokeOpacity={palette.showOrbit ? "0.9" : "0.45"}
-              strokeDasharray="34 18 10 18"
-            />
-            <polygon
-              points="100,9 104,15 96,15"
-              fill={activeStroke}
-              fillOpacity={palette.showOrbit ? "0.95" : "0.65"}
-            />
-            <polygon
-              points="100,191 104,185 96,185"
-              fill={secondaryStroke}
-              fillOpacity="0.7"
-            />
-          </g>
-
-          {/* Inner counter-rotating radar arc ring */}
-          <g
-            data-testid="orb-radar-arc"
-            style={{ transformOrigin: "100px 100px" }}
-            className={
-              palette.showOrbit ? "aether-orb-counter-ring" : undefined
-            }
-          >
-            <circle
-              cx="100"
-              cy="100"
-              r="75"
-              fill="none"
-              stroke={secondaryStroke}
-              strokeWidth="1.5"
-              strokeOpacity={isError ? "0.85" : palette.showOrbit ? "0.85" : "0.35"}
-              strokeDasharray={isError ? "12 10" : "48 70 24 70"}
-            />
-          </g>
-
-          {/* Crimson tactical alert frame in error state */}
-          {isError && (
-            <polygon
-              data-testid="orb-error-reticle"
-              points="100,24 176,100 100,176 24,100"
-              fill="none"
-              stroke="#E05A6D"
-              strokeWidth="1.2"
-              strokeOpacity="0.65"
-              strokeDasharray="6 6"
-            />
-          )}
-        </svg>
-
-        {/* Precision inner bezel ring */}
-        <div
-          aria-hidden="true"
-          className={`absolute inset-6 rounded-full border transition-colors duration-300 ${palette.ring}`}
-        />
-
-        {/* High-contrast kinetic arc when actively thinking/listening/executing */}
-        {palette.showOrbit && (
-          <div
-            aria-hidden="true"
-            className="aether-orb-thinking-ring absolute inset-3 rounded-full border-2 border-transparent border-t-[#9275E8] border-r-[#7B3FE4]/70"
-          />
-        )}
-
-        {/* Central predatory tactical core */}
-        <div
-          role="img"
-          aria-label={`Kula AETHER — stan: ${label}`}
-          className={`aether-orb-idle relative flex h-28 w-28 items-center justify-center rounded-full border bg-gradient-to-br transition-all duration-300 sm:h-32 sm:w-32 ${
-            isError ? "border-[#E05A6D]/70" : "border-white/15"
-          } ${palette.core} ${palette.glow}`}
-        >
-          {/* Inner faceted tactical reticle overlay */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
-          >
-            <polygon
-              points="50,14 82,32 82,68 50,86 18,68 18,32"
-              fill="none"
-              stroke={activeStroke}
-              strokeWidth="0.9"
-              strokeOpacity="0.65"
-            />
-            <line x1="50" y1="14" x2="50" y2="26" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="50" y1="74" x2="50" y2="86" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="18" y1="50" x2="30" y2="50" stroke={activeStroke} strokeWidth="0.9" />
-            <line x1="70" y1="50" x2="82" y2="50" stroke={activeStroke} strokeWidth="0.9" />
-          </svg>
-          <div className="h-10 w-10 rounded-full bg-[#F2F2F5]/15 blur-md" />
-          <div
-            aria-hidden="true"
-            className={`absolute h-2.5 w-2.5 rotate-45 border ${
-              isError
-                ? "border-[#F4A6B0] bg-[#E05A6D]/60"
-                : "border-[#C5B4FA]/80 bg-[#7B3FE4]/55"
-            }`}
-          />
-        </div>
+      <div role="img" aria-label={`Kula AETHER — stan: ${label}`} data-orb-state={state} className="absolute inset-0">
+        <OrbGeometry state={state} eyes={eyes === null ? null : { ...eyes, hovered }} />
+        {rings?.("92%")}
       </div>
-
-      <div className="text-center">
-        <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-[#F2F2F5]/55">
-          <span>AETHER</span>
-          <span aria-hidden="true" className="text-[#7B3FE4]">
-            //
-          </span>
-          <span
-            data-testid="orb-telemetry-code"
-            className={isError ? "text-[#F4A6B0]" : "text-[#9275E8]"}
-          >
-            {palette.telemetryCode}
-          </span>
-        </div>
-        <p
-          className={`mt-1 font-mono text-xs font-semibold uppercase tracking-[0.14em] ${palette.badge}`}
-          data-testid="orb-status-label"
-        >
-          {label}
-        </p>
-      </div>
+      {children}
     </div>
   );
 }

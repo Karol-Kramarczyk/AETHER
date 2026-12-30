@@ -1,0 +1,241 @@
+{
+  "schema_version": "1.0",
+  "id": "qr-barcode-lab",
+  "name": "Kody QR i EAN",
+  "version": "1.0.0",
+  "description": "Tworzy kody QR (tekst, adres, vCard, Wi-Fi) i EAN-13 całkowicie lokalnie. Hasło Wi-Fi jest tylko w pamięci i nie jest zapisywane.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "pure_computation",
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "qr.save"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "encode",
+      "title": "Utwórz kod",
+      "short_description": "Zamienia tekst lub adres na kod QR albo cyfry na kod EAN-13.",
+      "examples": [
+        "zrób kod qr z https://example.com"
+      ],
+      "tags": [
+        "qr",
+        "kod",
+        "ean"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Treść"
+          },
+          "code": {
+            "type": "string",
+            "description": "Rodzaj kodu",
+            "default": "qr",
+            "enum": [
+              "qr",
+              "ean13"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "description": "Korekcja błędów",
+            "default": "M",
+            "enum": [
+              "L",
+              "M",
+              "Q",
+              "H"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "content"
+        ]
+      },
+      "sample_args": {
+        "content": "https://example.com"
+      }
+    },
+    {
+      "name": "wifi",
+      "title": "Kod do Wi-Fi",
+      "short_description": "Tworzy kod QR sieci Wi-Fi. Hasło zostaje tylko w pamięci.",
+      "examples": [],
+      "tags": [
+        "wifi",
+        "qr",
+        "sieć"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "description": "Nazwa sieci"
+          },
+          "password": {
+            "type": "string",
+            "description": "Hasło; puste = sieć otwarta",
+            "default": ""
+          },
+          "security": {
+            "type": "string",
+            "description": "Zabezpieczenie",
+            "default": "WPA",
+            "enum": [
+              "WPA",
+              "WEP"
+            ]
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Sieć ukryta",
+            "default": false
+          },
+          "level": {
+            "type": "string",
+            "description": "Korekcja błędów",
+            "default": "M",
+            "enum": [
+              "L",
+              "M",
+              "Q",
+              "H"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ssid"
+        ]
+      },
+      "sample_args": {
+        "ssid": "Dom"
+      }
+    },
+    {
+      "name": "vcard",
+      "title": "Wizytówka",
+      "short_description": "Tworzy kod QR z wizytówką vCard.",
+      "examples": [],
+      "tags": [
+        "vcard",
+        "wizytówka",
+        "qr"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Imię i nazwisko"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefon",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail",
+            "default": ""
+          },
+          "organization": {
+            "type": "string",
+            "description": "Firma",
+            "default": ""
+          },
+          "url": {
+            "type": "string",
+            "description": "Strona",
+            "default": ""
+          },
+          "level": {
+            "type": "string",
+            "description": "Korekcja błędów",
+            "default": "M",
+            "enum": [
+              "L",
+              "M",
+              "Q",
+              "H"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "sample_args": {
+        "name": "Jan Kowalski"
+      }
+    },
+    {
+      "name": "save",
+      "title": "Zapisz kod do pliku",
+      "short_description": "Zapisuje kod jako SVG i PNG w folderze roboczym AETHER-a. Kodów Wi-Fi z hasłem nie zapisuje.",
+      "examples": [],
+      "tags": [
+        "zapisz",
+        "png",
+        "svg"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Treść"
+          },
+          "code": {
+            "type": "string",
+            "description": "Rodzaj kodu",
+            "default": "qr",
+            "enum": [
+              "qr",
+              "ean13"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "description": "Korekcja błędów",
+            "default": "M",
+            "enum": [
+              "L",
+              "M",
+              "Q",
+              "H"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "content"
+        ]
+      },
+      "sample_args": {
+        "content": "https://example.com"
+      },
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "qr"
+}

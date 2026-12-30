@@ -4,10 +4,55 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
 import shutil
+import subprocess
+from functools import lru_cache
+from pathlib import Path
 from typing import Protocol
 
 from aether.vision.models import OCRResult
+
+
+_PREFERRED_LANGUAGES: tuple[str, ...] = ("pol", "eng")
+_OCR_TIMEOUT_SECONDS = 25
+
+
+def find_tesseract() -> str | None:
+    """Locate tesseract.exe on PATH or in the standard Windows install folders."""
+    on_path = shutil.which("tesseract")
+    if on_path:
+        return on_path
+    if os.name != "nt":
+        return None
+    roots = (
+        os.environ.get("ProgramFiles", r"C:\Program Files"),
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs"),
+    )
+    for root in roots:
+        candidate = Path(root) / "Tesseract-OCR" / "tesseract.exe"
+        if root and candidate.is_file():
+            return str(candidate)
+    return None
+
+
+@lru_cache(maxsize=4)
+def installed_languages(executable: str) -> tuple[str, ...]:
+    """Return language packs known to this Tesseract installation."""
+    try:
+        completed = subprocess.run(
+            [executable, "--list-langs"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    lines = (completed.stdout or completed.stderr or "").splitlines()
+    return tuple(line.strip() for line in lines[1:] if line.strip())
 
 
 class OCREngine(Protocol):
@@ -23,15 +68,34 @@ class OCREngine(Protocol):
     def extract_text(self, image_bytes: bytes, *, mime_type: str = "image/png") -> OCRResult: ...
 
 
+def _join_words(data: dict[str, list]) -> tuple[str, float]:
+    """Rebuild lines from Tesseract word boxes and return the mean word confidence (0..1)."""
+    lines: dict[tuple[int, int, int], list[str]] = {}
+    scores: list[float] = []
+    for index, raw in enumerate(data.get("text", [])):
+        word = str(raw).strip()
+        if not word:
+            continue
+        key = (int(data["block_num"][index]), int(data["par_num"][index]), int(data["line_num"][index]))
+        lines.setdefault(key, []).append(word)
+        score = float(data["conf"][index])
+        if score >= 0:
+            scores.append(score / 100.0)
+    text = "\n".join(" ".join(words) for words in lines.values())
+    return text, (sum(scores) / len(scores) if scores else 0.0)
+
+
 class LocalOCREngine:
     """Lazy local OCR adapter probing optional pytesseract+tesseract or easyocr."""
 
     def _detect_backend(self) -> tuple[str, bool, str | None]:
         has_pytesseract = importlib.util.find_spec("pytesseract") is not None
         has_pil = importlib.util.find_spec("PIL") is not None
-        has_tesseract_bin = shutil.which("tesseract") is not None
-        if has_pytesseract and has_pil and has_tesseract_bin:
-            return "pytesseract", True, None
+        executable = find_tesseract()
+        if has_pytesseract and has_pil and executable:
+            if self._languages(executable):
+                return "pytesseract", True, None
+            return "pytesseract", False, "Tesseract nie ma pakietu językowego polskiego (pol) ani angielskiego (eng)."
 
         if importlib.util.find_spec("easyocr") is not None:
             return "easyocr", True, None
@@ -41,6 +105,11 @@ class LocalOCREngine:
             False,
             "Brak lokalnego silnika OCR (pytesseract + Tesseract lub easyocr) — odczyt tekstu z obrazu wymaga opcjonalnego pakietu OCR.",
         )
+
+    @staticmethod
+    def _languages(executable: str) -> str:
+        available = installed_languages(executable)
+        return "+".join(lang for lang in _PREFERRED_LANGUAGES if lang in available)
 
     @property
     def engine_name(self) -> str:
@@ -71,11 +140,19 @@ class LocalOCREngine:
                 import pytesseract  # type: ignore[import-not-found]
                 from PIL import Image  # type: ignore[import-not-found]
 
+                executable = find_tesseract() or "tesseract"
+                pytesseract.pytesseract.tesseract_cmd = executable
                 with Image.open(io.BytesIO(image_bytes)) as img:
-                    text = str(pytesseract.image_to_string(img, lang="pol+eng")).strip()
+                    data = pytesseract.image_to_data(
+                        img.convert("RGB"),
+                        lang=self._languages(executable),
+                        output_type=pytesseract.Output.DICT,
+                        timeout=_OCR_TIMEOUT_SECONDS,
+                    )
+                text, confidence = _join_words(data)
                 return OCRResult(
                     text=text,
-                    confidence=0.75 if text else 0.0,
+                    confidence=confidence,
                     engine="pytesseract",
                     available=True,
                 )

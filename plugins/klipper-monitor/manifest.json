@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "id": "klipper-monitor",
+  "name": "Drukarka 3D (Klipper)",
+  "version": "1.0.0",
+  "description": "Postęp wydruku, temperatury i czas do końca z Moonrakera w sieci domowej. Wyłącznie odczyt: bez pauzy, zatrzymania i grzania.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "network_read"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": true,
+    "admin": false,
+    "host_services": [
+      "klipper.status"
+    ]
+  },
+  "risk_level": "R1",
+  "tools": [
+    {
+      "name": "status",
+      "title": "Stan drukarki",
+      "short_description": "Odczytuje postęp wydruku, temperatury głowicy i stołu, nazwę pliku oraz przewidywany koniec.",
+      "examples": [
+        "jak idzie wydruk",
+        "stan drukarki 3D"
+      ],
+      "tags": [
+        "drukarka",
+        "druk",
+        "wydruk",
+        "klipper",
+        "moonraker",
+        "filament"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "hobby",
+  "icon": "printer"
+}

@@ -18,9 +18,14 @@ from aether.tools.models import (
     VerificationOutcome,
 )
 from aether.browser.tool import build_browser_tools
+from aether.computer.tools import build_computer_tools
 from aether.core.memory.playbooks import build_playbook_tools
 from aether.plugins.factory import build_plugin_factory_tools
 from aether.sandbox.tool import build_sandbox_tools
+from aether.core.brief import build_brief_tool
+from aether.core.knowledge import build_knowledge_tool
+from aether.core.workspaces import build_workspace_tool
+from aether.tools.daily import build_daily_tools
 from aether.tools.deep_windows import build_deep_windows_tools
 from aether.tools.registry import ToolRegistry
 from aether.tools.ui_automation import build_ui_automation_tools
@@ -123,13 +128,16 @@ class VisionAnalyzeScreenArgs(BaseModel):
         max_length=1000,
         description="Opcjonalne pytanie użytkownika dotyczące widocznej treści na ekranie.",
     )
-    allow_cloud: bool = Field(
-        default=False,
-        description="Musi pozostać false dla lokalnego narzędzia R1 (blokada wysyłki zrzutów do chmury).",
+    target: Literal["screen", "active_window"] = Field(
+        default="screen",
+        description="Zakres zrzutu: 'screen' (główny monitor) lub 'active_window' (aktywne okno).",
     )
     save_screenshot: bool = Field(
         default=False,
-        description="Musi pozostać false dla lokalnego narzędzia R1 (zapis zrzutów na dysk wymaga odrębnej zgody).",
+        description="Musi pozostać false dla narzędzia vision.analyze_screen (brak cichego zapisu zrzutu na dysk).",
+    )
+    region_ref: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{32}$", description="Obszar zaznaczony wcześniej myszą."
     )
 
 
@@ -476,44 +484,71 @@ def _memory_remember_verifier(
     return VerificationOutcome(False, "Nie potwierdzono zapisu wpisu w pamięci.")
 
 
-# --- R1: vision.analyze_screen (strictly local, on-demand, no cloud, no disk save) ---
+# --- R2: vision.analyze_screen (on-demand Gemini Vision with hard R4 sensitive-window block) ---
 def _vision_analyze_available(ctx: ToolExecutionContext) -> tuple[bool, str | None]:
     if ctx.vision_analyze_provider is None:
         return False, "Moduł Vision AETHER nie jest podłączony w tym kontekście."
     return True, None
 
 
-def _vision_analyze_scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+def _vision_analyze_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, VisionAnalyzeScreenArgs)
-    if args.allow_cloud:
-        return ScopeAssessment(
-            allowed=False,
-            scope_path="vision:cloud-blocked",
-            target_resources=("screen:cloud",),
-            expected_effect="Zablokowana próba wysłania zrzutu ekranu do chmury przez narzędzie R1.",
-            denial_reason=(
-                "Lokalne narzędzie vision.analyze_screen (R1) blokuje wysyłkę zrzutów ekranu do chmury — "
-                "wysyłka zewnętrzna wymaga osobnej, jawnej zgody użytkownika."
-            ),
-        )
     if args.save_screenshot:
         return ScopeAssessment(
             allowed=False,
             scope_path="vision:disk-blocked",
             target_resources=("screen:disk",),
-            expected_effect="Zablokowana próba zapisania zrzutu ekranu na dysku przez narzędzie R1.",
+            expected_effect="Zablokowana próba zapisania zrzutu ekranu na dysku.",
             denial_reason=(
-                "Lokalne narzędzie vision.analyze_screen (R1) nie zapisuje zrzutów ekranu na dysku "
+                "Narzędzie vision.analyze_screen nie zapisuje zrzutów ekranu na dysku "
                 "bez odrębnej zgody użytkownika."
             ),
         )
+
+    if args.region_ref is not None:
+        # Every window inside the region was checked (R4) when the picture was taken; nothing new is captured.
+        return ScopeAssessment(
+            allowed=True,
+            scope_path="vision:gemini:region",
+            target_resources=("Zaznaczony obszar ekranu", "Google Gemini Vision API"),
+            expected_effect="Wysłanie zaznaczonego obszaru ekranu do Google Gemini Vision API (bez zapisu na dysk).",
+            effective_risk_level=RiskLevel.R2,
+            sends_data_externally_override=True,
+            require_explicit_approval=True,
+        )
+
+    # HARD R4 GUARD: inspect foreground window before approval or capture!
+    if ctx.vision_foreground_window_provider is not None:
+        try:
+            fg_title, fg_proc = ctx.vision_foreground_window_provider()
+        except Exception:
+            fg_title, fg_proc = None, None
+        from aether.tools.ui_automation import classify_sensitive_window
+
+        match = classify_sensitive_window(window_title=fg_title, process_name=fg_proc)
+        if match.blocked:
+            return ScopeAssessment(
+                allowed=False,
+                scope_path="vision:sensitive-window-r4",
+                target_resources=(fg_title or fg_proc or "active_window",),
+                expected_effect="Zablokowana analiza wrażliwego okna (R4).",
+                denial_reason=(
+                    f"Blokada R4 (Screen Vision): aktywne okno jest wrażliwe ({match.reason}). "
+                    "Zrzut ekranu został zablokowany przed wysłaniem."
+                ),
+                effective_risk_level=RiskLevel.R4,
+            )
+
     return ScopeAssessment(
         allowed=True,
-        scope_path="vision:local-screen",
-        target_resources=("screen:on-demand",),
+        scope_path=f"vision:gemini:{args.target}",
+        target_resources=(f"screen:{args.target}", "Google Gemini Vision API"),
         expected_effect=(
-            f"Jednorazowy, lokalny odczyt i analiza ekranu (tryb: {args.mode}, bez nagrywania w tle i bez chmury)."
+            f"Jednorazowy zrzut ({args.target}, tryb: {args.mode}) i analiza obrazu przez Google Gemini Vision API "
+            "(bez nagrywania w tle i bez zapisu na dysk)."
         ),
+        effective_risk_level=RiskLevel.R2,
+        sends_data_externally_override=True,
     )
 
 
@@ -521,19 +556,22 @@ def _vision_analyze_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[
     assert isinstance(args, VisionAnalyzeScreenArgs)
     if ctx.vision_analyze_provider is None:
         raise ToolExecutionError("Moduł Vision nie jest dostępny w tym kontekście.")
-    return ctx.vision_analyze_provider(args.mode, args.prompt)
+    if args.region_ref is not None:
+        return ctx.vision_analyze_provider(args.mode, args.prompt, f"region:{args.region_ref}")
+    try:
+        return ctx.vision_analyze_provider(args.mode, args.prompt, args.target)
+    except TypeError:
+        return ctx.vision_analyze_provider(args.mode, args.prompt)
 
 
 def _vision_analyze_verifier(
     _args: BaseModel, output: dict[str, Any], _ctx: ToolExecutionContext
 ) -> VerificationOutcome:
-    if output.get("used_cloud") is not False:
-        return VerificationOutcome(False, "Wykryto niedozwolone użycie chmury w lokalnym narzędziu Vision.")
     if output.get("screenshot_saved") is not False:
-        return VerificationOutcome(False, "Wykryto niedozwolony zapis zrzutu ekranu w lokalnym narzędziu Vision.")
+        return VerificationOutcome(False, "Wykryto niedozwolony zapis zrzutu ekranu w narzędziu Vision.")
     if not isinstance(output.get("disclaimer"), str) or not output["disclaimer"].strip():
         return VerificationOutcome(False, "Brak wymaganego zastrzeżenia obserwacyjnego w wyniku Vision.")
-    return VerificationOutcome(True, "Jednorazowa lokalna analiza Vision zweryfikowana (bez chmury i zapisu na dysk).")
+    return VerificationOutcome(True, "Jednorazowa analiza Screen Vision zweryfikowana (bez zapisu na dysk).")
 
 
 def build_default_tool_registry() -> ToolRegistry:
@@ -733,21 +771,22 @@ def build_default_tool_registry() -> ToolRegistry:
         ),
         ToolSpec(
             name="vision.analyze_screen",
-            title="Jednorazowa lokalna analiza ekranu (Vision)",
-            description="Wykonuje jednorazowy zrzut ekranu na żądanie i lokalny odczyt OCR/obserwacji błędów bez nagrywania w tle i bez wysyłki do chmury.",
-            short_description="Analiza ekranu OCR",
+            title="Screen Vision (Gemini Vision, R2)",
+            description="Wykonuje jednorazowy zrzut ekranu lub aktywnego okna na żądanie i analizuje obraz przez Google Gemini Vision API (blokada R4 dla okien wrażliwych).",
+            short_description="Analiza ekranu Gemini Vision (R2)",
             examples=(
-                "co jest na ekranie",
-                "wyjaśnij błąd ekranu",
-                "odczytaj tekst z ekranu",
+                "co mam teraz na ekranie",
+                "wyjaśnij ten błąd na ekranie",
+                "zobacz aktywne okno",
                 "zrób analizę ekranu",
             ),
-            risk_level=RiskLevel.R1,
+            tags=("ekran", "ekranie", "screen", "vision", "zrzut", "błąd", "obraz", "okno"),
+            risk_level=RiskLevel.R2,
             args_model=VisionAnalyzeScreenArgs,
-            required_capabilities=frozenset({"vision_local_read"}),
+            required_capabilities=frozenset({"vision_screen_capture"}),
             reversible=True,
-            sends_data_externally=False,
-            timeout_seconds=15.0,
+            sends_data_externally=True,
+            timeout_seconds=30.0,
             scope_validator=_vision_analyze_scope,
             handler=_vision_analyze_handler,
             verifier=_vision_analyze_verifier,
@@ -762,6 +801,13 @@ def build_default_tool_registry() -> ToolRegistry:
         registry.register(win_spec)
     for deep_win_spec in build_deep_windows_tools():
         registry.register(deep_win_spec)
+    for computer_spec in build_computer_tools():
+        registry.register(computer_spec)
+    for daily_spec in build_daily_tools():
+        registry.register(daily_spec)
+    registry.register(build_brief_tool())
+    registry.register(build_workspace_tool())
+    registry.register(build_knowledge_tool())
     for ui_spec in build_ui_automation_tools():
         registry.register(ui_spec)
     for browser_spec in build_browser_tools():

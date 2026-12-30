@@ -180,8 +180,8 @@ class PermissionManager:
         tool_name: str,
         raw_args: dict[str, Any],
         ctx: ToolExecutionContext,
-        task_id: str,
-        step_id: str,
+        task_id: str | None,
+        step_id: str | None,
     ) -> AuthorizationResult:
         """Validate tool & arguments, enforce R0-R4 policy, and issue token or approval request."""
         session_id = self._current_session_id()
@@ -323,7 +323,7 @@ class PermissionManager:
         approval_id = str(uuid.uuid4())
         digest = canonical_args_sha256(parsed_args)
         stored_args = parsed_args.model_dump(mode="json")
-        if spec.name == "windows.ui_automation" and isinstance(stored_args.get("text"), str):
+        if spec.name in {"windows.ui_automation", "computer.type_text"} and isinstance(stored_args.get("text"), str):
             from aether.tools.ui_automation import redact_ui_text
 
             stored_args["text"], _ = redact_ui_text(stored_args["text"])

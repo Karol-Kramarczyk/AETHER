@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "id": "duplicate-finder",
+  "name": "Wyszukiwarka duplikatów",
+  "version": "1.0.0",
+  "description": "Znajduje identyczne pliki w wybranym folderze (rozmiar, skrót początku i końca, SHA-256). Zaznaczone kopie przenosi do kwarantanny po zgodzie, nigdy nie usuwa.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_files",
+    "move_files"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "duplicates.scan",
+      "duplicates.quarantine",
+      "duplicates.undo"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "scan",
+      "title": "Szukaj duplikatów",
+      "short_description": "Pokazuje grupy identycznych plików i miejsce do odzyskania. Niczego nie zmienia.",
+      "examples": [
+        "znajdź duplikaty plików"
+      ],
+      "tags": [
+        "duplikaty",
+        "kopie",
+        "pliki",
+        "miejsce"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Folder z ustawień",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "quarantine",
+      "title": "Przenieś kopie do kwarantanny",
+      "short_description": "Przenosi zaznaczone kopie do podfolderu. Wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "kwarantanna",
+        "duplikaty"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator wyszukiwania"
+          },
+          "picked": {
+            "type": "string",
+            "description": "Numery plików oddzielone przecinkami"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "picked"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000",
+        "picked": "2"
+      },
+      "risk_level": "R2"
+    },
+    {
+      "name": "undo",
+      "title": "Przywróć z kwarantanny",
+      "short_description": "Przenosi ostatnio odłożone kopie z powrotem. Wymaga zgody.",
+      "examples": [],
+      "tags": [
+        "cofnij",
+        "kwarantanna"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator przeniesienia"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R2"
+    }
+  ],
+  "category": "productivity",
+  "icon": "copies"
+}

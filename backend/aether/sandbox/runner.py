@@ -7,8 +7,27 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
+
+_ACTIVE_SANDBOX_PROCS_LOCK = threading.Lock()
+_ACTIVE_SANDBOX_PROCS: set[subprocess.Popen[str]] = set()
+
+
+def terminate_active_sandbox_processes() -> int:
+    """Immediately kill all currently running ephemeral sandbox Python subprocesses (Kill-Switch)."""
+    with _ACTIVE_SANDBOX_PROCS_LOCK:
+        procs = list(_ACTIVE_SANDBOX_PROCS)
+    killed = 0
+    for proc in procs:
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                killed += 1
+        except Exception:
+            pass
+    return killed
 
 from aether.config.logging_setup import redact_text
 from aether.sandbox.models import SandboxExecutionResult
@@ -569,21 +588,34 @@ def execute_ephemeral_script(
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="aether_sandbox_") as isolated_tmp:
         env = build_sanitized_sandbox_env(Path(isolated_tmp))
+        proc: subprocess.Popen[str] | None = None
         try:
-            completed = subprocess.run(
-                [sys.executable, "-I", "-c", _SANDBOX_HARNESS_CODE],
-                input=stdin_payload,
+            proc = subprocess.Popen(
+                [sys.executable, "-I", "-X", "utf8", "-c", _SANDBOX_HARNESS_CODE],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 cwd=str(target_dir),
                 env=env,
-                capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=clamped_timeout,
                 shell=False,
-                check=False,
             )
+            with _ACTIVE_SANDBOX_PROCS_LOCK:
+                _ACTIVE_SANDBOX_PROCS.add(proc)
+            raw_stdout, raw_stderr = proc.communicate(
+                input=stdin_payload,
+                timeout=clamped_timeout,
+            )
+            returncode = proc.returncode
         except subprocess.TimeoutExpired as exc:
+            if proc is not None:
+                try:
+                    proc.kill()
+                    proc.communicate(timeout=1.0)
+                except Exception:
+                    pass
             duration_ms = max(1, int((time.monotonic() - started) * 1000))
             out_text, out_trunc = _truncate_and_redact(_decode_stream(exc.stdout))
             err_text, err_trunc = _truncate_and_redact(_decode_stream(exc.stderr))
@@ -611,21 +643,25 @@ def execute_ephemeral_script(
                 working_dir=str(target_dir),
                 error=f"Błąd uruchomienia podprocesu sandbox: {exc}",
             )
+        finally:
+            if proc is not None:
+                with _ACTIVE_SANDBOX_PROCS_LOCK:
+                    _ACTIVE_SANDBOX_PROCS.discard(proc)
 
     duration_ms = max(1, int((time.monotonic() - started) * 1000))
-    stdout_clean, stdout_trunc = _truncate_and_redact(completed.stdout or "")
-    stderr_clean, stderr_trunc = _truncate_and_redact(completed.stderr or "")
-    ok = completed.returncode == 0
+    stdout_clean, stdout_trunc = _truncate_and_redact(raw_stdout or "")
+    stderr_clean, stderr_trunc = _truncate_and_redact(raw_stderr or "")
+    ok = returncode == 0
     error_msg: str | None = None
     if not ok:
         error_msg = (
             stderr_clean.strip()
-            or f"Skrypt Python zakończył się kodem błędu {completed.returncode}."
+            or f"Skrypt Python zakończył się kodem błędu {returncode}."
         )
 
     return SandboxExecutionResult(
         ok=ok,
-        exit_code=completed.returncode,
+        exit_code=returncode,
         stdout=stdout_clean,
         stderr=stderr_clean,
         truncated=stdout_trunc or stderr_trunc,

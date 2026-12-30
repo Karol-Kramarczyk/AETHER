@@ -1,0 +1,175 @@
+{
+  "schema_version": "1.0",
+  "id": "study-pdf",
+  "name": "Karta powtórek PDF",
+  "version": "1.0.0",
+  "description": "Zamienia tekst lub Markdown w jedną stronę A4 w dwóch kolumnach, z polskimi znakami. Podgląd bez zapisu, zapis jako nowy plik.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "local_storage"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "card.sources",
+      "card.load",
+      "card.preview",
+      "card.save",
+      "card.open"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "sources",
+      "title": "Dokumenty do wyboru",
+      "short_description": "Pokazuje dokumenty Studia Markdown i notatki robocze.",
+      "examples": [],
+      "tags": [
+        "karta",
+        "dokumenty"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    },
+    {
+      "name": "load",
+      "title": "Wczytaj dokument",
+      "short_description": "Wczytuje treść dokumentu lub notatki.",
+      "examples": [],
+      "tags": [
+        "karta",
+        "wczytaj"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Identyfikator z listy"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ]
+      },
+      "sample_args": {
+        "source": "doc:1"
+      }
+    },
+    {
+      "name": "preview",
+      "title": "Podgląd karty",
+      "short_description": "Składa stronę i pokazuje ją bez zapisywania.",
+      "examples": [],
+      "tags": [
+        "karta",
+        "podgląd"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Tytuł karty",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "description": "Tekst lub Markdown"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "# Przykład"
+      }
+    },
+    {
+      "name": "save",
+      "title": "Zapisz kartę",
+      "short_description": "Zapisuje kartę jako nowy plik w wybranym folderze.",
+      "examples": [],
+      "tags": [
+        "karta",
+        "pdf",
+        "zapisz"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Tytuł karty",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "description": "Tekst lub Markdown"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nazwa pliku",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "sample_args": {
+        "text": "# Przykład"
+      },
+      "risk_level": "R1"
+    },
+    {
+      "name": "open",
+      "title": "Otwórz kartę",
+      "short_description": "Otwiera zapisaną kartę albo jej folder w Windows.",
+      "examples": [],
+      "tags": [
+        "karta",
+        "otwórz"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Identyfikator zapisanej karty"
+          },
+          "folder": {
+            "type": "boolean",
+            "description": "Otwórz folder",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ]
+      },
+      "sample_args": {
+        "ref": "00000000000000000000000000000000"
+      },
+      "risk_level": "R1"
+    }
+  ],
+  "category": "productivity",
+  "icon": "page"
+}

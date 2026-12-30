@@ -54,6 +54,9 @@ _ROUTER_HIDDEN_OPTIONAL_FIELDS = frozenset(
         "max_chars",
         "max_links",
         "value",
+        "region_ref",
+        "inflected",
+        "note_id",
     }
 )
 
@@ -114,6 +117,7 @@ class ToolRegistry:
 
     def __init__(self) -> None:
         self._tools: dict[str, ToolSpec] = {}
+        self.on_executed: Callable[[str], None] | None = None  # receives only the name of the tool
 
     def register(self, spec: ToolSpec) -> None:
         """Register an immutable tool specification; reject empty or duplicate names."""
@@ -352,4 +356,6 @@ class ToolRegistry:
                 or f"Niezależna weryfikacja wyniku narzędzia '{spec.name}' nie powiodła się."
             )
 
+        if self.on_executed is not None:
+            self.on_executed(spec.name)
         return output

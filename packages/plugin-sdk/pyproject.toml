@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-plugin-sdk"
+version = "1.0.0"
+description = "Lightweight, zero-dependency Python SDK for building AETHER 1.0 plugins."
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["aether_plugin_sdk*"]

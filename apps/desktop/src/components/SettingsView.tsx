@@ -1,9 +1,17 @@
-import { useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AetherTransport } from "../services/apiClient";
 import type {
   AIStatusResponse,
+  AIUsageResponse,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
+  AetherSpaceSettings,
+  AetherSpaceStatus,
+  HandSteeringSettingsUpdate,
+  HandSteeringStatus,
   MemoryCategory,
   MemoryListResponse,
   PermissionsStatusResponse,
@@ -12,42 +20,78 @@ import type {
   PluginFactoryGeneratePayload,
   PluginListResponse,
   RegisteredToolInfo,
+  RemindersResponse,
   StatusResponse,
+  TaskRecord,
   VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
 } from "../types/system";
-import { MemorySettingsCard } from "./MemorySettingsCard";
-import { PlaybookSettingsCard } from "./PlaybookSettingsCard";
-import { PluginFactoryCard } from "./PluginFactoryCard";
-import { PluginSettingsCard } from "./PluginSettingsCard";
+import { GeneralTab } from "./settings/GeneralTab";
+import { SETTINGS_TABS, SettingsSidebar, type SettingsTabId } from "./settings/SettingsSidebar";
+import { searchSettings, type SettingsEntry } from "./settings/searchIndex";
+import { FIELD, SECONDARY_BUTTON, type Health } from "./settings/ui";
 
-const DEFAULT_GEMINI_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
-  "gemini-2.5-pro",
-];
+// Each tab is loaded when it is first opened.
+const AutomationTab = lazy(async () => ({ default: (await import("./settings/AutomationTab")).AutomationTab }));
+const DiagnosticsTab = lazy(async () => ({ default: (await import("./settings/DiagnosticsTab")).DiagnosticsTab }));
+const GeminiTab = lazy(async () => ({ default: (await import("./settings/GeminiTab")).GeminiTab }));
+const KnowledgeCard = lazy(async () => ({ default: (await import("./settings/KnowledgeCard")).KnowledgeCard }));
+const MemorySettingsCard = lazy(async () => ({ default: (await import("./MemorySettingsCard")).MemorySettingsCard }));
+const PermissionsTab = lazy(async () => ({ default: (await import("./settings/PermissionsTab")).PermissionsTab }));
+const PlaybookSettingsCard = lazy(async () => ({ default: (await import("./PlaybookSettingsCard")).PlaybookSettingsCard }));
+const PluginFactoryCard = lazy(async () => ({ default: (await import("./PluginFactoryCard")).PluginFactoryCard }));
+const PluginSettingsCard = lazy(async () => ({ default: (await import("./PluginSettingsCard")).PluginSettingsCard }));
+const VisionTab = lazy(async () => ({ default: (await import("./settings/VisionTab")).VisionTab }));
+const VoiceTab = lazy(async () => ({ default: (await import("./settings/VoiceTab")).VoiceTab }));
 
-const DIAGNOSTIC_TOOL_LABELS: Record<string, string> = {
-  python: "Python",
-  git: "Git",
-  node: "Node.js",
-  npm: "npm",
-  gpu: "GPU (NVIDIA)",
-  webview2: "WebView2 Runtime",
-  voice_microphone: "Głos · Mikrofon",
-  voice_stt: "Głos · Rozpoznawanie mowy (STT)",
-  voice_tts: "Głos · Synteza mowy (TTS)",
-  vision_capture: "Vision · Przechwytywanie ekranu",
-  vision_ocr: "Vision · Silnik OCR",
-  plugins: "Pluginy / Rozszerzenia",
-};
+const SAVED_MS = 2000;
+const FIND_MS = 3000;
+/** Requests of the self-contained cards that store a setting. */
+const SAVING_METHOD = /^(update|save|set)[A-Z]/;
+
+/** Scrolls to an option as soon as its lazily loaded tab shows it. */
+function revealOption(label: string): () => void {
+  const deadline = Date.now() + FIND_MS;
+  const timer = window.setInterval(() => {
+    const names = document.querySelectorAll<HTMLElement>("#settings-panel :is(h2, h3, p, label, legend)");
+    const found = [...names].find((el) => el.textContent?.trim().startsWith(label));
+    if (found || Date.now() > deadline) {
+      window.clearInterval(timer);
+    }
+    found?.scrollIntoView?.({ block: "center" });
+    found?.animate?.([{ opacity: 0.2 }, { opacity: 1 }], { duration: 700 });
+  }, 60);
+  return () => window.clearInterval(timer);
+}
 
 interface SettingsViewProps {
+  /** Used by self-contained cards: standby, speech engines, computer control and automations. */
+  transport?: AetherTransport;
+  reminders?: RemindersResponse | null;
+  onRemoveReminder?: (id: string) => void;
+  onTaskStarted?: (task: TaskRecord) => void;
+  onCaptureRegion?: () => void;
+  onClearClipboardHistory?: () => Promise<void> | void;
+  /** Data from a backup file has been added. */
+  onImported?: () => void;
+  onPreparePlugin?: (pluginId: string) => Promise<void> | void;
+  onAcceptAndEnablePlugin?: (pluginId: string) => Promise<void> | void;
+  onVoiceStatus?: (status: VoiceStatusResponse) => void;
+  onVoicesChanged?: () => void;
+  activeTab: SettingsTabId;
+  onSelectTab: (tab: SettingsTabId) => void;
+  aiUsage?: AIUsageResponse | null;
+  speaking?: boolean;
+  onEnterFloatingOrb?: () => void;
+  onResetOrbPosition?: () => void;
+  onTriggerKillSwitch?: () => void;
   status: StatusResponse | null;
   diagnostics: DiagnosticsResponse | null;
   aiStatus: AIStatusResponse | null;
+  desktopSettings?: DesktopSettings | null;
+  aetherSpaceStatus?: AetherSpaceStatus | null;
+  handSteeringStatus?: HandSteeringStatus | null;
   voiceStatus?: VoiceStatusResponse | null;
   visionStatus?: VisionStatusResponse | null;
   pluginsData?: PluginListResponse | null;
@@ -60,6 +104,8 @@ interface SettingsViewProps {
   updatingAI?: boolean;
   testingAI?: boolean;
   aiTestResult?: GeminiAITestResult | null;
+  updatingDesktopSettings?: boolean;
+  updatingCamera?: boolean;
   updatingVoice?: boolean;
   voiceFeedback?: string | null;
   updatingPlugins?: boolean;
@@ -78,8 +124,14 @@ interface SettingsViewProps {
   onRefresh: () => void;
   onUpdateAIConfig?: (payload: GeminiAIConfigUpdatePayload) => Promise<boolean | void> | void;
   onTestAIConnection?: () => Promise<void> | void;
+  onUpdateDesktopSettings?: (payload: DesktopSettingsUpdatePayload) => Promise<void> | void;
+  onUpdateAetherSpace?: (payload: Partial<AetherSpaceSettings>) => Promise<void> | void;
+  onUpdateHandSteering?: (payload: HandSteeringSettingsUpdate) => Promise<void> | void;
+  onToggleHandSteering?: (enabled: boolean) => Promise<void> | void;
+  onOpenAetherSpace?: () => void;
   onUpdateVoiceSettings?: (payload: VoiceSettingsUpdatePayload) => Promise<void> | void;
   onTestVoiceSpeak?: () => Promise<void> | void;
+  onSpeak?: (text: string) => void;
   onInterruptVoice?: () => Promise<void> | void;
   onRefreshPlugins?: () => Promise<void> | void;
   onValidatePlugin?: (pluginId: string) => Promise<void> | void;
@@ -116,9 +168,30 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({
+  transport: plainTransport,
+  reminders = null,
+  onRemoveReminder,
+  onTaskStarted,
+  onCaptureRegion,
+  onImported,
+  onClearClipboardHistory,
+  onPreparePlugin,
+  onAcceptAndEnablePlugin,
+  onVoiceStatus,
+  onVoicesChanged,
+  activeTab,
+  onSelectTab,
+  aiUsage = null,
+  speaking = false,
+  onEnterFloatingOrb,
+  onResetOrbPosition,
+  onTriggerKillSwitch,
   status,
   diagnostics,
   aiStatus,
+  desktopSettings = null,
+  aetherSpaceStatus = null,
+  handSteeringStatus = null,
   voiceStatus = null,
   visionStatus = null,
   pluginsData = null,
@@ -131,6 +204,8 @@ export function SettingsView({
   updatingAI = false,
   testingAI = false,
   aiTestResult = null,
+  updatingDesktopSettings = false,
+  updatingCamera = false,
   updatingVoice = false,
   voiceFeedback = null,
   updatingPlugins = false,
@@ -147,10 +222,16 @@ export function SettingsView({
   playbooksError = null,
   errorMessage,
   onRefresh,
-  onUpdateAIConfig,
+  onUpdateAIConfig: updateAIConfig,
   onTestAIConnection,
-  onUpdateVoiceSettings,
+  onUpdateDesktopSettings: updateDesktopSettings,
+  onUpdateAetherSpace: updateAetherSpace,
+  onUpdateHandSteering: updateHandSteering,
+  onToggleHandSteering,
+  onOpenAetherSpace,
+  onUpdateVoiceSettings: updateVoiceSettings,
   onTestVoiceSpeak,
+  onSpeak,
   onInterruptVoice,
   onRefreshPlugins,
   onValidatePlugin,
@@ -163,933 +244,329 @@ export function SettingsView({
   onGeneratePluginCandidate,
   onInstallPluginCandidate,
   onRejectPluginCandidate,
-  onToggleR1AutoAllow,
+  onToggleR1AutoAllow: toggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
   onFilterMemory,
-  onCreateMemory,
-  onUpdateMemory,
+  onCreateMemory: createMemory,
+  onUpdateMemory: updateMemory,
   onDeleteMemory,
   onClearMemoryCategory,
   onRefreshMemoryProbes,
   onRefreshPlaybooks,
   onDeletePlaybook,
 }: SettingsViewProps) {
-  const [trustedMinutes, setTrustedMinutes] = useState<number>(15);
-  const [apiKeyInput, setApiKeyInput] = useState("");
-
-  const apiKeyConfigured = Boolean(aiStatus?.api_key_configured ?? false);
-  const selectedGeminiModel =
-    aiStatus?.selected_model ?? aiStatus?.configured_model ?? DEFAULT_GEMINI_MODELS[0];
-  const baseGeminiModels =
-    aiStatus && aiStatus.available_models && aiStatus.available_models.length > 0
-      ? aiStatus.available_models
-      : DEFAULT_GEMINI_MODELS;
-  const geminiModels = baseGeminiModels.includes(selectedGeminiModel)
-    ? baseGeminiModels
-    : [selectedGeminiModel, ...baseGeminiModels];
-
-  const handleSaveApiKey = async (e: FormEvent) => {
-    e.preventDefault();
-    const cleaned = apiKeyInput.trim();
-    if (!cleaned || !onUpdateAIConfig) {
+  const [savedSeq, setSavedSeq] = useState(0);
+  const [query, setQuery] = useState("");
+  const [target, setTarget] = useState<{ label: string } | null>(null);
+  const errorRef = useRef(errorMessage);
+  errorRef.current = errorMessage;
+  useEffect(() => {
+    if (savedSeq === 0) {
       return;
     }
-    try {
-      const saved = await onUpdateAIConfig({ api_key: cleaned });
-      if (saved !== false) {
-        setApiKeyInput("");
-      }
-    } finally {
-      // Never retain plaintext secret input longer than needed.
-      setApiKeyInput("");
-    }
+    const timer = window.setTimeout(() => setSavedSeq(0), SAVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [savedSeq]);
+  useEffect(() => (target ? revealOption(target.label) : undefined), [target]);
+
+  const markSaved = useCallback(() => setSavedSeq((prev) => prev + 1), []);
+  /** The window's own handlers report a failure through `errorMessage` instead of throwing. */
+  const saving =
+    <A extends unknown[], R>(save: (...args: A) => Promise<R> | R) =>
+    async (...args: A) => {
+      const result = await save(...args);
+      window.setTimeout(() => {
+        if (!errorRef.current && result !== false) {
+          markSaved();
+        }
+      });
+      return result;
+    };
+  const transport = useMemo(
+    () =>
+      plainTransport &&
+      new Proxy(plainTransport, {
+        get(source, name) {
+          const method: unknown = Reflect.get(source, name);
+          return typeof name === "string" && SAVING_METHOD.test(name) && typeof method === "function"
+            ? async (...args: unknown[]) => {
+                const result: unknown = await Reflect.apply(method, source, args);
+                markSaved();
+                return result;
+              }
+            : method;
+        },
+      }),
+    [markSaved, plainTransport]
+  );
+  const onUpdateAIConfig = updateAIConfig && saving(updateAIConfig);
+  const onUpdateDesktopSettings = updateDesktopSettings && saving(updateDesktopSettings);
+  const onUpdateAetherSpace = updateAetherSpace && saving(updateAetherSpace);
+  const onUpdateHandSteering = updateHandSteering && saving(updateHandSteering);
+  const onUpdateVoiceSettings = updateVoiceSettings && saving(updateVoiceSettings);
+  const onToggleR1AutoAllow = saving(toggleR1AutoAllow);
+  const onCreateMemory = saving(createMemory);
+  const onUpdateMemory = saving(updateMemory);
+
+  const found = searchSettings(query);
+  const openEntry = (entry: SettingsEntry) => {
+    setQuery("");
+    onSelectTab(entry.tab);
+    setTarget({ label: entry.label });
   };
 
-  return (
-    <section aria-label="Ustawienia i diagnostyka" className="w-full max-w-2xl space-y-4">
-      <div className="aether-tactical-panel aether-chamfer flex flex-wrap items-center justify-between gap-3 border border-white/15 bg-[#13151B] p-4">
-        <div>
-          <h1 className="font-mono text-sm font-bold uppercase tracking-[0.16em] text-[#F2F2F5]">
-            Settings
-          </h1>
-          <p className="mt-0.5 text-xs text-[#F2F2F5]/55">
-            Konfiguracja Gemini API oraz lokalnego bezpieczeństwa R0–R4, bazy danych i środowiska
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
-        >
-          {loading ? "Sprawdzanie..." : "Odśwież diagnostykę"}
-        </button>
-      </div>
+  const voiceHealth: Health = !voiceStatus
+    ? "warn"
+    : !voiceStatus.settings.voice_enabled
+      ? "off"
+      : voiceStatus.audio_output_available && voiceStatus.tts_engine.available
+        ? "ok"
+        : "warn";
+  const health: Partial<Record<SettingsTabId, Health>> = {
+    ai: aiStatus?.status === "ready" ? "ok" : "warn",
+    voice: voiceHealth,
+    vision: visionStatus?.capture_available && visionStatus.ocr_available ? "ok" : "warn",
+  };
+  const tab = SETTINGS_TABS.find((item) => item.id === activeTab) ?? SETTINGS_TABS[0];
 
+  return (
+    <section
+      aria-label={tab.id === "plugins" ? "Wtyczki" : "Ustawienia i diagnostyka"}
+      className="aether-settings @container flex min-h-0 w-full flex-1 flex-col"
+    >
+      <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
+      {tab.id !== "plugins" && <SettingsSidebar active={tab.id} health={health} onSelect={onSelectTab} />}
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {tab.id !== "plugins" && (
+        <div className="relative z-10 flex shrink-0 items-center gap-3 px-5 pt-4 pb-3 @3xl:px-8">
+          <input
+            type="search"
+            aria-label="Szukaj w ustawieniach"
+            data-testid="settings-search"
+            placeholder="Szukaj, np. xtts, blur, prywatność…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && found[0]) {
+                openEntry(found[0]);
+              } else if (e.key === "Escape" && query) {
+                e.preventDefault();
+                setQuery("");
+              }
+            }}
+            className={`${FIELD} w-full max-w-sm`}
+          />
+          <span role="status" data-testid="settings-saved" className="text-xs whitespace-nowrap text-ok-text">
+            {savedSeq > 0 && !errorMessage && "Zapisano ✓"}
+          </span>
+          {query.trim() && (
+            <div
+              data-testid="settings-results"
+              className="absolute top-full left-5 mt-1.5 max-h-80 w-[min(24rem,calc(100%-2.5rem))] overflow-y-auto rounded-xl border border-edge-strong bg-menu p-1.5 text-xs @3xl:left-8"
+            >
+              {found.length === 0 && <p className="px-3 py-2 text-muted">Nie ma takiej opcji.</p>}
+              {found.map((entry) => (
+                <button
+                  key={`${entry.tab}:${entry.label}`}
+                  type="button"
+                  onClick={() => openEntry(entry)}
+                  className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-tint/8"
+                >
+                  <span>{entry.label}</span>
+                  <span className="shrink-0 text-[11px] text-muted">
+                    {SETTINGS_TABS.find((item) => item.id === entry.tab)?.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {errorMessage && (
-        <p
-          role="alert"
-          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-4 py-3 text-xs text-[#F4A6B0]"
-        >
+        <p role="alert" className="mx-5 mt-3 shrink-0 rounded-lg bg-danger/12 px-4 py-3 text-xs text-danger-text @3xl:mx-8">
           {errorMessage}
         </p>
       )}
 
       <div
-        data-testid="permissions-settings-card"
-        className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
+        key={tab.id}
+        id="settings-panel"
+        {...(tab.id === "plugins"
+          ? {}
+          : { role: "tabpanel", "aria-labelledby": `settings-tab-${tab.id}` })}
+        data-testid="settings-panel"
+        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-6 @3xl:px-8"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-              Permission Manager (R0–R4) i Sesja zaufana
-            </h2>
-            <p className="mt-1 text-[#F2F2F5]/75">
-              R0: odczyt auto · R2: zgoda lub sesja zaufana · R3: zawsze osobna zgoda · R4: zablokowane
-            </p>
-          </div>
-          {permissionsStatus && (
+        <div className={`@container w-full space-y-4 ${tab.id === "plugins" ? "mx-auto max-w-5xl" : "max-w-3xl"}`}>
+          <header className="flex flex-wrap items-start justify-between gap-3 pb-1">
+            <div className="min-w-0">
+              {/* The bar over the workspace already says "Wtyczki". */}
+              <h1 className={tab.id === "plugins" ? "sr-only" : "text-lg font-semibold"}>{tab.label}</h1>
+              <p className="mt-0.5 text-[13px] text-muted">{tab.description}</p>
+            </div>
             <button
               type="button"
-              disabled={updatingPermissions}
-              onClick={() => void onToggleR1AutoAllow(!permissionsStatus.policy.r1_auto_allow)}
-              className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:border-[#9275E8]/70 disabled:opacity-50"
+              onClick={onRefresh}
+              disabled={loading}
+              className={SECONDARY_BUTTON}
             >
-              R1 auto: {permissionsStatus.policy.r1_auto_allow ? "Włączone" : "Wymaga zgody"}
+              {loading ? "Sprawdzanie..." : tab.id === "diagnostics" ? "Odśwież diagnostykę" : "Odśwież"}
             </button>
+          </header>
+
+          <Suspense fallback={<p role="status">Wczytuję…</p>}>
+          {tab.id === "general" && (
+            <GeneralTab
+              transport={transport}
+              onImported={onImported}
+              settings={desktopSettings}
+              busy={updatingDesktopSettings}
+              onUpdate={onUpdateDesktopSettings}
+              onEnterFloatingOrb={onEnterFloatingOrb}
+              onResetOrbPosition={onResetOrbPosition}
+              onTriggerKillSwitch={onTriggerKillSwitch}
+              onClearClipboardHistory={onClearClipboardHistory}
+            />
           )}
-        </div>
-
-        <div className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
-          {permissionsStatus?.trusted_session ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] tabular-nums text-[#7FDAB3]">
-                  Sesja zaufana aktywna ({Math.ceil(permissionsStatus.trusted_session.remaining_seconds / 60)} min)
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#F2F2F5]/60">
-                  Narzędzia: {permissionsStatus.trusted_session.allowed_tools.join(", ")} · Zakres:{" "}
-                  <code>{permissionsStatus.trusted_session.scope_path}</code>
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={updatingPermissions}
-                onClick={() => void onRevokeTrustedSession()}
-                className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] hover:bg-[#E05A6D]/25 disabled:opacity-50"
-              >
-                Zakończ sesję zaufaną
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-[#F2F2F5]/70">
-                  Sesja zaufana dla R2 (notes.save, files.write, terminal.run_allowed):
-                </span>
-                <select
-                  aria-label="Czas sesji zaufanej"
-                  value={trustedMinutes}
-                  onChange={(e) => setTrustedMinutes(Number(e.target.value))}
-                  className="rounded-[2px] border border-white/15 bg-[#13151B] px-2 py-1 font-mono text-xs text-[#F2F2F5]"
-                >
-                  <option value={5}>5 min</option>
-                  <option value={15}>15 min</option>
-                  <option value={30}>30 min</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                disabled={updatingPermissions}
-                onClick={() =>
-                  void onStartTrustedSession(trustedMinutes, [
-                    "notes.save",
-                    "files.write",
-                    "terminal.run_allowed",
-                  ])
-                }
-                className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:bg-[#7B3FE4]/35 disabled:opacity-50"
-              >
-                Uruchom sesję zaufaną
-              </button>
-            </div>
+          {tab.id === "ai" && (
+            <GeminiTab
+              aiStatus={aiStatus}
+              usage={aiUsage}
+              updating={updatingAI}
+              testing={testingAI}
+              testResult={aiTestResult}
+              onUpdate={onUpdateAIConfig}
+              onTest={onTestAIConnection}
+            />
           )}
-        </div>
-
-        {permissionsStatus?.allowed_scopes && (
-          <div className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-[11px] text-[#F2F2F5]/70">
-            <div>
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#F2F2F5]/90">
-                Dozwolone katalogi zapisu (R2):{" "}
-              </span>
-              <code className="break-all text-[#C5B4FA]">
-                {permissionsStatus.allowed_scopes.write_roots.join(" · ")}
-              </code>
-            </div>
-            <div>
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#F2F2F5]/90">
-                Dozwolone katalogi odczytu (R0):{" "}
-              </span>
-              <code className="break-all text-[#F2F2F5]/75">
-                {permissionsStatus.allowed_scopes.read_roots.join(" · ")}
-              </code>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <MemorySettingsCard
-        memoryData={memoryData}
-        busy={updatingMemory}
-        onFilter={onFilterMemory}
-        onCreate={onCreateMemory}
-        onUpdate={onUpdateMemory}
-        onDelete={onDeleteMemory}
-        onClearCategory={onClearMemoryCategory}
-        onRefreshProbes={onRefreshMemoryProbes}
-      />
-
-      {onDeletePlaybook && (
-        <PlaybookSettingsCard
-          playbooksData={playbooksData}
-          loading={loadingPlaybooks}
-          busy={updatingPlaybooks}
-          deletingId={deletingPlaybookId}
-          errorMessage={playbooksError}
-          onRefresh={onRefreshPlaybooks}
-          onDelete={onDeletePlaybook}
-        />
-      )}
-
-      {onInstallPluginCandidate && onRejectPluginCandidate && (
-        <PluginFactoryCard
-          variant="settings"
-          candidatesData={pluginCandidatesData}
-          loading={loadingPluginCandidates}
-          generating={generatingPlugin}
-          actionCandidateId={pluginFactoryActionId}
-          geminiConfigured={apiKeyConfigured}
-          errorMessage={pluginFactoryError}
-          feedbackMessage={pluginFactoryFeedback}
-          onRefresh={onRefreshPluginCandidates}
-          onGenerate={onGeneratePluginCandidate}
-          onInstall={onInstallPluginCandidate}
-          onReject={onRejectPluginCandidate}
-        />
-      )}
-
-      {onRefreshPlugins &&
-        onValidatePlugin &&
-        onTestPlugin &&
-        onAcceptPlugin &&
-        onEnablePlugin &&
-        onDisablePlugin &&
-        onRevokePlugin && (
-          <PluginSettingsCard
-            pluginsData={pluginsData}
-            busy={updatingPlugins}
-            onRefresh={onRefreshPlugins}
-            onValidate={onValidatePlugin}
-            onTest={onTestPlugin}
-            onAccept={onAcceptPlugin}
-            onEnable={onEnablePlugin}
-            onDisable={onDisablePlugin}
-            onRevoke={onRevokePlugin}
-          />
-        )}
-
-      {registeredTools.length > 0 && (
-        <div
-          data-testid="tool-registry-card"
-          className="aether-tactical-panel aether-chamfer border border-white/15 bg-[#13151B] p-4 text-xs"
-        >
-          <h2 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
-            Tool Registry ({registeredTools.length})
-          </h2>
-          <ul className="space-y-1.5">
-            {registeredTools.map((tool) => (
-              <li
-                key={tool.name}
-                className="flex items-center justify-between gap-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <span className="font-mono font-medium text-[#F2F2F5]">{tool.name}</span>
-                  <span className="ml-2 text-[#F2F2F5]/60">{tool.description}</span>
-                </div>
-                <span className="shrink-0 rounded-[2px] border border-[#7B3FE4]/50 bg-[#7B3FE4]/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#C5B4FA]">
-                  {tool.risk_level}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div
-        data-testid="gemini-ai-settings-card"
-        className="aether-tactical-panel aether-chamfer space-y-4 border border-white/15 bg-[#13151B] p-4 text-xs"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-              Gemini API
-            </h2>
-            <p className="mt-1 text-[#F2F2F5]/75">
-              {aiStatus?.status_message ??
-                "Skonfiguruj klucz API Google AI Studio, aby korzystać z rozmowy, planowania i routingu narzędzi."}
-            </p>
-          </div>
-
-          <span
-            data-testid="gemini-status-badge"
-            className={`shrink-0 rounded-[2px] border border-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${
-              aiStatus?.status === "ready"
-                ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
-                : aiStatus?.status === "error"
-                  ? "bg-[#E05A6D]/20 text-[#F4A6B0]"
-                  : "bg-[#E5A93C]/20 text-[#F2C97D]"
-            }`}
-          >
-            {aiStatus?.status === "ready"
-              ? "Połączono"
-              : aiStatus?.status === "error"
-                ? "Błąd połączenia"
-                : "Brak klucza API"}
-          </span>
-        </div>
-
-        <div className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="gemini-model-select"
-              className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]"
-            >
-              Model Google Gemini
-            </label>
-            <select
-              id="gemini-model-select"
-              aria-label="Model Google Gemini"
-              data-testid="gemini-model-select"
-              value={selectedGeminiModel}
-              disabled={updatingAI || !onUpdateAIConfig}
-              onChange={(e) => void onUpdateAIConfig?.({ model: e.target.value })}
-              className="rounded-[2px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 font-mono text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
-            >
-              {geminiModels.map((modelName) => (
-                <option key={modelName} value={modelName}>
-                  {modelName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2.5 border-t border-white/10 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]">
-                Klucz API Google AI Studio
-              </span>
-              <span
-                data-testid="gemini-key-status"
-                className={`rounded-[2px] border border-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] ${
-                  apiKeyConfigured
-                    ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
-                    : "bg-white/10 text-[#F2F2F5]/60"
-                }`}
-              >
-                {apiKeyConfigured
-                  ? `Klucz skonfigurowany${aiStatus?.storage_backend ? ` (${aiStatus.storage_backend})` : ""}`
-                  : "Brak klucza"}
-              </span>
-            </div>
-
-            <form
-              onSubmit={(e) => void handleSaveApiKey(e)}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                aria-label="Klucz API Google AI Studio (Gemini)"
-                data-testid="gemini-api-key-input"
-                placeholder={
-                  apiKeyConfigured
-                    ? "Wklej nowy klucz, aby nadpisać zapisany..."
-                    : "Wklej klucz API Google AI Studio..."
-                }
-                className="min-w-[200px] flex-1 rounded-[3px] border border-white/15 bg-[#13151B] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-[#9275E8] focus:outline-none"
+          {tab.id === "voice" && (
+            <VoiceTab
+              transport={transport}
+              onVoiceStatus={onVoiceStatus}
+              onVoicesChanged={onVoicesChanged}
+              voiceStatus={voiceStatus}
+              updating={updatingVoice}
+              speaking={speaking}
+              feedback={voiceFeedback}
+              onUpdate={onUpdateVoiceSettings}
+              onTestSpeak={onTestVoiceSpeak}
+              onInterrupt={onInterruptVoice}
+            />
+          )}
+          {tab.id === "vision" && (
+            <VisionTab
+              visionStatus={visionStatus}
+              space={aetherSpaceStatus}
+              steering={handSteeringStatus}
+              updating={updatingCamera}
+              onUpdateSpace={onUpdateAetherSpace}
+              onUpdateSteering={onUpdateHandSteering}
+              onToggleSteering={onToggleHandSteering}
+              onOpenSpace={onOpenAetherSpace}
+              onCaptureRegion={onCaptureRegion}
+            />
+          )}
+          {tab.id === "automation" && transport?.getScenes && onRemoveReminder && onTaskStarted && (
+            <AutomationTab
+              transport={transport}
+              reminders={reminders}
+              onRemoveReminder={onRemoveReminder}
+              onTaskStarted={onTaskStarted}
+              onSpeak={onSpeak}
+            />
+          )}
+          {tab.id === "memory" && (
+            <>
+              {transport?.getKnowledge && <KnowledgeCard transport={transport} />}
+              <MemorySettingsCard
+                memoryData={memoryData}
+                busy={updatingMemory}
+                onFilter={onFilterMemory}
+                onCreate={onCreateMemory}
+                onUpdate={onUpdateMemory}
+                onDelete={onDeleteMemory}
+                onClearCategory={onClearMemoryCategory}
+                onRefreshProbes={onRefreshMemoryProbes}
               />
-              <button
-                type="submit"
-                data-testid="gemini-save-key-btn"
-                disabled={updatingAI || !apiKeyInput.trim() || !onUpdateAIConfig}
-                className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
-              >
-                {updatingAI ? "Zapisywanie..." : "Zapisz klucz"}
-              </button>
-            </form>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="gemini-test-connection-btn"
-                disabled={testingAI || updatingAI || !apiKeyConfigured || !onTestAIConnection}
-                onClick={() => void onTestAIConnection?.()}
-                className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-45"
-              >
-                {testingAI ? "Testowanie..." : "Testuj połączenie"}
-              </button>
-              <button
-                type="button"
-                data-testid="gemini-clear-key-btn"
-                disabled={updatingAI || !apiKeyConfigured || !onUpdateAIConfig}
-                onClick={() => void onUpdateAIConfig?.({ clear_api_key: true })}
-                className="aether-cut-sm border border-[#E05A6D]/50 bg-[#E05A6D]/12 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-45"
-              >
-                Usuń klucz
-              </button>
-              <span className="text-[11px] text-[#F2F2F5]/45">
-                Klucz nigdy nie jest zapisywany w przeglądarce, SQLite ani logach.
-              </span>
-            </div>
-
-            {aiTestResult && (
-              <p
-                data-testid="gemini-test-result"
-                className={`rounded-[3px] border px-3 py-2 text-[11px] ${
-                  aiTestResult.ok
-                    ? "border-[#5AC89A]/40 bg-[#5AC89A]/10 text-[#BFEFD9]"
-                    : "border-[#E05A6D]/45 bg-[#E05A6D]/10 text-[#F4A6B0]"
-                }`}
-              >
-                {aiTestResult.message}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div
-          data-testid="gemini-security-notice"
-          className="rounded-[3px] border border-[#7B3FE4]/40 border-l-2 border-l-[#9275E8] bg-[#7B3FE4]/10 px-3.5 py-2.5 text-[11px] text-[#D4C7FC]"
-        >
-          <strong className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em]">
-            Lokalne bezpieczeństwo (R0–R4):
-          </strong>{" "}
-          {aiStatus?.local_execution_notice ??
-            "Przed wysłaniem promptu do Gemini API sekrety i tokeny są automatycznie maskowane lokalnie (redact_text). Wykonywanie narzędzi, Permission Manager (R0–R4) i Sandbox Python (-I) działają w 100% lokalnie."}
-        </div>
-      </div>
-
-      <div
-        data-testid="voice-settings-card"
-        className="aether-tactical-panel aether-chamfer space-y-4 border border-white/15 bg-[#13151B] p-4 text-xs"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-              System głosowy (Voice Engine)
-            </h2>
-            <p className="mt-1 text-[#F2F2F5]/75">
-              Mikrofon jest <strong>domyślnie wyłączony</strong>, bez ciągłego nasłuchiwania (wake
-              word wyłączony). Sesja startuje wyłącznie ręcznie przez Push-to-Talk.
-            </p>
-          </div>
-          <span
-            data-testid="voice-status-badge"
-            className={`shrink-0 rounded-[2px] border border-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${
-              voiceStatus?.session_active
-                ? "bg-[#7B3FE4]/25 text-[#D4C7FC]"
-                : voiceStatus?.settings.voice_enabled
-                  ? "bg-white/10 text-[#F2F2F5]/80"
-                  : "bg-white/5 text-[#F2F2F5]/55"
-            }`}
-          >
-            {voiceStatus?.session_active
-              ? voiceStatus.speaking
-                ? "Sesja aktywna · Mówi"
-                : "Sesja aktywna · Nasłuch"
-              : "Mikrofon wyłączony"}
-          </span>
-        </div>
-
-        {voiceStatus && (
-          <>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div
-                data-testid="voice-diag-audio-input"
-                className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-2.5 text-[11px]"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  Audio Input (Mikrofon)
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-[11px] font-semibold ${
-                    voiceStatus.audio_input_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
-                  }`}
-                >
-                  {voiceStatus.audio_input_available ? "Dostępny" : "Brak urządzenia"}
-                </span>
-              </div>
-              <div
-                data-testid="voice-diag-stt"
-                className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-2.5 text-[11px]"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  STT ({voiceStatus.stt_engine.name})
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-[11px] font-semibold ${
-                    voiceStatus.stt_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
-                  }`}
-                >
-                  {voiceStatus.stt_engine.available ? "Gotowy" : "Niedostępny"}
-                </span>
-                {voiceStatus.stt_engine.reason && (
-                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
-                    {voiceStatus.stt_engine.reason}
-                  </span>
-                )}
-              </div>
-              <div
-                data-testid="voice-diag-tts"
-                className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-2.5 text-[11px]"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  TTS ({voiceStatus.tts_engine.name})
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-[11px] font-semibold ${
-                    voiceStatus.tts_engine.available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
-                  }`}
-                >
-                  {voiceStatus.tts_engine.available ? "Gotowy" : "Tryb fallback"}
-                </span>
-                {voiceStatus.tts_engine.reason && (
-                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
-                    {voiceStatus.tts_engine.reason}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium text-[#F2F2F5]">Tryb głosowy dostępny</p>
-                  <p className="text-[11px] text-[#F2F2F5]/55">
-                    Wyłączenie natychmiast kończy aktywną sesję i zwalnia mikrofon.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={voiceStatus.settings.voice_enabled}
-                  aria-label="Tryb głosowy dostępny"
-                  data-testid="voice-enabled-toggle"
-                  disabled={updatingVoice || !onUpdateVoiceSettings}
-                  onClick={() =>
-                    void onUpdateVoiceSettings?.({
-                      voice_enabled: !voiceStatus.settings.voice_enabled,
-                    })
-                  }
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
-                    voiceStatus.settings.voice_enabled
-                      ? "border-[#9275E8] bg-[#7B3FE4]/40"
-                      : "border-white/15 bg-[#13151B]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
-                      voiceStatus.settings.voice_enabled
-                        ? "translate-x-5 bg-[#C5B4FA]"
-                        : "translate-x-1 bg-[#F2F2F5]/55"
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-                <div>
-                  <p className="font-medium text-[#F2F2F5]">
-                    Conversation Mode (kontynuuj nasłuchiwanie po odpowiedzi)
-                  </p>
-                  <p className="text-[11px] text-[#F2F2F5]/55">
-                    Po odpowiedzi AETHER pozostaje w aktywnej sesji, aż ją ręcznie zakończysz.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={voiceStatus.settings.conversation_mode}
-                  aria-label="Conversation Mode"
-                  data-testid="voice-conversation-mode-toggle"
-                  disabled={updatingVoice || !onUpdateVoiceSettings}
-                  onClick={() =>
-                    void onUpdateVoiceSettings?.({
-                      conversation_mode: !voiceStatus.settings.conversation_mode,
-                    })
-                  }
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-[2px] border transition disabled:opacity-50 ${
-                    voiceStatus.settings.conversation_mode
-                      ? "border-[#9275E8] bg-[#7B3FE4]/40"
-                      : "border-white/15 bg-[#13151B]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-[1px] transition-transform ${
-                      voiceStatus.settings.conversation_mode
-                        ? "translate-x-5 bg-[#C5B4FA]"
-                        : "translate-x-1 bg-[#F2F2F5]/55"
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label htmlFor="voice-default-select" className="block font-medium text-[#F2F2F5]">
-                    Wybór głosu domyślnego
-                  </label>
-                  <select
-                    id="voice-default-select"
-                    aria-label="Wybór głosu domyślnego"
-                    data-testid="voice-default-select"
-                    value={voiceStatus.settings.default_voice_id}
-                    disabled={updatingVoice || !onUpdateVoiceSettings}
-                    onChange={(e) =>
-                      void onUpdateVoiceSettings?.({ default_voice_id: e.target.value })
-                    }
-                    className="w-full rounded-[2px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] focus:border-[#9275E8] focus:outline-none disabled:opacity-50"
-                  >
-                    {voiceStatus.voices.map((voice) => (
-                      <option key={voice.id} value={voice.id}>
-                        {voice.name} ({voice.language})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <span className="block font-medium text-[#F2F2F5]">Skrót Push-to-Talk</span>
-                  <div
-                    data-testid="voice-shortcut-display"
-                    className="rounded-[2px] border border-white/15 bg-[#13151B] px-3 py-1.5 font-mono text-[11px] text-[#C5B4FA]"
-                  >
-                    {voiceStatus.settings.push_to_talk_shortcut}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="voice-rate-slider" className="font-medium text-[#F2F2F5]">
-                      Szybkość mówienia
-                    </label>
-                    <span
-                      data-testid="voice-rate-value"
-                      className="font-mono tabular-nums text-[#C5B4FA]"
-                    >
-                      {voiceStatus.settings.speech_rate.toFixed(1)}x
-                    </span>
-                  </div>
-                  <input
-                    id="voice-rate-slider"
-                    type="range"
-                    aria-label="Szybkość mówienia"
-                    data-testid="voice-rate-slider"
-                    min={0.5}
-                    max={2.0}
-                    step={0.1}
-                    value={voiceStatus.settings.speech_rate}
-                    disabled={updatingVoice || !onUpdateVoiceSettings}
-                    onChange={(e) =>
-                      void onUpdateVoiceSettings?.({ speech_rate: Number(e.target.value) })
-                    }
-                    className="w-full accent-[#7B3FE4]"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="voice-volume-slider" className="font-medium text-[#F2F2F5]">
-                      Głośność
-                    </label>
-                    <span
-                      data-testid="voice-volume-value"
-                      className="font-mono tabular-nums text-[#C5B4FA]"
-                    >
-                      {Math.round(voiceStatus.settings.volume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    id="voice-volume-slider"
-                    type="range"
-                    aria-label="Głośność głosu"
-                    data-testid="voice-volume-slider"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={Math.round(voiceStatus.settings.volume * 100)}
-                    disabled={updatingVoice || !onUpdateVoiceSettings}
-                    onChange={(e) =>
-                      void onUpdateVoiceSettings?.({
-                        volume: Number(e.target.value) / 100,
-                      })
-                    }
-                    className="w-full accent-[#7B3FE4]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-                <button
-                  type="button"
-                  data-testid="voice-test-speak-btn"
-                  disabled={updatingVoice || !onTestVoiceSpeak}
-                  onClick={() => void onTestVoiceSpeak?.()}
-                  className="aether-cut-sm border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
-                >
-                  Testuj głos
-                </button>
-                <button
-                  type="button"
-                  data-testid="voice-settings-interrupt-btn"
-                  disabled={updatingVoice || !onInterruptVoice}
-                  onClick={() => void onInterruptVoice?.()}
-                  className="aether-cut-sm border border-white/15 bg-[#13151B] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-[#E5A93C]/60 hover:text-[#F2C97D] disabled:opacity-50"
-                >
-                  Przerwij
-                </button>
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  Wake word: wyłączony (Push-to-Talk)
-                </span>
-              </div>
-
-              {voiceFeedback && (
-                <p
-                  data-testid="voice-feedback-banner"
-                  className="rounded-[3px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/15 px-3 py-1.5 text-[11px] text-[#D4C7FC]"
-                >
-                  {voiceFeedback}
-                </p>
+              {onDeletePlaybook && (
+                <PlaybookSettingsCard
+                  playbooksData={playbooksData}
+                  loading={loadingPlaybooks}
+                  busy={updatingPlaybooks}
+                  deletingId={deletingPlaybookId}
+                  errorMessage={playbooksError}
+                  onRefresh={onRefreshPlaybooks}
+                  onDelete={onDeletePlaybook}
+                />
               )}
-            </div>
-          </>
-        )}
-      </div>
-
-      <div
-        data-testid="vision-settings-card"
-        className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-              Vision (Analiza ekranu na żądanie)
-            </h2>
-            <p className="mt-1 text-[#F2F2F5]/75">
-              Analiza ekranu i OCR uruchamiane są wyłącznie na jawne żądanie użytkownika — nigdy w
-              tle i nigdy nie wysyłają zrzutów do chmury domyślnie.
-            </p>
-          </div>
-          <span className="shrink-0 rounded-[2px] border border-[#7B3FE4]/45 bg-[#7B3FE4]/15 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#C5B4FA]">
-            Na żądanie
-          </span>
-        </div>
-
-        {visionStatus && (
-          <>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div
-                data-testid="vision-diag-capture"
-                className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-2.5 text-[11px]"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  Przechwytywanie ekranu ({visionStatus.capture_engine})
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-[11px] font-semibold ${
-                    visionStatus.capture_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
-                  }`}
-                >
-                  {visionStatus.capture_available ? "Gotowy" : "Niedostępny"}
-                </span>
-                {visionStatus.capture_reason && (
-                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
-                    {visionStatus.capture_reason}
-                  </span>
-                )}
-              </div>
-
-              <div
-                data-testid="vision-diag-ocr"
-                className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-2.5 text-[11px]"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  Silnik OCR ({visionStatus.ocr_engine})
-                </span>
-                <span
-                  className={`mt-0.5 block font-mono text-[11px] font-semibold ${
-                    visionStatus.ocr_available ? "text-[#7FDAB3]" : "text-[#F2C97D]"
-                  }`}
-                >
-                  {visionStatus.ocr_available ? "Gotowy" : "Niedostępny"}
-                </span>
-                {visionStatus.ocr_reason && (
-                  <span className="mt-0.5 block text-[10px] text-[#F2F2F5]/45">
-                    {visionStatus.ocr_reason}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <dl
-              data-testid="vision-privacy-guarantees"
-              className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-[11px]"
-            >
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Nagrywanie w tle</dt>
-                <dd className="font-mono font-semibold text-[#7FDAB3]">
-                  {visionStatus.background_recording ? "Aktywne" : "Wyłączone (na stałe)"}
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Domyślna wysyłka zrzutów do chmury</dt>
-                <dd className="font-mono font-semibold text-[#7FDAB3]">
-                  {visionStatus.cloud_upload_default ? "Włączona" : "Wyłączona"}
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Zapisywanie zrzutów</dt>
-                <dd className="font-mono font-semibold text-[#7FDAB3]">Wyłączone domyślnie</dd>
-              </div>
-            </dl>
-          </>
-        )}
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="aether-tactical-panel aether-chamfer-sm border border-white/15 bg-[#13151B] p-4 text-xs">
-          <h2 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-            Backend AETHER
-          </h2>
-          {status ? (
-            <dl className="space-y-2 font-mono text-[11px] tabular-nums">
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Wersja</dt>
-                <dd className="font-semibold text-[#F2F2F5]">{status.version}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Adres</dt>
-                <dd className="font-semibold text-[#F2F2F5]">
-                  {status.host}:{status.port}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Czas pracy</dt>
-                <dd className="font-semibold text-[#F2F2F5]">{status.uptime_seconds} s</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Sesja</dt>
-                <dd className="truncate text-[#C5B4FA]">{status.session_id}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-[#F2F2F5]/55">Brak połączenia z backendem.</p>
+            </>
           )}
-        </div>
-
-        <div className="aether-tactical-panel aether-chamfer-sm border border-white/15 bg-[#13151B] p-4 text-xs">
-          <h2 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-            Lokalna baza SQLite
-          </h2>
-          {status ? (
-            <dl className="space-y-2 font-mono text-[11px] tabular-nums">
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">SQLite / Schemat</dt>
-                <dd className="font-semibold text-[#F2F2F5]">
-                  {status.database.sqlite_version} (v{status.database.schema_version ?? 1})
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Zadania / Wiadomości</dt>
-                <dd className="font-semibold text-[#F2F2F5]">
-                  {status.database.task_count ?? 0} / {status.database.message_count ?? 0}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-[#F2F2F5]/55">Zdarzenia / Sesje</dt>
-                <dd className="font-semibold text-[#F2F2F5]">
-                  {status.database.event_count} / {status.database.session_count}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#F2F2F5]/55">Ścieżka pliku</dt>
-                <dd className="mt-1 break-all text-[#F2F2F5]/80">{status.database.db_path}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-[#F2F2F5]/55">Brak danych bazy.</p>
+          {tab.id === "permissions" && (
+            <PermissionsTab
+              transport={transport}
+              permissions={permissionsStatus}
+              tools={registeredTools}
+              updating={updatingPermissions}
+              onToggleR1AutoAllow={onToggleR1AutoAllow}
+              onStartTrustedSession={onStartTrustedSession}
+              onRevokeTrustedSession={onRevokeTrustedSession}
+            />
           )}
-        </div>
-      </div>
+          {tab.id === "plugins" && (
+            <>
+              {onRefreshPlugins &&
+                onValidatePlugin &&
+                onTestPlugin &&
+                onAcceptPlugin &&
+                onEnablePlugin &&
+                onDisablePlugin &&
+                onRevokePlugin && (
+                  <PluginSettingsCard
+                    pluginsData={pluginsData}
+                    busy={updatingPlugins}
+                    transport={transport}
+                    onTaskStarted={onTaskStarted}
+                    onPrepare={onPreparePlugin}
+                    onAcceptAndEnable={onAcceptAndEnablePlugin}
+                    onRefresh={onRefreshPlugins}
+                    onValidate={onValidatePlugin}
+                    onTest={onTestPlugin}
+                    onAccept={onAcceptPlugin}
+                    onEnable={onEnablePlugin}
+                    onDisable={onDisablePlugin}
+                    onRevoke={onRevokePlugin}
+                  />
+                )}
 
-      {diagnostics && (
-        <div
-          data-testid="diagnostics-card"
-          className="aether-tactical-panel aether-chamfer border border-white/15 bg-[#13151B] p-4 text-xs"
-        >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9275E8]">
-              Środowisko i narzędzia ({diagnostics.platform.system} {diagnostics.platform.machine})
-            </h2>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/55">
-              <span>
-                AI lokalne: {diagnostics.readiness.local_ai ? "wykryto Ollamę" : "brak Ollamy"}
-              </span>
-              {diagnostics.plugins && (
-                <span data-testid="diagnostics-plugins-summary">
-                  · Pluginy: {diagnostics.plugins.enabled}/{diagnostics.plugins.discovered} aktywnych
-                </span>
+              {onInstallPluginCandidate && onRejectPluginCandidate && (
+                <PluginFactoryCard
+                  variant="settings"
+                  candidatesData={pluginCandidatesData}
+                  loading={loadingPluginCandidates}
+                  generating={generatingPlugin}
+                  actionCandidateId={pluginFactoryActionId}
+                  geminiConfigured={Boolean(aiStatus?.api_key_configured)}
+                  errorMessage={pluginFactoryError}
+                  feedbackMessage={pluginFactoryFeedback}
+                  onRefresh={onRefreshPluginCandidates}
+                  onGenerate={onGeneratePluginCandidate}
+                  onInstall={onInstallPluginCandidate}
+                  onReject={onRejectPluginCandidate}
+                />
               )}
-            </div>
-          </div>
-          <ul className="space-y-1.5">
-            {diagnostics.tools.map((tool) => {
-              const displayName = DIAGNOSTIC_TOOL_LABELS[tool.name] ?? tool.name;
-              const summaryText =
-                tool.version && tool.details
-                  ? `${tool.version} — ${tool.details}`
-                  : tool.version ?? tool.details ?? "Brak informacji";
-              return (
-                <li
-                  key={tool.name}
-                  data-testid={`diag-tool-${tool.name}`}
-                  className="flex items-center justify-between gap-3 rounded-[3px] border border-white/10 bg-[#0A0B0E] px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <span className="font-medium text-[#F2F2F5]">{displayName}</span>
-                    <span className="ml-2 text-[#F2F2F5]/60">{summaryText}</span>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded-[2px] border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] ${
-                      tool.available
-                        ? "border-[#7B3FE4]/50 bg-[#7B3FE4]/20 text-[#C5B4FA]"
-                        : "border-white/10 bg-white/5 text-[#F2F2F5]/50"
-                    }`}
-                  >
-                    {tool.available ? "Dostępne" : "Brak"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+            </>
+          )}
+          {tab.id === "diagnostics" && (
+            <DiagnosticsTab transport={transport} status={status} diagnostics={diagnostics} />
+          )}
+          </Suspense>
         </div>
-      )}
+      </div>
+      </div>
+      </div>
     </section>
   );
 }

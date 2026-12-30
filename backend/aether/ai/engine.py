@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import logging
+import re
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
-from aether.ai.prompts.system import STAGE3_SYSTEM_PROMPT
+from aether.ai.prompts.system import (
+    DEFAULT_RESPONSE_STYLE,
+    RESPONSE_STYLES,
+    ResponseStyle,
+    build_chat_system_prompt,
+)
 from aether.ai.providers.base import (
     AIProvider,
     AIProviderError,
@@ -30,11 +39,16 @@ _logger = logging.getLogger("aether.ai.engine")
 TaskKind = Literal["chat", "intent", "planning"]
 
 DEFAULT_CONVERSATION_ID = "default"
+DEFAULT_CONVERSATION_TITLE = "Rozmowa AETHER"
+SETTING_CURRENT_CONVERSATION = "ai.current_conversation_id"
 MAX_CONTEXT_MESSAGES = 16
+#: Longer than the button is shown, because a slow click or request must still work.
+UNDO_SECONDS = 60
 GEMINI_INTENT_MAX_OUTPUT_TOKENS = 1024
 
 GEMINI_API_KEY_SECRET = "gemini_api_key"
 SETTING_GEMINI_MODEL = "ai.cloud.gemini.model"
+SETTING_RESPONSE_STYLE = "ai.response_style"
 LOCAL_EXECUTION_NOTICE = (
     "Wykonywanie narzędzi, Permission Manager (R0–R4) i izolowany Sandbox Python (-I) "
     "działają w 100% lokalnie na Twoim komputerze."
@@ -44,7 +58,7 @@ GEMINI_PRIVACY_NOTICE = (
     "wykonywanie narzędzi i uprawnienia R0–R4 pozostają w 100% lokalne."
 )
 MISSING_API_KEY_MESSAGE = (
-    "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → Gemini API."
+    "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini."
 )
 
 
@@ -95,14 +109,36 @@ class AIEngine:
         extra_secrets_provider: Callable[[], tuple[str, ...]] | None = None,
     ) -> None:
         self._store = store
+        self._removed_conversation: tuple[str, dict[str, list[dict[str, Any]]], float] | None = None
         self._provider = provider
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._memory_context_provider = memory_context_provider
+        # A window rule may change the length of replies for a while without touching the saved setting.
+        self.style_override: Callable[[], ResponseStyle | None] = lambda: None
         self._default_model = default_model or DEFAULT_GEMINI_MODEL
         self._secret_store = secret_store
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
         self._cached_models: list[str] = []
         self._last_error: str | None = None
+        self.last_vision_error: str | None = None
+
+    def bind_event_loop(self) -> None:
+        """Mark the running loop as the owner of the provider's pooled HTTP connections."""
+        bind = getattr(self._provider, "bind_home_loop", None)
+        if callable(bind):
+            bind()
+
+    def get_usage(self) -> dict[str, Any]:
+        """Return request/token counters for this backend session (never any prompt content)."""
+        snapshot = getattr(self._provider, "usage_snapshot", None)
+        usage = snapshot() if callable(snapshot) else {}
+        return {
+            "requests": int(usage.get("requests", 0)),
+            "failed_requests": int(usage.get("failed_requests", 0)),
+            "prompt_tokens": int(usage.get("prompt_tokens", 0)),
+            "output_tokens": int(usage.get("output_tokens", 0)),
+            "total_tokens": int(usage.get("total_tokens", 0)),
+        }
 
     @property
     def provider(self) -> AIProvider:
@@ -143,6 +179,11 @@ class AIEngine:
             return saved.strip()
         return self._default_model
 
+    def get_response_style(self) -> ResponseStyle:
+        """Return the saved length of chat replies (short by default)."""
+        saved = self._store.get_setting(SETTING_RESPONSE_STYLE, "")
+        return next((style for style in RESPONSE_STYLES if style == saved), DEFAULT_RESPONSE_STYLE)
+
     def get_active_provider_name(self) -> str:
         """Always returns 'gemini' in Gemini-only architecture."""
         return "gemini"
@@ -166,6 +207,7 @@ class AIEngine:
         model: str | None = None,
         api_key: str | None = None,
         clear_api_key: bool = False,
+        response_style: ResponseStyle | None = None,
     ) -> None:
         """Validate and persist Gemini model preference and/or API key (never stored in SQLite/logs)."""
         cleaned_model: str | None = None
@@ -190,6 +232,8 @@ class AIEngine:
 
         if cleaned_model is not None:
             self._store.set_setting(SETTING_GEMINI_MODEL, cleaned_model)
+        if response_style is not None:
+            self._store.set_setting(SETTING_RESPONSE_STYLE, response_style)
 
         session_id = self._session_id_provider()
         resolved_session = session_id if session_id != "uninitialized" else None
@@ -342,6 +386,7 @@ class AIEngine:
             "status": status_kind,
             "status_message": status_message,
             "warning": warning,
+            "response_style": self.get_response_style(),
             "privacy_notice": GEMINI_PRIVACY_NOTICE,
             "local_execution_notice": LOCAL_EXECUTION_NOTICE,
             "capabilities": asdict(caps),
@@ -409,31 +454,155 @@ class AIEngine:
         user_prompt: str,
         *,
         allow_cloud: bool = False,
+        image_bytes: bytes | None = None,
+        mime_type: str = "image/png",
     ) -> tuple[str | None, str | None, bool]:
-        """Generate a concise Vision OCR explanation strictly respecting allow_cloud.
+        """Generate a Vision explanation via Google Gemini Vision API when allow_cloud=True.
 
-        - When ``allow_cloud=False`` (default), NEVER transmits Vision data to Gemini API.
-        - When ``allow_cloud=True`` and Gemini key is configured, sends redacted OCR text to Gemini.
+        - When ``allow_cloud=False``, NEVER transmits Vision data to Gemini API.
+        - When ``allow_cloud=True`` and Gemini key is configured, sends inline PNG/JPEG image
+          (when provided) + redacted prompt directly to Gemini Vision API (no Tesseract required).
         Returns ``(text, model_used, used_cloud)``.
         """
         if not allow_cloud or not self.is_api_key_configured():
+            self.last_vision_error = "Klucz API Gemini nie jest skonfigurowany." if allow_cloud else None
             return None, None, False
+        self.last_vision_error = None
         try:
             model = self.get_configured_model()
+            images = ((mime_type or "image/png", image_bytes),) if image_bytes else ()
             result = await self._provider.generate(
                 [
                     ChatMessage(role="system", content=self.redact_for_cloud(system_prompt)),
+                    ChatMessage(
+                        role="user",
+                        content=self.redact_for_cloud(user_prompt),
+                        images=images,
+                    ),
+                ],
+                model=model,
+                options=GenerationOptions(temperature=0.2, extra={"max_output_tokens": 2048}),
+            )
+            text = result.content.strip()
+            if not text:
+                self.last_vision_error = "Gemini zwróciło pustą odpowiedź."
+            return text or None, model, True
+        except (AIProviderError, TimeoutError, ValueError, RuntimeError) as exc:
+            self.last_vision_error = self.redact_for_cloud(str(exc)) or type(exc).__name__
+            _logger.warning("Gemini Vision request failed: %s", type(exc).__name__)
+            return None, None, False
+
+    def generate_vision_explanation_sync(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        image_bytes: bytes | None = None,
+        mime_type: str = "image/png",
+    ) -> tuple[str | None, str | None, bool]:
+        """Synchronous bridge for ToolRegistry worker threads to invoke Gemini Vision API."""
+        import asyncio
+
+        coro = self.generate_vision_explanation(
+            system_prompt,
+            user_prompt,
+            allow_cloud=True,
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+        )
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro)
+        # Called from a thread that already runs a loop: use a helper thread, never block-wait on itself.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+
+    def generate_text_sync(self, system_prompt: str, user_prompt: str) -> tuple[str, str]:
+        """One-off reply for a tool running on a worker thread; returns (text, model)."""
+        import asyncio
+
+        if not self.is_api_key_configured():
+            raise ProviderUnavailableError(MISSING_API_KEY_MESSAGE)
+        model = self.get_configured_model()
+        result = asyncio.run(
+            self._provider.generate(
+                [
+                    ChatMessage(role="system", content=system_prompt),
                     ChatMessage(role="user", content=self.redact_for_cloud(user_prompt)),
                 ],
                 model=model,
-                options=GenerationOptions(temperature=0.2, extra={"max_output_tokens": 220}),
+                options=GenerationOptions(temperature=0.2, num_predict=1024),
             )
-            return result.content.strip() or None, model, True
-        except (AIProviderError, TimeoutError, ValueError, RuntimeError):
-            return None, None, False
+        )
+        if not result.content.strip():
+            raise AIProviderError("Google Gemini zwróciło pustą odpowiedź.")
+        return result.content.strip(), result.model or model
 
-    def get_current_conversation(self, conversation_id: str = DEFAULT_CONVERSATION_ID) -> dict[str, Any]:
+    # -- conversation history ----------------------------------------------------------------
+
+    def current_conversation_id(self) -> str:
+        return self._store.get_setting(SETTING_CURRENT_CONVERSATION, "") or DEFAULT_CONVERSATION_ID
+
+    def new_conversation(self) -> dict[str, Any]:
+        """Start an empty conversation; the previous one stays in the history."""
+        current = self.current_conversation_id()
+        if self._store.list_messages(current, limit=1):
+            current = str(uuid.uuid4())
+            self._store.set_setting(SETTING_CURRENT_CONVERSATION, current)
+        return self.get_current_conversation(current)
+
+    def open_conversation(self, conversation_id: str) -> dict[str, Any] | None:
+        if self._store.get_conversation(conversation_id) is None:
+            return None
+        self._store.set_setting(SETTING_CURRENT_CONVERSATION, conversation_id)
+        return self.get_current_conversation(conversation_id)
+
+    def delete_conversation(self, conversation_id: str) -> bool:
+        if self._store.get_conversation(conversation_id) is None:
+            return False
+        removed = self._store.delete_conversation(conversation_id)
+        # Only in memory and only until the next one, so that "Usuń" still really deletes.
+        self._removed_conversation = (conversation_id, removed, time.monotonic())
+        if conversation_id == self.current_conversation_id():
+            self._store.set_setting(SETTING_CURRENT_CONVERSATION, str(uuid.uuid4()))
+        return True
+
+    def restore_conversation(self, conversation_id: str) -> bool:
+        """Undo the latest ``delete_conversation``, for up to ``UNDO_SECONDS``."""
+        kept, self._removed_conversation = self._removed_conversation, None
+        if kept is None or kept[0] != conversation_id or time.monotonic() - kept[2] > UNDO_SECONDS:
+            return False
+        self._store.restore_conversation(kept[1])
+        return True
+
+    def export_conversation(self, conversation_id: str, directory: Path) -> Path | None:
+        """Write the conversation as Markdown with secrets masked; never overwrites a file."""
+        conversation = self._store.get_conversation(conversation_id)
+        messages = self._store.all_messages(conversation_id)
+        if conversation is None or not messages:
+            return None
+        lines = [f"# {self.redact_for_cloud(conversation['title'])}", ""]
+        for message in messages:
+            when = datetime.fromisoformat(message["created_at"]).astimezone().strftime("%Y-%m-%d %H:%M")
+            who = "Ty" if message["role"] == "user" else "AETHER"
+            lines += [f"## {who} · {when}", "", self.redact_for_cloud(message["content"]), ""]
+        directory.mkdir(parents=True, exist_ok=True)
+        slug = re.sub(r"[^\w-]+", "-", self.redact_for_cloud(conversation["title"]).lower()).strip("-_")[:50] or "rozmowa"
+        stem = f"{conversation['created_at'][:10]}-{slug}"
+        for number in range(1, 1000):
+            path = directory / f"{stem}{'' if number == 1 else f'-{number}'}.md"
+            try:
+                with path.open("x", encoding="utf-8") as file:
+                    file.write("\n".join(lines))
+                return path
+            except FileExistsError:
+                continue
+        raise OSError("Za dużo plików o tej samej nazwie.")
+
+    def get_current_conversation(self, conversation_id: str | None = None) -> dict[str, Any]:
         """Load persisted conversation messages from SQLite."""
+        conversation_id = conversation_id or self.current_conversation_id()
         conv = self._store.ensure_conversation(conversation_id)
         messages = self._store.list_messages(conversation_id, limit=50)
         return {
@@ -441,8 +610,9 @@ class AIEngine:
             "messages": messages,
         }
 
-    def clear_conversation(self, conversation_id: str = DEFAULT_CONVERSATION_ID) -> dict[str, Any]:
+    def clear_conversation(self, conversation_id: str | None = None) -> dict[str, Any]:
         """Clear current conversation history and reinitialize cleanly."""
+        conversation_id = conversation_id or self.current_conversation_id()
         self._store.delete_conversation(conversation_id)
         conv = self._store.ensure_conversation(conversation_id)
         return {
@@ -456,7 +626,10 @@ class AIEngine:
         *,
         conversation_id: str,
     ) -> tuple[str, dict[str, Any], list[ChatMessage]]:
-        self._store.ensure_conversation(conversation_id)
+        conversation = self._store.ensure_conversation(conversation_id)
+        if conversation.get("title") == DEFAULT_CONVERSATION_TITLE:
+            title = " ".join(self.redact_for_cloud(cleaned_user_message).split())
+            self._store.rename_conversation(conversation_id, title if len(title) <= 60 else f"{title[:59]}…")
         history = self._store.list_messages(conversation_id, limit=MAX_CONTEXT_MESSAGES - 1)
         user_msg_id = str(uuid.uuid4())
         provisional_user_msg = {
@@ -467,11 +640,9 @@ class AIEngine:
             "model": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        system_content = STAGE3_SYSTEM_PROMPT
-        if self._memory_context_provider is not None:
-            mem_ctx = self._memory_context_provider().strip()
-            if mem_ctx:
-                system_content = f"{STAGE3_SYSTEM_PROMPT}\n\n{mem_ctx}"
+        memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
+        system_content = build_chat_system_prompt(
+            self.style_override() or self.get_response_style(), memory_context=memory)
 
         prompt_messages: list[ChatMessage] = [
             ChatMessage(role="system", content=self.redact_for_cloud(system_content)),
@@ -497,13 +668,14 @@ class AIEngine:
         self,
         user_message: str,
         *,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
     ) -> dict[str, Any]:
         """Execute a non-streaming AI turn against Google Gemini API."""
         cleaned = user_message.strip()
         if not cleaned:
             raise ValueError("Wiadomość nie może być pusta.")
+        conversation_id = conversation_id or self.current_conversation_id()
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, _provisional, prompt_messages = self._build_prompt_messages(
@@ -554,13 +726,14 @@ class AIEngine:
         self,
         user_message: str,
         *,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream a Google Gemini response as SSE events while maintaining SQLite context."""
         cleaned = user_message.strip()
         if not cleaned:
             raise ValueError("Wiadomość nie może być pusta.")
+        conversation_id = conversation_id or self.current_conversation_id()
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, provisional_user_msg, prompt_messages = self._build_prompt_messages(

@@ -10,6 +10,8 @@ from typing import Any, Callable
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from aether.database.sqlite_store import SQLiteStore
+from aether.plugins.host import CONFIG_MODELS, HostServices
+from aether.plugins.host_api import host_request_of
 from aether.plugins.models import (
     ISOLATION_NOTICE,
     PluginManifest,
@@ -30,6 +32,7 @@ from aether.tools.models import (
     ToolExecutionError,
     ToolSpec,
     VerificationOutcome,
+    max_risk_level,
 )
 from aether.tools.registry import ToolRegistry
 
@@ -51,6 +54,11 @@ class PluginNotFoundError(LookupError):
 
 class PluginPolicyError(ValueError):
     """Raised when a plugin lifecycle action violates validation, test, acceptance, or tamper rules."""
+
+
+# The three oldest plugins have no category in their manifests. Writing one there would change the accepted SHA-256
+# and switch off a plugin the user already trusts, so the catalogue adds it here.
+_CATEGORY_OF_OLD_PLUGINS = {"pomodoro-timer": "productivity", "text-utils": "dev", "workspace-notes": "productivity"}
 
 
 def _build_dynamic_args_model(plugin_id: str, tool: PluginToolManifest) -> type[BaseModel]:
@@ -82,6 +90,11 @@ def _build_dynamic_args_model(plugin_id: str, tool: PluginToolManifest) -> type[
     )
 
 
+def _tool_risk(manifest: PluginManifest, tool: PluginToolManifest) -> RiskLevel:
+    """A tool may be riskier than its plugin, never safer."""
+    return max_risk_level(RiskLevel(manifest.risk_level), RiskLevel(tool.risk_level) if tool.risk_level else None)
+
+
 class PluginManager:
     """Manages plugin discovery, security validation, isolated subprocess execution, and ToolRegistry binding.
 
@@ -102,9 +115,11 @@ class PluginManager:
         *,
         plugins_dir: Path,
         session_id_provider: Callable[[], str] | None = None,
+        host_services: HostServices | None = None,
     ) -> None:
         self._store = store
         self._registry = tool_registry
+        self._host = host_services
         self._plugins_dir = Path(plugins_dir)
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._lock = threading.RLock()
@@ -172,7 +187,8 @@ class PluginManager:
 
     def _register_plugin_tools_locked(self, plugin_id: str, plugin_dir: Path, manifest: PluginManifest) -> None:
         self._unregister_plugin_tools_locked(plugin_id)
-        risk = RiskLevel(manifest.risk_level)
+        host = self._host
+        services = frozenset(manifest.permissions.host_services)
         registered_names: list[str] = []
 
         for tool in manifest.tools:
@@ -182,19 +198,29 @@ class PluginManager:
             entry_rel = manifest.entrypoint
             pdir = plugin_dir
             net_flag = manifest.permissions.network
+            risk = _tool_risk(manifest, tool)
 
-            def _make_scope(t_title: str, t_reg: str):
-                def _scope(_args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+            def _make_scope(t_title: str, t_local: str, t_reg: str, t_risk: RiskLevel):
+                def _scope(args: BaseModel, _ctx: ToolExecutionContext) -> ScopeAssessment:
+                    effect = f"Uruchomienie izolowanego narzędzia pluginu '{t_title}' ({t_reg})."
+                    denial = None
+                    # A tool of a built-in plugin that needs consent says exactly what will happen.
+                    if host is not None and services and t_risk not in {RiskLevel.R0, RiskLevel.R1}:
+                        detail, denial = host.consent(plugin_id, t_local, args.model_dump())
+                        effect = detail or effect
                     return ScopeAssessment(
-                        allowed=True,
+                        allowed=denial is None,
                         scope_path=f"plugin:{plugin_id}",
                         target_resources=(t_reg,),
-                        expected_effect=f"Uruchomienie izolowanego narzędzia pluginu '{t_title}' ({t_reg}).",
+                        expected_effect=effect,
+                        denial_reason=denial,
+                        effective_risk_level=RiskLevel.R4 if denial else None,
+                        require_explicit_approval=bool(services) and t_risk not in {RiskLevel.R0, RiskLevel.R1},
                     )
 
                 return _scope
 
-            def _make_handler(p_dir: Path, entry: str, t_local: str, t_reg: str):
+            def _make_handler(p_dir: Path, entry: str, t_local: str, t_reg: str, t_risk: RiskLevel):
                 def _handler(parsed_args: BaseModel, _ctx: ToolExecutionContext) -> dict[str, Any]:
                     ok, result, err = execute_plugin_tool(
                         p_dir, entry, t_local, parsed_args.model_dump()
@@ -203,7 +229,15 @@ class PluginManager:
                         raise ToolExecutionError(
                             err or f"Wykonanie narzędzia pluginu '{t_reg}' nie powiodło się."
                         )
-                    return result
+                    try:
+                        request = host_request_of(result)
+                    except ValueError as exc:
+                        raise ToolExecutionError(str(exc)) from exc
+                    if request is None:
+                        return result
+                    if host is None or request[0] not in services:
+                        raise ToolExecutionError(f"Plugin '{plugin_id}' nie zadeklarował usługi '{request[0]}'.")
+                    return host.call(plugin_id, request[0], request[1], t_risk)
 
                 return _handler
 
@@ -221,14 +255,17 @@ class PluginManager:
                 description=f"[Plugin {manifest.id} v{manifest.version}] {tool.short_description}",
                 short_description=tool.short_description,
                 examples=tuple(tool.examples),
+                tags=tuple(tool.tags) if tool.tags else tuple(
+                    tok for tok in (plugin_id.replace("-", " "), tool.name.replace("_", " ")) if tok
+                ),
                 risk_level=risk,
                 args_model=args_model,
                 required_capabilities=frozenset(manifest.capabilities or [f"plugin:{plugin_id}"]),
                 reversible=(risk in {RiskLevel.R0, RiskLevel.R1}),
                 sends_data_externally=net_flag,
-                timeout_seconds=6.0,
-                scope_validator=_make_scope(tool.title, reg_name),
-                handler=_make_handler(pdir, entry_rel, tool_name_local, reg_name),
+                timeout_seconds=30.0 if services else 6.0,
+                scope_validator=_make_scope(tool.title, tool_name_local, reg_name, risk),
+                handler=_make_handler(pdir, entry_rel, tool_name_local, reg_name, risk),
                 verifier=_verifier,
                 availability_check=_available,
             )
@@ -339,6 +376,8 @@ class PluginManager:
                     title=t.title,
                     short_description=t.short_description,
                     examples=list(t.examples),
+                    risk_level=_tool_risk(manifest, t).value,
+                    args_schema=t.args_schema,
                 )
                 for t in manifest.tools
             ]
@@ -354,6 +393,9 @@ class PluginManager:
             author=manifest.author if manifest else str(raw_data.get("author") or "nieznany"),
             description=manifest.description if manifest else str(raw_data.get("description") or "Niepoprawny manifest pluginu."),
             entrypoint=manifest.entrypoint if manifest else str(raw_data.get("entrypoint") or ""),
+            category=(manifest.category or _CATEGORY_OF_OLD_PLUGINS.get(manifest.id)) if manifest else None,
+            icon=manifest.icon if manifest else None,
+            has_config=manifest is not None and plugin_id in CONFIG_MODELS,
             risk_level=manifest.risk_level if manifest else str(raw_data.get("risk_level") or "R4"),
             capabilities=list(manifest.capabilities) if manifest else [],
             permissions=manifest.permissions if manifest else PluginPermissions(),
@@ -403,6 +445,10 @@ class PluginManager:
                 "plugins": ordered,
                 "isolation_notice": ISOLATION_NOTICE,
             }
+
+    def is_enabled(self, plugin_id: str) -> bool:
+        record = self._records.get(plugin_id)
+        return record is not None and record.enabled
 
     def get_counts(self) -> tuple[int, int]:
         """Return (discovered_count, enabled_count) for environment diagnostics."""

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from aether.api.security import require_session_token
+from aether.computer.tools import INPUT_SCOPE
 from aether.core.permissions.manager import (
     ApprovalConflictError,
     ApprovalNotFoundError,
@@ -133,6 +135,12 @@ def start_trusted_session(
     scope_roots = list(tool_ctx.effective_write_roots())
     if "terminal.run_allowed" in payload.allowed_tools:
         scope_roots.extend(tool_ctx.effective_read_roots())
+    if tool_ctx.computer is not None:
+        if any(name.startswith("computer.") for name in payload.allowed_tools):
+            scope_roots.append(Path(INPUT_SCOPE))
+        files_root = tool_ctx.computer.files_root()
+        if "computer.files" in payload.allowed_tools and files_root is not None:
+            scope_roots.append(files_root)
     try:
         session = pm.start_trusted_session(
             duration_minutes=payload.duration_minutes,

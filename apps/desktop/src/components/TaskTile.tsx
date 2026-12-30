@@ -1,5 +1,8 @@
 import { useState } from "react";
 import type { StepStatus, TaskRecord, TaskStatus } from "../types/system";
+import { ConsentRows } from "./ConsentRows";
+import { SpeakerIcon } from "./icons";
+import { DANGER_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./settings/ui";
 import {
   SANDBOX_EPHEMERAL_SCRIPT_TOOL,
   SandboxScriptApproval,
@@ -16,6 +19,7 @@ interface TaskTileProps {
   onCancel: (taskId: string) => void;
   onApprove: (approvalId: string) => void;
   onDeny: (approvalId: string) => void;
+  onSpeak?: (text: string) => void;
 }
 
 const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
@@ -30,14 +34,14 @@ const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
 };
 
 const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
-  pending: "bg-white/10 text-[#F2F2F5]/80",
-  planning: "bg-[#9275E8]/20 text-[#C5B4FA]",
-  running: "bg-[#9275E8]/25 text-[#D4C7FC]",
-  waiting_for_approval: "bg-[#E5A93C]/20 text-[#F2C97D]",
-  paused: "bg-[#7AA7E8]/20 text-[#A7C7F5]",
-  completed: "bg-[#5AC89A]/20 text-[#7FDAB3]",
-  failed: "bg-[#E05A6D]/20 text-[#F4A6B0]",
-  cancelled: "bg-white/10 text-[#F2F2F5]/65",
+  pending: "bg-tint/10 text-fg/80",
+  planning: "bg-accent-soft/20 text-accent-text",
+  running: "bg-accent-soft/25 text-accent-pale",
+  waiting_for_approval: "bg-warn/20 text-warn-text",
+  paused: "bg-info/20 text-info-text",
+  completed: "bg-ok/20 text-ok-text",
+  failed: "bg-danger/20 text-danger-text",
+  cancelled: "bg-tint/10 text-muted",
 };
 
 const STEP_STATUS_LABEL: Record<StepStatus, string> = {
@@ -75,20 +79,20 @@ function stepSymbol(status: StepStatus): string {
 function stepTextColor(status: StepStatus): string {
   switch (status) {
     case "completed":
-      return "text-[#7FDAB3]";
+      return "text-ok-text";
     case "running":
-      return "text-[#C5B4FA] font-medium";
+      return "text-accent-text font-medium";
     case "ready":
-      return "text-[#F2F2F5]/90";
+      return "text-fg/90";
     case "waiting_for_approval":
-      return "text-[#F2C97D] font-medium";
+      return "text-warn-text font-medium";
     case "failed":
-      return "text-[#F4A6B0]";
+      return "text-danger-text";
     case "cancelled":
     case "skipped":
-      return "text-[#F2F2F5]/45";
+      return "text-muted";
     default:
-      return "text-[#F2F2F5]/65";
+      return "text-muted";
   }
 }
 
@@ -118,6 +122,7 @@ export function TaskTile({
   onCancel,
   onApprove,
   onDeny,
+  onSpeak,
 }: TaskTileProps) {
   const [expanded, setExpanded] = useState(false);
 
@@ -151,6 +156,10 @@ export function TaskTile({
       ? task.result.content
       : null;
   const resultPreview = resultStdout ?? resultContent;
+  const dryRunSteps =
+    task.result?.dry_run === true && Array.isArray(task.result.step_summaries)
+      ? task.result.step_summaries.map(String)
+      : [];
   const resultTruncated = Boolean(
     task.result &&
       (task.result.truncated === true ||
@@ -163,39 +172,36 @@ export function TaskTile({
     <section
       aria-label="Aktualne zadanie AETHER"
       data-testid="main-task-tile"
-      className="aether-tile-enter aether-tactical-panel aether-chamfer w-full max-w-xl border border-white/15 bg-[#13151B] p-5"
+      className="aether-tile-enter aether-card w-full bg-surface p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9275E8]">
-            Bieżące zadanie
-          </p>
-          <h2 className="mt-0.5 text-base font-semibold text-[#F2F2F5]">{task.title}</h2>
-          <p className="mt-1 truncate text-xs text-[#F2F2F5]/60">
-            Polecenie: <span className="text-[#F2F2F5]/85">„{task.command}”</span>
+          <h2 className="text-base font-semibold text-fg">{task.title}</h2>
+          <p className="mt-1 truncate text-xs text-muted">
+            Polecenie: <span className="text-fg/85">„{task.command}”</span>
           </p>
         </div>
 
         <span
           data-testid="task-status-badge"
-          className={`shrink-0 rounded-[2px] border border-white/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${TASK_STATUS_STYLE[task.status]}`}
+          className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${TASK_STATUS_STYLE[task.status]}`}
         >
           {TASK_STATUS_LABEL[task.status]}
         </span>
       </div>
 
       {task.current_step && (
-        <div className="mt-3 rounded-[3px] border border-[#7B3FE4]/40 border-l-2 border-l-[#9275E8] bg-[#0A0B0E] px-3 py-2 text-xs">
+        <div className="mt-3 text-xs">
           <div>
-            <span className="font-mono text-[11px] tabular-nums text-[#F2F2F5]/55">
+            <span className="font-mono text-[11px] tabular-nums text-muted">
               {task.status === "paused"
                 ? `Następny krok po wznowieniu (${task.current_step.step_index + 1}/${totalSteps}): `
                 : `Aktualny krok (${task.current_step.step_index + 1}/${totalSteps}): `}
             </span>
-            <span className="font-medium text-[#C5B4FA]">{task.current_step.title}</span>
+            <span className="font-medium text-accent-text">{task.current_step.title}</span>
           </div>
           {task.current_step.intent && (
-            <p className="mt-0.5 text-[11px] text-[#F2F2F5]/55">{task.current_step.intent}</p>
+            <p className="mt-0.5 text-[11px] text-muted">{task.current_step.intent}</p>
           )}
         </div>
       )}
@@ -209,10 +215,13 @@ export function TaskTile({
                   <span className={`w-3.5 shrink-0 font-mono text-center ${stepTextColor(step.status)}`}>
                     {stepSymbol(step.status)}
                   </span>
+                  <span className="shrink-0 text-muted tabular-nums">{step.step_index + 1}.</span>
                   <span className={stepTextColor(step.status)}>{step.title}</span>
                 </div>
-                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2F2F5]/45">
-                  {step.repair?.attempted && step.status === "completed"
+                <span className="shrink-0 text-[11px] text-muted">
+                  {step.result?.dry_run === true
+                    ? "tylko podgląd"
+                    : step.repair?.attempted && step.status === "completed"
                     ? "naprawiono · zweryfikowany"
                     : STEP_STATUS_LABEL[step.status]}
                 </span>
@@ -221,7 +230,7 @@ export function TaskTile({
           </ul>
 
           <div className="pt-2">
-            <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums text-[#F2F2F5]/60">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums text-muted">
               <span data-testid="task-progress-text">
                 Postęp: {completedSteps} z {totalSteps} kroków
               </span>
@@ -231,9 +240,9 @@ export function TaskTile({
                   : `Start: ${formatTimestamp(task.started_at ?? task.created_at)}`}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-[1px] border border-white/10 bg-[#0A0B0E]">
+            <div className="h-1.5 w-full overflow-hidden rounded-lg border border-edge bg-canvas">
               <div
-                className="h-full bg-gradient-to-r from-[#7B3FE4] to-[#9275E8] transition-all duration-300"
+                className="h-full bg-gradient-to-r from-accent to-accent-soft"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -257,62 +266,18 @@ export function TaskTile({
             onDeny={onDeny}
           />
         ) : (
-          <div
-            data-testid="approval-prompt"
-            className="mt-4 space-y-2.5 rounded-[3px] border border-[#E5A93C]/55 border-l-2 border-l-[#E5A93C] bg-[#E5A93C]/10 p-3.5 text-xs"
-          >
+          <div data-testid="approval-prompt" className="mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D]">
-                Wymagana zgoda użytkownika
-                {task.current_step
-                  ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}`
-                  : ""}
+              <span className="font-medium text-warn-text">
+                Potrzebna Twoja zgoda
+                {task.current_step ? ` · Krok ${task.current_step.step_index + 1} z ${totalSteps}` : ""}
               </span>
-              <span className="rounded-[2px] border border-[#E5A93C]/50 bg-[#E5A93C]/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#F7DC9E]">
+              <span className="rounded-full bg-warn/15 px-2.5 py-0.5 text-[11px] font-medium text-warn-text">
                 Poziom {task.pending_approval.risk_level}
               </span>
             </div>
 
-            <dl className="space-y-1 text-[#F2F2F5]/85">
-              <div>
-                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
-                  Operacja:{" "}
-                </dt>
-                <dd className="inline font-medium">
-                  {task.pending_approval.operation_summary} ({task.pending_approval.tool_name})
-                </dd>
-              </div>
-              <div>
-                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
-                  Zasoby:{" "}
-                </dt>
-                <dd className="inline break-all font-mono text-[11px] text-[#C5B4FA]">
-                  {task.pending_approval.target_resources.join(", ")}
-                </dd>
-              </div>
-              <div>
-                <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
-                  Skutek:{" "}
-                </dt>
-                <dd className="inline">{task.pending_approval.expected_effect}</dd>
-              </div>
-              <div className="flex flex-wrap gap-4 pt-0.5 text-[11px] text-[#F2F2F5]/70">
-                <span>
-                  Odwracalność:{" "}
-                  <strong className="text-[#F2F2F5]">
-                    {task.pending_approval.reversible ? "Odwracalne" : "Nieodwracalne"}
-                  </strong>
-                </span>
-                <span>
-                  Dane zewnętrzne:{" "}
-                  <strong className="text-[#F2F2F5]">
-                    {task.pending_approval.sends_data_externally
-                      ? "Wysyła poza komputer"
-                      : "Wyłącznie lokalnie"}
-                  </strong>
-                </span>
-              </div>
-            </dl>
+            <ConsentRows approval={task.pending_approval} />
 
             <div className="flex flex-wrap gap-2 pt-1">
               <button
@@ -320,7 +285,7 @@ export function TaskTile({
                 data-testid="approve-button"
                 disabled={decidingApproval}
                 onClick={() => onApprove(task.pending_approval!.id)}
-                className="aether-cut-sm bg-[#7B3FE4] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+                className={PRIMARY_BUTTON}
               >
                 {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
               </button>
@@ -329,7 +294,7 @@ export function TaskTile({
                 data-testid="deny-button"
                 disabled={decidingApproval}
                 onClick={() => onDeny(task.pending_approval!.id)}
-                className="aether-cut-sm border border-[#E05A6D]/55 bg-[#0A0B0E] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-50"
+                className={SECONDARY_BUTTON}
               >
                 Odrzuć
               </button>
@@ -340,32 +305,51 @@ export function TaskTile({
       {hasResultDisplay && (
         <div
           data-testid="task-result-summary"
-          className="mt-4 space-y-2 rounded-[3px] border border-[#5AC89A]/35 border-l-2 border-l-[#5AC89A] bg-[#5AC89A]/10 px-3 py-2.5 text-xs text-[#BFEFD9]"
+          className="mt-4 space-y-2 border-t border-edge pt-4 text-xs text-fg/90"
         >
           {resultSummary && <p>{resultSummary}</p>}
+          {resultSummary && onSpeak && !canCancel && (
+            <button
+              type="button"
+              data-testid="task-speak-btn"
+              aria-label="Przeczytaj wynik na głos"
+              title="Przeczytaj na głos"
+              onClick={() => onSpeak(resultSummary)}
+              className="text-muted transition hover:text-fg"
+            >
+              <SpeakerIcon />
+            </button>
+          )}
+          {dryRunSteps.length > 0 && (
+            <ol data-testid="task-dry-run" className="list-decimal space-y-0.5 pl-5">
+              {dryRunSteps.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ol>
+          )}
           {resultPreview && (
             <pre
               data-testid="task-result-preview"
-              className="max-h-40 overflow-auto rounded-[2px] border border-white/10 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F2F2F5]/90"
+              className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-edge bg-canvas p-2.5 font-mono text-[11px] text-fg/90"
             >
               {resultPreview}
             </pre>
           )}
           {resultStderr && (
             <div className="space-y-1">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F4A6B0]">
+              <p className="text-[11px] font-semibold text-danger-text">
                 stderr
               </p>
               <pre
                 data-testid="task-result-stderr"
-                className="max-h-32 overflow-auto rounded-[2px] border border-[#E05A6D]/40 bg-[#0A0B0E] p-2.5 font-mono text-[11px] text-[#F4A6B0]"
+                className="max-h-32 overflow-auto rounded-lg border border-danger/40 bg-canvas p-2.5 font-mono text-[11px] text-danger-text"
               >
                 {resultStderr}
               </pre>
             </div>
           )}
           {resultTruncated && (
-            <p className="text-[11px] text-[#F2C97D]">
+            <p className="text-[11px] text-warn-text">
               Wyjście skryptu zostało przycięte do limitu bufora sandboxa.
             </p>
           )}
@@ -376,7 +360,7 @@ export function TaskTile({
         <div
           role="alert"
           data-testid="task-error-banner"
-          className="mt-4 rounded-[3px] border border-[#E05A6D]/45 border-l-2 border-l-[#E05A6D] bg-[#E05A6D]/12 px-3 py-2.5 text-xs text-[#F4A6B0]"
+          className="mt-4 rounded-lg bg-danger/10 px-3 py-2.5 text-xs text-danger-text"
         >
           {task.error}
         </div>
@@ -385,53 +369,53 @@ export function TaskTile({
       {task.error_report && (
         <div
           data-testid="task-error-report"
-          className="mt-3 space-y-2 rounded-[3px] border border-[#E05A6D]/40 bg-[#0A0B0E] p-3.5 text-xs text-[#F2F2F5]/85"
+          className="mt-3 space-y-2 rounded-lg border border-edge p-3.5 text-xs text-fg/85"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] font-semibold text-[#F4A6B0]">
+            <span className="font-mono text-[11px] font-semibold text-danger-text">
               Raport błędu · Krok {task.error_report.step_index + 1}: {task.error_report.step_title}
             </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+            <span className="text-[11px] text-muted">
               Stan systemu zmieniony:{" "}
-              <strong className="text-[#F2F2F5]">
+              <strong className="text-fg">
                 {task.error_report.system_state_changed ? "Tak" : "Nie"}
               </strong>
             </span>
           </div>
 
           {task.error_report.tool_name && (
-            <p className="text-[11px] text-[#F2F2F5]/65">
-              Narzędzie: <code className="text-[#C5B4FA]">{task.error_report.tool_name}</code>
+            <p className="text-[11px] text-muted">
+              Narzędzie: <code className="text-accent-text">{task.error_report.tool_name}</code>
             </p>
           )}
 
           {task.error_report.repair_attempts.length > 0 ? (
             <div>
-              <p className="font-mono text-[11px] font-medium text-[#F2C97D]">
+              <p className="font-mono text-[11px] font-medium text-warn-text">
                 Wykonane próby samonaprawy ({task.error_report.repair_attempts.length}/1):
               </p>
-              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/75">
+              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-fg/75">
                 {task.error_report.repair_attempts.map((attempt, idx) => (
                   <li key={idx}>{attempt}</li>
                 ))}
               </ul>
             </div>
           ) : (
-            <p className="text-[11px] text-[#F2F2F5]/55">
+            <p className="text-[11px] text-muted">
               Samonaprawa: nie podjęto (brak bezpiecznej ścieżki lub blokada polityki).
             </p>
           )}
 
           {task.error_report.reverification_result && (
-            <p className="text-[11px] text-[#F2F2F5]/75">
+            <p className="text-[11px] text-fg/75">
               Weryfikacja: {task.error_report.reverification_result}
             </p>
           )}
 
           {task.error_report.suggested_solutions.length > 0 && (
             <div>
-              <p className="text-[11px] font-medium text-[#F2F2F5]/70">Proponowane rozwiązania:</p>
-              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-[#F2F2F5]/70">
+              <p className="text-[11px] font-medium text-fg/70">Proponowane rozwiązania:</p>
+              <ul className="mt-0.5 list-disc pl-4 text-[11px] text-fg/70">
                 {task.error_report.suggested_solutions.map((sol, idx) => (
                   <li key={idx}>{sol}</li>
                 ))}
@@ -441,12 +425,12 @@ export function TaskTile({
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-edge pt-3">
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 transition hover:border-[#9275E8]/70 hover:text-[#F2F2F5]"
+          className="text-xs text-muted hover:text-fg"
         >
           {expanded ? "Zwiń szczegóły" : "Szczegóły"}
         </button>
@@ -458,7 +442,7 @@ export function TaskTile({
               data-testid="pause-task-btn"
               disabled={pausing || cancelling}
               onClick={() => onPause(task.id)}
-              className="aether-cut-sm border border-[#7AA7E8]/55 bg-[#7AA7E8]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#A7C7F5] transition hover:bg-[#7AA7E8]/25 disabled:opacity-50"
+              className={SECONDARY_BUTTON}
             >
               {pausing ? "Wstrzymywanie..." : "Pauza"}
             </button>
@@ -470,7 +454,7 @@ export function TaskTile({
               data-testid="resume-task-btn"
               disabled={resuming || cancelling}
               onClick={() => onResume(task.id)}
-              className="aether-cut-sm bg-[#7B3FE4] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2F2F5] transition hover:bg-[#9275E8] disabled:opacity-50"
+              className={PRIMARY_BUTTON}
             >
               {resuming ? "Wznawianie..." : "Wznów"}
             </button>
@@ -482,7 +466,7 @@ export function TaskTile({
               data-testid="cancel-task-btn"
               disabled={cancelling || pausing || resuming}
               onClick={() => onCancel(task.id)}
-              className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
+              className={DANGER_BUTTON}
             >
               {cancelling ? "Zatrzymywanie..." : "Zatrzymaj"}
             </button>
@@ -491,19 +475,19 @@ export function TaskTile({
       </div>
 
       {expanded && (
-        <div className="mt-3 space-y-2.5 border-t border-white/10 pt-3 text-xs">
-          <div className="grid grid-cols-2 gap-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-[#F2F2F5]/75">
+        <div className="mt-3 space-y-2.5 border-t border-edge pt-3 text-xs">
+          <div className="grid grid-cols-2 gap-2 rounded-lg border border-edge bg-canvas p-3 text-fg/75">
             <div>
-              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/45">
+              <span className="block text-[11px] text-muted">
                 ID zadania
               </span>
-              <code className="font-mono text-[11px] text-[#F2F2F5]">{task.id}</code>
+              <code className="font-mono text-[11px] text-fg">{task.id}</code>
             </div>
             <div>
-              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/45">
+              <span className="block text-[11px] text-muted">
                 Zakończono
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-[#F2F2F5]">
+              <span className="font-mono text-[11px] tabular-nums text-fg">
                 {formatTimestamp(task.completed_at)}
               </span>
             </div>
@@ -512,51 +496,51 @@ export function TaskTile({
           {task.steps.map((step) => (
             <div
               key={step.id}
-              className="space-y-1.5 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+              className="space-y-1.5 rounded-lg border border-edge bg-canvas p-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-[#F2F2F5]">
+                <span className="font-medium text-fg">
                   {step.step_index + 1}. {step.title}
                 </span>
-                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#F2F2F5]/50">
+                <span className="text-[11px] text-muted">
                   {step.status}
                 </span>
               </div>
-              <p className="text-[#F2F2F5]/65">
-                <strong className="text-[#F2F2F5]/80">Zamiar:</strong> {step.intent || step.description}
+              <p className="text-muted">
+                <strong className="text-fg/80">Zamiar:</strong> {step.intent || step.description}
               </p>
               {step.tool_name && (
-                <p className="text-[11px] text-[#F2F2F5]/60">
-                  <strong className="text-[#F2F2F5]/80">Wykonanie:</strong>{" "}
-                  <code className="text-[#C5B4FA]">{step.tool_name}</code>
+                <p className="text-[11px] text-muted">
+                  <strong className="text-fg/80">Wykonanie:</strong>{" "}
+                  <code className="text-accent-text">{step.tool_name}</code>
                 </p>
               )}
               {step.success_condition && (
-                <p className="text-[11px] text-[#F2F2F5]/60">
-                  <strong className="text-[#F2F2F5]/80">Warunek sukcesu:</strong> {step.success_condition}
+                <p className="text-[11px] text-muted">
+                  <strong className="text-fg/80">Warunek sukcesu:</strong> {step.success_condition}
                 </p>
               )}
               {step.verification && (
                 <p
                   className={`text-[11px] ${
-                    step.verification.verified ? "text-[#7FDAB3]" : "text-[#F4A6B0]"
+                    step.verification.verified ? "text-ok-text" : "text-danger-text"
                   }`}
                 >
                   <strong>Weryfikacja:</strong> {step.verification.details}
                 </p>
               )}
               {step.repair?.attempted && (
-                <p className="text-[11px] text-[#F2C97D]">
+                <p className="text-[11px] text-warn-text">
                   <strong>Samonaprawa ({step.repair.attempts_count}/1):</strong>{" "}
                   {step.repair.actions.join("; ")}
                 </p>
               )}
               {step.result && (
-                <pre className="mt-1 overflow-x-auto rounded-[2px] border border-white/10 bg-[#13151B] p-2 font-mono text-[11px] text-[#C5B4FA]">
+                <pre className="mt-1 overflow-x-auto rounded-lg border border-edge bg-surface p-2 font-mono text-[11px] text-accent-text">
                   {JSON.stringify(step.result, null, 2)}
                 </pre>
               )}
-              {step.error && <p className="text-[#F4A6B0]">{step.error}</p>}
+              {step.error && <p className="text-danger-text">{step.error}</p>}
             </div>
           ))}
         </div>

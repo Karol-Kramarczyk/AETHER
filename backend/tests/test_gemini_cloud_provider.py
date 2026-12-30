@@ -192,7 +192,7 @@ async def test_gemini_provider_errors_401_404_timeout_and_model_name_validation(
 
     no_key = GeminiProvider(api_key_provider=lambda: None)
     try:
-        with pytest.raises(ProviderUnavailableError, match="Settings → Gemini API"):
+        with pytest.raises(ProviderUnavailableError, match="Ustawienia → AI / Gemini"):
             await no_key.generate([ChatMessage(role="user", content="x")], model=DEFAULT_GEMINI_MODEL)
     finally:
         await no_key.close()

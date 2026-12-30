@@ -13,8 +13,32 @@ Guarantees:
 from __future__ import annotations
 
 import importlib
+import threading
 from abc import ABC, abstractmethod
 from typing import Any, Iterable
+
+_ACTIVE_BROWSERS_LOCK = threading.Lock()
+_ACTIVE_BROWSERS: set[Any] = set()
+
+
+def abort_active_browser_sessions(adapter: Any | None = None) -> int:
+    """Force-close all active Playwright browser sessions (Global Kill-Switch)."""
+    aborted = 0
+    if adapter is not None and hasattr(adapter, "abort_active_sessions"):
+        try:
+            aborted += int(adapter.abort_active_sessions() or 0)
+        except Exception:
+            pass
+    with _ACTIVE_BROWSERS_LOCK:
+        browsers = list(_ACTIVE_BROWSERS)
+        _ACTIVE_BROWSERS.clear()
+    for browser in browsers:
+        try:
+            browser.close()
+            aborted += 1
+        except Exception:
+            pass
+    return aborted
 
 from aether.browser.models import BrowserAgentArgs
 from aether.browser.ssrf import DNSResolver, SSRFBlockedError, assert_url_ssrf_safe
@@ -94,6 +118,10 @@ class BrowserAdapter(ABC):
         dns_resolver: DNSResolver | None = None,
     ) -> dict[str, Any]:
         """Run a single isolated browser action and return a raw result dict."""
+
+    def abort_active_sessions(self) -> int:
+        """Optionally abort any in-flight browser sessions (Kill-Switch hook)."""
+        return 0
 
 
 class PlaywrightBrowserAdapter(BrowserAdapter):
@@ -181,6 +209,8 @@ class PlaywrightBrowserAdapter(BrowserAdapter):
                             "--disable-sync",
                         ],
                     )
+                    with _ACTIVE_BROWSERS_LOCK:
+                        _ACTIVE_BROWSERS.add(browser)
                 except Exception as exc:
                     if _is_missing_browser_binary_error(exc):
                         return self._missing_binary_response(args)

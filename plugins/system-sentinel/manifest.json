@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "id": "system-sentinel",
+  "name": "Strażnik systemu",
+  "version": "1.0.0",
+  "description": "Procesor, pamięć, dyski, sieć i najcięższe programy oraz dyskretne ostrzeżenia przy Orbie po przekroczeniu progów.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_only"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "system.snapshot"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "snapshot",
+      "title": "Stan systemu",
+      "short_description": "Mierzy procesor, RAM, dyski, sieć, czas pracy oraz 5 programów z największym użyciem RAM i procesora.",
+      "examples": [
+        "stan systemu",
+        "co obciąża komputer"
+      ],
+      "tags": [
+        "cpu",
+        "ram",
+        "procesor",
+        "pamięć",
+        "dysk",
+        "obciążenie",
+        "system"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "system",
+  "icon": "activity"
+}

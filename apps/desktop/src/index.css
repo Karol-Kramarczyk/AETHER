@@ -1,150 +1,201 @@
 @import "tailwindcss";
 
+/*
+ * Colours. A theme (data-theme) sets every raw token, including its own accent. A chosen accent
+ * (data-accent) replaces only the accent family, so it can never change the contrast of plain text;
+ * data-accent="theme" keeps the accent of the theme. Both are stored in the backend and set by App.
+ * Components use only the Tailwind names below (bg-surface, text-muted, border-edge…).
+ */
+@theme static {
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-elevated: var(--surface-elevated);
+  --color-edge: var(--border);
+  --color-edge-strong: var(--border-strong);
+  --color-tint: var(--tint);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-accent-pale: var(--accent-pale);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-info: var(--info);
+  --color-info-text: var(--info-text);
+  --color-subtle: var(--text-subtle);
+  --color-solid: var(--glass-bg-solid);
+  --color-menu: #0b1424;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 20px;
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+/* Smoked glass. Only `.aether-float` layers blur what is behind them; large views are plain gradients. */
+[data-theme="obsidian-glass"],
+[data-theme="obsidian-matte"] {
+  --bg: #03070d;
+  --glass-bg: rgba(9, 16, 28, 0.62);
+  --glass-bg-elevated: rgba(13, 23, 40, 0.8);
+  --glass-bg-solid: rgba(7, 13, 23, 0.9);
+  --glass-blur: blur(12px);
+  --surface: var(--glass-bg);
+  --surface-elevated: var(--glass-bg-elevated);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(186, 230, 253, 0.22);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --text: #f0f6fc;
+  --text-muted: #8fa3b8;
+  --text-subtle: #8395ad;
+  --tint: #dbeafe;
+  --accent: #38bdf8;
+  --accent-secondary: #7b3fe4;
+  --accent-hover: #67cdfa;
+  --accent-soft: #6accf9;
+  --accent-text: #a5e0fc;
+  --accent-pale: #cdeefe;
+  --on-accent: #04121c;
+  --danger: #ef4444;
+  --danger-text: #fca5a5;
+  --ok: #10b981;
+  --ok-text: #86e8c0;
+  --warn: #f59e0b;
+  --warn-text: #fbd58a;
+  --info: #818cf8;
+  --info-text: #bcc3fd;
+}
+
+/* The same glass without any blur; floating layers are nearly opaque instead. */
+[data-theme="obsidian-matte"] {
+  --glass-bg-elevated: rgba(13, 23, 40, 0.97);
+  --glass-bg-solid: rgba(7, 13, 23, 0.97);
+  --glass-blur: none;
+}
+
+[data-accent="violet"] {
+  --accent: #8b5cf0;
+  --accent-hover: #a07af4;
+  --accent-soft: #a88bf3;
+  --accent-text: #cfc1fb;
+  --accent-pale: #e0d7fd;
+  --on-accent: #0a0614;
+}
+
+[data-accent="ice"] {
+  --accent: #5b9bd5;
+  --accent-hover: #74abdc;
+  --accent-soft: #7fb2df;
+  --accent-text: #aed0ee;
+  --accent-pale: #cbe0f4;
+  --on-accent: #050c14;
+}
+
+[data-accent="emerald"] {
+  --accent: #45b084;
+  --accent-hover: #5dbd95;
+  --accent-soft: #6ac29f;
+  --accent-text: #a5dcc6;
+  --accent-pale: #c5e9da;
+  --on-accent: #04110b;
+}
+
+[data-accent="graphite"] {
+  --accent: #8a8f9c;
+  --accent-hover: #9ca1ad;
+  --accent-soft: #a3a8b3;
+  --accent-text: #ccd0d8;
+  --accent-pale: #e0e3e8;
+  --on-accent: #0a0b0e;
+}
+
 :root {
   color-scheme: dark;
-  --aether-bg: #0a0b0e;
-  --aether-bg-deep: #101114;
-  --aether-surface: #13151b;
-  --aether-surface-elevated: #181a22;
-  --aether-text: #f2f2f5;
-  --aether-accent: #9275e8;
-  --aether-accent-electric: #7b3fe4;
-  --aether-border: rgba(242, 242, 245, 0.12);
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 body {
   margin: 0;
-  background-color: var(--aether-bg);
-  color: var(--aether-text);
+  background-color: var(--bg);
+  color: var(--text);
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Subtle tactical HUD backdrop: deep canvas + restrained central violet focus */
-.aether-grid-bg {
-  background-color: #0a0b0e;
-  background-image:
-    radial-gradient(circle at 50% 34%, rgba(123, 63, 228, 0.12) 0%, rgba(10, 11, 14, 0) 56%),
-    linear-gradient(rgba(146, 117, 232, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(146, 117, 232, 0.032) 1px, transparent 1px);
-  background-size: 100% 100%, 40px 40px, 40px 40px;
-}
-
-/* Aggressive chamfered / beveled tactical geometry */
-.aether-chamfer {
-  clip-path: polygon(
-    12px 0,
-    100% 0,
-    100% calc(100% - 12px),
-    calc(100% - 12px) 100%,
-    0 100%,
-    0 12px
-  );
-}
-
-.aether-chamfer-sm {
-  clip-path: polygon(
-    8px 0,
-    100% 0,
-    100% calc(100% - 8px),
-    calc(100% - 8px) 100%,
-    0 100%,
-    0 8px
-  );
-}
-
-.aether-cut-sm {
-  clip-path: polygon(
-    5px 0,
-    100% 0,
-    100% calc(100% - 5px),
-    calc(100% - 5px) 100%,
-    0 100%,
-    0 5px
-  );
-}
-
-/* Precision 1px bordered tactical panel with violet corner reticle brackets */
-.aether-tactical-panel {
-  position: relative;
-  border-radius: 2px;
-  box-shadow:
-    inset 0 1px 0 rgba(146, 117, 232, 0.14),
-    0 14px 36px -18px rgba(0, 0, 0, 0.85);
-}
-
-.aether-tactical-panel::before,
-.aether-tactical-panel::after {
-  content: "";
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* Top-right & bottom-left brackets complement the top-left & bottom-right chamfer cuts */
-.aether-tactical-panel::before {
-  top: -1px;
-  right: -1px;
-  border-top: 2px solid rgba(146, 117, 232, 0.8);
-  border-right: 2px solid rgba(146, 117, 232, 0.8);
-}
-
-.aether-tactical-panel::after {
-  bottom: -1px;
-  left: -1px;
-  border-bottom: 2px solid rgba(123, 63, 228, 0.75);
-  border-left: 2px solid rgba(123, 63, 228, 0.75);
-}
-
-.aether-tactical-focus:focus-within {
-  box-shadow:
-    0 0 0 1px rgba(123, 63, 228, 0.55),
-    0 0 26px -10px rgba(123, 63, 228, 0.75),
-    inset 0 1px 0 rgba(146, 117, 232, 0.2);
-}
-
-@keyframes orb-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.94;
+@layer base {
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
   }
-  50% {
-    transform: scale(1.028);
-    opacity: 1;
+
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 
-@keyframes orb-orbit {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
+/* Only transform and opacity may animate: anything else repaints while XTTS needs the same GPU. */
+.transition,
+.transition-all,
+.transition-colors {
+  transition-property: opacity, transform, translate, scale, rotate;
 }
 
-@keyframes orb-counter-orbit {
-  0% {
-    transform: rotate(360deg);
-  }
-  100% {
-    transform: rotate(0deg);
-  }
+/* Metrics line up like an instrument readout. */
+.tabular-nums {
+  font-family: var(--font-mono);
+  letter-spacing: -0.02em;
 }
 
-@keyframes orb-overdrive-pulse {
-  0%,
-  100% {
-    opacity: 0.65;
-    transform: scale(0.99);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.025);
-  }
+/* Floating Orb: nothing but the sphere may be painted, so WebView2 stays see-through. */
+html.aether-floating,
+html.aether-floating body,
+html.aether-floating #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.aether-orb-panel {
+  scrollbar-width: none;
+}
+
+.aether-orb-panel::-webkit-scrollbar {
+  display: none;
+}
+
+/* Near-black with a trace of cyan and violet in two corners. */
+.aether-backdrop {
+  background:
+    radial-gradient(70% 60% at 0% 0%, rgba(56, 189, 248, 0.05), transparent),
+    radial-gradient(70% 60% at 100% 100%, rgba(123, 63, 228, 0.05), transparent),
+    var(--bg);
+}
+
+/* A panel: translucent, with light on its upper edge and no blur. */
+.aether-card {
+  border-radius: 14px;
+  box-shadow: var(--edge-highlight);
+}
+
+/* A small floating layer, the only place with a (static) blur. */
+.aether-float {
+  border: 1px solid var(--border-strong);
+  background: var(--glass-bg-elevated);
+  box-shadow: var(--edge-highlight);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Over the desktop nothing can be blurred, so the glass there is darker. */
+html.aether-floating .aether-float {
+  background: var(--glass-bg-solid);
+  backdrop-filter: none;
 }
 
 @keyframes tile-slide-in {
@@ -158,37 +209,397 @@ body {
   }
 }
 
-.aether-orb-idle {
-  animation: orb-breathe 4.2s ease-in-out infinite;
-}
-
-.aether-orb-thinking-ring {
-  animation: orb-orbit 2.2s linear infinite;
-}
-
-.aether-orb-scanner-slow {
-  animation: orb-orbit 14s linear infinite;
-}
-
-.aether-orb-counter-ring {
-  animation: orb-counter-orbit 5.6s linear infinite;
-}
-
-.aether-orb-overdrive {
-  animation: orb-overdrive-pulse 1.9s ease-in-out infinite;
-}
-
 .aether-tile-enter {
-  animation: tile-slide-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: tile-slide-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Capsule and micro-pill slide out from the edge of the Orb. */
+.aether-slide-right {
+  animation: slide-from-left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aether-slide-left {
+  animation: slide-from-right 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes slide-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.9);
+  }
+}
+
+@keyframes slide-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.9);
+  }
+}
+
+/* Label of an icon button, shown on hover and keyboard focus. */
+.aether-tip {
+  position: relative;
+}
+
+.aether-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 60;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--color-menu);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.aether-tip:hover::after,
+.aether-tip:focus-visible::after {
+  opacity: 1;
+}
+
+.aether-tip-up::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+/* Upper and lower edge of a scrolled conversation. */
+.aether-fade-y {
+  mask-image: linear-gradient(transparent, #000 22px calc(100% - 22px), transparent);
+}
+
+/* The Stop button while there is nothing to show yet. */
+.aether-wait {
+  animation: aether-wait 2.6s ease-in-out infinite;
+}
+
+@keyframes aether-wait {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/*
+ * Orb: a smoked glass sphere drawn in still layers, from the back: glow, glass, colour in the depth,
+ * gyroscope rings (thinking) or a halo (listening, speaking), eyes, reflections and the front rim.
+ * Only transform and opacity move; an idle Orb is completely still except for its eyes.
+ */
+.aether-orb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.aether-orb > * {
+  position: absolute;
+  inset: 0;
+}
+
+.aether-orb svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+}
+
+.orb-aura {
+  inset: -14% !important;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 58%,
+    color-mix(in srgb, var(--orb) 34%, transparent) 72%,
+    color-mix(in srgb, var(--orb) 9%, transparent) 84%,
+    transparent 100%
+  );
+  opacity: 0.55;
+}
+
+.orb-glass {
+  inset: 4% !important;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    #030912 0 46%,
+    #050d19 62%,
+    #0a1829 80%,
+    #16304a 94%,
+    #2c5575 100%
+  );
+}
+
+.orb-depth {
+  inset: 5% !important;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 74% 84%, color-mix(in srgb, var(--orb) 42%, transparent), transparent 36%),
+    radial-gradient(circle at 14% 70%, color-mix(in srgb, var(--accent-secondary) 34%, transparent), transparent 32%);
+}
+
+.orb-gyro {
+  opacity: 0;
+}
+
+.orb-gyro svg {
+  stroke: var(--orb);
+}
+
+.orb-halo {
+  inset: 17% !important;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 78%,
+    color-mix(in srgb, var(--orb) 28%, transparent) 86%,
+    color-mix(in srgb, var(--orb) 92%, white) 91% 93%,
+    color-mix(in srgb, var(--orb) 30%, transparent) 96%,
+    transparent 100%
+  );
+  opacity: 0;
+}
+
+.aether-orb[data-orb-motion="working"] .orb-gyro {
+  opacity: 0.85;
+}
+
+.aether-orb[data-orb-motion="working"] .orb-gyro svg {
+  animation: orb-orbit 3.6s linear infinite;
+}
+
+.aether-orb[data-orb-motion="working"] .orb-gyro:nth-of-type(5) svg {
+  animation-duration: 5.2s;
+  animation-direction: reverse;
+}
+
+:is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > :is(.orb-halo, .orb-aura) {
+  opacity: 1;
+}
+
+.aether-orb[data-orb-motion="listening"] .orb-halo {
+  animation: orb-halo 2.4s ease-in-out infinite;
+}
+
+.aether-orb[data-orb-motion="speaking"] .orb-halo {
+  animation: orb-halo 1.3s ease-in-out infinite;
+}
+
+@keyframes orb-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orb-halo {
+  50% {
+    transform: scale(1.03);
+    opacity: 0.72;
+  }
+}
+
+/*
+ * Eyes, inside the glass: under the reflections, above the dark core. Each wrapper owns one movement:
+ * gaze (follows the cursor), mood, lid (blink) and voice. The glow is a still gradient, not a filter.
+ */
+.orb-eyes {
+  --eye-pearl: #f0f8ff;
+  --eye-shade: #bfe3fa;
+  --eye-glow: #38bdf8;
+}
+
+.orb-eyes[data-mood="think"] {
+  --eye-glow: #a78bfa;
+}
+
+.orb-eyes span {
+  position: absolute;
+  inset: 0;
+}
+
+.eye-mood {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s;
+}
+
+.eye-shape {
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+
+[data-mood="calm"] .eye-open,
+[data-mood="focus"] .eye-open,
+[data-mood="think"] .eye-open,
+[data-mood="talk"] .eye-talk,
+[data-mood="happy"] .eye-happy,
+[data-mood="rest"] .eye-rest,
+[data-mood="worried"] .eye-worried {
+  opacity: 1;
+}
+
+.eye-glint {
+  opacity: 0;
+}
+
+[data-mood="focus"] .eye-glint {
+  opacity: 1;
+}
+
+[data-mood="focus"] .eye-mood {
+  transform: scale(1.1);
+}
+
+[data-mood="think"] .eye-mood {
+  transform: translateY(-5%) scale(0.8, 0.7);
+  opacity: 0.72;
+}
+
+[data-mood="rest"] .eye-mood {
+  transform: translateY(2%);
+  opacity: 0.7;
+}
+
+.eye-lid[data-blink] {
+  animation: eye-blink 0.17s ease-in-out;
+}
+
+.eye-lid[data-blink="2"] {
+  animation-iteration-count: 2;
+}
+
+@keyframes eye-blink {
+  45%,
+  60% {
+    transform: scaleY(0.08);
+  }
+}
+
+[data-mood="surprised"] .eye-open {
+  opacity: 1;
+}
+
+[data-mood="surprised"] .eye-mood {
+  transform: scale(1.3, 1.12);
+}
+
+/* A poke: the sphere gives way for a moment. */
+.orb-boop {
+  animation: orb-boop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes orb-boop {
+  30% {
+    transform: scale(1.07, 0.89);
+  }
+  62% {
+    transform: scale(0.96, 1.05);
+  }
+}
+
+/* App sets data-motion: nothing moves in a hidden window. */
+:root[data-motion="hidden"] * {
+  animation-play-state: paused !important;
+}
+
+.aether-settings {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.aether-settings * {
+  scrollbar-color: inherit;
+}
+
+#settings-panel {
+  scrollbar-width: thin;
+}
+
+/* AetherSpace: nearly solid panels over the camera picture; a live blur would cost the GPU every frame. */
+.aether-ar-glass {
+  background: var(--glass-bg-solid);
+}
+
+.aether-space button:focus-visible,
+.aether-space .aether-ar-target[data-hand-hover] {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 1px;
+}
+
+.aether-space section[data-hand-hover],
+.aether-space section:has([data-ar-handle][data-hand-hover]) {
+  border-color: var(--accent);
+}
+
+.aether-ar-segment {
+  background: color-mix(in srgb, var(--tint) 6%, transparent);
+}
+.aether-ar-segment[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.aether-ar-segment:not(:disabled):hover,
+.aether-ar-segment:focus-visible,
+.aether-ar-segment[data-hand-hover] {
+  background: color-mix(in srgb, var(--accent) 40%, var(--glass-bg-solid));
+}
+
+.aether-ar-radial {
+  animation: aether-radial-in 0.16s ease-out;
+}
+@keyframes aether-radial-in {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+@keyframes aether-hold-fill {
+  from {
+    transform: scale(0);
+  }
+}
+
+.aether-click-pulse {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Fingertip cursor: the ring closes while pinching. */
+.aether-hand-cursor {
+  position: absolute;
+  top: -20px;
+  left: -20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--text) 75%, transparent);
+  mask: radial-gradient(circle, #000 4px, transparent 5px 16px, #000 17px);
+  transition: opacity 0.15s;
+}
+
+.aether-hand-cursor[data-pinched="true"] {
+  background: var(--accent);
+  mask: radial-gradient(circle, #000 9px, transparent 10px 13px, #000 14px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aether-orb-idle,
-  .aether-orb-thinking-ring,
-  .aether-orb-scanner-slow,
-  .aether-orb-counter-ring,
-  .aether-orb-overdrive,
-  .aether-tile-enter {
-    animation: none;
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

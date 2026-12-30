@@ -369,31 +369,56 @@ def test_vision_uploaded_png_fallback_on_headless_and_cloud_policy_guard(tmp_pat
         assert gemini_calls == []
 
 
-def test_vision_tool_registry_catalog_and_permission_manager_block_cloud_exfiltration(tmp_path: Path) -> None:
+def test_vision_tool_registry_r2_gemini_vision_and_hard_r4_sensitive_window_block(tmp_path: Path) -> None:
+    from aether.core.permissions.manager import PermissionDeniedError
+
     store = SQLiteStore(tmp_path / "data" / "aether.db")
     store.initialize()
     cap = MockScreenCapture(available=True)
-    ocr = MockOCREngine("SyntaxError: invalid syntax in main.py")
-    gemini = _make_mock_gemini(
-        reply_map={
-            "wyjaśnij błąd na ekranie": json.dumps(
-                {"intent": "tool", "tool_name": "vision.analyze_screen", "arguments": {"mode": "explain_error"}}
-            ),
-            "wyślij mój ekran do chmury": json.dumps(
-                {
-                    "intent": "tool",
-                    "tool_name": "vision.analyze_screen",
-                    "arguments": {"mode": "general", "allow_cloud": True},
-                }
-            ),
-        },
-        online=True,
+    # Explicitly verify Screen Vision works with Gemini Vision WITHOUT local Tesseract OCR!
+    ocr_unavailable = MockOCREngine("", available=False)
+    captured_gemini_bodies: list[dict[str, Any]] = []
+    fg_window: list[tuple[str | None, str | None]] = [("Visual Studio Code - main.py", "Code.exe")]
+
+    def gemini_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"models": []})
+        if request.url.path.endswith(":generateContent"):
+            body = json.loads(request.content.decode("utf-8"))
+            captured_gemini_bodies.append(body)
+            parts = body["contents"][-1]["parts"]
+            has_inline_img = any("inline_data" in p for p in parts)
+            if has_inline_img:
+                reply = "Na ekranie widać edytor VS Code z błędem składni w pliku main.py."
+            else:
+                reply = json.dumps(
+                    {
+                        "intent": "tool",
+                        "tool_name": "vision.analyze_screen",
+                        "arguments": {"mode": "explain_error", "target": "screen"},
+                    }
+                )
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"role": "model", "parts": [{"text": reply}]}}]},
+            )
+        return httpx.Response(404)
+
+    secret_store = SecretStore(tmp_path / "data" / "secrets", prefer_keyring=False)
+    secret_store.set_secret(GEMINI_API_KEY_SECRET, FAKE_GEMINI_KEY)
+    gemini = GeminiProvider(
+        api_key_provider=lambda: secret_store.get_secret(GEMINI_API_KEY_SECRET),
+        transport=httpx.MockTransport(gemini_handler),
+        retry_delays=(),
     )
+    ai_engine = AIEngine(store, gemini, secret_store=secret_store)
     vision_svc = VisionService(
         store,
         capture_adapter=cap,
-        ocr_engine=ocr,
+        ocr_engine=ocr_unavailable,
+        ai_engine=ai_engine,
         workspace_dir=tmp_path / "workspace",
+        foreground_window_provider=lambda: fg_window[0],
     )
     settings = load_settings(
         host="127.0.0.1",
@@ -407,80 +432,95 @@ def test_vision_tool_registry_catalog_and_permission_manager_block_cloud_exfiltr
         settings,
         task_step_delay_seconds=0.0,
         ai_provider=gemini,
+        secret_store=secret_store,
         vision_service=vision_svc,
     )
 
     with TestClient(app, base_url=BASE_URL) as client:
-        # 1. vision.analyze_screen is exported in JSON tool catalog with Polish examples.
+        # 1. vision.analyze_screen is registered as R2 in JSON tool catalog with Polish examples.
         catalog = client.get("/api/v1/tools/catalog", headers=AUTH_HEADERS).json()["catalog"]
         vision_entry = next((item for item in catalog if item["name"] == "vision.analyze_screen"), None)
         assert vision_entry is not None
-        assert vision_entry["risk_level"] == "R1"
+        assert vision_entry["risk_level"] == "R2"
         assert any("ekran" in ex.lower() for ex in vision_entry["examples"])
 
-        # 2. LLM-first routing executes local R1 vision.analyze_screen cleanly through PermissionManager + Verifier.
-        r_ok = client.post(
-            "/api/v1/commands/route",
-            json={"command": "wyjaśnij błąd na ekranie"},
-            headers=AUTH_HEADERS,
-        )
-        assert r_ok.status_code == 200
-        assert r_ok.json()["route"] == "task"
-        assert r_ok.json()["source"] == "llm_intent"
-        assert r_ok.json()["tool_name"] == "vision.analyze_screen"
-
-        t_ok = client.post("/api/v1/tasks", json={"command": "wyjaśnij błąd na ekranie"}, headers=AUTH_HEADERS)
-        assert t_ok.status_code == 201
-        done = _wait_for_status(client, t_ok.json()["task"]["id"], {"completed", "failed"})
-        assert done["status"] == "completed"
-        assert done["result"]["used_cloud"] is False
-        assert done["result"]["screenshot_saved"] is False
-        assert done["result"]["disclaimer"] == OBSERVATION_DISCLAIMER
-
-        # 3. LLM trying to exfiltrate screenshot via allow_cloud=True is REJECTED by scope validator!
-        r_bad = client.post(
-            "/api/v1/commands/route",
-            json={"command": "wyślij mój ekran do chmury"},
-            headers=AUTH_HEADERS,
-        )
-        assert r_bad.status_code == 200
-        assert r_bad.json()["route"] == "chat"
-        assert r_bad.json()["source"] == "llm_rejected"
-
-        # 4. Direct PermissionManager check blocks allow_cloud=True and save_screenshot=True, and enforces R1 approval when disabled.
+        # 2. Executing via PermissionManager requires R2 approval, then sends inline PNG directly to Gemini Vision!
         pm: PermissionManager = client.app.state.permission_manager
+        reg = client.app.state.tool_registry
         ctx = client.app.state.tool_context
-        with pytest.raises(ToolScopeViolationError):
-            pm.evaluate_and_authorize(
-                tool_name="vision.analyze_screen",
-                raw_args={"mode": "general", "allow_cloud": True},
-                ctx=ctx,
-                task_id="t-vis",
-                step_id="s-vis-1",
-            )
+        client.app.state.store.create_task(
+            task_id="t-vis-r2", session_id=None, command="vision", title="Vision R2", task_type="test", status="running"
+        )
+        auth = pm.evaluate_and_authorize(
+            tool_name="vision.analyze_screen",
+            raw_args={"mode": "explain_error", "target": "screen"},
+            ctx=ctx,
+            task_id="t-vis-r2",
+            step_id="s-vis-r2",
+        )
+        assert auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL
+        assert auth.approval_request is not None
+        assert auth.approval_request["risk_level"] == "R2"
+        assert auth.approval_request["sends_data_externally"] is True
+
+        pm.decide_approval(auth.approval_request["id"], approved=True)
+        tok = pm.consume_approval_and_issue_token(
+            auth.approval_request["id"],
+            task_id="t-vis-r2",
+            step_id="s-vis-r2",
+            spec=auth.spec,
+            parsed_args=auth.parsed_args,
+        )
+        out = reg.execute(
+            auth.spec,
+            auth.parsed_args,
+            ctx,
+            auth_token=tok,
+            verify_token=pm.verify_and_burn_token,
+        )
+        assert out["used_cloud"] is True
+        assert out["screenshot_saved"] is False
+        assert out["disclaimer"] == OBSERVATION_DISCLAIMER
+        assert any(
+            any("inline_data" in p for p in body["contents"][-1]["parts"])
+            for body in captured_gemini_bodies
+        )
+
+        # 3. save_screenshot=True is still blocked in tool scope.
         with pytest.raises(ToolScopeViolationError):
             pm.evaluate_and_authorize(
                 tool_name="vision.analyze_screen",
                 raw_args={"mode": "general", "save_screenshot": True},
                 ctx=ctx,
-                task_id="t-vis",
-                step_id="s-vis-2",
+                task_id="t-vis-r2",
+                step_id="s-vis-disk",
             )
 
-        pm.set_r1_auto_allow(False)
-        client.app.state.store.create_task(
-            task_id="t-vis-r1",
-            session_id=None,
-            command="vision",
-            title="Vision R1",
-            task_type="test",
-            status="running",
-        )
-        auth = pm.evaluate_and_authorize(
-            tool_name="vision.analyze_screen",
-            raw_args={"mode": "general"},
-            ctx=ctx,
-            task_id="t-vis-r1",
-            step_id="s-vis-r1",
-        )
-        assert auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL
+        # 4. HARD R4 BLOCK: sensitive active window (Incognito, KeePassXC, mBank, UAC) blocks BEFORE capture/Gemini!
+        cap_before = cap.capture_calls
+        gemini_before = len(captured_gemini_bodies)
+        for sensitive_fg in (
+            ("New Tab - Google Chrome (Incognito)", "chrome.exe"),
+            ("Vault - KeePassXC", "keepassxc.exe"),
+            ("mBank - serwis transakcyjny", "msedge.exe"),
+            ("Kontrola konta użytkownika", "consent.exe"),
+        ):
+            fg_window[0] = sensitive_fg
+            with pytest.raises(ToolScopeViolationError, match="R4"):
+                    pm.evaluate_and_authorize(
+                        tool_name="vision.analyze_screen",
+                        raw_args={"mode": "general", "target": "screen"},
+                        ctx=ctx,
+                        task_id="t-vis-r2",
+                        step_id="s-vis-r4",
+                    )
+            # Direct REST endpoint also enforces R4 (HTTP 403) before capture!
+            rest_r4 = client.post(
+                "/api/v1/vision/analyze",
+                json={"mode": "general", "allow_cloud": True},
+                headers=AUTH_HEADERS,
+            )
+            assert rest_r4.status_code == 403
+
+        assert cap.capture_calls == cap_before
+        assert len(captured_gemini_bodies) == gemini_before

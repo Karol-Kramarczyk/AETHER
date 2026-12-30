@@ -1,0 +1,215 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FloatingGlassOrb, type FloatingGlassOrbProps } from "./FloatingGlassOrb";
+
+function renderOrb(overrides: Partial<FloatingGlassOrbProps> = {}) {
+  const props: FloatingGlassOrbProps = {
+    state: "idle",
+    label: "Gotowy",
+    currentTask: null,
+    onSubmitCommand: vi.fn(),
+    onExpandFullPanel: vi.fn(),
+    onTriggerKillSwitch: vi.fn(),
+    ...overrides,
+  };
+  const view = render(<FloatingGlassOrb {...props} />);
+  return {
+    props,
+    update: (next: Partial<FloatingGlassOrbProps>) =>
+      view.rerender(<FloatingGlassOrb {...props} {...next} />),
+  };
+}
+
+const orb = () => screen.getByTestId("floating-glass-orb");
+const popover = () => screen.queryByTestId("floating-orb-popover");
+const bar = () => screen.queryByTestId("quick-command-bar");
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+function press(x = 50, shiftKey = false) {
+  fireEvent.pointerDown(orb(), { pointerId: 1, clientX: 50, clientY: 50 });
+  if (x !== 50) {
+    fireEvent.pointerMove(orb(), { pointerId: 1, clientX: x, clientY: 50 });
+  }
+  fireEvent.pointerUp(orb(), { pointerId: 1, clientX: x, clientY: 50, shiftKey });
+}
+
+beforeAll(() => {
+  // jsdom has no PointerEvent, so without this clientX and pointerId would be undefined.
+  if (typeof window.PointerEvent === "undefined") {
+    class TestPointerEvent extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 0;
+      }
+    }
+    Object.defineProperty(window, "PointerEvent", { value: TestPointerEvent, configurable: true });
+  }
+});
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete window.__TAURI_INTERNALS__;
+});
+
+describe("FloatingGlassOrb interactions", () => {
+  it("only wakes the eyes on hover: no bar and no other size", () => {
+    renderOrb();
+    const size = screen.getByTestId("floating-orb-sphere").className;
+    fireEvent.pointerEnter(orb());
+    wait(3000);
+    expect(bar()).not.toBeInTheDocument();
+    expect(popover()).not.toBeInTheDocument();
+    expect(screen.getByTestId("floating-orb-sphere").className).toBe(size);
+  });
+
+  it("opens the two-row bar with a focused field above five icons, and treats a move over 5 px as a drag", () => {
+    const run = vi.fn();
+    renderOrb({ onVoiceNote: run, onReadScreenText: run, onOpenPalette: run, onOpenPlugins: run, onOpenSettings: run });
+    press(90);
+    wait(1000);
+    expect(bar()).not.toBeInTheDocument();
+    press(53);
+    expect(bar()).not.toBeInTheDocument(); // a second click may still come
+    wait(240);
+    const input = screen.getByTestId("quick-command-input");
+    expect(input).toHaveFocus();
+    const icons = within(bar()!).getByRole("toolbar");
+    expect(input.compareDocumentPosition(icons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(icons).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Notatka głosowa", "Tekst z ekranu", "Szukaj (Ctrl+K)", "Wtyczki", "Ustawienia",
+    ]);
+    press();
+    wait(240);
+    expect(bar()).not.toBeInTheDocument();
+  });
+
+  it("opens the full window on a double click without ever showing the bar", () => {
+    const { props } = renderOrb();
+    press();
+    wait(120);
+    press();
+    fireEvent.doubleClick(orb());
+    expect(bar()).not.toBeInTheDocument();
+    wait(1000);
+    expect(bar()).not.toBeInTheDocument();
+    expect(props.onExpandFullPanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("is poked by Shift+click and opens nothing", () => {
+    const onBoop = vi.fn();
+    const { props, update } = renderOrb({ onBoop });
+    press(50, true);
+    press(50, true);
+    wait(1000);
+    expect(onBoop).toHaveBeenCalledTimes(2);
+    expect(bar()).not.toBeInTheDocument();
+    expect(props.onExpandFullPanel).not.toHaveBeenCalled();
+    update({ feeling: "boop" });
+    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "happy");
+    update({ feeling: "surprised" });
+    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "surprised");
+  });
+
+  it("closes on Esc, on a click outside and when the window loses focus", () => {
+    renderOrb();
+    for (const close of [
+      () => fireEvent.keyDown(window, { key: "Escape" }),
+      () => fireEvent.pointerDown(screen.getByTestId("floating-glass-orb-container")),
+      () => fireEvent.blur(window),
+    ]) {
+      press();
+      wait(400);
+      expect(bar()).toBeInTheDocument();
+      close();
+      expect(bar()).not.toBeInTheDocument();
+      wait(400);
+    }
+    fireEvent.contextMenu(orb());
+    expect(screen.getByTestId("floating-orb-menu")).toBeInTheDocument();
+    fireEvent.blur(window);
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it("sends the text, closes the bar and turns the button into Stop while AETHER speaks", () => {
+    const onStop = vi.fn();
+    const { props, update } = renderOrb();
+    press();
+    wait(240);
+    const input = screen.getByTestId("quick-command-input");
+    fireEvent.change(input, { target: { value: " Cześć " } });
+    fireEvent.submit(input.closest("form")!);
+    expect(props.onSubmitCommand).toHaveBeenCalledWith("Cześć");
+    expect(bar()).not.toBeInTheDocument();
+    update({ onStop });
+    wait(400);
+    press();
+    wait(240);
+    fireEvent.click(screen.getByRole("button", { name: "Zatrzymaj" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles the command bar from the global shortcut signal", () => {
+    const { update } = renderOrb();
+    update({ commandBarSignal: 1 });
+    expect(popover()).toBeInTheDocument();
+    update({ commandBarSignal: 2 });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it("runs context menu actions and collapses", () => {
+    const onDescribeScreen = vi.fn();
+    renderOrb({ onDescribeScreen });
+    fireEvent.contextMenu(orb());
+    expect(screen.getByRole("menuitem", { name: "Akcje ze schowka" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Opisz ekran/ }));
+    expect(onDescribeScreen).toHaveBeenCalledTimes(1);
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it("shows one micro-pill, keeps the rest behind +N and drops an error by itself", () => {
+    vi.useFakeTimers();
+    try {
+      renderOrb({
+        errorMessage: "Brak sieci",
+        notices: [
+          { id: "a", tone: "info", text: "Herbata" },
+          { id: "b", tone: "warn", text: "Mało miejsca" },
+        ],
+      });
+      expect(screen.getAllByTestId("micro-pill")).toHaveLength(1);
+      expect(screen.getByTestId("micro-pill")).toHaveTextContent("Herbata");
+      expect(screen.getByTestId("micro-pill-more")).toHaveTextContent("+2");
+      act(() => void vi.advanceTimersByTime(6100));
+      expect(screen.getByTestId("micro-pill-more")).toHaveTextContent("+1");
+      fireEvent.click(screen.getByTestId("micro-pill-more"));
+      expect(screen.getByTestId("micro-pill-list")).toHaveTextContent("Mało miejsca");
+      expect(screen.queryByTestId("micro-pill")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rests its eyes during Do Not Disturb and hides them when switched off", () => {
+    const { update } = renderOrb();
+    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "calm");
+    update({ dnd: true });
+    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "rest");
+    update({ eyesEnabled: false });
+    expect(screen.queryByTestId("orb-eyes")).not.toBeInTheDocument();
+  });
+
+  it("dims only while resting and not hovered", () => {
+    const { update } = renderOrb();
+    const sphere = screen.getByTestId("floating-orb-sphere");
+    expect(sphere).toHaveStyle({ opacity: "0.78" });
+    fireEvent.pointerEnter(orb());
+    expect(sphere).toHaveStyle({ opacity: "1" });
+    fireEvent.pointerLeave(orb());
+    update({ state: "thinking" });
+    expect(sphere).toHaveStyle({ opacity: "1" });
+  });
+});

@@ -27,14 +27,14 @@ export function PlaybookSettingsCard({
   return (
     <div
       data-testid="playbooks-settings-card"
-      className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
+      className="aether-card space-y-3 border border-edge bg-surface p-4 text-xs"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] tabular-nums text-[#9275E8]">
+          <h2 className="text-[11px] font-semibold tabular-nums text-accent-soft">
             Playbooks · Pamięć Proceduralna ({totalCount})
           </h2>
-          <p className="mt-1 text-[#F2F2F5]/70">
+          <p className="mt-1 text-fg/70">
             Zapisane sekwencje kroków i wnioski z błędów wykorzystywane jako wskazówki dla planera
             (każde narzędzie nadal podlega kontroli uprawnień R0–R4, bez sekretów).
           </p>
@@ -46,7 +46,7 @@ export function PlaybookSettingsCard({
             data-testid="playbooks-refresh-btn"
             disabled={loading || busy}
             onClick={() => void onRefresh()}
-            className="aether-cut-sm shrink-0 border border-[#7B3FE4]/60 bg-[#7B3FE4]/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4C7FC] transition hover:bg-[#7B3FE4]/35 disabled:opacity-50"
+            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież playbooki"}
           </button>
@@ -57,7 +57,7 @@ export function PlaybookSettingsCard({
         <p
           role="alert"
           data-testid="playbooks-error-banner"
-          className="rounded-[3px] border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-3 py-2 text-[11px] text-[#F4A6B0]"
+          className="rounded-lg border border-danger/45 bg-danger/12 px-3 py-2 text-[11px] text-danger-text"
         >
           {errorMessage}
         </p>
@@ -66,14 +66,14 @@ export function PlaybookSettingsCard({
       {isInitialLoading ? (
         <div
           data-testid="playbooks-loading-state"
-          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/55"
+          className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted"
         >
           Ładowanie zapisanych playbooków...
         </div>
       ) : playbooks.length === 0 ? (
         <div
           data-testid="playbooks-empty-state"
-          className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/50"
+          className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted"
         >
           Brak zapisanych playbooków. AETHER zapisuje sprawdzone procedury wieloetapowe oraz
           wskazówki po Twoich poprawkach.
@@ -88,27 +88,27 @@ export function PlaybookSettingsCard({
               <li
                 key={playbook.id}
                 data-testid={`playbook-item-${playbook.id}`}
-                className="space-y-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+                className="space-y-2 rounded-lg border border-edge bg-canvas p-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         data-testid={`playbook-trigger-${playbook.id}`}
-                        className="font-medium text-[#F2F2F5]"
+                        className="font-medium text-fg"
                       >
                         {playbook.trigger_pattern}
                       </span>
                       <span
                         data-testid={`playbook-success-count-${playbook.id}`}
-                        className="rounded-[2px] border border-[#5AC89A]/40 bg-[#5AC89A]/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] tabular-nums text-[#7FDAB3]"
+                        className="rounded-lg border border-ok/40 bg-ok/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ok-text"
                       >
                         Sukcesy: {playbook.success_count}
                       </span>
                       {hasAvoidErrors && (
                         <span
                           data-testid={`playbook-avoid-badge-${playbook.id}`}
-                          className="rounded-[2px] border border-[#E5A93C]/45 bg-[#E5A93C]/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#F2C97D]"
+                          className="rounded-lg border border-warn/45 bg-warn/15 px-2 py-0.5 text-[11px] font-semibold text-warn-text"
                         >
                           Unikaj błędów
                         </span>
@@ -121,7 +121,7 @@ export function PlaybookSettingsCard({
                     data-testid={`playbook-delete-btn-${playbook.id}`}
                     disabled={busy || isDeleting}
                     onClick={() => void onDelete(playbook.id)}
-                    className="aether-cut-sm shrink-0 border border-[#E05A6D]/50 bg-[#E05A6D]/12 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-45"
+                    className="rounded-lg shrink-0 border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:opacity-45"
                   >
                     {isDeleting ? "Usuwanie..." : "Usuń"}
                   </button>
@@ -130,7 +130,7 @@ export function PlaybookSettingsCard({
                 {playbook.steps.length > 0 && (
                   <ol
                     data-testid={`playbook-steps-${playbook.id}`}
-                    className="list-decimal space-y-1 pl-5 text-[#F2F2F5]/80"
+                    className="list-decimal space-y-1 pl-5 text-fg/80"
                   >
                     {playbook.steps.map((step, index) => (
                       <li key={`${playbook.id}-step-${index}`} className="leading-relaxed">
@@ -143,9 +143,9 @@ export function PlaybookSettingsCard({
                 {hasAvoidErrors && (
                   <div
                     data-testid={`playbook-avoid-errors-${playbook.id}`}
-                    className="rounded-[3px] border border-[#E5A93C]/35 border-l-2 border-l-[#E5A93C] bg-[#E5A93C]/10 px-2.5 py-1.5 text-[11px] text-[#F2C97D]"
+                    className="rounded-lg border border-warn/35 bg-warn/10 px-2.5 py-1.5 text-[11px] text-warn-text"
                   >
-                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em]">
+                    <span className="text-[11px] font-semibold ">
                       Unikaj błędów:{" "}
                     </span>
                     {playbook.avoid_errors}
@@ -154,7 +154,7 @@ export function PlaybookSettingsCard({
 
                 <p
                   data-testid={`playbook-meta-${playbook.id}`}
-                  className="font-mono text-[10px] uppercase tracking-[0.08em] tabular-nums text-[#F2F2F5]/45"
+                  className="text-[11px] tabular-nums text-muted"
                 >
                   Zaktualizowano: {formatTimestamp(playbook.updated_at)} · ID:{" "}
                   <code>{playbook.id}</code>

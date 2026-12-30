@@ -1,17 +1,17 @@
 export type OrbState =
+  | "sleeping"
   | "idle"
   | "listening"
   | "thinking"
   | "planning"
   | "executing"
+  | "speaking"
   | "awaiting_approval"
   | "paused"
   | "completed"
   | "error";
 
-export type AppView = "assistant" | "activity" | "settings";
-
-export type HudSlot = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+export type AppView = "assistant" | "plugins" | "aetherspace" | "activity" | "settings";
 
 export type MemoryCategory = "user" | "project" | "system";
 
@@ -330,10 +330,14 @@ export type AIProviderId = "gemini";
 
 export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 
+/** Length of chat replies, stored by the backend. */
+export type ResponseStyle = "short" | "normal" | "detailed";
+
 export interface GeminiAIConfigUpdatePayload {
   model?: string;
   api_key?: string | null;
   clear_api_key?: boolean;
+  response_style?: ResponseStyle;
 }
 
 export interface GeminiAITestResult {
@@ -360,6 +364,7 @@ export interface AIStatusResponse {
   warning: string | null;
   privacy_notice?: string | null;
   local_execution_notice?: string | null;
+  response_style?: ResponseStyle;
   capabilities: {
     streaming: boolean;
     local: boolean;
@@ -387,12 +392,139 @@ export interface ConversationResponse {
   messages: ConversationMessage[];
 }
 
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  pinned?: boolean;
+}
+
+export interface ConversationListResponse {
+  current_id: string | null;
+  conversations: ConversationSummary[];
+}
+
+export interface ComputerSettings {
+  available: boolean;
+  dry_run: boolean;
+  files_root: string | null;
+}
+
+export interface ReminderItem {
+  id: string;
+  kind: "timer" | "reminder";
+  text: string;
+  created_at: number;
+  /** Epoch seconds. */
+  due_at: number;
+  status: string;
+  late: boolean;
+}
+
+export interface RemindersResponse {
+  now: number;
+  active: ReminderItem[];
+  due: ReminderItem[];
+  /** Rare warnings of the optional system monitor and the reminder during a focus session. */
+  alerts?: SystemAlert[];
+  /** Unread entries in the notification center. */
+  unread?: number;
+  dnd?: DndStatus;
+}
+
+export type RoutineAction = "daily_brief" | "habit_reminder" | "flashcard_nudge" | "system_health";
+export type RoutineSchedule =
+  /** `days`: 0 is Monday; used only by `weekly`. */
+  | { kind: "daily" | "weekly"; time: string; days: number[] }
+  | { kind: "interval"; hours: number };
+
+export interface RoutineInput {
+  name: string;
+  action: RoutineAction;
+  schedule: RoutineSchedule;
+  speak: boolean;
+}
+
+export interface Routine extends RoutineInput {
+  id: string;
+  enabled: boolean;
+  next_run_at: number;
+  last_run_at: number | null;
+  last_result: { ok: boolean; title: string; content: string; spoken: string } | null;
+}
+
+export interface RoutinesResponse {
+  routines: Routine[];
+  greeting: boolean;
+  actions: Array<{ id: RoutineAction; title: string; plugin: string | null; ready: boolean }>;
+}
+
+export interface SystemAlert {
+  id: string;
+  kind: string;
+  text: string;
+  at: number;
+}
+
+/** Saved window layout; the backend keeps only program names and positions, never window titles. */
+export interface Workspace {
+  id: string;
+  name: string;
+  volume: number | null;
+  preferences: Record<string, unknown> | null;
+  programs: string[];
+  window_count: number;
+}
+
+export interface ClipboardHistoryEntry {
+  id: string;
+  preview: string;
+  chars: number;
+  source: string | null;
+  at: number;
+}
+
+export interface ClipboardHistoryResponse {
+  enabled: boolean;
+  entries: ClipboardHistoryEntry[];
+}
+
+export interface ScreenRegion {
+  ref: string;
+  width: number;
+  height: number;
+}
+
+export type RegionAnalysisResponse = { result: VisionAnalysisResponse } | { task: TaskRecord };
+
+export type VoiceEffect = "natural" | "assistant" | "robot" | "radio";
+
+export interface VoiceLevel {
+  state: "speaking" | "listening" | "idle";
+  /** Loudness from 0 to 1. */
+  level: number;
+}
+
+export interface SceneStep {
+  tool: string;
+  args: Record<string, unknown>;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  steps: SceneStep[];
+}
+
 export interface CommandRouteRequest {
   command: string;
 }
 
 export interface CommandRouteResponse {
-  route?: "task" | "chat";
+  route?: "task" | "chat" | "navigate";
+  view?: AppView;
   message?: string;
   reason?: string;
   source?: string;
@@ -429,6 +561,8 @@ export type AIChatStreamEvent =
         model: string;
         eval_count: number | null;
         provider?: string;
+        /** The backend read this reply aloud (or was interrupted while doing so). */
+        speech_handled?: boolean;
       };
     }
   | {
@@ -446,6 +580,8 @@ export interface VoiceProfile {
   language: string;
   engine: string;
   available: boolean;
+  /** Text read with this voice is sent to an external service. */
+  online?: boolean;
 }
 
 export interface VoiceEngineCapability {
@@ -461,6 +597,13 @@ export interface VoiceSettings {
   volume: number;
   conversation_mode: boolean;
   push_to_talk_shortcut: string;
+  wake_word_enabled?: boolean;
+  wake_word_sensitivity?: number;
+  double_clap_enabled?: boolean;
+  clap_sensitivity?: number;
+  auto_speak_replies?: boolean;
+  standby_autostart?: boolean;
+  voice_effect?: VoiceEffect;
 }
 
 export interface VoiceSettingsUpdatePayload {
@@ -470,6 +613,83 @@ export interface VoiceSettingsUpdatePayload {
   volume?: number;
   conversation_mode?: boolean;
   push_to_talk_shortcut?: string;
+  wake_word_enabled?: boolean;
+  wake_word_sensitivity?: number;
+  double_clap_enabled?: boolean;
+  clap_sensitivity?: number;
+  auto_speak_replies?: boolean;
+  standby_autostart?: boolean;
+  voice_effect?: VoiceEffect;
+}
+
+/** Local "Hej AETHER" listener; audio is never stored, only the last recognized phrase. */
+export interface StandbyStatus {
+  enabled: boolean;
+  listening: boolean;
+  testing: boolean;
+  available: boolean;
+  reason: string | null;
+  last_phrase: string | null;
+  last_matched: boolean | null;
+  last_heard_at: string | null;
+}
+
+export interface StandbyTestResult {
+  heard: string | null;
+  matched: boolean;
+  message: string;
+}
+
+export interface TTSEngineInfo {
+  id: string;
+  name: string;
+  privacy: "offline" | "cloud";
+  ready: boolean;
+  detail: string;
+}
+
+export interface PiperVoiceInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  size_mb: number;
+  downloading: boolean;
+  percent: number | null;
+  error: string | null;
+}
+
+export interface TTSOverview {
+  engines: TTSEngineInfo[];
+  gemini: { key_configured: boolean; model: string | null; models: string[] };
+  elevenlabs: { key_configured: boolean; voice_id: string | null; voice_count: number };
+  piper: { installed: boolean; voices: PiperVoiceInfo[] };
+  message: string | null;
+}
+
+export interface TTSConfigPayload {
+  gemini_tts_model?: string;
+  elevenlabs_api_key?: string;
+  clear_elevenlabs_api_key?: boolean;
+  elevenlabs_voice_id?: string;
+}
+
+/** The user's own XTTS-v2 server on this computer; `online: false` only means it is not running. */
+export interface XttsStatus {
+  url: string;
+  language: "pl" | "en";
+  voice: string;
+  voices: string[];
+  online: boolean;
+  device: "cuda" | "cpu" | null;
+  model_loaded: boolean;
+}
+
+export type XttsConfigPayload = Partial<Pick<XttsStatus, "url" | "language" | "voice">>;
+
+export interface WakeEventRecord {
+  seq: number;
+  source: "wake_word" | "double_clap" | "push_to_talk";
+  timestamp: string;
 }
 
 export interface VoiceStatusResponse {
@@ -480,6 +700,9 @@ export interface VoiceStatusResponse {
   speaking: boolean;
   conversation_mode: boolean;
   wake_word_enabled: boolean;
+  double_clap_enabled?: boolean;
+  wake_word_engine?: VoiceEngineCapability | null;
+  last_wake_event?: WakeEventRecord | null;
   audio_input_available: boolean;
   audio_output_available: boolean;
   stt_engine: VoiceEngineCapability;
@@ -489,6 +712,16 @@ export interface VoiceStatusResponse {
   last_transcript: string | null;
   last_spoken_text: string | null;
   last_error: string | null;
+  /** Increments with each utterance transcribed from the local microphone. */
+  transcript_seq?: number;
+  live_microphone?: boolean;
+  wake_monitor_active?: boolean;
+  wake_monitor_reason?: string | null;
+  audio_input_device?: string | null;
+  audio_input_reason?: string | null;
+  audio_output_device?: string | null;
+  audio_output_reason?: string | null;
+  standby?: StandbyStatus | null;
 }
 
 export interface VoiceSpeakPayload {
@@ -496,9 +729,12 @@ export interface VoiceSpeakPayload {
   voice_id?: string;
   speech_rate?: number;
   volume?: number;
+  /** false = play in the background; poll `speaking` in the voice status. */
+  wait?: boolean;
 }
 
 export interface VoiceSpeakResponse {
+  started?: boolean;
   spoken: boolean;
   interrupted: boolean;
   fallback_to_browser_tts: boolean;
@@ -589,15 +825,47 @@ export interface PluginPermissions {
   filesystem: PluginFilesystemPermissions;
   network: boolean;
   admin: boolean;
+  /** Fixed backend functions a built-in plugin may ask for. */
+  host_services?: string[];
 }
+
+export interface PluginArgSchema {
+  type?: "string" | "integer" | "number" | "boolean";
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+}
+
+export type PluginCategory = "dev" | "system" | "productivity" | "hobby" | "network";
+
+export interface PluginConfigField {
+  name: string;
+  title: string;
+  type: "string" | "integer" | "boolean" | "array";
+  minimum?: number | null;
+  maximum?: number | null;
+  options?: string[] | null;
+}
+
+export interface PluginConfig {
+  values: Record<string, unknown>;
+  fields: PluginConfigField[];
+}
+
+/** R0/R1 tools answer at once; anything that needs consent comes back as an ordinary task. */
+export type PluginRunResponse = { result: Record<string, unknown> } | { task: TaskRecord };
 
 export interface PluginToolSummary {
   name: string;
   title?: string;
   description: string;
   short_description?: string;
-  risk_level?: RiskLevel;
+  risk_level?: RiskLevel | null;
   registered_name?: string;
+  examples?: string[];
+  args_schema?: { properties?: Record<string, PluginArgSchema>; required?: string[] };
 }
 
 export interface PluginValidationIssue {
@@ -651,6 +919,9 @@ export interface PluginRecord {
   test_report?: PluginTestReport | null;
   registered_tools?: string[];
   last_error?: string | null;
+  category?: PluginCategory | null;
+  icon?: string | null;
+  has_config?: boolean;
 }
 
 export interface PluginListResponse {
@@ -717,3 +988,296 @@ export interface PluginCandidateRejectResponse {
   status: "rejected";
 }
 
+export type CommandBarShortcut = "Ctrl+Alt+O" | "Ctrl+Alt+A" | "Ctrl+Alt+Space" | "disabled";
+
+export interface AIUsageResponse {
+  requests: number;
+  failed_requests: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+export interface ExtractedDocument {
+  document_id: string;
+  filename: string;
+  char_count: number;
+  truncated: boolean;
+  secrets_masked: boolean;
+  preview: string;
+  kind?: "text" | "code" | "image";
+  width?: number;
+  height?: number;
+}
+
+export type DocumentAction =
+  | "summarize"
+  | "explain"
+  | "key_points"
+  | "find_bugs"
+  | "simplify"
+  | "question";
+
+export interface DocumentAnswer {
+  document_id: string;
+  filename: string;
+  answer: string;
+  model: string;
+  truncated: boolean;
+}
+
+/** Side of the main window where the Orb has its column. */
+export type OrbPanelSide = "right" | "left";
+
+export interface DesktopSettings {
+  autostart_enabled: boolean;
+  clipboard_quick_actions_enabled: boolean;
+  clipboard_history_enabled?: boolean;
+  floating_orb_always_on_top: boolean;
+  minimize_to_tray: boolean;
+  command_bar_shortcut?: CommandBarShortcut;
+  theme?: ThemeId;
+  accent?: AccentId;
+  orb_widget_enabled?: boolean;
+  orb_eyes_enabled?: boolean;
+  orb_panel_side?: OrbPanelSide;
+  /** Approvals of clipboard actions are logged without any part of the text. */
+  clipboard_private_log?: boolean;
+}
+
+export type ThemeId = "obsidian-glass" | "obsidian-matte";
+
+/** "theme" keeps the accent that belongs to the theme. */
+export type AccentId = "theme" | "violet" | "ice" | "emerald" | "graphite";
+
+export interface DesktopSettingsUpdatePayload {
+  autostart_enabled?: boolean;
+  clipboard_quick_actions_enabled?: boolean;
+  clipboard_history_enabled?: boolean;
+  floating_orb_always_on_top?: boolean;
+  minimize_to_tray?: boolean;
+  command_bar_shortcut?: CommandBarShortcut;
+  theme?: ThemeId;
+  accent?: AccentId;
+  orb_widget_enabled?: boolean;
+  orb_eyes_enabled?: boolean;
+  orb_panel_side?: OrbPanelSide;
+  clipboard_private_log?: boolean;
+}
+
+export interface KillSwitchResponse {
+  triggered: boolean;
+  orb_state: "idle";
+  cancelled_tasks: string[];
+  killed_sandbox_processes: number;
+  aborted_browser_sessions: number;
+  voice_stopped: boolean;
+  camera_stopped: boolean;
+  timestamp: string;
+}
+
+export type ClipboardActionType = "fix" | "shorten" | "translate" | "explain";
+
+export interface ClipboardMonitorResponse {
+  enabled: boolean;
+  has_text: boolean;
+  sequence_hash: string | null;
+  char_count: number;
+  preview: string | null;
+}
+
+export interface SystemMetrics {
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  ram_used_gb: number | null;
+  ram_total_gb: number | null;
+  backend_ram_mb: number | null;
+}
+
+/** Only one of these can hold the webcam at a time. */
+export type CameraMode = "aether_space" | "hand_steering";
+
+interface CameraFeatureStatus {
+  running: boolean;
+  active_mode: CameraMode | null;
+  availability_reason: string | null;
+  error: string | null;
+  /** Set when starting this feature took the camera over from the other one. */
+  notice: string | null;
+  cameras: Array<{ index: number; name: string; available: boolean }>;
+}
+
+export type PreviewSize = "640x360" | "960x540" | "1280x720";
+export type PreviewFps = 15 | 24 | 30;
+
+export interface AetherSpaceSettings {
+  camera_index: number;
+  mirror: boolean;
+  show_skeleton: boolean;
+  preview_size: PreviewSize;
+  preview_fps: PreviewFps;
+}
+
+export interface AetherSpaceStatus extends CameraFeatureStatus {
+  settings: AetherSpaceSettings;
+}
+
+export interface TrackedHand {
+  side: string;
+  /** 21 MediaPipe points, normalized to the (unmirrored) picture. */
+  landmarks: Array<[number, number]>;
+  /** Thumb–index distance relative to the palm; null when the hand is a fist. */
+  pinch: number | null;
+  open_palm: boolean;
+}
+
+export interface AetherSpaceFrame {
+  seq: number;
+  width: number;
+  height: number;
+  jpeg: string | null;
+  hands: TrackedHand[];
+}
+
+export interface AetherSpaceFrameResponse {
+  running: boolean;
+  error: string | null;
+  frame: AetherSpaceFrame | null;
+}
+
+export type SteeringGesture =
+  | "open_palm"
+  | "pinch"
+  | "swipe_left"
+  | "swipe_right"
+  | "thumbs_up"
+  | "thumbs_down";
+
+export type SteeringAction =
+  | "none"
+  | "show_orb"
+  | "scroll"
+  | "pause_resume_task"
+  | "pause_listening"
+  | "interrupt_speech"
+  | "deny_approval";
+
+export interface HandSteeringSettings {
+  camera_index: number;
+  sensitivity: number;
+  smoothing: number;
+  deadzone: number;
+  cursor_enabled: boolean;
+  bindings: Record<SteeringGesture, SteeringAction>;
+}
+
+export type HandSteeringSettingsUpdate = Partial<Omit<HandSteeringSettings, "bindings">> & {
+  bindings?: Partial<Record<SteeringGesture, SteeringAction>>;
+};
+
+export interface HandSteeringStatus extends CameraFeatureStatus {
+  settings: HandSteeringSettings;
+  last_gesture: {
+    gesture: SteeringGesture;
+    confidence: number;
+    action: SteeringAction;
+    blocked_reason: string | null;
+    timestamp: string;
+  } | null;
+  /** Grows by one with every gesture that asks for the Orb. */
+  orb_requests: number;
+}
+
+export interface DndStatus {
+  active: boolean;
+  /** Switched on by hand. */
+  manual: boolean;
+  /** Window rule that keeps it on, in words. */
+  rule: string | null;
+}
+
+export type NotificationKind = "system" | "timer" | "voice" | "security" | "focus" | "routine";
+
+export interface NotificationItem {
+  id: number | string;
+  kind: NotificationKind;
+  text: string;
+  created_at: number;
+  read: boolean;
+}
+
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unread: number;
+  dnd: DndStatus;
+}
+
+export interface ContextRule {
+  process: string;
+  title: string;
+  fullscreen: boolean;
+  dnd: boolean;
+  response_style: ResponseStyle | null;
+}
+
+export interface KnowledgeStatus {
+  folders: Array<{ path: string; files: number; available: boolean }>;
+  files: number;
+  chunks: number;
+  scanned_at: number | null;
+  /** Notes of the Notes Quickpad plugin take part in searching. */
+  notes: boolean;
+  indexing: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+}
+
+export type SearchKind = "conversation" | "note" | "flashcard" | "clipboard" | "document";
+
+export interface SearchResult {
+  kind: SearchKind;
+  id: string;
+  title: string;
+  detail: string;
+  path?: string | null;
+  line?: number;
+}
+
+export interface MediaInfo {
+  available: boolean;
+  title: string | null;
+  artist: string | null;
+  playing: boolean;
+}
+
+export interface OrbWidgetData {
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  media: MediaInfo;
+  dnd: DndStatus;
+}
+
+export type MediaAction = "play_pause" | "next" | "previous";
+
+export interface VoiceNote {
+  state: "idle" | "recording" | "transcribing" | "ready" | "error";
+  seconds: number;
+  max_seconds: number;
+  text: string;
+  error: string | null;
+}
+
+export interface UsageStats {
+  days: Array<{ day: string; requests: number; tokens: number; focus_minutes: number }>;
+  top: Array<{ name: string; title?: string; uses: number }>;
+}
+
+export interface LocalAnswer {
+  model: string;
+  answer: string;
+  seconds: number;
+}
+
+/** Number of items by kind, e.g. `{ notes: 3 }`. */
+export type BackupCounts = Record<string, number>;

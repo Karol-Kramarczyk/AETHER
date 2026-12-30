@@ -1,15 +1,29 @@
+import { isTauriRuntime, tauriApiRequest, tauriApiStream } from "./tauriBridge";
 import type {
+  AetherSpaceFrameResponse,
+  AetherSpaceSettings,
+  AetherSpaceStatus,
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
+  ClipboardActionType,
+  ClipboardHistoryResponse,
+  ClipboardMonitorResponse,
+  ComputerSettings,
+  ConversationListResponse,
   CommandRouteRequest,
   CommandRouteResponse,
   ConversationResponse,
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
   DiagnosticsResponse,
   EnvironmentResumeCheck,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
   HealthResponse,
+  HandSteeringSettingsUpdate,
+  HandSteeringStatus,
+  KillSwitchResponse,
   MemoryCategory,
   MemoryEntryRecord,
   MemoryListResponse,
@@ -22,25 +36,58 @@ import type {
   PluginCandidateInstallResponse,
   PluginCandidateListResponse,
   PluginCandidateRejectResponse,
+  PluginConfig,
   PluginFactoryGeneratePayload,
   PluginListResponse,
   PluginRecord,
+  PluginRunResponse,
+  RegionAnalysisResponse,
   RegisteredToolInfo,
+  RemindersResponse,
+  RoutineInput,
+  RoutinesResponse,
+  Scene,
+  SceneStep,
+  ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
+  StandbyTestResult,
   StatusResponse,
+  SystemMetrics,
+  TTSConfigPayload,
+  TTSOverview,
   TaskRecord,
   TaskStatus,
   TrustedSessionRecord,
   VisionAnalysisResponse,
   VisionAnalyzePayload,
+  VisionMode,
   VisionStatusResponse,
+  AIUsageResponse,
+  BackupCounts,
+  ContextRule,
+  DndStatus,
+  DocumentAction,
+  DocumentAnswer,
+  ExtractedDocument,
+  KnowledgeStatus,
+  LocalAnswer,
+  MediaAction,
+  NotificationsResponse,
+  OrbWidgetData,
+  SearchResult,
+  UsageStats,
+  VoiceLevel,
+  VoiceNote,
   VoiceSettingsUpdatePayload,
   VoiceSpeakPayload,
   VoiceSpeakResponse,
   VoiceStatusResponse,
   VoiceUtterancePayload,
   VoiceUtteranceResponse,
+  Workspace,
+  XttsConfigPayload,
+  XttsStatus,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -72,7 +119,9 @@ export interface AetherTransport {
   streamAIChat(
     message: string,
     onEvent: (event: AIChatStreamEvent) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Let the backend read the reply aloud, sentence by sentence, while it streams. */
+    speak?: boolean
   ): Promise<void>;
   routeCommand(command: string): Promise<CommandRouteResponse>;
   listTools(): Promise<RegisteredToolInfo[]>;
@@ -116,6 +165,17 @@ export interface AetherTransport {
   startVoiceSession(): Promise<VoiceStatusResponse>;
   stopVoiceSession(): Promise<VoiceStatusResponse>;
   interruptVoice(): Promise<VoiceStatusResponse>;
+  /** Ends the session and keeps the microphone closed (wake word included) until the user resumes it. */
+  pauseListening?(): Promise<VoiceStatusResponse>;
+  getAIUsage?(): Promise<AIUsageResponse>;
+  extractDocument?(filename: string, contentBase64: string): Promise<ExtractedDocument>;
+  /** Sends document text to Gemini; call only after the user has explicitly consented. */
+  askDocument?(
+    documentId: string,
+    action: DocumentAction,
+    question?: string
+  ): Promise<DocumentAnswer>;
+  forgetDocument?(documentId: string): Promise<{ removed: boolean }>;
   speakVoice(payload: VoiceSpeakPayload): Promise<VoiceSpeakResponse>;
   submitVoiceUtterance(payload: VoiceUtterancePayload): Promise<VoiceUtteranceResponse>;
   getVisionStatus(): Promise<VisionStatusResponse>;
@@ -132,6 +192,120 @@ export interface AetherTransport {
   generatePluginCandidate?(payload: PluginFactoryGeneratePayload): Promise<PluginCandidate>;
   installPluginCandidate?(candidateId: string): Promise<PluginCandidateInstallResponse>;
   rejectPluginCandidate?(candidateId: string): Promise<PluginCandidateRejectResponse>;
+  triggerKillSwitch?(): Promise<KillSwitchResponse>;
+  getDesktopSettings?(): Promise<DesktopSettings>;
+  updateDesktopSettings?(payload: DesktopSettingsUpdatePayload): Promise<DesktopSettings>;
+  monitorClipboard?(): Promise<ClipboardMonitorResponse>;
+  /** Starts a task; the text leaves the computer only after consent on the TaskTile. */
+  startClipboardAction?(
+    action: ClipboardActionType,
+    text?: string,
+    historyId?: string
+  ): Promise<TaskRecord>;
+  /** Kept only in backend memory; texts that look like secrets never get there. */
+  getClipboardHistory?(): Promise<ClipboardHistoryResponse>;
+  clearClipboardHistory?(): Promise<ClipboardHistoryResponse>;
+  copyFromClipboardHistory?(id: string): Promise<unknown>;
+  /** Shows the marking overlay and waits for the user; `null` means they cancelled. */
+  pickScreenRegion?(): Promise<ScreenRegion | null>;
+  /** `ocr_only` stays on this computer; other modes start a task that asks for R2 consent. */
+  analyzeScreenRegion?(ref: string, mode: VisionMode): Promise<RegionAnalysisResponse>;
+  /** Loudness of speech or the microphone, about 16 times a second; ends when both are quiet. */
+  streamVoiceLevel?(onLevel: (level: VoiceLevel) => void, signal: AbortSignal): Promise<void>;
+  runPluginTool?(
+    pluginId: string,
+    tool: string,
+    args?: Record<string, unknown>
+  ): Promise<PluginRunResponse>;
+  getPluginConfig?(pluginId: string): Promise<PluginConfig>;
+  savePluginConfig?(pluginId: string, values: Record<string, unknown>): Promise<PluginConfig>;
+  dismissAlert?(id: string): Promise<RemindersResponse>;
+  getWorkspaces?(): Promise<Workspace[]>;
+  /** Saves the windows that are open right now; with an id it replaces that layout. */
+  saveWorkspace?(
+    payload: { name: string; volume: boolean; preferences: boolean },
+    id?: string
+  ): Promise<Workspace[]>;
+  deleteWorkspace?(id: string): Promise<Workspace[]>;
+  runWorkspace?(id: string): Promise<TaskRecord>;
+  /** `null` flips the current state. */
+  setStandby?(enabled: boolean | null): Promise<VoiceStatusResponse>;
+  testStandby?(): Promise<StandbyTestResult>;
+  getTTS?(): Promise<TTSOverview>;
+  getXtts?(): Promise<XttsStatus>;
+  updateXtts?(payload: XttsConfigPayload): Promise<XttsStatus>;
+  updateTTS?(payload: TTSConfigPayload): Promise<TTSOverview>;
+  findGeminiTTSModels?(): Promise<TTSOverview>;
+  findElevenLabsVoices?(): Promise<TTSOverview>;
+  downloadPiperVoice?(voice: string): Promise<TTSOverview>;
+  getComputerSettings?(): Promise<ComputerSettings>;
+  updateComputerSettings?(payload: {
+    dry_run?: boolean;
+    files_root?: string;
+  }): Promise<ComputerSettings>;
+  getReminders?(): Promise<RemindersResponse>;
+  /** Cancels an active reminder or dismisses one that has fired. */
+  removeReminder?(id: string): Promise<RemindersResponse>;
+  getScenes?(): Promise<Scene[]>;
+  saveScene?(scene: { id?: string; name: string; steps: SceneStep[] }): Promise<Scene[]>;
+  deleteScene?(id: string): Promise<Scene[]>;
+  runScene?(id: string): Promise<TaskRecord>;
+  listConversations?(query?: string): Promise<ConversationListResponse>;
+  /** Starts an empty conversation and keeps the previous one in history. */
+  startConversation?(): Promise<ConversationResponse>;
+  openConversation?(id: string): Promise<ConversationResponse>;
+  deleteConversation?(id: string): Promise<{ deleted: boolean }>;
+  /** Only the latest deletion, for a short while. */
+  restoreConversation?(id: string): Promise<{ restored: boolean }>;
+  pinConversation?(id: string, pinned: boolean): Promise<{ pinned: boolean }>;
+  exportConversation?(id: string): Promise<{ path: string; filename: string }>;
+  getSystemMetrics?(): Promise<SystemMetrics>;
+  getAetherSpaceStatus?(): Promise<AetherSpaceStatus>;
+  updateAetherSpaceSettings?(payload: Partial<AetherSpaceSettings>): Promise<AetherSpaceStatus>;
+  startAetherSpace?(): Promise<AetherSpaceStatus>;
+  stopAetherSpace?(): Promise<AetherSpaceStatus>;
+  /** Waits for a preview frame newer than `after`. */
+  getAetherSpaceFrame?(after: number): Promise<AetherSpaceFrameResponse>;
+  getHandSteeringStatus?(): Promise<HandSteeringStatus>;
+  updateHandSteeringSettings?(payload: HandSteeringSettingsUpdate): Promise<HandSteeringStatus>;
+  startHandSteering?(): Promise<HandSteeringStatus>;
+  stopHandSteering?(): Promise<HandSteeringStatus>;
+  getRoutines?(): Promise<RoutinesResponse>;
+  saveRoutine?(routine: RoutineInput, id?: string): Promise<RoutinesResponse>;
+  deleteRoutine?(id: string): Promise<RoutinesResponse>;
+  /** Only the latest deletion can be undone. */
+  restoreRoutine?(id: string): Promise<RoutinesResponse>;
+  routineAction?(id: string, action: "pause" | "resume" | "run-now"): Promise<RoutinesResponse>;
+  setGreeting?(enabled: boolean): Promise<RoutinesResponse>;
+  /** Speaks at most once a day and only when the user turned the greeting on. */
+  greet?(): Promise<{ text: string | null }>;
+  getKnowledge?(): Promise<KnowledgeStatus>;
+  setKnowledgeFolders?(folders: string[]): Promise<KnowledgeStatus>;
+  refreshKnowledge?(): Promise<KnowledgeStatus>;
+  /** Fragments are chosen locally; the returned task waits for R2 consent before Gemini sees them. */
+  askKnowledge?(question: string): Promise<TaskRecord>;
+  getNotifications?(): Promise<NotificationsResponse>;
+  readNotifications?(): Promise<NotificationsResponse>;
+  clearNotifications?(): Promise<NotificationsResponse>;
+  setDnd?(enabled: boolean): Promise<DndStatus>;
+  getContextRules?(): Promise<ContextRule[]>;
+  saveContextRules?(rules: ContextRule[]): Promise<ContextRule[]>;
+  getOrbWidget?(): Promise<OrbWidgetData>;
+  controlMedia?(action: MediaAction): Promise<PluginRunResponse>;
+  /** Opens the overlay of region capture and puts the recognized text on the clipboard, all offline. */
+  copyRegionText?(): Promise<{ cancelled: boolean; text: string; copied: boolean }>;
+  getVoiceNote?(): Promise<VoiceNote>;
+  startVoiceNote?(): Promise<VoiceNote>;
+  stopVoiceNote?(): Promise<VoiceNote>;
+  discardVoiceNote?(): Promise<VoiceNote>;
+  readDocumentImage?(documentId: string): Promise<{ text: string }>;
+  getLocalModels?(): Promise<string[]>;
+  compareWithLocal?(question: string): Promise<LocalAnswer>;
+  searchEverything?(query: string): Promise<SearchResult[]>;
+  getUsageStats?(): Promise<UsageStats>;
+  exportBackup?(): Promise<{ path: string; counts: BackupCounts }>;
+  previewBackup?(content: string): Promise<BackupCounts>;
+  importBackup?(content: string): Promise<{ added: BackupCounts; skipped: number }>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -155,6 +329,28 @@ async function requestJson<T>(
     body?: unknown;
   }
 ): Promise<T> {
+  if (isTauriRuntime()) {
+    let proxyResp: { status: number; body: string };
+    try {
+      proxyResp = await tauriApiRequest(options.method, url, options.body);
+    } catch {
+      throw new ApiClientError("Brak połączenia z lokalnym backendem AETHER.");
+    }
+    if (proxyResp.status < 200 || proxyResp.status >= 300) {
+      let detail = `HTTP ${proxyResp.status}`;
+      try {
+        const parsed = JSON.parse(proxyResp.body) as { detail?: string };
+        if (parsed.detail) {
+          detail = parsed.detail;
+        }
+      } catch {
+        // Preserve HTTP status detail
+      }
+      throw new ApiClientError(detail, proxyResp.status);
+    }
+    return JSON.parse(proxyResp.body) as T;
+  }
+
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
@@ -184,6 +380,11 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
+/** Shorthand for protected JSON endpoints. */
+function send<T>(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<T> {
+  return requestJson<T>(url, { method, protectedEndpoint: true, body });
+}
+
 function parseSseBlock(block: string): AIChatStreamEvent | null {
   let eventName = "";
   const dataLines: string[] = [];
@@ -199,6 +400,32 @@ function parseSseBlock(block: string): AIChatStreamEvent | null {
   }
   const parsed = JSON.parse(dataLines.join("\n")) as unknown;
   return { event: eventName, data: parsed } as AIChatStreamEvent;
+}
+
+/** Buffers raw SSE text into blank-line separated frames; shared by the fetch and Tauri transports. */
+function createSseFrameReader(onEvent: (event: AIChatStreamEvent) => void) {
+  let buffer = "";
+  const emit = (block: string) => {
+    const parsed = parseSseBlock(block);
+    if (parsed) {
+      onEvent(parsed);
+    }
+  };
+  return {
+    push(text: string) {
+      buffer += text;
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      parts.forEach(emit);
+    },
+    flush() {
+      const trailing = buffer.trim();
+      buffer = "";
+      if (trailing) {
+        emit(trailing);
+      }
+    },
+  };
 }
 
 export function getPlaybooks(): Promise<PlaybookListResponse> {
@@ -265,6 +492,48 @@ export function rejectPluginCandidate(
       protectedEndpoint: true,
     }
   );
+}
+
+/** Server-sent JSON objects of one kind, without event names. */
+async function streamJson<T>(
+  path: string,
+  body: unknown,
+  onItem: (item: T) => void,
+  signal: AbortSignal
+): Promise<void> {
+  let buffer = "";
+  const push = (text: string) => {
+    buffer += text;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.startsWith("data:")) {
+        onItem(JSON.parse(line.slice(5)) as T);
+      }
+    }
+  };
+  if (isTauriRuntime()) {
+    return tauriApiStream(path, body, push, signal);
+  }
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      "X-Aether-UI": "1",
+    },
+    body: JSON.stringify(body),
+    credentials: "omit",
+    signal,
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiClientError(await parseErrorDetail(response), response.status);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    push(decoder.decode(part.value, { stream: true }));
+  }
 }
 
 /**
@@ -373,7 +642,30 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  streamAIChat: async (message, onEvent, signal) => {
+  streamAIChat: async (message, onEvent, signal, speak = false) => {
+    const payload = { message, task_kind: "chat", speak };
+    const frames = createSseFrameReader(onEvent);
+
+    if (isTauriRuntime()) {
+      try {
+        await tauriApiStream(
+          "/api/v1/ai/chat/stream",
+          payload,
+          frames.push,
+          signal
+        );
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Brak połączenia z lokalnym backendem AETHER."
+        );
+      }
+      frames.flush();
+      return;
+    }
+
     let response: Response;
     try {
       response = await fetch("/api/v1/ai/chat/stream", {
@@ -383,7 +675,7 @@ export const httpTransport: AetherTransport = {
           "Content-Type": "application/json",
           "X-Aether-UI": "1",
         },
-        body: JSON.stringify({ message, task_kind: "chat" }),
+        body: JSON.stringify(payload),
         credentials: "omit",
         signal,
       });
@@ -403,7 +695,6 @@ export const httpTransport: AetherTransport = {
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = "";
 
     while (true) {
       let chunk: ReadableStreamReadResult<Uint8Array>;
@@ -419,23 +710,10 @@ export const httpTransport: AetherTransport = {
       if (done) {
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() ?? "";
-      for (const part of parts) {
-        const parsed = parseSseBlock(part);
-        if (parsed) {
-          onEvent(parsed);
-        }
-      }
+      frames.push(decoder.decode(value, { stream: true }));
     }
 
-    if (buffer.trim()) {
-      const trailing = parseSseBlock(buffer.trim());
-      if (trailing) {
-        onEvent(trailing);
-      }
-    }
+    frames.flush();
   },
 
   routeCommand: (command: string) => {
@@ -624,6 +902,11 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
+  pauseListening: () =>
+    requestJson<VoiceStatusResponse>("/api/v1/voice/pause-listening", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
   stopVoiceSession: () =>
     requestJson<VoiceStatusResponse>("/api/v1/voice/session/stop", {
       method: "POST",
@@ -641,6 +924,32 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
       body: payload,
+    }),
+
+  getAIUsage: () =>
+    requestJson<AIUsageResponse>("/api/v1/ai/usage", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  extractDocument: (filename, contentBase64) =>
+    requestJson<ExtractedDocument>("/api/v1/documents/extract", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { filename, content_base64: contentBase64 },
+    }),
+
+  askDocument: (documentId, action, question) =>
+    requestJson<DocumentAnswer>(`/api/v1/documents/${encodeURIComponent(documentId)}/ask`, {
+      method: "POST",
+      protectedEndpoint: true,
+      body: { action, question: question ?? null, consent_cloud: true },
+    }),
+
+  forgetDocument: (documentId) =>
+    requestJson<{ removed: boolean }>(`/api/v1/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+      protectedEndpoint: true,
     }),
 
   submitVoiceUtterance: (payload) =>
@@ -715,4 +1024,230 @@ export const httpTransport: AetherTransport = {
   generatePluginCandidate,
   installPluginCandidate,
   rejectPluginCandidate,
+
+  triggerKillSwitch: () =>
+    requestJson<KillSwitchResponse>("/api/v1/system/kill-switch", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  getDesktopSettings: () =>
+    requestJson<DesktopSettings>("/api/v1/system/desktop-settings", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateDesktopSettings: (payload) =>
+    requestJson<DesktopSettings>("/api/v1/system/desktop-settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  monitorClipboard: () =>
+    requestJson<ClipboardMonitorResponse>("/api/v1/system/clipboard/monitor", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  startClipboardAction: async (action, text, historyId) =>
+    (
+      await send<{ task: TaskRecord }>(
+        "POST",
+        "/api/v1/system/clipboard/quick-action",
+        { action, text, history_id: historyId }
+      )
+    ).task,
+
+  getClipboardHistory: () => send("GET", "/api/v1/system/clipboard/history"),
+  clearClipboardHistory: () => send("DELETE", "/api/v1/system/clipboard/history"),
+  copyFromClipboardHistory: (id) =>
+    send("POST", `/api/v1/system/clipboard/history/${encodeURIComponent(id)}/copy`),
+
+  pickScreenRegion: async () =>
+    (await send<{ region: ScreenRegion | null }>("POST", "/api/v1/vision/region")).region,
+  analyzeScreenRegion: (ref, mode) => send("POST", "/api/v1/vision/region/analyze", { ref, mode }),
+
+  streamVoiceLevel: (onLevel, signal) => streamJson("/api/v1/voice/level/stream", {}, onLevel, signal),
+
+  runPluginTool: (pluginId, tool, args = {}) =>
+    send("POST", `/api/v1/plugins/${encodeURIComponent(pluginId)}/run`, { tool, args }),
+  getPluginConfig: (pluginId) =>
+    send("GET", `/api/v1/plugins/${encodeURIComponent(pluginId)}/config`),
+  savePluginConfig: (pluginId, values) =>
+    send("PUT", `/api/v1/plugins/${encodeURIComponent(pluginId)}/config`, values),
+
+  dismissAlert: (id) => send("DELETE", `/api/v1/alerts/${encodeURIComponent(id)}`),
+
+  getWorkspaces: async () =>
+    (await send<{ workspaces: Workspace[] }>("GET", "/api/v1/workspaces")).workspaces,
+  saveWorkspace: async (payload, id) =>
+    (
+      await send<{ workspaces: Workspace[] }>(
+        id ? "PUT" : "POST",
+        id ? `/api/v1/workspaces/${encodeURIComponent(id)}` : "/api/v1/workspaces",
+        payload
+      )
+    ).workspaces,
+  deleteWorkspace: async (id) =>
+    (
+      await send<{ workspaces: Workspace[] }>(
+        "DELETE",
+        `/api/v1/workspaces/${encodeURIComponent(id)}`
+      )
+    ).workspaces,
+  runWorkspace: async (id) =>
+    (await send<{ task: TaskRecord }>("POST", `/api/v1/workspaces/${encodeURIComponent(id)}/run`))
+      .task,
+
+  setStandby: (enabled) => send("POST", "/api/v1/voice/standby", { enabled }),
+  testStandby: () => send("POST", "/api/v1/voice/standby/test"),
+
+  getTTS: () => send("GET", "/api/v1/voice/tts"),
+  getXtts: () => send("GET", "/api/v1/voice/tts/xtts"),
+  updateXtts: (payload) => send("POST", "/api/v1/voice/tts/xtts", payload),
+  updateTTS: (payload) => send("POST", "/api/v1/voice/tts/config", payload),
+  findGeminiTTSModels: () => send("POST", "/api/v1/voice/tts/gemini/models"),
+  findElevenLabsVoices: () => send("POST", "/api/v1/voice/tts/elevenlabs/voices"),
+  downloadPiperVoice: (voice) => send("POST", "/api/v1/voice/tts/piper/download", { voice }),
+
+  getComputerSettings: () => send("GET", "/api/v1/computer/settings"),
+  updateComputerSettings: (payload) => send("POST", "/api/v1/computer/settings", payload),
+
+  getReminders: () => send("GET", "/api/v1/reminders"),
+  removeReminder: (id) => send("DELETE", `/api/v1/reminders/${encodeURIComponent(id)}`),
+
+  getScenes: async () => (await send<{ scenes: Scene[] }>("GET", "/api/v1/scenes")).scenes,
+  saveScene: async ({ id, name, steps }) =>
+    (
+      await send<{ scenes: Scene[] }>(
+        id ? "PUT" : "POST",
+        id ? `/api/v1/scenes/${encodeURIComponent(id)}` : "/api/v1/scenes",
+        { name, steps }
+      )
+    ).scenes,
+  deleteScene: async (id) =>
+    (await send<{ scenes: Scene[] }>("DELETE", `/api/v1/scenes/${encodeURIComponent(id)}`)).scenes,
+  runScene: async (id) =>
+    (await send<{ task: TaskRecord }>("POST", `/api/v1/scenes/${encodeURIComponent(id)}/run`)).task,
+
+  listConversations: (query) =>
+    send(
+      "GET",
+      `/api/v1/ai/conversations${query ? `?query=${encodeURIComponent(query)}` : ""}`
+    ),
+  startConversation: () => send("POST", "/api/v1/ai/conversations"),
+  openConversation: (id) =>
+    send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/open`),
+  deleteConversation: (id) => send("DELETE", `/api/v1/ai/conversations/${encodeURIComponent(id)}`),
+  restoreConversation: (id) => send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/restore`),
+  pinConversation: (id, pinned) => send("PUT", `/api/v1/ai/conversations/${encodeURIComponent(id)}/pin`, { pinned }),
+  exportConversation: (id) =>
+    send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/export`),
+
+  getSystemMetrics: () =>
+    requestJson<SystemMetrics>("/api/v1/system/metrics", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  getAetherSpaceStatus: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateAetherSpaceSettings: (payload) =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  startAetherSpace: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/start", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  stopAetherSpace: () =>
+    requestJson<AetherSpaceStatus>("/api/v1/aether-space/stop", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  getAetherSpaceFrame: (after) =>
+    requestJson<AetherSpaceFrameResponse>(`/api/v1/aether-space/frame?after=${after}`, {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  getHandSteeringStatus: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/status", {
+      method: "GET",
+      protectedEndpoint: true,
+    }),
+
+  updateHandSteeringSettings: (payload) =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/settings", {
+      method: "POST",
+      protectedEndpoint: true,
+      body: payload,
+    }),
+
+  startHandSteering: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/start", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  stopHandSteering: () =>
+    requestJson<HandSteeringStatus>("/api/v1/hand-steering/stop", {
+      method: "POST",
+      protectedEndpoint: true,
+    }),
+
+  getRoutines: () => send("GET", "/api/v1/routines"),
+  saveRoutine: (routine, id) => send(id ? "PUT" : "POST", `/api/v1/routines${id ? `/${encodeURIComponent(id)}` : ""}`, routine),
+  deleteRoutine: (id) => send("DELETE", `/api/v1/routines/${encodeURIComponent(id)}`),
+  restoreRoutine: (id) => send("POST", `/api/v1/routines/${encodeURIComponent(id)}/restore`),
+  routineAction: (id, action) => send("POST", `/api/v1/routines/${encodeURIComponent(id)}/${action}`),
+  setGreeting: (enabled) => send("PUT", "/api/v1/routines/settings/greeting", { enabled }),
+  greet: () => send("POST", "/api/v1/routines/settings/greet"),
+
+  getKnowledge: () => send("GET", "/api/v1/knowledge"),
+  setKnowledgeFolders: (folders) => send("PUT", "/api/v1/knowledge/folders", { folders }),
+  refreshKnowledge: () => send("POST", "/api/v1/knowledge/refresh"),
+  askKnowledge: async (question) =>
+    (await send<{ task: TaskRecord }>("POST", "/api/v1/knowledge/ask", { question })).task,
+
+  getNotifications: () => send("GET", "/api/v1/notifications"),
+  readNotifications: () => send("POST", "/api/v1/notifications/read"),
+  clearNotifications: () => send("DELETE", "/api/v1/notifications"),
+  setDnd: (enabled) => send("PUT", "/api/v1/notifications/dnd", { enabled }),
+  getContextRules: async () => (await send<{ rules: ContextRule[] }>("GET", "/api/v1/context-rules")).rules,
+  saveContextRules: async (rules) =>
+    (await send<{ rules: ContextRule[] }>("PUT", "/api/v1/context-rules", { rules })).rules,
+
+  getOrbWidget: () => send("GET", "/api/v1/system/widget"),
+  controlMedia: (action) => send("POST", "/api/v1/system/media", { action }),
+  copyRegionText: () => send("POST", "/api/v1/vision/region/clipboard"),
+
+  getVoiceNote: () => send("GET", "/api/v1/voice/note"),
+  startVoiceNote: () => send("POST", "/api/v1/voice/note/start"),
+  stopVoiceNote: () => send("POST", "/api/v1/voice/note/stop"),
+  discardVoiceNote: () => send("DELETE", "/api/v1/voice/note"),
+
+  readDocumentImage: (documentId) =>
+    send("POST", `/api/v1/documents/${encodeURIComponent(documentId)}/ocr`),
+  getLocalModels: async () => (await send<{ models: string[] }>("GET", "/api/v1/ai/local")).models,
+  compareWithLocal: (question) => send("POST", "/api/v1/ai/local/compare", { question }),
+  searchEverything: async (query) =>
+    (await send<{ results: SearchResult[] }>("GET", `/api/v1/search?q=${encodeURIComponent(query)}`)).results,
+  getUsageStats: () => send("GET", "/api/v1/system/usage-stats"),
+
+  exportBackup: () => send("POST", "/api/v1/backup/export"),
+  previewBackup: async (content) =>
+    (await send<{ counts: BackupCounts }>("POST", "/api/v1/backup/preview", { content })).counts,
+  importBackup: (content) => send("POST", "/api/v1/backup/import", { content }),
 };

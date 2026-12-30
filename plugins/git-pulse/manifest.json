@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "id": "git-pulse",
+  "name": "Git Pulse",
+  "version": "1.0.0",
+  "description": "Gałąź, niezapisane zmiany, różnica względem serwera i 3 ostatnie commity wskazanych repozytoriów. Tylko odczyt.",
+  "author": "AETHER",
+  "entrypoint": "plugin.py",
+  "capabilities": [
+    "read_only"
+  ],
+  "permissions": {
+    "filesystem": {
+      "read": [],
+      "write": []
+    },
+    "network": false,
+    "admin": false,
+    "host_services": [
+      "git.pulse"
+    ]
+  },
+  "risk_level": "R0",
+  "tools": [
+    {
+      "name": "pulse",
+      "title": "Stan repozytoriów",
+      "short_description": "Pokazuje gałąź, zmiany, commity do wypchnięcia i ostatnie commity wskazanych repozytoriów.",
+      "examples": [
+        "sprawdź moje repozytoria",
+        "co słychać w repo"
+      ],
+      "tags": [
+        "git",
+        "repozytorium",
+        "repozytoria",
+        "commit",
+        "branch",
+        "gałąź"
+      ],
+      "args_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "sample_args": {}
+    }
+  ],
+  "category": "dev",
+  "icon": "git"
+}

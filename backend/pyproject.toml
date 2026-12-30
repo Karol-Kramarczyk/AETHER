@@ -11,11 +11,36 @@ dependencies = [
   "fastapi>=0.115.0,<1.0.0",
   "uvicorn>=0.32.0,<1.0.0",
   "httpx>=0.27.0,<1.0.0",
+  "tzdata>=2025.1; sys_platform == 'win32'",  # time zones for cron-date-lab
+  "defusedxml>=0.7,<1.0",  # RSS feeds without entity expansion
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8.3.0,<10.0.0",
+]
+
+# Local speaker, microphone, OCR, hand gestures and document reading (all CPU, all optional).
+media = [
+  "numpy>=2.0",
+  "sounddevice>=0.5",
+  "edge-tts>=7.4,<8",  # natural online voices; falls back to Windows voices offline
+  "piper-tts>=1.9,<2",  # offline voices, GPL-3.0; loaded only for a voice the user downloaded
+  "openwakeword>=0.6",
+  "faster-whisper>=1.2,<2.0",
+  "av>=16,<17",  # faster-whisper 1.2 breaks on av 19
+  "pytesseract>=0.3.13",
+  "mediapipe>=1.5,<2.0",  # brings its own OpenCV build
+  "markitdown[pdf,docx]>=0.1.10",
+  "fpdf2>=2.8,<3",  # study cards in PDF; without it a printable HTML page is saved
+  "mss>=10",
+  "psutil>=6",
+  "pillow>=11",
+  "pywin32>=308; sys_platform == 'win32'",
+  "winrt-Windows.Media.Control>=3; sys_platform == 'win32'",  # title of the playing track
+  "winrt-Windows.Foundation>=3; sys_platform == 'win32'",
+  "winrt-Windows.Foundation.Collections>=3; sys_platform == 'win32'",
+  "winrt-Windows.Storage.Streams>=3; sys_platform == 'win32'",
 ]
 
 [tool.setuptools.packages.find]
@@ -24,4 +49,4 @@ include = ["aether*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "../packages/plugin-sdk"]
