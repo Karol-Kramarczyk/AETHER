@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inspektor Offline — AETHER</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #04070d; --surface: rgba(13, 23, 40, 0.88); --elev: rgba(18, 32, 54, 0.92);
+      --border: rgba(186, 230, 253, 0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    button {
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer;
+    }
+    button.active { border-color: rgba(56, 189, 248, 0.6); background: rgba(56, 189, 248, 0.16); color: #cdeefe; }
+    textarea, input {
+      width: 100%; background: var(--elev); border: 1px solid var(--border); color: var(--fg);
+      border-radius: 10px; padding: 9px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px;
+    }
+    textarea { min-height: 125px; resize: vertical; }
+    .panel { display: none; gap: 10px; flex-direction: column; }
+    .panel.active { display: flex; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-word; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; max-height: 220px; overflow: auto; }
+    .warn { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35); color: #fbd58a; border-radius: 10px; padding: 8px 10px; font-size: 11px; }
+    .diff-add { background: rgba(16, 185, 129, 0.18); color: #86e8c0; display: block; padding: 1px 6px; }
+    .diff-del { background: rgba(239, 68, 68, 0.18); color: #fca5a5; display: block; padding: 1px 6px; }
+    .diff-eq { color: var(--muted); display: block; padding: 1px 6px; }
+    .hash-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .hash-row code { font-size: 11px; word-break: break-all; color: #a5e0fc; }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="json">JSON</button>
+    <button type="button" data-tab="diff">Diff</button>
+    <button type="button" data-tab="jwt">Base64 / JWT / Unix</button>
+    <button type="button" data-tab="hash">SHA-256 / SHA-1 / MD5</button>
+  </div>
+
+  <section id="p-json" class="panel active">
+    <textarea id="json-in" placeholder='{"aether": "1.0", "offline": true}'>{"aether": "1.0", "mode": "offline", "risk": "R0"}</textarea>
+    <div class="actions">
+      <button type="button" id="btn-json-fmt">Formatuj (2 spacje)</button>
+      <button type="button" id="btn-json-min">Minifikuj</button>
+      <button type="button" id="btn-json-val">Waliduj</button>
+    </div>
+    <div id="json-out" class="box">Gotowy — 100% lokalnie (zero sieci i AI).</div>
+  </section>
+
+  <section id="p-diff" class="panel">
+    <div class="row">
+      <textarea id="diff-a" placeholder="Tekst A">linia 1
+stara wartość
+linia 3</textarea>
+      <textarea id="diff-b" placeholder="Tekst B">linia 1
+nowa wartość
+linia 3
+linia 4</textarea>
+    </div>
+    <div class="actions"><button type="button" id="btn-diff">Porównaj wiersz po wierszu</button></div>
+    <div id="diff-out" class="box"></div>
+  </section>
+
+  <section id="p-jwt" class="panel">
+    <div class="warn">Uwaga bezpieczeństwa: dekodowanie JWT działa w 100% lokalnie bez weryfikacji podpisu kryptograficznego. Nigdy nie ufaj polom tokenu bez weryfikacji kluczem po stronie serwera.</div>
+    <textarea id="jwt-in" placeholder="Wklej JWT (xxx.yyy.zzz), tekst Base64 lub timestamp Unix (np. 1767052800)…"></textarea>
+    <div class="actions">
+      <button type="button" id="btn-jwt-dec">Dekoduj JWT</button>
+      <button type="button" id="btn-b64-enc">Base64 zakoduj</button>
+      <button type="button" id="btn-b64-dec">Base64 dekoduj</button>
+      <button type="button" id="btn-unix">Przelicz Unix ↔ ISO</button>
+    </div>
+    <div id="jwt-out" class="box">Wynik pojawi się tutaj.</div>
+  </section>
+
+  <section id="p-hash" class="panel">
+    <textarea id="hash-in" placeholder="Wpisz tekst do wyliczenia skrótów…">AETHER 1.0</textarea>
+    <div class="actions"><button type="button" id="btn-hash">Oblicz skróty (lokalnie)</button></div>
+    <div class="box" id="hash-out">
+      <div class="hash-row"><strong>SHA-256</strong><code id="h-sha256">—</code></div>
+      <div class="hash-row"><strong>SHA-1</strong><code id="h-sha1">—</code></div>
+      <div class="hash-row"><strong>MD5</strong><code id="h-md5">—</code></div>
+    </div>
+  </section>
+
+  <script>
+    document.querySelectorAll(".tabs button").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("p-" + btn.dataset.tab).classList.add("active");
+      };
+    });
+
+    // JSON
+    function handleJson(mode) {
+      const out = document.getElementById("json-out");
+      try {
+        const parsed = JSON.parse(document.getElementById("json-in").value);
+        if (mode === "fmt") out.textContent = JSON.stringify(parsed, null, 2);
+        else if (mode === "min") out.textContent = JSON.stringify(parsed);
+        else out.textContent = `Poprawny JSON (typ: ${Array.isArray(parsed) ? "tablica[" + parsed.length + "]" : typeof parsed}).`;
+      } catch (e) {
+        out.textContent = "Błąd składni JSON: " + e.message;
+      }
+    }
+    document.getElementById("btn-json-fmt").onclick = () => handleJson("fmt");
+    document.getElementById("btn-json-min").onclick = () => handleJson("min");
+    document.getElementById("btn-json-val").onclick = () => handleJson("val");
+
+    // Diff (LCS line-by-line)
+    function runDiff() {
+      const a = document.getElementById("diff-a").value.split(/\r?\n/);
+      const b = document.getElementById("diff-b").value.split(/\r?\n/);
+      const n = a.length, m = b.length;
+      const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+      for (let i = n - 1; i >= 0; i--)
+        for (let j = m - 1; j >= 0; j--)
+          dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      const out = document.getElementById("diff-out");
+      out.innerHTML = "";
+      let i = 0, j = 0;
+      while (i < n || j < m) {
+        const span = document.createElement("span");
+        if (i < n && j < m && a[i] === b[j]) { span.className = "diff-eq"; span.textContent = "  " + a[i++]; j++; }
+        else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) { span.className = "diff-add"; span.textContent = "+ " + b[j++]; }
+        else { span.className = "diff-del"; span.textContent = "- " + a[i++]; }
+        out.appendChild(span);
+      }
+    }
+    document.getElementById("btn-diff").onclick = runDiff;
+    runDiff();
+
+    // Base64 / JWT / Unix
+    function b64UrlDecode(str) {
+      const pad = "=".repeat((4 - (str.length % 4)) % 4);
+      const b64 = (str + pad).replace(/-/g, "+").replace(/_/g, "/");
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+    document.getElementById("btn-jwt-dec").onclick = () => {
+      const raw = document.getElementById("jwt-in").value.trim();
+      const out = document.getElementById("jwt-out");
+      const parts = raw.split(".");
+      if (parts.length < 2) { out.textContent = "To nie wygląda na token JWT (wymagane min. 2 sekcje oddzielone kropką)."; return; }
+      try {
+        const header = JSON.parse(b64UrlDecode(parts[0]));
+        const payload = JSON.parse(b64UrlDecode(parts[1]));
+        const extra = [];
+        if (typeof payload.iat === "number") extra.push("iat: " + new Date(payload.iat * 1000).toISOString());
+        if (typeof payload.exp === "number") extra.push("exp: " + new Date(payload.exp * 1000).toISOString());
+        out.textContent = "HEADER:\n" + JSON.stringify(header, null, 2) + "\n\nPAYLOAD:\n" + JSON.stringify(payload, null, 2) + (extra.length ? "\n\nDATY:\n" + extra.join("\n") : "");
+      } catch (e) { out.textContent = "Błąd dekodowania JWT: " + e.message; }
+    };
+    document.getElementById("btn-b64-enc").onclick = () => {
+      const bytes = new TextEncoder().encode(document.getElementById("jwt-in").value);
+      let bin = ""; bytes.forEach((b) => bin += String.fromCharCode(b));
+      document.getElementById("jwt-out").textContent = btoa(bin);
+    };
+    document.getElementById("btn-b64-dec").onclick = () => {
+      try { document.getElementById("jwt-out").textContent = b64UrlDecode(document.getElementById("jwt-in").value.trim()); }
+      catch (e) { document.getElementById("jwt-out").textContent = "Niepoprawny Base64: " + e.message; }
+    };
+    document.getElementById("btn-unix").onclick = () => {
+      const raw = document.getElementById("jwt-in").value.trim();
+      const out = document.getElementById("jwt-out");
+      if (!raw) {
+        const now = Math.floor(Date.now() / 1000);
+        out.textContent = `Teraz Unix (s): ${now}\nISO UTC: ${new Date(now * 1000).toISOString()}`;
+        return;
+      }
+      if (/^-?\d+$/.test(raw)) {
+        const n = Number(raw);
+        const ms = Math.abs(n) > 1e11 ? n : n * 1000;
+        const d = new Date(ms);
+        out.textContent = `UTC: ${d.toISOString()}\nLokalnie: ${d.toLocaleString("pl-PL")}`;
+      } else {
+        const ms = Date.parse(raw);
+        out.textContent = isNaN(ms) ? "Nie rozpoznano daty ani timestampu Unix." : `Unix (s): ${Math.floor(ms / 1000)}\nUnix (ms): ${ms}`;
+      }
+    };
+
+    // Pure JS MD5 + WebCrypto SHA-256/SHA-1
+    function md5(str) {
+      const bytes = new TextEncoder().encode(str);
+      const len = bytes.length;
+      const words = new Uint32Array((((len + 8) >> 6) + 1) << 4);
+      for (let i = 0; i < len; i++) words[i >> 2] |= bytes[i] << ((i % 4) << 3);
+      words[len >> 2] |= 0x80 << ((len % 4) << 3);
+      words[words.length - 2] = len << 3;
+      words[words.length - 1] = len >>> 29;
+      let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
+      const S = [7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+      const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0);
+      for (let i = 0; i < words.length; i += 16) {
+        let A = a, B = b, C = c, D = d;
+        for (let k = 0; k < 64; k++) {
+          let f, g;
+          if (k < 16) { f = (B & C) | (~B & D); g = k; }
+          else if (k < 32) { f = (D & B) | (~D & C); g = (5 * k + 1) % 16; }
+          else if (k < 48) { f = B ^ C ^ D; g = (3 * k + 5) % 16; }
+          else { f = C ^ (B | ~D); g = (7 * k) % 16; }
+          const tmp = D; D = C; C = B;
+          const x = (A + f + K[k] + words[i + g]) >>> 0;
+          const s = S[(k >> 4) * 4 + (k % 4)];
+          B = (B + ((x << s) | (x >>> (32 - s)))) >>> 0;
+          A = tmp;
+        }
+        a = (a + A) >>> 0; b = (b + B) >>> 0; c = (c + C) >>> 0; d = (d + D) >>> 0;
+      }
+      return [a, b, c, d].map((w) => [0,8,16,24].map((sh) => ((w >>> sh) & 255).toString(16).padStart(2, "0")).join("")).join("");
+    }
+    async function computeHashes() {
+      const txt = document.getElementById("hash-in").value;
+      document.getElementById("h-md5").textContent = md5(txt);
+      const data = new TextEncoder().encode(txt);
+      if (crypto && crypto.subtle) {
+        for (const [alg, id] of [["SHA-256", "h-sha256"], ["SHA-1", "h-sha1"]]) {
+          const buf = await crypto.subtle.digest(alg, data);
+          document.getElementById(id).textContent = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+        }
+      }
+    }
+    document.getElementById("btn-hash").onclick = computeHashes;
+    computeHashes();
+
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "offline-inspector", payload: { version: "1.0.0" } }, "*");
+  </script>
+</body>
+</html>

@@ -229,10 +229,10 @@ def check_audio(store: SQLiteStore) -> None:
     if status["wake_word_engine"]["available"]:
         engine.update_settings(wake_word_enabled=True)
         ok = wait_for_wake("wake_word", threading.Thread(
-            target=play_from_other_voice, args=("Hey Jarvis!", "en-US-aether-neutral")))
+            target=play_from_other_voice, args=("Hej AETHER!", "pl-PL-aether-neutral")))
         engine.stop_session()
         engine.update_settings(wake_word_enabled=False)
-        report("Wake Word", ok or None, "„Hey Jarvis” wykryte przez mikrofon" if ok
+        report("Wake Word", ok or None, "„Hej AETHER” wykryte przez mikrofon" if ok
                else "silnik działa, ale nagranie z głośnika nie zostało wykryte — spróbuj głosem")
     else:
         report("Wake Word", False, status["wake_word_engine"]["reason"])

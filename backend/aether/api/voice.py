@@ -36,6 +36,7 @@ class UpdateVoiceSettingsRequest(BaseModel):
     push_to_talk_shortcut: str | None = Field(default=None, min_length=1, max_length=64)
     wake_word_enabled: bool | None = None
     wake_word_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
+    wake_alias_enabled: bool | None = None
     double_clap_enabled: bool | None = None
     clap_sensitivity: float | None = Field(default=None, ge=0.1, le=1.0)
     auto_speak_replies: bool | None = None
@@ -146,6 +147,7 @@ def update_voice_settings(
             push_to_talk_shortcut=payload.push_to_talk_shortcut,
             wake_word_enabled=payload.wake_word_enabled,
             wake_word_sensitivity=payload.wake_word_sensitivity,
+            wake_alias_enabled=payload.wake_alias_enabled,
             double_clap_enabled=payload.double_clap_enabled,
             clap_sensitivity=payload.clap_sensitivity,
             auto_speak_replies=payload.auto_speak_replies,

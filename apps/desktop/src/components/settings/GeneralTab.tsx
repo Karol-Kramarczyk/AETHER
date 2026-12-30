@@ -112,6 +112,22 @@ export function GeneralTab({
           testId="orb-eyes-toggle"
           onChange={(next) => void onUpdate?.({ orb_eyes_enabled: next })}
         />
+        <ToggleRow
+          label="Dźwięki optycznego szkła"
+          description="Ultra-subtelne dźwięki interfejsu syntetyzowane w locie (Web Audio). Respektują tryb DND i wyciszenie."
+          checked={settings?.ui_sounds_enabled ?? true}
+          disabled={locked}
+          testId="ui-sounds-toggle"
+          onChange={(next) => void onUpdate?.({ ui_sounds_enabled: next })}
+        />
+        <ToggleRow
+          label="Auto-DND w pełnym ekranie"
+          description="Automatycznie wycisza pigułki i dźwięki, gdy na Windows działa pełnoekranowa gra lub aplikacja."
+          checked={settings?.auto_dnd_fullscreen ?? true}
+          disabled={locked}
+          testId="auto-dnd-fullscreen-toggle"
+          onChange={(next) => void onUpdate?.({ auto_dnd_fullscreen: next })}
+        />
         <Row label="Strona panelu Orba" description="Po której stronie obszaru roboczego jest duży Orb w głównym oknie.">
           <div role="radiogroup" aria-label="Strona panelu Orba" className="flex gap-1 rounded-lg border border-edge p-1">
             {ORB_SIDES.map(({ value, label }) => {

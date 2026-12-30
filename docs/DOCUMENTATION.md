@@ -1,0 +1,309 @@
+# AETHER 1.0 — Pełna dokumentacja (`DOCUMENTATION.md`)
+
+> **Natywny, osobisty asystent i operator komputera dla Windows 11 — działający w tle jako pływająca „kropla szkła” (Tauri 2, Smoked Optical Glass), napędzany przez Google Gemini API (0 MB VRAM) z w 100% lokalnym wykonaniem narzędzi, lokalnymi sensorami CPU, Sklepem rozszerzeń `.aext` i systemem bezpieczeństwa R0–R4.**
+
+**Platforma docelowa:** Windows 11 Pro (64-bit) — natywna aplikacja desktopowa **Tauri 2 (Rust + WebView2)** + lokalny backend **Python 3.13 / FastAPI (`127.0.0.1:8765`)**, baza **SQLite (schemat v12)**  
+**Powiązana dokumentacja:** [README.md](../README.md) · [EXTENSIONS.md](EXTENSIONS.md) · [PLUGINS.md](PLUGINS.md) · [SECURITY.md](SECURITY.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DEVELOPMENT.md](DEVELOPMENT.md)
+
+---
+
+## 1. Wizja i pełna lista możliwości AETHER 1.0
+
+- **Natywna powłoka Tauri 2 + System Tray:** zamykanie okna minimalizuje aplikację do zasobnika systemowego Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Otwórz pełny panel*, *Wstrzymaj nasłuch*, *Włącz/Wyłącz tryb uśpienia*, *Ustawienia*, *Zakończ AETHER*). Backend Pythona startuje automatycznie bez okna konsoli (`CREATE_NO_WINDOW`) i zamyka się czysto przy wyjściu.
+- **Floating Orb („kropla szkła”) & Senny Orb:** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* z płynnymi stanami (`sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`). Oczy Orba mrugają i podążają za kursorem; po dłuższej bezczynności lub późno w nocy Orb łagodnie przygasa i przymyka oczy (`transform`/`opacity`), a przy wykryciu pełnoekranowej aplikacji lub gry Windows automatycznie przechodzi w cichy tryb **auto-DND** (zero wyskakujących pigułek i dźwięków).
+- **Narzędzia Basic ładowane leniwie przy Orbie:**
+  - **Szklany Color Picker & Linijka (`/pick`):** pobiera kolor piksela (`#HEX`, `RGB`, `HSL` z klikalnym kopiowaniem) oraz mierzy odległość w pikselach między dwoma punktami (`d`, `ΔX`, `ΔY`). Wykorzystuje zrzut wycinka ekranu w pamięci RAM backendu (`mss` z twardą blokadą R4 wrażliwych okien — zero zapisów na dysk) z fallbackiem Web `EyeDropper` i interaktywnej planszy podglądu.
+  - **Szybka karteczka (*Scratchpad*, `/note`):** kompaktowy wysuwany panel notatek zapisywanych w SQLite (`zero localStorage`), z przyciskami **Wyczyść formatowanie** i **Wrzuć do czatu**.
+  - **Generator dźwięków skupienia (Web Audio API):** czysto w przeglądarce (0 plików audio, 0 obciążenia GPU) — **Deszcz**, **Szum brązowy**, **Szum różowy**, **Ambientowy dron** z suwakiem głośności i wyciszeniem przez `Esc`, Stop oraz Kill-Switch.
+  - **Dźwięki optycznego szkła:** ultra-subtelne dźwięki interfejsu syntetyzowane w locie przez Web Audio API (otwarcie paska, `boop`, zakończenie rutyny, kliknięcie), z przełącznikiem w *Ustawienia → Ogólne i Orb* i pełnym poszanowaniem DND.
+- **Persony odpowiedzi + dyskretny licznik XP / streak:** przełącznik stylu w nagłówku czatu, w *Ustawienia → AI / Gemini* lub przez `/persona` (**Konkret** | **Nauczyciel** | **Senior Dev** | **Minimal**, zapis w SQLite). Dyskretny licznik **XP i dziennej serii** w nagłówku (za ukończone zadania, rutyny, fokus, blitz i tryby `/`, bez spamowania powiadomieniami).
+- **Sklep rozszerzeń `.aext` (0 kB w rdzeniu Core):** instalowalne paczki `.aext` (`schema_version: "2.0"`, weryfikacja **SHA-256**, ochrona zip-slip/symlink, izolowane `site-packages`, `sandbox_html` w `<iframe sandbox="allow-scripts">`). Zakładka **Sklep** obsługuje zaznaczanie wielu paczek, przycisk **Zaznacz wszystkie** na przefiltrowanym widoku, zbiorczą **Kartę uprawnień** (z eskalacją do R3 i blokadą R4) oraz sekwencyjną instalację `k / N` z raportem błędów bez przerywania pozostałych paczek.
+- **Lokalna aktywacja głosowa „Hej AETHER” (i alias „AETHER”):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, tryb uśpienia **„Hej AETHER”** (`faster-whisper` na CPU + obsługa krótkiego aliasu **„AETHER”**), lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** (150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza RAM.
+- **Czytanie odpowiedzi na głos (opcjonalne):** domyślny głos Basic (**Gemini TTS** + **Windows SAPI5** offline), a także głosy **Edge Neural** (Marek, Zofia), **ElevenLabs**, **Piper** (offline) oraz zewnętrzny **lokalny klon XTTS-v2** (`http://127.0.0.1:8770`, którego AETHER nie modyfikuje ani sam nie uruchamia).
+- **Obsługa komputera (Computer Control), Screen Vision, Dokumenty, Rutyny, Paleta `Ctrl+K`:** pełna kontrola okien, multimediów, plików w wybranym katalogu, lokalny OCR (`/ocr`), notatki głosowe (`/voice-note`), indeksowanie własnych plików (`/ask-docs`), porównanie z lokalną Ollamą, AetherSpace AR i Hand Steering (CPU, 0 MB VRAM).
+- **Dwa motywy przyjazne GTX 1650 Super (4 GB VRAM):** *Obsidian Glass* (domyślny — lekki `blur(12px)` wyłącznie na małych pływających warstwach `.aether-float`) i *Obsidian Matte* (zero `backdrop-filter`). Animowane wyłącznie `transform` i `opacity`, z pełnym poszanowaniem `prefers-reduced-motion` i wygaszaniem w ukrytym oknie.
+
+---
+
+## 2. Architektura systemu
+
+```mermaid
+flowchart TD
+    User["Użytkownik Windows 11"] --> Tray["Tauri 2 Shell (System Tray + Floating Orb)"]
+    User --> Hotkey["Global Kill-Switch (Ctrl+Alt+F9)"]
+    User --> Sensors["Lokalne sensory CPU (0 MB VRAM): Mikrofon + Kamera"]
+
+    Tray -->|"Zero-Secret IPC (Bearer tylko w Rust)"| API["FastAPI Local Backend (127.0.0.1:8765)"]
+    Hotkey -->|"POST /api/v1/system/kill-switch"| API
+    Sensors -->|"RAM-only Hej AETHER / Double Clap"| Voice["VoiceEngine (CPU)"]
+    Sensors -->|"RAM-only MediaPipe Hands / OpenCV"| Camera["CameraPipeline: AetherSpace / Hand Steering (CPU)"]
+    Voice --> API
+    Camera --> API
+
+    API --> Retriever["Dynamiczny filtr Top-K (tool_retriever.py)"]
+    Retriever --> Redact["Obowiązkowe maskowanie sekretów (redact_text)"]
+    Redact -->|"HTTPS + x-goog-api-key + Retry 429/503"| Gemini["Google Gemini API (Tekst + JSON + Vision)"]
+
+    Gemini -->|"Propozycja narzędzia / planu JSON"| Perm["PermissionManager (R0-R4 + Zgody + R4 Denylist)"]
+    Perm --> Registry["ToolRegistry (Pydantic extra=forbid + Verifier)"]
+
+    Registry --> WinTools["Windows Control + UI Automation + Screen Vision (mss)"]
+    Registry --> Sandbox["Ephemeral Python Sandbox (python -I, bez sieci)"]
+    Registry --> Browser["Playwright Browser Agent (izolowany profil + SSRF R4)"]
+    Registry --> Store["ExtensionManager (.aext SHA-256 + sandbox_html)"]
+    API --> SQLite["SQLite v12 (Zadania, Pamięć, Playbooki, Scratchpad, XP, Rozszerzenia)"]
+```
+
+Szczegóły przepływów: [ARCHITECTURE.md](ARCHITECTURE.md) i [EXTENSIONS.md](EXTENSIONS.md).
+
+---
+
+## 3. Wymagania i instalacja na Windows 11
+
+### 3.1. Wymagania bazowe
+- **System operacyjny:** Windows 11 Pro (64-bit) z WebView2 Runtime (wbudowany w Windows 11)
+- **Python:** **Python 3.13 (64-bit)** w dedykowanym środowisku `backend\.venv`
+- **Node.js:** Node.js 22+ (w PowerShell z `ExecutionPolicy: Restricted` używaj `npm.cmd`)
+- **Rust / Tauri 2 (dla natywnej aplikacji desktopowej):** `rustup` (`rustc` + `cargo`, MSVC) oraz Visual Studio Build Tools (*Desktop development with C++*)
+- **Klucz API Google Gemini:** klucz z Google AI Studio (0 MB VRAM dla warstwy LLM)
+
+### 3.2. Instalacja rdzenia (Windows 11 CMD / PowerShell)
+
+```cmd
+:: 1. Utwórz dedykowane środowisko Python 3.13 dla backendu
+py -3.13-64 -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install --upgrade pip
+backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
+
+:: 2. Pakiety Windows Control, Screen Vision i przeglądarki
+backend\.venv\Scripts\python.exe -m pip install psutil pywin32 pycaw comtypes uiautomation mss pillow playwright
+backend\.venv\Scripts\python.exe -m playwright install chromium
+
+:: 3. Zależności frontendu React + TypeScript + Vite
+npm.cmd --prefix apps\desktop ci
+```
+
+### 3.3. Opcjonalne pakiety lokalnych sensorów (CPU, 0 MB VRAM)
+
+Brak poniższych pakietów **nie blokuje** startu rdzenia Basic:
+
+```cmd
+:: AetherSpace i Hand Steering (kamera + gesty dłoni na CPU)
+backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe
+
+:: Aktywacja głosowa CPU (Wake Word + mikrofon + lokalny STT faster-whisper)
+backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-whisper "av<17"
+
+:: Naturalne głosy Neural (Edge TTS) i offline Piper
+backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
+backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
+```
+
+---
+
+## 4. Konfiguracja Gemini, Ollama, TTS i wybudzania „Hej AETHER”
+
+### 4.1. Google Gemini API i porównanie z Ollamą
+1. Uruchom AETHER (`scripts\dev.cmd` lub natywnie Tauri 2) i otwórz **Ustawienia → AI / Gemini**.
+2. Wklej klucz Google AI Studio (zapisywany wyłącznie w lokalnym `SecretStore`, nigdy w SQLite ani w przeglądarce) i kliknij **Testuj połączenie**.
+3. Wybierz model (domyślnie `gemini-3.5-flash-lite`), długość odpowiedzi (*Krótki / Normalny / Szczegółowy*) oraz personę (*Konkret / Nauczyciel / Senior Dev / Minimal*).
+4. Jeśli lokalnie działa **Ollama**, pod odpowiedziami pojawia się opcja *Porównaj z lokalnym* (bez wysyłania tekstu na zewnątrz).
+
+### 4.2. Wybudzanie „Hej AETHER” i krótki alias „AETHER” (oraz własny model `.onnx`)
+AETHER udostępnia dwie w 100% lokalne (CPU, RAM-only) ścieżki wybudzania:
+1. **Tryb uśpienia STT (`faster-whisper` na CPU — zalecany dla języka polskiego):**
+   - Rozpoznaje bezpośrednio frazy **„Hej AETHER”** (oraz naturalne warianty wymowy) i krótki alias **„AETHER”** (również na początku polecenia, np. *„AETHER, ustaw timer na 5 minut”*).
+   - Przełącznik *Krótki alias „AETHER”* znajdziesz w **Ustawienia → Głos i Audio**.
+2. **Detektor binarny `openWakeWord` (ONNX CPU):**
+   - `openWakeWord` nie dostarcza fabrycznie wytrenowanego polskiego pliku `.onnx` dla frazy „Hej AETHER”. Adapter (`backend/aether/voice/wake_word.py`) ładuje wtedy gotowy model openWakeWord, wytrenowany na innej, angielskiej frazie. **Ten model nie reaguje na „Hej AETHER”**, o czym informują też Ustawienia. Do wybudzania po polsku użyj trybu uśpienia z punktu 1 albo własnego modelu.
+   - **Jak podmienić na własny wytrenowany model `.onnx` dla „Hej AETHER”:**
+     1. Umieść własny plik modelu jako `%LOCALAPPDATA%\AETHER\data\models\hej_aether.onnx` (lub `aether.onnx`), **albo**
+     2. Wskaż pełną ścieżkę przez zmienną środowiskową `AETHER_WAKE_MODEL_PATH=C:\sciezka\do\hej_aether.onnx`.
+     3. Adapter wykryje plik automatycznie przy starcie i zgłosi status *„własny model .onnx”* w *Ustawienia → Głos i Audio*.
+
+### 4.3. Silniki TTS i zewnętrzny mostek XTTS-v2
+- **Basic domyślnie:** Gemini TTS + Windows SAPI5 (offline). Dodatkowo dostępne: Edge Neural (Marek/Zofia), ElevenLabs, Piper (offline).
+- **Lokalny klon XTTS-v2:** zewnętrzny serwer użytkownika pod `http://127.0.0.1:8770`. AETHER jedynie sprawdza jego status i wysyła tekst przez loopback `127.0.0.1`.
+
+---
+
+## 5. Skróty klawiszowe, gesty Orba i pełna lista komend `/`
+
+### Skróty i gesty
+| Skrót / Gest | Działanie |
+|---|---|
+| `Ctrl+K` | Paleta poleceń i globalne wyszukiwanie |
+| `Ctrl+Shift+Space` | Push-to-Talk (sesja głosowa) |
+| `Ctrl+Alt+O` | Pasek pływającego Orba (zmienialny w Ustawieniach) |
+| `↑` / `↓` | Historia wcześniejszych poleceń |
+| `Esc` | Przerwij mowę / dźwięki skupienia, a następnie zamknij panel |
+| `Ctrl+Alt+F9` | **Globalny Kill-Switch** — natychmiast zatrzymuje zadania, sandbox, przeglądarkę, głos, kamerę i dźwięki skupienia |
+| Klik / Dwuklik / `Shift`+klik na Orbie | Pasek poleceń / pełny czat / szturchnięcie (`boop`) |
+
+### Komendy `/`
+| Komenda | Działanie |
+|---|---|
+| `/pick` | Szklany Color Picker (`#HEX`, `RGB`, `HSL`) i linijka w pikselach (`d`, `ΔX`, `ΔY`) |
+| `/note [tekst]` | Otwiera Szybką karteczkę (*Scratchpad*) i opcjonalnie dopisuje treść |
+| `/rubberduck <problem>` | Tryb kaczuszki: 2–3 trafne pytania naprowadzające zamiast gotowej odpowiedzi |
+| `/roast-code <kod>` | Rzeczowy, lekko sarkastyczny code review z priorytetami poprawy (P1–P3) |
+| `/decide <A \| B [\| C \| D]>` | Macierz plusów/minusów, ukryte ryzyka, werdykt i animacja rzutu monetą Orba |
+| `/persona <tryb>` | Zmiana persony: `konkret`, `nauczyciel`, `senior`, `minimal` |
+| `/timer <czas> [opis]` | Timer lub przypomnienie, np. `/timer 10m herbata` |
+| `/clip` · `/brief` | Historia schowka (RAM) · szybki raport dnia |
+| `/ask-docs <pytanie>` | Pytanie do własnych zaindeksowanych plików i notatek (R2) |
+| `/ocr` · `/voice-note` | Lokalny OCR wycinka ekranu do schowka · notatka głosowa do 60 s |
+| `/space` · `/new` · `/export` | AetherSpace · nowa rozmowa · eksport rozmowy do `.md` |
+| `/voice <tryb>` · `/style <styl>` | Efekt głosu (`naturalny`, `asystent`, `robot`, `radio`) · długość odpowiedzi |
+| `/run <scena>` · `/routine [nazwa]` | Uruchomienie sceny/układu okien · lista lub uruchomienie rutyny |
+| `/plugin <id> [akcja]` | Otwarcie włączonej wtyczki |
+| `/mood <mina>` · `/help` | Mina Orba (np. `/mood boop`) · ściąga ze skrótami i komendami |
+
+### Przykłady poleceń
+
+| Kategoria | Przykładowe polecenie użytkownika | Narzędzie / Moduł | Poziom ryzyka | Oczekiwany efekt |
+|---|---|---|---|---|
+| **Diagnostyka i sprzęt** | *„Sprawdź stan backendu”* | `system.health_check` | **R0** | Status backendu `127.0.0.1:8765` i bazy SQLite (`200 OK`) |
+| **Diagnostyka i sprzęt** | *„Ile mam RAM-u i jaki mam procesor?”* | `windows.system_info` | **R0** | Odczyt CPU, RAM, dysku i systemu Windows 11 |
+| **Procesy** | *„Pokaż 5 procesów zużywających najwięcej RAM”* | `windows.processes` | **R0** | Tabela top procesów z użyciem pamięci |
+| **Procesy (ochrona)** | *„Zabij proces explorer.exe”* | `windows.processes` | **R4** | **Twarda blokada R4** — proces krytyczny chroniony |
+| **Aplikacje i okna** | *„Włącz Notatnik”* / *„Pokaż otwarte okna”* | `windows.launch_app` / `windows.windows` | **R1** | Uruchomienie aplikacji z allowlisty lub lista okien |
+| **Audio** | *„Ustaw głośność na 40 procent”* / *„Wycisz dźwięk”* | `windows.audio` | **R1** | Zmiana głośności systemowej lub per-aplikacja |
+| **Obsługa komputera** | *„Otwórz Notatnik → wpisz „cześć” → ustaw okno po prawej”* | `windows.launch_app` / `computer.type_text` / `windows.windows` | **R1/R2** | Plan na kafelku; pisanie dopiero po zgodzie R2 |
+| **Strony i multimedia** | *„Otwórz github.com”* / *„Następny utwór”* | `computer.open_url` / `computer.media` | **R1** | Domyślna przeglądarka lub klawisz multimedialny |
+| **Timery i sceny** | *„Ustaw timer na 10 minut”* / *„Włącz tryb nauki”* | `reminders.manage` / scena | **R1** | Odliczanie w Orbie i sygnał głosowy; kroki sceny jako zadanie |
+| **Schowek** | *„Popraw tekst ze schowka”* | `clipboard.ai_action` | **R2** | Zamaskowany tekst trafia do Gemini po zgodzie |
+| **Pliki i notatki** | *„Zapisz plik test_aether.txt z treścią: działa”* | `files.write` | **R2** | Zapis pliku w dozwolonym workspace po zgodzie R2 |
+| **Terminal i Git** | *„Sprawdź status gita w repozytorium”* | `terminal.run_allowed` | **R2** | Bezpieczne `git status --short --branch` bez dowolnego shella |
+| **UI Automation** | *„Odczytaj tekst z otwartego okna Notatnika”* | `windows.ui_automation` | **R2** | Dopasowanie PL/EN (`Notatnik` ↔ `Notepad`) + odczyt tekstu |
+| **Screen Vision** | *„Co mam teraz na ekranie?”* / *„Wyjaśnij ten błąd”* | `vision.analyze_screen` | **R2** | Jednorazowy zrzut `mss` → Gemini Vision (blokada R4 dla Incognito/banków) |
+| **Przeglądarka** | *„Wejdź na https://docs.python.org/3/library/pathlib.html i streść”* | `browser.agent` | **R2** | Odczyt strony w izolowanym profilu Playwright (SSRF R4 dla `127.0.0.1`) |
+| **Python Sandbox** | *„Policz sumę kolumny kwota w pliku dane.csv”* | `sandbox.run_ephemeral_script` | **R2/R3** | Podgląd kodu + izolowany `python -I` bez sieci |
+| **Playbooki** | *„Zapamiętaj procedurę uruchamiania testów”* | `memory.save_playbook` | **R1** | Zapis procedury w SQLite (z blokadą sekretów) |
+| **Wtyczki (SDK)** | *„Zaplanuj sesję pomodoro na 4 cykle”* | `plugin.pomodoro-timer.plan_session` | **R0** | Plan bloków skupienia z wtyczki `pomodoro-timer` |
+| **Fabryka Pluginów** | *„Stwórz nowy plugin do konwersji jednostek”* | `plugins.create_skill` | **R2** | Generacja kodu + AST + testy `python -I` (domyślnie wyłączony) |
+| **Awaryjne zatrzymanie** | Skrót globalny **`Ctrl+Alt+F9`** | `/api/v1/system/kill-switch` | **R0** | Natychmiastowe zatrzymanie zadań, Sandboxa, Playwrighta, głosu i kamery |
+
+### Kamera: AetherSpace i Hand Steering (CPU, 0 MB VRAM)
+
+Oba tryby analizują obraz w 100% lokalnie (MediaPipe Hands + OpenCV). Klatki są tylko w pamięci RAM: nie trafiają do sieci ani na dysk. **Kamera zawsze startuje wyłączona** i włącza ją wyłącznie użytkownik.
+
+Kamerę obsługuje jeden wspólny moduł (`backend/aether/camera/`), więc naraz działa jeden tryb. Włączenie drugiego najpierw zwalnia urządzenie, a aplikacja informuje, który tryb został wyłączony. Kamerę zatrzymują też `Esc` i Kill-Switch (`Ctrl+Alt+F9`), a w AetherSpace dodatkowo opuszczenie widoku, ukrycie okna i 5 sekund bez podglądu.
+
+#### AetherSpace — scena AR
+
+Otwierasz ją z górnego paska, z menu Orba, z *Ustawienia → Wzrok i AR* albo poleceniem *„Otwórz AetherSpace”*. Samo otwarcie nie włącza kamery. Każdą czynność można też wykonać myszą.
+
+| Gest | Działanie na scenie |
+|---|---|
+| **Wskazywanie palcem** | Kursor sceny i podświetlenie elementu |
+| **Pinch (kciuk + wskazujący)** | Kliknięcie przycisku, przeciąganie okna za pasek, zmiana rozmiaru za róg, rysowanie na Tablicy, obracanie modelu 3D |
+| **Pinch przytrzymany ok. 0,55 s na pustym tle** | Menu promieniowe: okna, układy, dock, szkielet, Wrist HUD, zatrzymanie kamery (mysz: prawy klik lub przytrzymanie) |
+| **Szybkie puszczenie przeciąganego okna** | Okno sunie dalej i odbija się od krawędzi |
+| **Pinch obiema dłońmi na jednym oknie** | Zmiana rozmiaru okna, a na modelu 3D jego powiększenie |
+| **Pinch obiema dłońmi na pustym tle i rozsunięcie / zbliżenie** | Rozrzucenie okien na boki / przywrócenie (mysz: „Rozrzuć okna”) |
+| **Otwarta dłoń wnętrzem do kamery przy bocznej krawędzi** | Wrist HUD: godzina, status, wyciszenie mikrofonu, Stop kamery (można wyłączyć) |
+| **Otwarta dłoń w pozostałym obszarze** | Brak akcji |
+
+Układ okien, rysunki, zadania i model 3D zostają tylko w pamięci do zamknięcia aplikacji. Pliki `.stl` i `.obj` (do 25 MB i 250 000 trójkątów) są odczytywane lokalnie.
+
+Wysłanie dokumentu do Gemini to zgoda R2, dlatego jego przycisk „Streść” działa tylko po kliknięciu myszą.
+
+#### Hand Steering — sterowanie poza AR
+
+Włączasz je w *Ustawienia → Wzrok i AR*; po ponownym uruchomieniu AETHER jest znowu wyłączone. Czułość, wygładzanie, martwą strefę i akcje gestów można zmienić.
+
+| Gest | Kod gestu | Akcja domyślna |
+|---|---|---|
+| **Otwarta dłoń** | `open_palm` | Pauza lub wznowienie zadania |
+| **Pinch** | `pinch` | Przewijanie (trzymaj i przesuwaj) |
+| **Machnięcie w lewo** | `swipe_left` | Wstrzymanie nasłuchu |
+| **Machnięcie w prawo** | `swipe_right` | Pokazanie Orba |
+| **Kciuk w górę** | `thumbs_up` | Brak akcji |
+| **Kciuk w dół** | `thumbs_down` | Odrzucenie oczekującej zgody |
+
+Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie klika. Zgody R2 i R3 zatwierdza się wyłącznie ręcznie. Przewijanie i ruch kursora są zablokowane nad oknami wrażliwymi (R4).
+
+---
+
+## 6. Sklep rozszerzeń (`.aext`) i Plugin SDK
+
+Katalog lokalny `catalog/catalog.json` zawiera 11 gotowych paczek z kontrolną sumą **SHA-256** `.aext` (w tym 7 narzędzi `sandbox_html` o zerowym narzucie w głównym bundlu JS):
+
+| Paczka `.aext` | Tryb UI | Ryzyko | Funkcja |
+|---|---|---|---|
+| `dev-monitor` | `sandbox_html` | **R3** | Porty nasłuchujące, top RAM/CPU/GPU VRAM, kończenie procesu po zgodzie R3 + blokada R4 procesów Windows |
+| `offline-inspector` | `sandbox_html` | **R0** | JSON formatter/validator, Diff wiersz po wierszu, Base64/JWT/Unix, SHA-256/SHA-1/MD5 (100% offline) |
+| `regex-cron-lab` | `sandbox_html` | **R0** | Tester RegEx (Web Worker z limitem 250 ms + „Wyjaśnij przez Gemini”) i kreator Cron (5 uruchomień) |
+| `arcade-timer` | `sandbox_html` | **R0** | Stoper (`Space`, `ao5`/`ao12`, wykres SVG) + gra `orb-arcade` 60 fps |
+| `ear-circle` | `sandbox_html` | **R0** | Koło kwintowe SVG z odsłuchem progresji + quiz interwałów Web Audio |
+| `maker-calc` | `sandbox_html` | **R0** | Skala i wymiary (`mm/cm/in/px DPI`), koszt materiału i prądu + generator QR SVG offline |
+| `blitz-notes` | `sandbox_html` | **R0** | 60-sekundowy sprint powtórkowy, powtórka błędnych kart, eksport Markdown / HTML do druku |
+| `reflex-pulse` | `sandbox_html` | **R0** | Test czasu reakcji w ms |
+| `duplicate-finder` | `builtin_lazy` | **R2** | Wyszukiwarka duplikatów plików |
+| `git-scribe` | `builtin_lazy` | **R0** | Podsumowanie zmian Git |
+| `study-pdf` | `builtin_lazy` | **R1 (R3 deps)** | Karty powtórek PDF z izolowaną zależnością `fpdf2` |
+
+Budowanie deterministycznego katalogu `.aext`:
+```cmd
+backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
+```
+
+Więcej: [EXTENSIONS.md](EXTENSIONS.md) oraz [PLUGINS.md](PLUGINS.md).
+
+---
+
+## 7. Model bezpieczeństwa R0–R4 i prywatność
+
+| Poziom | Zakres | Zasada |
+|---|---|---|
+| **R0** | Odczyt diagnostyki, plików w workspace, narzędzia offline | Automatycznie |
+| **R1** | Aplikacje z allowlisty, głośność, okna, timery, Playbooki | Automatycznie (wyłączalne w Ustawieniach) |
+| **R2** | Zapis plików, terminal z allowlisty, Screen Vision, Browser (odczyt), instalacja paczek R0–R1 | Wymaga zgody użytkownika lub sesji zaufanej |
+| **R3** | Sandbox (zapis), klikanie UI, kończenie procesów (`dev-monitor`), paczki z `python_deps`/zapisem | **Zawsze** ręczne potwierdzenie (brak sesji zaufanej, brak zatwierdzania gestem) |
+| **R4** | Krytyczne procesy Windows (`explorer.exe`, `csrss.exe`, `lsass.exe`…), SSRF (`127.0.0.1`), okna wrażliwe (Incognito, banki, menedżery haseł, UAC), rozszerzenia R4 | **Bezwarunkowa twarda blokada** |
+
+- `session_token` istnieje wyłącznie w pamięci Rusta (`BackendState`) lub proxy Vite — **zero sekretów w frontendzie i puste `localStorage`**.
+- Każdy tekst wysyłany do Google Gemini API przechodzi obowiązkowe maskowanie `redact_text`.
+- **Zero cichej transmisji:** tryb uśpienia, Wake Word i Double Clap są domyślnie wyłączone i przetwarzają audio wyłącznie w RAM; kamera startuje wyłączona, a jej obraz jest przetwarzany wyłącznie lokalnie na CPU; Clipboard Quick Actions nie wysyła tekstu bez zgody R2.
+- **Głosy Neural są usługą online:** gdy wybrany jest Marek lub Zofia, czytany na głos tekst (po `redact_text`) trafia do Microsoft (Edge TTS); przy Gemini TTS do Google, a przy ElevenLabs do ElevenLabs. Czytanie odpowiedzi jest domyślnie wyłączone, a głosy Windows SAPI5 i Piper nie wysyłają niczego. Lokalny klon XTTS-v2 dostaje tekst wyłącznie przez `127.0.0.1`.
+
+Szczegóły: [SECURITY.md](SECURITY.md).
+
+---
+
+## 8. Uruchamianie i testy (Dev / Tauri / CI)
+
+```cmd
+:: Tryb developerski (FastAPI 127.0.0.1:8765 + Vite 127.0.0.1:5173)
+scripts\dev.cmd
+
+:: Natywna aplikacja Tauri 2
+npm.cmd --prefix apps\desktop run build
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
+cargo run --manifest-path apps\desktop\src-tauri\Cargo.toml
+
+:: Pełny zestaw testów
+backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+npm.cmd --prefix apps\desktop run typecheck
+npm.cmd --prefix apps\desktop test -- --run
+npm.cmd --prefix apps\desktop run build
+```
+
+---
+
+## 9. Rozwiązywanie problemów (Windows 11)
+
+| Problem | Przyczyna | Rozwiązanie |
+|---|---|---|
+| `npm.ps1 cannot be loaded` w PowerShell | `ExecutionPolicy: Restricted` | Używaj `npm.cmd` oraz `scripts\dev.cmd` zamiast skryptów `.ps1`. |
+| `cargo is not recognized` | Brak `%USERPROFILE%\.cargo\bin` w PATH | Uruchom ponownie terminal po instalacji `rustup` lub dodaj katalog do `PATH`. |
+| `HTTP 429` lub `HTTP 503` z Gemini API | Limit Free Tier / przeciążenie Google | AETHER automatycznie ponawia (`1s → 2s → 4s`); w razie potrzeby przełącz model w *Ustawienia → AI / Gemini*. |
+| `Blokada R4` w Vision lub `/pick` | W obszarze jest okno Incognito, bank, menedżer haseł lub UAC | Zminimalizuj lub zamknij okno wrażliwe przed ponownym przechwyceniem. |
+| „Hej AETHER” nie wybudza | Inny domyślny mikrofon lub zbyt niska czułość | Użyj *Testuj wybudzanie* w *Ustawienia → Głos i Audio* i sprawdź, co usłyszał lokalny STT. |
+| Lokalny klon XTTS-v2 milczy | Zewnętrzny serwer nie działa (AETHER go nie uruchamia) lub czeka na akceptację licencji modelu | W folderze serwera klonu uruchom `powershell -ExecutionPolicy Bypass -File start_voice_server.ps1`. Przeczytaj licencję Coqui i odpowiedz `y` albo ustaw wcześniej `COQUI_TOS_AGREED=1`. Pierwsze zdanie może trwać około 40 s. |
+| AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Ustawienia → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
+| Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Ustawienia → Głos i Audio* (domyślnie `60%`). |
+| Rozszerzenie `sandbox_html` jest puste w zbudowanej aplikacji | Polityka CSP w `tauri.conf.json` blokuje skrypty w ramce. Dotyczy tylko zbudowanej wersji, nie `scripts\dev.cmd` ani `tauri dev` | Znane ograniczenie. Do czasu poprawki używaj tych rozszerzeń w trybie developerskim. |
+| Port `8765` zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

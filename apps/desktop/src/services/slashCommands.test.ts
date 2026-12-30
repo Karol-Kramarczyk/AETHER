@@ -56,9 +56,30 @@ describe("parseSlash", () => {
 });
 
 describe("suggestSlash", () => {
+  it("parses new Stage 2 slash commands (/pick, /note, /rubberduck, /roast-code, /decide, /persona)", () => {
+    expect(parseSlash("/pick")).toEqual({ type: "pick" });
+    expect(parseSlash("/note kup mleko")).toEqual({ type: "note", text: "kup mleko" });
+    expect(parseSlash("/rubberduck pętla się nie kończy")).toEqual({
+      type: "rubberduck",
+      text: "pętla się nie kończy",
+    });
+    expect(parseSlash("/roast-code const x = 1;")).toEqual({
+      type: "roast-code",
+      code: "const x = 1;",
+    });
+    expect(parseSlash("/decide React | Vue | Svelte")).toEqual({
+      type: "decide",
+      options: ["React", "Vue", "Svelte"],
+    });
+    expect(parseSlash("/persona senior")).toEqual({ type: "persona", persona: "senior_dev" });
+    expect(parseSlash("/decide tylko jedna")?.type).toBe("error");
+    expect(parseSlash("/persona nieznana")?.type).toBe("error");
+  });
+
   it("lists all commands and narrows them down", () => {
-    expect(suggestSlash("/", context)).toHaveLength(16);
+    expect(suggestSlash("/", context)).toHaveLength(22);
     expect(suggestSlash("/s", context).map((item) => item.value)).toEqual(["/space", "/style"]);
+    expect(suggestSlash("/persona s", context)[0]).toMatchObject({ value: "/persona senior", complete: true });
     expect(suggestSlash("zwykły tekst", context)).toEqual([]);
   });
 

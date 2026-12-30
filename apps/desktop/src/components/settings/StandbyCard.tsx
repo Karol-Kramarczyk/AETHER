@@ -63,7 +63,7 @@ export function StandbyCard({
     <Card
       testId="standby-card"
       title="Tryb uśpienia"
-      description="AETHER czeka na „Hej AETHER”, a potem przez 8 sekund słucha polecenia. Rozpoznawanie działa tylko na tym komputerze: dźwięk nie jest zapisywany ani wysyłany."
+      description="AETHER czeka na „Hej AETHER” (oraz opcjonalny krótki alias „AETHER”), a potem przez 8 sekund słucha polecenia. Rozpoznawanie działa tylko na tym komputerze: dźwięk nie jest zapisywany ani wysyłany."
       badge={
         <Badge testId="standby-badge" health={standby.listening ? "ok" : "off"}>
           {standby.listening ? "Czeka na „Hej AETHER”" : "Wyłączony"}

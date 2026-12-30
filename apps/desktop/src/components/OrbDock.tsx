@@ -22,6 +22,8 @@ export function OrbDock({
   label,
   rings,
   eyes,
+  sleepy = false,
+  coinflip = false,
   pills,
   timers = NO_TIMERS,
   onCancelTimer,
@@ -29,6 +31,7 @@ export function OrbDock({
   bar,
   onOpenChat,
   onBoop,
+  onBarToggle,
   onClose,
 }: {
   side: OrbPanelSide;
@@ -36,6 +39,8 @@ export function OrbDock({
   label: string;
   rings: (size: string) => ReactNode;
   eyes: OrbEyesOptions;
+  sleepy?: boolean;
+  coinflip?: boolean;
   pills: PillItem[];
   timers?: ReminderItem[];
   onCancelTimer: (id: string) => void;
@@ -44,13 +49,19 @@ export function OrbDock({
   /** Double click: the conversation with its command field. */
   onOpenChat: () => void;
   onBoop?: () => void;
+  onBarToggle?: (open: boolean) => void;
   /** Given when the column covers the workspace and can be closed. */
   onClose?: () => void;
 }) {
   const [barOpen, setBarOpen] = useState(false);
   const orbRef = useRef<HTMLButtonElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
-  const toggle = () => setBarOpen((prev) => !prev);
+  const toggle = () =>
+    setBarOpen((prev) => {
+      const next = !prev;
+      onBarToggle?.(next);
+      return next;
+    });
   const { click, expand } = useOrbClicks({
     onToggle: toggle,
     onExpand: () => {
@@ -130,7 +141,7 @@ export function OrbDock({
 
         <div className="my-auto flex w-full flex-col items-center gap-5 pt-14 pb-10">
           <div className="relative flex w-full justify-center">
-            <AetherOrb state={state} label={label} rings={rings} eyes={eyes}>
+            <AetherOrb state={state} label={label} rings={rings} eyes={eyes} sleepy={sleepy} coinflip={coinflip}>
               <button
                 ref={orbRef}
                 type="button"

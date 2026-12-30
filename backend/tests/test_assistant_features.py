@@ -362,8 +362,8 @@ def test_rules_follow_the_active_window(home: Home) -> None:
     ]
     assert home.call("PUT", "/context-rules", rules=rules)["rules"][0]["process"] == "code.exe"
     home.app.state.ai_engine.update_config(response_style="detailed")
-    assert look(home, NOTEPAD) == {"active": False, "manual": False, "rule": None}
-    assert look(home, GAME) == {"active": True, "manual": False, "rule": "pełny ekran"}
+    assert look(home, NOTEPAD) == {"active": False, "manual": False, "rule": None, "auto_fullscreen": False}
+    assert look(home, GAME) == {"active": True, "manual": False, "rule": "pełny ekran", "auto_fullscreen": True}
     assert not look(home, CODE)["active"] and home.app.state.ai_engine.style_override() == "short"
     assert home.app.state.ai_engine.get_response_style() == "detailed", "the saved style stays"
     assert not look(home, KEEPASS)["active"], "a sensitive window never takes part in rules"
@@ -522,10 +522,10 @@ def test_theme_is_saved_and_the_old_default_accent_follows_it(home: Home) -> Non
     settings = home.call("POST", "/system/desktop-settings", theme="obsidian-matte")
     assert (settings["theme"], settings["accent"]) == ("obsidian-matte", "violet")
     home.call("POST", "/system/desktop-settings", 422, theme="tecza")
-    for stored in ("jarvis-slate", "blueprint-midnight", "zepsuty"):  # older themes and a damaged value
+    for stored in ("legacy-slate", "blueprint-midnight", "zepsuty"):  # older themes and a damaged value
         store.set_setting("desktop.theme", stored)
         assert home.call("GET", "/system/desktop-settings")["theme"] == "obsidian-glass"
-    home.call("POST", "/system/desktop-settings", 422, theme="jarvis-slate")
+    home.call("POST", "/system/desktop-settings", 422, theme="legacy-slate")
 
 
 def test_orb_eyes_are_on_by_default_and_can_be_switched_off(home: Home) -> None:

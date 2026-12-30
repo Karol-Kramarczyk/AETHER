@@ -27,7 +27,7 @@ _QUIET_LEVEL = 0.010
 
 _GREETINGS = frozenset({"hej", "ej", "hey", "hei", "ei", "ey", "hai", "haj", "he", "e", "heja", "ehej", "okej"})
 # What is left of "AETHER" after `_sound`: Whisper spells the name differently almost every time.
-_NAMES = ("eter", "ejter", "ajter")
+_NAMES = ("aether", "eter", "ejter", "ajter")
 # Real words that are one letter away from the name.
 _NOT_NAMES = frozenset({"enter", "ester", "inter", "alter", "after", "etat", "ekler", "etap", "etui", "ete"})
 # Greeting and name written as one word; accepted only when nothing else was said.
@@ -68,8 +68,8 @@ def _is_name(word: str, *, exact: bool) -> bool:
     return any(_one_edit_apart(sound, name) for name in _NAMES)
 
 
-def matches_wake_phrase(text: str) -> bool:
-    """True when the utterance starts with "Hej AETHER" (in any spelling) or is just the name."""
+def matches_wake_phrase(text: str, *, allow_short_alias: bool = True) -> bool:
+    """True when the utterance starts with "Hej AETHER" (in any spelling) or the short alias "AETHER"."""
     words = _words(text)
     # On near-silence Whisper repeats its own hint: "Aether, ej eter, ej eter, ej eter".
     if not words or sum(_is_name(word, exact=True) for word in words) >= 3:
@@ -80,8 +80,11 @@ def matches_wake_phrase(text: str) -> bool:
             # "Hej, e-ter" and "Hej a eter" also happen.
             if _is_name(rest[0], exact=False) or (len(rest) == 2 and _is_name("".join(rest), exact=True)):
                 return True
-    if len(words) <= 2 and any(_is_name(word, exact=True) for word in words):
-        return True
+    if allow_short_alias:
+        if _is_name(words[0], exact=True):
+            return True
+        if len(words) <= 2 and any(_is_name(word, exact=True) for word in words):
+            return True
     return len(words) == 1 and _sound(words[0]) in _GLUED
 
 
@@ -90,16 +93,23 @@ def starts_with_greeting(text: str) -> bool:
     return bool(words) and (words[0] in _GREETINGS or words[0].startswith("hej"))
 
 
-def recognize_wake_phrase(pcm: bytes, transcribe: Callable[[bytes], str]) -> tuple[str, bool]:
+def recognize_wake_phrase(
+    pcm: bytes,
+    transcribe: Callable[[bytes], str],
+    *,
+    allow_short_alias: bool = True,
+) -> tuple[str, bool]:
     """Return what was heard and whether it calls AETHER."""
     text = transcribe(pcm).strip()
-    if matches_wake_phrase(text):
+    if matches_wake_phrase(text, allow_short_alias=allow_short_alias):
         return text, True
     # A greeting that was understood belongs to somebody else ("Hej, ale to ładne").
     if text and not starts_with_greeting(text) and len(pcm) > _HEAD_BYTES * 1.2:
         head = transcribe(pcm[:_HEAD_BYTES]).strip()
         words = _words(head)
-        if matches_wake_phrase(head) or (words and _is_name(words[0], exact=True)):
+        if matches_wake_phrase(head, allow_short_alias=allow_short_alias) or (
+            allow_short_alias and words and _is_name(words[0], exact=True)
+        ):
             return f"{head} {text}", True
     return text, False
 
@@ -119,9 +129,16 @@ class StandbyListener:
     with a television on, old speech is dropped instead of piling up.
     """
 
-    def __init__(self, transcribe: Callable[[bytes], str], on_phrase: Callable[[HeardPhrase], None]) -> None:
+    def __init__(
+        self,
+        transcribe: Callable[[bytes], str],
+        on_phrase: Callable[[HeardPhrase], None],
+        *,
+        allow_short_alias: Callable[[], bool] = lambda: True,
+    ) -> None:
         self._transcribe = transcribe
         self._on_phrase = on_phrase
+        self._allow_short_alias = allow_short_alias
         self._segmenter = UtteranceSegmenter(
             end_silence_ms=_PHRASE_END_MS, min_speech_ms=200.0, max_utterance_ms=FRAGMENT_MS, pre_roll_ms=300.0
         )
@@ -168,7 +185,9 @@ class StandbyListener:
                     return
             text, matched, error = "", False, None
             try:
-                text, matched = recognize_wake_phrase(fragment, self._transcribe)
+                text, matched = recognize_wake_phrase(
+                    fragment, self._transcribe, allow_short_alias=self._allow_short_alias()
+                )
             except Exception as exc:
                 error = str(exc)
             with self._lock:

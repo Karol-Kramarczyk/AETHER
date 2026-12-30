@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 176" width="1200" height="176" role="img" aria-label="Architektura AETHER 1.0: Core Basic, Extension Store .aext, Security R0-R4">
+  <defs>
+    <linearGradient id="stripBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#04070D" />
+      <stop offset="100%" stop-color="#081222" />
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0E1B30" />
+      <stop offset="100%" stop-color="#091322" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="176" rx="18" fill="url(#stripBg)" stroke="#BAE6FD" stroke-opacity="0.16" />
+
+  <!-- Pillar 1 -->
+  <g transform="translate(24 22)">
+    <rect width="356" height="132" rx="14" fill="url(#cardBg)" stroke="#38BDF8" stroke-opacity="0.32" />
+    <text x="20" y="30" fill="#38BDF8" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="600">01 · CORE BASIC (&lt; 500 kB JS)</text>
+    <text x="20" y="58" fill="#F0F6FC" font-family="Segoe UI, system-ui, sans-serif" font-size="16" font-weight="600">Lekki rdzeń + Floating Orb</text>
+    <text x="20" y="84" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">Czat Gemini / Ollama · Głos „Hej AETHER”</text>
+    <text x="20" y="106" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">/pick · Scratchpad · Ambient Audio · Persony &amp; XP</text>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <path d="M388 88 L414 88" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round" />
+  <polygon points="414,83 422,88 414,93" fill="#38BDF8" fill-opacity="0.7" />
+
+  <!-- Pillar 2 -->
+  <g transform="translate(422 22)">
+    <rect width="356" height="132" rx="14" fill="url(#cardBg)" stroke="#7B3FE4" stroke-opacity="0.38" />
+    <text x="20" y="30" fill="#C4B5FD" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="600">02 · EXTENSION STORE (.aext)</text>
+    <text x="20" y="58" fill="#F0F6FC" font-family="Segoe UI, system-ui, sans-serif" font-size="16" font-weight="600">Izolowane paczki sandbox_html</text>
+    <text x="20" y="84" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">Weryfikacja SHA-256 · 0 kB narzutu w rdzeniu</text>
+    <text x="20" y="106" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">Multi-select · Zbiorcza Karta uprawnień</text>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <path d="M786 88 L812 88" stroke="#7B3FE4" stroke-opacity="0.6" stroke-width="2" stroke-linecap="round" />
+  <polygon points="812,83 820,88 812,93" fill="#7B3FE4" fill-opacity="0.75" />
+
+  <!-- Pillar 3 -->
+  <g transform="translate(820 22)">
+    <rect width="356" height="132" rx="14" fill="url(#cardBg)" stroke="#10B981" stroke-opacity="0.35" />
+    <text x="20" y="30" fill="#86E8C0" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="600">03 · SECURITY R0–R4 &amp; PRIVACY</text>
+    <text x="20" y="58" fill="#F0F6FC" font-family="Segoe UI, system-ui, sans-serif" font-size="16" font-weight="600">Zero-Secret IPC + Kill-Switch</text>
+    <text x="20" y="84" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">Token tylko w Rust · puste localStorage · redact_text</text>
+    <text x="20" y="106" fill="#8FA3B8" font-family="Segoe UI, system-ui, sans-serif" font-size="12.5">Twarda blokada R4 · Ctrl+Alt+F9 · SQLite v12</text>
+  </g>
+</svg>

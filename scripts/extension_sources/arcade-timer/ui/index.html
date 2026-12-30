@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini-stoper ao5/ao12 + orb-arcade — AETHER</title>
+  <style>
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
+    button.active { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.16); color: #cdeefe; }
+    .panel { display: none; flex-direction: column; gap: 10px; }
+    .panel.active { display: flex; }
+    .timer-box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; text-align: center; cursor: pointer; user-select: none; }
+    .timer-box.arming { border-color: rgba(245,158,11,0.7); }
+    .timer-box.ready { border-color: rgba(16,185,129,0.8); }
+    .readout { font-size: 40px; font-weight: 700; font-family: "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; text-align: center; }
+    .stat span { display: block; font-size: 10px; color: var(--muted); }
+    .stat strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+    .list { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; max-height: 115px; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { background: rgba(255,255,255,0.05); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+    canvas { width: 100%; height: 270px; background: #050b14; border: 1px solid var(--border); border-radius: 12px; display: block; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="timer">Stoper (ao5 / ao12)</button>
+    <button type="button" data-tab="arcade">orb-arcade</button>
+  </div>
+
+  <section id="p-timer" class="panel active">
+    <div id="t-pad" class="timer-box" tabindex="0">
+      <div id="t-readout" class="readout">0.000</div>
+      <div id="t-hint" style="color:var(--muted);margin-top:4px">Przytrzymaj Spację (0,3 s) lub kliknij, aby wystartować</div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>Najlepszy</span><strong id="s-best">—</strong></div>
+      <div class="stat"><span>ao5</span><strong id="s-ao5">—</strong></div>
+      <div class="stat"><span>ao12</span><strong id="s-ao12">—</strong></div>
+      <div class="stat"><span>Próby</span><strong id="s-cnt">0</strong></div>
+    </div>
+    <svg id="chart" viewBox="0 0 360 64" style="width:100%;height:64px;background:var(--surface);border:1px solid var(--border);border-radius:10px"></svg>
+    <div class="row">
+      <span style="color:var(--muted)">Historia sesji (zapis w SQLite rozszerzenia)</span>
+      <button type="button" id="t-clear">Wyczyść sesję</button>
+    </div>
+    <div id="t-list" class="list"></div>
+  </section>
+
+  <section id="p-arcade" class="panel">
+    <div class="row">
+      <div>Wynik: <strong id="g-score">0</strong> · Rekord: <strong id="g-best">0</strong></div>
+      <button type="button" id="g-start">Start / Restart</button>
+    </div>
+    <canvas id="g-canvas" width="560" height="270"></canvas>
+    <div style="color:var(--muted);font-size:11px">Poruszaj myszą lub strzałkami ←/→: zbieraj cyjanowe impulsy (+10), unikaj czerwonych rozbłysków.</div>
+  </section>
+
+  <script>
+    let times = [];
+    let bestArcade = 0;
+
+    function saveState() {
+      window.parent.postMessage({
+        type: "aether:ext:save_state",
+        extensionId: "arcade-timer",
+        payload: { state: { times: times.slice(-60), bestArcade } },
+      }, "*");
+    }
+
+    window.addEventListener("message", (ev) => {
+      if (ev.data && ev.data.type === "aether:host:state_loaded" && ev.data.state) {
+        if (Array.isArray(ev.data.state.times)) times = ev.data.state.times.filter((n) => typeof n === "number" && n > 0);
+        if (typeof ev.data.state.bestArcade === "number") bestArcade = ev.data.state.bestArcade;
+        renderTimerStats();
+        document.getElementById("g-best").textContent = String(bestArcade);
+      }
+    });
+
+    document.querySelectorAll(".tabs button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("p-" + b.dataset.tab).classList.add("active");
+      };
+    });
+
+    // Stopwatch with WCA-style ao5/ao12
+    const pad = document.getElementById("t-pad");
+    const readout = document.getElementById("t-readout");
+    let state = "idle", armTimer = null, startAt = 0, raf = 0;
+
+    function fmt(ms) { return (ms / 1000).toFixed(3); }
+    function avgTrim(arr, n) {
+      if (arr.length < n) return null;
+      const slice = arr.slice(-n).sort((a, b) => a - b);
+      const mid = slice.slice(1, -1);
+      return mid.reduce((s, v) => s + v, 0) / mid.length;
+    }
+
+    function renderTimerStats() {
+      document.getElementById("s-cnt").textContent = String(times.length);
+      document.getElementById("s-best").textContent = times.length ? fmt(Math.min(...times)) + " s" : "—";
+      const a5 = avgTrim(times, 5), a12 = avgTrim(times, 12);
+      document.getElementById("s-ao5").textContent = a5 != null ? fmt(a5) + " s" : "—";
+      document.getElementById("s-ao12").textContent = a12 != null ? fmt(a12) + " s" : "—";
+      document.getElementById("t-list").innerHTML = times.slice(-24).reverse().map((t, i) => `<span class="chip">#${times.length - i} ${fmt(t)}s</span>`).join("");
+      const svg = document.getElementById("chart");
+      if (times.length < 2) { svg.innerHTML = ""; return; }
+      const pts = times.slice(-20);
+      const min = Math.min(...pts), max = Math.max(...pts), span = Math.max(1, max - min);
+      const poly = pts.map((v, i) => `${(12 + (i / (pts.length - 1)) * 336).toFixed(1)},${(54 - ((v - min) / span) * 44).toFixed(1)}`).join(" ");
+      svg.innerHTML = `<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${poly}" />`;
+    }
+
+    function tick() {
+      if (state !== "running") return;
+      readout.textContent = fmt(performance.now() - startAt);
+      raf = requestAnimationFrame(tick);
+    }
+
+    function startRun() {
+      state = "running";
+      pad.className = "timer-box";
+      startAt = performance.now();
+      document.getElementById("t-hint").textContent = "Naciśnij Spację lub kliknij, aby zatrzymać";
+      raf = requestAnimationFrame(tick);
+    }
+
+    function stopRun() {
+      cancelAnimationFrame(raf);
+      const ms = Math.max(1, Math.round(performance.now() - startAt));
+      readout.textContent = fmt(ms);
+      state = "idle";
+      times.push(ms);
+      renderTimerStats();
+      saveState();
+      document.getElementById("t-hint").textContent = "Przytrzymaj Spację (0,3 s) lub kliknij, aby wystartować";
+    }
+
+    pad.onclick = () => { if (state === "running") stopRun(); else startRun(); };
+    window.addEventListener("keydown", (e) => {
+      if (e.code !== "Space" || !document.getElementById("p-timer").classList.contains("active")) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (state === "running") { stopRun(); return; }
+      state = "arming";
+      pad.className = "timer-box arming";
+      armTimer = setTimeout(() => { state = "ready"; pad.className = "timer-box ready"; }, 280);
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code !== "Space") return;
+      clearTimeout(armTimer);
+      if (state === "ready") startRun();
+      else if (state === "arming") { state = "idle"; pad.className = "timer-box"; }
+    });
+    document.getElementById("t-clear").onclick = () => { times = []; renderTimerStats(); saveState(); };
+
+    // orb-arcade (60fps lightweight canvas, pauses when hidden)
+    const canvas = document.getElementById("g-canvas");
+    const ctx = canvas.getContext("2d");
+    let playing = false, score = 0, orbX = 280, targetX = 280, items = [], spawnT = 0;
+
+    function resetGame() {
+      playing = true; score = 0; orbX = 280; targetX = 280; items = []; spawnT = 0;
+      document.getElementById("g-score").textContent = "0";
+    }
+    canvas.addEventListener("pointermove", (e) => {
+      const r = canvas.getBoundingClientRect();
+      targetX = ((e.clientX - r.left) / r.width) * canvas.width;
+    });
+    window.addEventListener("keydown", (e) => {
+      if (!playing) return;
+      if (e.key === "ArrowLeft") targetX = Math.max(24, targetX - 36);
+      if (e.key === "ArrowRight") targetX = Math.min(canvas.width - 24, targetX + 36);
+    });
+    document.getElementById("g-start").onclick = resetGame;
+
+    function loop() {
+      requestAnimationFrame(loop);
+      if (document.hidden || !document.getElementById("p-arcade").classList.contains("active")) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      orbX += (targetX - orbX) * 0.22;
+      orbX = Math.max(20, Math.min(canvas.width - 20, orbX));
+
+      // Draw Orb
+      ctx.beginPath();
+      ctx.arc(orbX, 232, 16, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(56,189,248,0.28)";
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (!playing) {
+        ctx.fillStyle = "#8fa3b8";
+        ctx.font = "13px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Kliknij Start / Restart, aby zagrać w orb-arcade", canvas.width / 2, 130);
+        return;
+      }
+
+      spawnT++;
+      if (spawnT % 24 === 0) {
+        items.push({ x: 20 + Math.random() * (canvas.width - 40), y: -10, vy: 2.3 + Math.min(3.5, score / 120), good: Math.random() > 0.38 });
+      }
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += it.vy;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.good ? 7 : 9, 0, Math.PI * 2);
+        ctx.fillStyle = it.good ? "#38bdf8" : "#ef4444";
+        ctx.fill();
+        if (Math.hypot(it.x - orbX, it.y - 232) < 23) {
+          if (it.good) {
+            score += 10;
+            document.getElementById("g-score").textContent = String(score);
+            if (score > bestArcade) { bestArcade = score; document.getElementById("g-best").textContent = String(bestArcade); saveState(); }
+            items.splice(i, 1);
+          } else {
+            playing = false;
+            saveState();
+          }
+        } else if (it.y > canvas.height + 16) {
+          items.splice(i, 1);
+        }
+      }
+    }
+    requestAnimationFrame(loop);
+
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "arcade-timer", payload: { version: "1.0.0" } }, "*");
+    window.parent.postMessage({ type: "aether:ext:load_state", extensionId: "arcade-timer" }, "*");
+  </script>
+</body>
+</html>

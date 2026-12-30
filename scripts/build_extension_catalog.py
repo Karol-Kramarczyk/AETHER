@@ -11,6 +11,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGINS_DIR = REPO_ROOT / "plugins"
+EXT_SOURCES_DIR = REPO_ROOT / "scripts" / "extension_sources"
 CATALOG_DIR = REPO_ROOT / "catalog"
 PACKAGES_DIR = CATALOG_DIR / "packages"
 
@@ -179,7 +180,8 @@ def _write_deterministic_zip(dest: Path, files: dict[str, bytes]) -> tuple[str, 
             info = zipfile.ZipInfo(rel_name, date_time=_ZIP_DT)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            zf.writestr(info, files[rel_name])
+            # Every packaged file is text. Git may check it out with CRLF, which must not change the SHA-256.
+            zf.writestr(info, files[rel_name].replace(b"\r\n", b"\n"))
     raw = dest.read_bytes()
     return hashlib.sha256(raw).hexdigest(), len(raw)
 
@@ -351,6 +353,75 @@ def _lazy_builtin_entry(
     }
 
 
+def _package_sandbox_html(
+    *,
+    ext_id: str,
+    name: str,
+    category: str,
+    description: str,
+    max_risk: str = "R0",
+    permissions: list[str] | None = None,
+    has_backend: bool = False,
+    tools: list[dict[str, Any]] | None = None,
+    version: str = "1.0.0",
+) -> dict[str, Any]:
+    src_dir = EXT_SOURCES_DIR / ext_id
+    ui_html = (src_dir / "ui" / "index.html").read_bytes()
+    ext_manifest: dict[str, Any] = {
+        "schema_version": "2.0",
+        "id": ext_id,
+        "name": name,
+        "version": version,
+        "category": category,
+        "description": description,
+        "min_aether_version": "1.0.0",
+        "max_risk": max_risk,
+        "permissions": list(permissions or []),
+        "host_services": [],
+        "python_deps": [],
+        "python_deps_size_mb": 0.0,
+        "ui_mode": "sandbox_html",
+        "entry_backend": "plugin.py" if has_backend else None,
+        "entry_ui": "ui/index.html",
+        "heavy": False,
+        "heavy_label": None,
+        "tools": list(tools or []),
+    }
+    files: dict[str, bytes] = {
+        "manifest.json": json.dumps(ext_manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+        "ui/index.html": ui_html,
+    }
+    if has_backend:
+        files["plugin.py"] = (src_dir / "plugin.py").read_bytes()
+
+    pkg_name = f"{ext_id}-{version}.aext"
+    pkg_path = PACKAGES_DIR / pkg_name
+    sha256, size_bytes = _write_deterministic_zip(pkg_path, files)
+    return {
+        "id": ext_manifest["id"],
+        "name": ext_manifest["name"],
+        "version": ext_manifest["version"],
+        "category": ext_manifest["category"],
+        "description": ext_manifest["description"],
+        "min_aether_version": ext_manifest["min_aether_version"],
+        "max_risk": ext_manifest["max_risk"],
+        "permissions": ext_manifest["permissions"],
+        "host_services": [],
+        "python_deps": [],
+        "python_deps_size_mb": 0.0,
+        "ui_mode": "sandbox_html",
+        "entry_backend": ext_manifest["entry_backend"],
+        "entry_ui": "ui/index.html",
+        "heavy": False,
+        "heavy_label": None,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "package_file": f"packages/{pkg_name}",
+        "installable": True,
+        "builtin_plugin_id": None,
+    }
+
+
 def build_catalog() -> None:
     extensions: list[dict[str, Any]] = [
         # Stage 1 real installable .aext packages
@@ -377,6 +448,68 @@ def build_catalog() -> None:
             heavy_label="Wymaga fpdf2 (izolowane)",
         ),
         _package_reflex_pulse(),
+        # Stage 2: 7 new sandbox_html .aext packages (0 kB in Core JS bundle)
+        _package_sandbox_html(
+            ext_id="dev-monitor",
+            name="Porty & Procesy",
+            category="dev",
+            description="Lokalne porty nasłuchujące, top zużycia RAM/CPU/GPU VRAM oraz bezpieczne kończenie procesów (R3 + twarda blokada R4 procesów Windows).",
+            max_risk="R3",
+            permissions=["os_control", "subprocess"],
+            has_backend=True,
+            tools=[
+                {"name": "snapshot", "description": "Odczyt portów, procesów i zasobów (R0).", "risk_level": "R0"},
+                {"name": "terminate_process", "description": "Zakończenie niechronionego procesu po potwierdzeniu R3.", "risk_level": "R3"},
+            ],
+        ),
+        _package_sandbox_html(
+            ext_id="offline-inspector",
+            name="Inspektor Offline (JSON / Diff / JWT / Hash)",
+            category="dev",
+            description="4 zakładki 100% lokalnie: walidacja i formatowanie JSON, Diff wiersz po wierszu, dekoder Base64/JWT/Unix oraz SHA-256/SHA-1/MD5.",
+            max_risk="R0",
+            permissions=[],
+        ),
+        _package_sandbox_html(
+            ext_id="regex-cron-lab",
+            name="RegEx & Cron Lab",
+            category="dev",
+            description="Tester wyrażeń regularnych z ochroną przed backtrackingiem (Web Worker 250 ms) oraz kreator Cron z polskim opisem i 5 najbliższymi uruchomieniami.",
+            max_risk="R0",
+            permissions=[],
+        ),
+        _package_sandbox_html(
+            ext_id="arcade-timer",
+            name="Mini-stoper (ao5/ao12) + orb-arcade",
+            category="hobby",
+            description="Precyzyjny stoper (przytrzymanie Spacji, ao5/ao12, wykres SVG) oraz lekka gra zręcznościowa orb-arcade w 60 fps.",
+            max_risk="R0",
+            permissions=[],
+        ),
+        _package_sandbox_html(
+            ext_id="ear-circle",
+            name="Trener słuchu & Koło kwintowe",
+            category="hobby",
+            description="Interaktywne koło kwintowe SVG z odsłuchem progresji (I–V–vi–IV, ii–V–I) oraz quiz rozpoznawania interwałów w Web Audio (zero sampli).",
+            max_risk="R0",
+            permissions=[],
+        ),
+        _package_sandbox_html(
+            ext_id="maker-calc",
+            name="Przelicznik projektowy (Maker Calc)",
+            category="hobby",
+            description="Skala i wymiary (mm/cm/in/px DPI), koszt materiału i energii elektrycznej (zł/kWh) oraz generator kodów QR SVG w 100% offline.",
+            max_risk="R0",
+            permissions=[],
+        ),
+        _package_sandbox_html(
+            ext_id="blitz-notes",
+            name="60-sekundowy Blitz z notatek",
+            category="productivity",
+            description="Sprint powtórkowy 60 s z wklejonych par pojęcie — definicja, powtórka błędnych kart oraz eksport do Markdown i HTML do druku.",
+            max_risk="R0",
+            permissions=[],
+        ),
         # External local XTTS-v2 bridge card (zero torch in Core)
         _lazy_builtin_entry(
             ext_id="xtts-local-bridge",

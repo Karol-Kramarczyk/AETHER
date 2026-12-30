@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIConfigError, AIEngine, TaskKind
-from aether.ai.prompts.system import ResponseStyle
+from aether.ai.prompts.system import ChatModeId, PersonaId, ResponseStyle
 from aether.ai.providers.base import (
     AIProviderError,
     ModelNotFoundError,
@@ -32,6 +32,7 @@ class UpdateGeminiAIConfigRequest(BaseModel):
     api_key: str | None = Field(default=None, max_length=512)
     clear_api_key: bool = False
     response_style: ResponseStyle | None = None
+    persona: PersonaId | None = None
 
 
 class ChatStreamRequest(BaseModel):
@@ -40,6 +41,7 @@ class ChatStreamRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     task_kind: TaskKind = "chat"
     speak: bool = Field(default=False, description="Read the reply aloud, sentence by sentence, while it streams.")
+    chat_mode: ChatModeId | None = None
 
 
 def _get_ai_engine(request: Request) -> AIEngine:
@@ -74,6 +76,7 @@ async def update_ai_config(
             api_key=payload.api_key,
             clear_api_key=payload.clear_api_key,
             response_style=payload.response_style,
+            persona=payload.persona,
         )
     except AIConfigError as exc:
         raise HTTPException(
@@ -189,7 +192,7 @@ async def chat_once(
 ) -> dict[str, Any]:
     """Run a non-streaming AI chat turn with Google Gemini."""
     try:
-        return await engine.chat(payload.message, task_kind=payload.task_kind)
+        return await engine.chat(payload.message, task_kind=payload.task_kind, chat_mode=payload.chat_mode)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -219,7 +222,7 @@ async def chat_stream(
     engine: AIEngine = Depends(_get_ai_engine),
 ) -> StreamingResponse:
     """Stream a Google Gemini assistant reply as Server-Sent Events."""
-    stream_iter = engine.chat_stream(payload.message, task_kind=payload.task_kind)
+    stream_iter = engine.chat_stream(payload.message, task_kind=payload.task_kind, chat_mode=payload.chat_mode)
     try:
         first_event = await anext(stream_iter)
     except ValueError as exc:

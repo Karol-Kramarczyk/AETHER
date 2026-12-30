@@ -278,13 +278,21 @@ export function VoiceTab({
           </p>
         )}
         <ToggleRow
-          label="Słowo wybudzające „Hey Jarvis”"
+          label="Słowo wybudzające „Hej AETHER”"
           ariaLabel="Lokalny Wake Word"
-          description={voiceStatus.wake_word_engine?.reason ?? "Detektor openWakeWord na CPU."}
+          description={voiceStatus.wake_word_engine?.reason ?? "Detektor openWakeWord na CPU (fraza „Hej AETHER”, alias „AETHER”)."}
           checked={Boolean(settings.wake_word_enabled)}
           disabled={locked || (!wakeReady && !settings.wake_word_enabled)}
           testId="voice-wake-word-toggle"
           onChange={(next) => void onUpdate?.({ wake_word_enabled: next })}
+        />
+        <ToggleRow
+          label="Krótki alias „AETHER”"
+          description="Pozwala wybudzać AETHER również samym krótkim hasłem „AETHER” w trybie uśpienia."
+          checked={settings.wake_alias_enabled ?? true}
+          disabled={locked}
+          testId="voice-wake-alias-toggle"
+          onChange={(next) => void onUpdate?.({ wake_alias_enabled: next })}
         />
         <ToggleRow
           label="Podwójne klaśnięcie"

@@ -17,7 +17,10 @@ from aether.plugins.models import PluginManifest, PluginTestCheck, PluginTestRep
 MAX_PLUGIN_OUTPUT_BYTES = 65536
 DEFAULT_PLUGIN_TIMEOUT_SEC = 5.0
 
-_ALLOWED_CHILD_ENV_KEYS = frozenset({"PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "WINDIR"})
+_ALLOWED_CHILD_ENV_KEYS = frozenset(
+    # nvidia-smi finds its library through PROGRAMFILES.
+    {"PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "WINDIR", "PROGRAMFILES"}
+)
 
 _HARNESS_CODE = r"""
 import importlib.util

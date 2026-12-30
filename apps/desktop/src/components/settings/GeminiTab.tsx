@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { PERSONA_OPTIONS } from "../../services/slashCommands";
 import type {
   AIStatusResponse,
   AIUsageResponse,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
+  PersonaId,
   ResponseStyle,
 } from "../../types/system";
 import { Badge, Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON } from "./ui";
@@ -187,6 +189,27 @@ export function GeminiTab({
             {RESPONSE_STYLES.map((style) => (
               <option key={style.value} value={style.value}>
                 {style.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row
+          label="Persona odpowiedzi"
+          description="Ustala ton odpowiedzi: Konkret, Nauczyciel, Senior Dev lub Minimal."
+        >
+          <select
+            aria-label="Persona odpowiedzi"
+            data-testid="gemini-persona-select"
+            value={aiStatus?.persona ?? "konkret"}
+            disabled={updating || !onUpdate}
+            onChange={(e) =>
+              void onUpdate?.({ persona: e.target.value as PersonaId })
+            }
+            className={FIELD}
+          >
+            {PERSONA_OPTIONS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
               </option>
             ))}
           </select>

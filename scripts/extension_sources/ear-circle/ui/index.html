@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trener słuchu & Koło kwintowe — AETHER</title>
+  <style>
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
+    .tabs, .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .tabs { margin-bottom: 12px; }
+    button, select { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
+    button.active { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.16); color: #cdeefe; }
+    .panel { display: none; flex-direction: column; gap: 10px; }
+    .panel.active { display: flex; }
+    .grid { display: grid; grid-template-columns: 270px 1fr; gap: 12px; align-items: start; }
+    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+    .ok { color: #86e8c0; }
+    .bad { color: #fca5a5; }
+    svg text { user-select: none; pointer-events: none; font-family: "Segoe UI", sans-serif; }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="circle">Koło kwintowe SVG</button>
+    <button type="button" data-tab="quiz">Quiz interwałów (Web Audio)</button>
+  </div>
+
+  <section id="p-circle" class="panel active">
+    <div class="grid">
+      <svg id="cof" viewBox="-135 -135 270 270" style="width:100%;max-width:270px;display:block;margin:0 auto"></svg>
+      <div class="card">
+        <strong id="key-title">Tonacja: C-dur (a-moll)</strong>
+        <div id="key-related" style="color:var(--muted)">Pokrewne: F-dur (IV), G-dur (V), a-moll (vi), d-moll (ii), e-moll (iii)</div>
+        <div class="row">
+          <button type="button" data-prog="pop">Odsłuch: I–V–vi–IV</button>
+          <button type="button" data-prog="jazz">Odsłuch: ii–V–I</button>
+          <button type="button" data-prog="fifties">Odsłuch: I–vi–IV–V</button>
+        </div>
+        <div id="prog-info" style="color:#a5e0fc;font-size:11px">Kliknij tonację na kole, aby podświetlić akordy pokrewne i odsłuchać progresję syntezatorem Web Audio.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-quiz" class="panel">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <label>Poziom:
+            <select id="q-level">
+              <option value="easy">Łatwy (M3, P4, P5, P8)</option>
+              <option value="med">Średni (8 interwałów)</option>
+              <option value="full">Pełny (12 interwałów)</option>
+            </select>
+          </label>
+          <button type="button" id="q-new">Nowy interwał</button>
+          <button type="button" id="q-replay">Powtórz dźwięk</button>
+        </div>
+        <div>Seria: <strong id="q-streak">0</strong> · Wynik: <strong id="q-score">0/0</strong></div>
+      </div>
+      <div id="q-opts" class="opts"></div>
+      <div id="q-fb" style="min-height:18px">Kliknij „Nowy interwał”, aby usłyszeć dwa dźwięki.</div>
+    </div>
+  </section>
+
+  <script>
+    const KEYS = [
+      { maj: "C", min: "a", semi: 0 }, { maj: "G", min: "e", semi: 7 }, { maj: "D", min: "h", semi: 2 },
+      { maj: "A", min: "f#", semi: 9 }, { maj: "E", min: "c#", semi: 4 }, { maj: "H", min: "g#", semi: 11 },
+      { maj: "F#", min: "d#", semi: 6 }, { maj: "Db", min: "bb", semi: 1 }, { maj: "Ab", min: "f", semi: 8 },
+      { maj: "Eb", min: "c", semi: 3 }, { maj: "Bb", min: "g", semi: 10 }, { maj: "F", min: "d", semi: 5 },
+    ];
+    let selectedIdx = 0;
+    let audioCtx = null;
+
+    function ctxAudio() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      return audioCtx;
+    }
+
+    function playFreqs(freqs, startOffset, duration) {
+      const ac = ctxAudio();
+      if (!ac) return;
+      const now = ac.currentTime + startOffset;
+      freqs.forEach((f) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(f, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09 / freqs.length, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      });
+    }
+
+    function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+    function drawCircle() {
+      const svg = document.getElementById("cof");
+      const related = new Set([selectedIdx, (selectedIdx + 1) % 12, (selectedIdx + 11) % 12]);
+      let html = `<circle cx="0" cy="0" r="126" fill="rgba(13,23,40,0.85)" stroke="rgba(186,230,253,0.18)" />`;
+      KEYS.forEach((k, i) => {
+        const a0 = ((i * 30 - 105) * Math.PI) / 180;
+        const a1 = (((i + 1) * 30 - 105) * Math.PI) / 180;
+        const am = (a0 + a1) / 2;
+        const x0 = Math.cos(a0) * 124, y0 = Math.sin(a0) * 124;
+        const x1 = Math.cos(a1) * 124, y1 = Math.sin(a1) * 124;
+        const ix0 = Math.cos(a0) * 66, iy0 = Math.sin(a0) * 66;
+        const ix1 = Math.cos(a1) * 66, iy1 = Math.sin(a1) * 66;
+        const fill = i === selectedIdx ? "rgba(56,189,248,0.34)" : related.has(i) ? "rgba(123,63,228,0.22)" : "rgba(255,255,255,0.03)";
+        const stroke = i === selectedIdx ? "#38bdf8" : "rgba(186,230,253,0.18)";
+        html += `<path data-idx="${i}" style="cursor:pointer" d="M${ix0.toFixed(1)},${iy0.toFixed(1)} L${x0.toFixed(1)},${y0.toFixed(1)} A124,124 0 0,1 ${x1.toFixed(1)},${y1.toFixed(1)} L${ix1.toFixed(1)},${iy1.toFixed(1)} A66,66 0 0,0 ${ix0.toFixed(1)},${iy0.toFixed(1)} Z" fill="${fill}" stroke="${stroke}" />`;
+        html += `<text x="${(Math.cos(am) * 98).toFixed(1)}" y="${(Math.sin(am) * 98 + 4).toFixed(1)}" fill="#f0f6fc" font-size="11" font-weight="600" text-anchor="middle">${k.maj}</text>`;
+        html += `<text x="${(Math.cos(am) * 50).toFixed(1)}" y="${(Math.sin(am) * 50 + 3).toFixed(1)}" fill="#8fa3b8" font-size="9.5" text-anchor="middle">${k.min}</text>`;
+      });
+      html += `<circle cx="0" cy="0" r="34" fill="#04070d" stroke="rgba(186,230,253,0.2)" /><text x="0" y="4" fill="#38bdf8" font-size="12" font-weight="700" text-anchor="middle">${KEYS[selectedIdx].maj}</text>`;
+      svg.innerHTML = html;
+      const cur = KEYS[selectedIdx];
+      const iv = KEYS[(selectedIdx + 11) % 12];
+      const v = KEYS[(selectedIdx + 1) % 12];
+      document.getElementById("key-title").textContent = `Tonacja: ${cur.maj}-dur (${cur.min}-moll)`;
+      document.getElementById("key-related").textContent = `Pokrewne: ${iv.maj}-dur (IV), ${v.maj}-dur (V), ${cur.min}-moll (vi), ${iv.min}-moll (ii), ${v.min}-moll (iii)`;
+    }
+
+    document.getElementById("cof").addEventListener("click", (e) => {
+      const idx = e.target.getAttribute && e.target.getAttribute("data-idx");
+      if (idx == null) return;
+      selectedIdx = Number(idx);
+      drawCircle();
+      const root = 60 + KEYS[selectedIdx].semi;
+      playFreqs([midiToFreq(root), midiToFreq(root + 4), midiToFreq(root + 7)], 0, 0.7);
+    });
+
+    const PROGS = {
+      pop: [[0, [0, 4, 7]], [7, [0, 4, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]]],
+      jazz: [[2, [0, 3, 7, 10]], [7, [0, 4, 7, 10]], [0, [0, 4, 7, 11]]],
+      fifties: [[0, [0, 4, 7]], [9, [0, 3, 7]], [5, [0, 4, 7]], [7, [0, 4, 7]]],
+    };
+    document.querySelectorAll("button[data-prog]").forEach((btn) => {
+      btn.onclick = () => {
+        const base = 60 + KEYS[selectedIdx].semi;
+        const seq = PROGS[btn.dataset.prog];
+        seq.forEach(([off, intervals], step) => {
+          playFreqs(intervals.map((i) => midiToFreq(base + off + i)), step * 0.65, 0.6);
+        });
+        document.getElementById("prog-info").textContent = `Odtwarzanie progresji ${btn.textContent.replace("Odsłuch: ", "")} w tonacji ${KEYS[selectedIdx].maj}-dur.`;
+      };
+    });
+
+    // Interval Quiz
+    const INTERVALS = [
+      { semi: 1, name: "Sekunda mała (m2)", lvl: "full" },
+      { semi: 2, name: "Sekunda wielka (M2)", lvl: "med" },
+      { semi: 3, name: "Tercja mała (m3)", lvl: "med" },
+      { semi: 4, name: "Tercja wielka (M3)", lvl: "easy" },
+      { semi: 5, name: "Kwarta czysta (P4)", lvl: "easy" },
+      { semi: 6, name: "Tryton (TT)", lvl: "full" },
+      { semi: 7, name: "Kwinta czysta (P5)", lvl: "easy" },
+      { semi: 8, name: "Seksta mała (m6)", lvl: "full" },
+      { semi: 9, name: "Seksta wielka (M6)", lvl: "med" },
+      { semi: 10, name: "Septyma mała (m7)", lvl: "med" },
+      { semi: 11, name: "Septyma wielka (M7)", lvl: "full" },
+      { semi: 12, name: "Oktawa (P8)", lvl: "easy" },
+    ];
+    let currentQ = null, streak = 0, correct = 0, total = 0;
+
+    function pool() {
+      const lv = document.getElementById("q-level").value;
+      if (lv === "easy") return INTERVALS.filter((i) => i.lvl === "easy");
+      if (lv === "med") return INTERVALS.filter((i) => i.lvl !== "full");
+      return INTERVALS;
+    }
+
+    function playCurrent() {
+      if (!currentQ) return;
+      playFreqs([midiToFreq(currentQ.root)], 0, 0.48);
+      playFreqs([midiToFreq(currentQ.root + currentQ.item.semi)], 0.52, 0.65);
+    }
+
+    function renderQuizOptions() {
+      const opts = document.getElementById("q-opts");
+      opts.innerHTML = pool().map((it) => `<button type="button" data-semi="${it.semi}">${it.name}</button>`).join("");
+    }
+
+    function nextQuestion() {
+      const list = pool();
+      const item = list[Math.floor(Math.random() * list.length)];
+      currentQ = { root: 57 + Math.floor(Math.random() * 12), item, answered: false };
+      renderQuizOptions();
+      document.getElementById("q-fb").textContent = "Słuchaj i wybierz interwał…";
+      document.getElementById("q-fb").className = "";
+      playCurrent();
+    }
+
+    document.getElementById("q-opts").addEventListener("click", (e) => {
+      const semi = e.target.getAttribute && e.target.getAttribute("data-semi");
+      if (semi == null || !currentQ || currentQ.answered) return;
+      currentQ.answered = true;
+      total++;
+      const fb = document.getElementById("q-fb");
+      if (Number(semi) === currentQ.item.semi) {
+        correct++; streak++;
+        fb.textContent = `Dobrze! To była ${currentQ.item.name}.`;
+        fb.className = "ok";
+      } else {
+        streak = 0;
+        fb.textContent = `Pomyłka — poprawny interwał to ${currentQ.item.name}.`;
+        fb.className = "bad";
+      }
+      document.getElementById("q-streak").textContent = String(streak);
+      document.getElementById("q-score").textContent = `${correct}/${total}`;
+    });
+
+    document.getElementById("q-new").onclick = nextQuestion;
+    document.getElementById("q-replay").onclick = playCurrent;
+    document.getElementById("q-level").onchange = renderQuizOptions;
+
+    document.querySelectorAll(".tabs button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("p-" + b.dataset.tab).classList.add("active");
+      };
+    });
+
+    drawCircle();
+    renderQuizOptions();
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "ear-circle", payload: { version: "1.0.0" } }, "*");
+  </script>
+</body>
+</html>

@@ -76,6 +76,7 @@ from aether.core.tasks.reminder_commands import plan_reminder_command
 from aether.core.usage_stats import UsageStats
 from aether.core.window_context import WindowContext
 from aether.core.workspaces import WorkspaceService
+from aether.core.xp_stats import XPService
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.manager import (
     ExtensionManager,
@@ -190,6 +191,7 @@ def create_app(
 
     notifications = NotificationCenter(store)
     usage = UsageStats(store)
+    xp_service = XPService(store)
     store.on_r4_block = lambda reason: notifications.add("security", reason)
     resolved_registry.on_executed = usage.tool
     for engine in {resolved_voice_engine.tts_engine, getattr(resolved_voice_engine.tts_engine, "base", None)}:
@@ -394,6 +396,8 @@ def create_app(
             return
         memory_manager.record_task_outcome(task)
         playbook_service.learn_from_completed_task(task)
+        if task.get("status") == "completed":
+            xp_service.award("task")
 
     permission_manager = PermissionManager(
         store,
@@ -425,7 +429,7 @@ def create_app(
         store,
         run_tool=_run_routine_tool,
         quiet=window_context.quiet,
-        notify=lambda text: notifications.add("routine", text),
+        notify=lambda text: (notifications.add("routine", text), xp_service.award("routine")),
         speak=_speak_quietly,
     )
 
@@ -676,6 +680,7 @@ def create_app(
     app.state.host_services = host_services
     app.state.notifications = notifications
     app.state.usage_stats = usage
+    app.state.xp_service = xp_service
     app.state.window_context = window_context
     app.state.knowledge = knowledge
     app.state.backup = backup

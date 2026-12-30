@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Porty & Procesy — AETHER</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #04070d;
+      --surface: rgba(13, 23, 40, 0.88);
+      --elev: rgba(18, 32, 54, 0.92);
+      --border: rgba(186, 230, 253, 0.16);
+      --fg: #f0f6fc;
+      --muted: #8fa3b8;
+      --accent: #38bdf8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg); color: var(--fg); font-size: 12px;
+    }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .tile {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+    }
+    .tile span { display: block; font-size: 11px; color: var(--muted); }
+    .tile strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+    .tabs { display: flex; gap: 6px; align-items: center; }
+    button {
+      border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+      border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer;
+    }
+    button.active { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.15); color: #cdeefe; }
+    button.danger { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); color: #fca5a5; padding: 4px 8px; font-size: 11px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input {
+      background: var(--elev); border: 1px solid var(--border); color: var(--fg);
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; min-width: 170px;
+    }
+    .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: auto; max-height: 310px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); font-variant-numeric: tabular-nums; }
+    th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: #0c1729; }
+    .pill { display: inline-block; font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .pill.r4 { border-color: rgba(245, 158, 11, 0.45); color: #fbd58a; }
+    .status { margin-top: 8px; font-size: 11px; color: var(--muted); }
+    .status.err { color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="tabs">
+      <button id="tab-ports" class="active" type="button">Porty nasłuchujące</button>
+      <button id="tab-procs" type="button">Top procesy (RAM / CPU)</button>
+    </div>
+    <div class="tabs">
+      <input id="filter" type="search" placeholder="Filtruj port / proces / PID…" aria-label="Filtruj" />
+      <button id="refresh" type="button">Odśwież</button>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="tile"><span>CPU</span><strong id="m-cpu">—</strong></div>
+    <div class="tile"><span>RAM</span><strong id="m-ram">—</strong></div>
+    <div class="tile"><span>GPU / VRAM</span><strong id="m-gpu">Brak nvidia-smi</strong></div>
+    <div class="tile"><span>Otwarte porty TCP</span><strong id="m-ports">0</strong></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead id="thead"></thead>
+      <tbody id="tbody"><tr><td colspan="5">Ładowanie danych lokalnych…</td></tr></tbody>
+    </table>
+  </div>
+  <p id="status" class="status">Zakończenie procesu wymaga jawnej zgody R3 w hoście; procesy systemowe Windows są chronione (R4).</p>
+
+  <script>
+    let activeTab = "ports";
+    let snapshot = { ports: [], processes: [], gpu: null };
+    let seq = 0;
+    const pending = new Map();
+
+    function callTool(tool, args) {
+      return new Promise((resolve, reject) => {
+        const requestId = "dm-" + (++seq);
+        pending.set(requestId, { resolve, reject });
+        window.parent.postMessage({
+          type: "aether:ext:run_tool",
+          extensionId: "dev-monitor",
+          requestId,
+          payload: { tool, args: args || {} },
+        }, "*");
+      });
+    }
+
+    window.addEventListener("message", (ev) => {
+      const d = ev.data;
+      if (!d || d.type !== "aether:host:tool_result" || !pending.has(d.requestId)) return;
+      const { resolve, reject } = pending.get(d.requestId);
+      pending.delete(d.requestId);
+      if (d.ok) resolve(d.result);
+      else reject(new Error(d.error || "Błąd narzędzia"));
+    });
+
+    function setStatus(text, isErr) {
+      const el = document.getElementById("status");
+      el.textContent = text;
+      el.className = isErr ? "status err" : "status";
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+
+    function render() {
+      const q = document.getElementById("filter").value.trim().toLowerCase();
+      const thead = document.getElementById("thead");
+      const tbody = document.getElementById("tbody");
+
+      if (activeTab === "ports") {
+        thead.innerHTML = "<tr><th>Port</th><th>Adres</th><th>Proces</th><th>PID</th><th>Akcja</th></tr>";
+        const rows = (snapshot.ports || []).filter((r) => !q || `${r.port} ${r.process} ${r.pid} ${r.ip}`.toLowerCase().includes(q));
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="5">Brak pasujących portów nasłuchujących.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map((r) => `
+          <tr>
+            <td><strong>:${esc(r.port)}</strong></td>
+            <td>${esc(r.ip)}</td>
+            <td>${esc(r.process)}</td>
+            <td>${esc(r.pid ?? "—")}</td>
+            <td>${r.protected || !r.pid
+              ? `<span class="pill r4">Chroniony (${esc(r.protected || "System")})</span>`
+              : `<button class="danger" data-kill-pid="${r.pid}" data-kill-name="${esc(r.process)}">Zakończ (R3)</button>`
+            }</td>
+          </tr>`).join("");
+      } else {
+        thead.innerHTML = "<tr><th>Proces</th><th>PID</th><th>RAM</th><th>CPU</th><th>Akcja</th></tr>";
+        const rows = (snapshot.processes || []).filter((r) => !q || `${r.name} ${r.pid}`.toLowerCase().includes(q));
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="5">Brak pasujących procesów.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map((r) => `
+          <tr>
+            <td><strong>${esc(r.name)}</strong></td>
+            <td>${esc(r.pid)}</td>
+            <td>${esc(r.ram_mb)} MB</td>
+            <td>${esc(r.cpu_percent)}%</td>
+            <td>${r.protected
+              ? `<span class="pill r4">Chroniony (${esc(r.protected)})</span>`
+              : `<button class="danger" data-kill-pid="${r.pid}" data-kill-name="${esc(r.name)}">Zakończ (R3)</button>`
+            }</td>
+          </tr>`).join("");
+      }
+    }
+
+    async function refresh() {
+      setStatus("Pobieranie listy lokalnych portów i procesów…", false);
+      try {
+        snapshot = await callTool("snapshot", { limit: 25 });
+        document.getElementById("m-cpu").textContent = snapshot.cpu_percent != null ? snapshot.cpu_percent + "%" : "—";
+        document.getElementById("m-ram").textContent = snapshot.ram_percent != null
+          ? `${snapshot.ram_used_gb}/${snapshot.ram_total_gb} GB (${snapshot.ram_percent}%)`
+          : "—";
+        document.getElementById("m-gpu").textContent = snapshot.gpu
+          ? `${snapshot.gpu.vram_used_mb}/${snapshot.gpu.vram_total_mb} MB (${snapshot.gpu.util_percent}%)`
+          : "Niedostępne";
+        document.getElementById("m-ports").textContent = String((snapshot.ports || []).length);
+        render();
+        setStatus(snapshot.summary || "Zaktualizowano.", false);
+      } catch (err) {
+        setStatus(err.message || "Nie udało się pobrać danych.", true);
+      }
+    }
+
+    document.getElementById("tbody").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-kill-pid]");
+      if (!btn) return;
+      const pid = Number(btn.getAttribute("data-kill-pid"));
+      const process_name = btn.getAttribute("data-kill-name") || "";
+      setStatus(`Oczekiwanie na potwierdzenie R3 dla ${process_name} (PID ${pid})…`, false);
+      try {
+        const res = await callTool("terminate_process", { pid, process_name });
+        setStatus(res.summary || "Zakończono proces.", false);
+        window.parent.postMessage({ type: "aether:ext:notify", extensionId: "dev-monitor", payload: { message: res.summary } }, "*");
+        await refresh();
+      } catch (err) {
+        setStatus(err.message || "Operacja przerwana lub zablokowana.", true);
+      }
+    });
+
+    document.getElementById("tab-ports").onclick = () => {
+      activeTab = "ports";
+      document.getElementById("tab-ports").className = "active";
+      document.getElementById("tab-procs").className = "";
+      render();
+    };
+    document.getElementById("tab-procs").onclick = () => {
+      activeTab = "procs";
+      document.getElementById("tab-procs").className = "active";
+      document.getElementById("tab-ports").className = "";
+      render();
+    };
+    document.getElementById("filter").oninput = render;
+    document.getElementById("refresh").onclick = refresh;
+
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "dev-monitor", payload: { version: "1.0.0" } }, "*");
+    refresh();
+  </script>
+</body>
+</html>

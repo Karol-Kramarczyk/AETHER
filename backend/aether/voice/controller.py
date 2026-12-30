@@ -48,6 +48,7 @@ SETTING_CONVERSATION_MODE = "voice.conversation_mode"
 SETTING_PTT_SHORTCUT = "voice.push_to_talk_shortcut"
 SETTING_WAKE_WORD_ENABLED = "voice.wake_word_enabled"
 SETTING_WAKE_WORD_SENSITIVITY = "voice.wake_word_sensitivity"
+SETTING_WAKE_ALIAS_ENABLED = "voice.wake_alias_enabled"
 SETTING_DOUBLE_CLAP_ENABLED = "voice.double_clap_enabled"
 SETTING_CLAP_SENSITIVITY = "voice.clap_sensitivity"
 SETTING_AUTO_SPEAK = "voice.auto_speak_replies"
@@ -188,7 +189,11 @@ class VoiceEngine:
         self._segmenter = UtteranceSegmenter()
         self._microphone_meter = LevelMeter()
         self._cached_settings: VoiceSettingsModel | None = None
-        self._standby = StandbyListener(self._transcribe_wake, self._on_standby_phrase)
+        self._standby = StandbyListener(
+            self._transcribe_wake,
+            self._on_standby_phrase,
+            allow_short_alias=lambda: self._load_settings().wake_alias_enabled,
+        )
         self._standby_enabled = False
         self._standby_last: HeardPhrase | None = None
         self._standby_test: threading.Event | None = None
@@ -259,6 +264,7 @@ class VoiceEngine:
         auto_speak = (self._store.get_setting(SETTING_AUTO_SPEAK, "false") or "false").lower() == "true"
 
         standby_autostart = (self._store.get_setting(SETTING_STANDBY_AUTOSTART, "false") or "false").lower() == "true"
+        wake_alias_enabled = (self._store.get_setting(SETTING_WAKE_ALIAS_ENABLED, "true") or "true").lower() == "true"
 
         effect = self._store.get_setting(SETTING_VOICE_EFFECT, "natural")
 
@@ -274,6 +280,7 @@ class VoiceEngine:
             push_to_talk_shortcut=shortcut,
             wake_word_enabled=wake_word_enabled,
             wake_word_sensitivity=round(wake_sens, 2),
+            wake_alias_enabled=wake_alias_enabled,
             double_clap_enabled=double_clap_enabled,
             clap_sensitivity=round(clap_sens, 2),
         )
@@ -340,6 +347,7 @@ class VoiceEngine:
         push_to_talk_shortcut: str | None = None,
         wake_word_enabled: bool | None = None,
         wake_word_sensitivity: float | None = None,
+        wake_alias_enabled: bool | None = None,
         double_clap_enabled: bool | None = None,
         clap_sensitivity: float | None = None,
         auto_speak_replies: bool | None = None,
@@ -405,6 +413,10 @@ class VoiceEngine:
             if wake_word_sensitivity is not None:
                 val = max(0.1, min(1.0, float(wake_word_sensitivity)))
                 self._store.set_setting(SETTING_WAKE_WORD_SENSITIVITY, f"{val:.2f}")
+            if wake_alias_enabled is not None:
+                self._store.set_setting(
+                    SETTING_WAKE_ALIAS_ENABLED, "true" if wake_alias_enabled else "false"
+                )
             if double_clap_enabled is not None:
                 self._store.set_setting(
                     SETTING_DOUBLE_CLAP_ENABLED, "true" if double_clap_enabled else "false"
