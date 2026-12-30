@@ -1281,3 +1281,123 @@ export interface LocalAnswer {
 
 /** Number of items by kind, e.g. `{ notes: 3 }`. */
 export type BackupCounts = Record<string, number>;
+
+export type ExtensionCategory = "productivity" | "dev" | "hobby" | "ai_media" | "system";
+export type ExtensionUIMode = "declarative" | "sandbox_html" | "builtin_lazy";
+export type ExtensionRiskLevel = "R0" | "R1" | "R2" | "R3" | "R4";
+
+export interface ExtensionCatalogItem {
+  id: string;
+  name: string;
+  version: string;
+  category: ExtensionCategory;
+  description: string;
+  min_aether_version: string;
+  max_risk: ExtensionRiskLevel;
+  permissions: string[];
+  host_services: string[];
+  python_deps: string[];
+  python_deps_size_mb: number;
+  ui_mode: ExtensionUIMode;
+  entry_backend: string | null;
+  entry_ui: string | null;
+  heavy: boolean;
+  heavy_label: string | null;
+  sha256: string | null;
+  size_bytes: number;
+  package_file?: string | null;
+  package_url?: string | null;
+  installable: boolean;
+  builtin_plugin_id?: string | null;
+  external_bridge?: {
+    kind: string;
+    default_url?: string;
+    external_path?: string;
+    settings_tab?: string;
+  } | null;
+  source: string;
+  installed: boolean;
+  installed_version: string | null;
+  enabled: boolean;
+  update_available: boolean;
+  required_consent: "R2" | "R3" | "R4";
+}
+
+export interface ExtensionCatalogResponse {
+  extensions: ExtensionCatalogItem[];
+  total: number;
+  offline_mode: boolean;
+  source_errors: string[];
+}
+
+export interface InstalledExtensionRecord {
+  id: string;
+  name: string;
+  description: string;
+  category: ExtensionCategory;
+  version: string;
+  status: "enabled" | "disabled";
+  enabled: boolean;
+  installed_at: string;
+  source: string;
+  sha256: string;
+  install_path: string;
+  granted_permissions: string[];
+  venv_path: string | null;
+  error_message: string | null;
+  ui_mode: ExtensionUIMode;
+  max_risk: ExtensionRiskLevel;
+  entry_backend: string | null;
+  entry_ui: string | null;
+  heavy: boolean;
+  heavy_label: string | null;
+  python_deps: string[];
+  update_available: boolean;
+  latest_version: string | null;
+}
+
+export interface InstalledExtensionsResponse {
+  extensions: InstalledExtensionRecord[];
+  total: number;
+  enabled_count: number;
+}
+
+export interface ExtensionInstallPreview {
+  extension_id: string;
+  name: string;
+  version: string;
+  category: ExtensionCategory;
+  description: string;
+  max_risk: ExtensionRiskLevel;
+  required_consent: "R2" | "R3";
+  permissions: string[];
+  host_services: string[];
+  python_deps: string[];
+  python_deps_size_mb: number;
+  ui_mode: ExtensionUIMode;
+  heavy: boolean;
+  heavy_label: string | null;
+  sha256: string;
+  size_bytes: number;
+  source: string;
+  warnings: string[];
+}
+
+export interface ExtensionSourceRecord {
+  id: string;
+  name: string;
+  kind: "local" | "https";
+  url: string;
+  enabled: boolean;
+  builtin: boolean;
+  created_at: string;
+}
+
+export interface ExtensionSandboxUIResponse {
+  id: string;
+  name: string;
+  version: string;
+  ui_mode: "sandbox_html";
+  html: string;
+}
+

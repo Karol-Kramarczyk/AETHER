@@ -16,20 +16,29 @@ const OLDER_PLUGINS = new Set(["pomodoro-timer", "text-utils", "workspace-notes"
 export function NavRail({
   view,
   plugins,
+  installedExtensionsCount,
+  enabledExtensionsCount,
   status,
   onNavigate,
 }: {
   view: AppView;
   plugins: PluginRecord[] | null;
+  installedExtensionsCount?: number;
+  enabledExtensionsCount?: number;
   status: RailStatus;
   onNavigate: (view: AppView) => void;
 }) {
   const older = plugins?.filter((plugin) => OLDER_PLUGINS.has(plugin.id)).length ?? 0;
   const count = (plugins?.length ?? 0) - older;
-  const enabled = plugins?.filter((plugin) => plugin.enabled).length ?? 0;
-  const pluginsTitle = plugins
-    ? `Dostępne wtyczki: ${count}${older ? ` (i starsze: ${older})` : ""} · włączone: ${enabled}`
-    : undefined;
+  const enabledPlugins = plugins?.filter((plugin) => plugin.enabled).length ?? 0;
+  const hasStoreCounts = installedExtensionsCount !== undefined;
+  const totalEnabled = (enabledExtensionsCount ?? 0) + enabledPlugins;
+  const badgeCount = hasStoreCounts ? (totalEnabled > 0 ? totalEnabled : installedExtensionsCount) : count;
+  const pluginsTitle = hasStoreCounts
+    ? `Zainstalowane rozszerzenia: ${installedExtensionsCount} · włączone: ${totalEnabled}`
+    : plugins
+      ? `Dostępne wtyczki: ${count}${older ? ` (i starsze: ${older})` : ""} · włączone: ${enabledPlugins}`
+      : undefined;
 
   const item = (id: AppView, label: string, icon: ReactNode, title?: string, badge?: number) => (
     <button
@@ -63,7 +72,7 @@ export function NavRail({
     <div className="z-30 flex w-16 shrink-0 flex-col items-center justify-between gap-3 overflow-y-auto border-r border-edge p-1.5 py-3 [scrollbar-width:none] sm:w-20 sm:px-2">
       <nav aria-label="Główna nawigacja" className="w-full space-y-1.5">
         {item("assistant", "Czat", <ChatIcon />)}
-        {item("plugins", "Wtyczki", <PlugIcon />, pluginsTitle, count)}
+        {item("plugins", "Wtyczki", <PlugIcon />, pluginsTitle, badgeCount)}
         {item("activity", "Historia", <ClockIcon />, "Rozmowy, pliki i dziennik zadań")}
       </nav>
       <div className="w-full space-y-2">

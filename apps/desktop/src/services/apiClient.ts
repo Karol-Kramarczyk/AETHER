@@ -88,6 +88,12 @@ import type {
   Workspace,
   XttsConfigPayload,
   XttsStatus,
+  ExtensionCatalogResponse,
+  ExtensionInstallPreview,
+  ExtensionSandboxUIResponse,
+  ExtensionSourceRecord,
+  InstalledExtensionRecord,
+  InstalledExtensionsResponse,
 } from "../types/system";
 
 export class ApiClientError extends Error {
@@ -306,6 +312,36 @@ export interface AetherTransport {
   exportBackup?(): Promise<{ path: string; counts: BackupCounts }>;
   previewBackup?(content: string): Promise<BackupCounts>;
   importBackup?(content: string): Promise<{ added: BackupCounts; skipped: number }>;
+  getExtensionCatalog?(params?: {
+    query?: string;
+    category?: string;
+    checkRemote?: boolean;
+  }): Promise<ExtensionCatalogResponse>;
+  getInstalledExtensions?(): Promise<InstalledExtensionsResponse>;
+  previewExtensionInstall?(extensionId: string): Promise<{ stage: "preview"; preview: ExtensionInstallPreview }>;
+  confirmExtensionInstall?(payload: {
+    extension_id: string;
+    consent_level: "R2" | "R3";
+    accept_python_deps?: boolean;
+  }): Promise<{ stage: "installed"; extension: InstalledExtensionRecord }>;
+  toggleExtension?(extensionId: string, enabled: boolean): Promise<{ extension: InstalledExtensionRecord }>;
+  updateExtension?(
+    extensionId: string,
+    payload: { consent_level: "R2" | "R3"; accept_python_deps?: boolean }
+  ): Promise<{ extension: InstalledExtensionRecord }>;
+  uninstallExtension?(
+    extensionId: string,
+    keepData?: boolean
+  ): Promise<{ id: string; uninstalled: boolean; keep_data: boolean }>;
+  listExtensionSources?(): Promise<{ sources: ExtensionSourceRecord[] }>;
+  addExtensionSource?(name: string, url: string): Promise<{ source: ExtensionSourceRecord }>;
+  removeExtensionSource?(sourceId: string): Promise<{ id: string; removed: boolean }>;
+  getExtensionSandboxUI?(extensionId: string): Promise<ExtensionSandboxUIResponse>;
+  runExtensionTool?(
+    extensionId: string,
+    tool: string,
+    args?: Record<string, unknown>
+  ): Promise<{ id: string; tool: string; result: Record<string, unknown> }>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -1250,4 +1286,40 @@ export const httpTransport: AetherTransport = {
   previewBackup: async (content) =>
     (await send<{ counts: BackupCounts }>("POST", "/api/v1/backup/preview", { content })).counts,
   importBackup: (content) => send("POST", "/api/v1/backup/import", { content }),
+
+  getExtensionCatalog: (params) => {
+    const search = new URLSearchParams();
+    if (params?.query) search.set("query", params.query);
+    if (params?.category && params.category !== "all") search.set("category", params.category);
+    if (params?.checkRemote) search.set("check_remote", "true");
+    const qs = search.toString();
+    return send("GET", `/api/extensions/catalog${qs ? `?${qs}` : ""}`);
+  },
+  getInstalledExtensions: () => send("GET", "/api/extensions/installed"),
+  previewExtensionInstall: (extensionId) =>
+    send("POST", "/api/extensions/install", { extension_id: extensionId, action: "preview" }),
+  confirmExtensionInstall: (payload) =>
+    send("POST", "/api/extensions/install", {
+      extension_id: payload.extension_id,
+      action: "confirm",
+      consent_level: payload.consent_level,
+      accept_python_deps: Boolean(payload.accept_python_deps),
+    }),
+  toggleExtension: (extensionId, enabled) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/toggle`, { enabled }),
+  updateExtension: (extensionId, payload) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/update`, {
+      consent_level: payload.consent_level,
+      accept_python_deps: Boolean(payload.accept_python_deps),
+    }),
+  uninstallExtension: (extensionId, keepData = false) =>
+    send("DELETE", `/api/extensions/${encodeURIComponent(extensionId)}?keep_data=${keepData ? "true" : "false"}`),
+  listExtensionSources: () => send("GET", "/api/extensions/sources"),
+  addExtensionSource: (name, url) => send("POST", "/api/extensions/sources", { name, url }),
+  removeExtensionSource: (sourceId) =>
+    send("DELETE", `/api/extensions/sources/${encodeURIComponent(sourceId)}`),
+  getExtensionSandboxUI: (extensionId) =>
+    send("GET", `/api/extensions/${encodeURIComponent(extensionId)}/ui`),
+  runExtensionTool: (extensionId, tool, args = {}) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/run`, { tool, args }),
 };

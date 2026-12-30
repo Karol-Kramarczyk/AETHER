@@ -20,7 +20,29 @@ dev = [
   "pytest>=8.3.0,<10.0.0",
 ]
 
-# Local speaker, microphone, OCR, hand gestures and document reading (all CPU, all optional).
+# Extension-specific optional groups so Core Basic install stays minimal.
+ext-pdf = [
+  "fpdf2>=2.8,<3",
+]
+ext-ocr = [
+  "pytesseract>=0.3.13",
+  "pillow>=11",
+]
+ext-ar = [
+  "mediapipe>=1.5,<2.0",
+  "numpy>=2.0",
+]
+ext-voice = [
+  "numpy>=2.0",
+  "sounddevice>=0.5",
+  "edge-tts>=7.4,<8",
+  "piper-tts>=1.9,<2",
+  "openwakeword>=0.6",
+  "faster-whisper>=1.2,<2.0",
+  "av>=16,<17",
+]
+
+# Legacy combined group: local speaker, microphone, OCR, hand gestures and document reading (all CPU, all optional).
 media = [
   "numpy>=2.0",
   "sounddevice>=0.5",

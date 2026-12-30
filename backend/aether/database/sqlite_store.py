@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 11
+CURRENT_SCHEMA_VERSION = 12
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -112,6 +112,8 @@ class SQLiteStore:
                 self._migrate_to_v10(conn)
             if version < 11:
                 self._migrate_to_v11(conn)
+            if version < 12:
+                self._migrate_to_v12(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -580,8 +582,206 @@ class SQLiteStore:
                 value = excluded.value,
                 updated_at = excluded.updated_at;
             """,
+            ("11", _utc_now_iso()),
+        )
+
+    def _migrate_to_v12(self, conn: sqlite3.Connection) -> None:
+        """Add installed_extensions and extension_sources tables for the Extension Store."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS installed_extensions (
+                id TEXT PRIMARY KEY,
+                version TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('enabled', 'disabled')),
+                installed_at TEXT NOT NULL,
+                source TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                install_path TEXT NOT NULL,
+                granted_permissions TEXT NOT NULL DEFAULT '[]',
+                venv_path TEXT,
+                error_message TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_installed_extensions_status
+                ON installed_extensions(status);
+            CREATE TABLE IF NOT EXISTS extension_sources (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('local', 'https')),
+                url TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
+
+    # -- installed extensions & catalog sources ----------------------------------------------
+
+    def list_installed_extensions(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM installed_extensions ORDER BY id;"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                perms = json.loads(item.get("granted_permissions") or "[]")
+                item["granted_permissions"] = perms if isinstance(perms, list) else []
+            except json.JSONDecodeError:
+                item["granted_permissions"] = []
+            result.append(item)
+        return result
+
+    def get_installed_extension(self, extension_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM installed_extensions WHERE id = ?;",
+                (extension_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        try:
+            perms = json.loads(item.get("granted_permissions") or "[]")
+            item["granted_permissions"] = perms if isinstance(perms, list) else []
+        except json.JSONDecodeError:
+            item["granted_permissions"] = []
+        return item
+
+    def upsert_installed_extension(
+        self,
+        *,
+        extension_id: str,
+        version: str,
+        status: str,
+        source: str,
+        sha256: str,
+        install_path: str,
+        granted_permissions: list[str],
+        venv_path: str | None = None,
+        error_message: str | None = None,
+        installed_at: str | None = None,
+    ) -> dict[str, Any]:
+        ts = installed_at or _utc_now_iso()
+        perms_json = json.dumps(list(granted_permissions), ensure_ascii=False)
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO installed_extensions (
+                    id, version, status, installed_at, source, sha256,
+                    install_path, granted_permissions, venv_path, error_message
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    version = excluded.version,
+                    status = excluded.status,
+                    installed_at = excluded.installed_at,
+                    source = excluded.source,
+                    sha256 = excluded.sha256,
+                    install_path = excluded.install_path,
+                    granted_permissions = excluded.granted_permissions,
+                    venv_path = excluded.venv_path,
+                    error_message = excluded.error_message;
+                """,
+                (
+                    extension_id,
+                    version,
+                    status,
+                    ts,
+                    source,
+                    sha256,
+                    install_path,
+                    perms_json,
+                    venv_path,
+                    error_message,
+                ),
+            )
+        record = self.get_installed_extension(extension_id)
+        assert record is not None
+        return record
+
+    def update_installed_extension_status(
+        self,
+        extension_id: str,
+        *,
+        status: str,
+        error_message: str | None = None,
+    ) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn, conn:
+            changed = conn.execute(
+                """
+                UPDATE installed_extensions
+                SET status = ?, error_message = ?
+                WHERE id = ?;
+                """,
+                (status, error_message, extension_id),
+            ).rowcount
+        if changed == 0:
+            return None
+        return self.get_installed_extension(extension_id)
+
+    def delete_installed_extension(self, extension_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            changed = conn.execute(
+                "DELETE FROM installed_extensions WHERE id = ?;",
+                (extension_id,),
+            ).rowcount
+        return changed > 0
+
+    def list_extension_sources(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM extension_sources ORDER BY created_at, id;"
+            ).fetchall()
+        return [{**dict(row), "enabled": bool(row["enabled"])} for row in rows]
+
+    def upsert_extension_source(
+        self,
+        *,
+        source_id: str,
+        name: str,
+        kind: str,
+        url: str,
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        ts = _utc_now_iso()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO extension_sources (id, name, kind, url, enabled, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    kind = excluded.kind,
+                    url = excluded.url,
+                    enabled = excluded.enabled;
+                """,
+                (source_id, name, kind, url, int(enabled), ts),
+            )
+            row = conn.execute(
+                "SELECT * FROM extension_sources WHERE id = ?;",
+                (source_id,),
+            ).fetchone()
+        assert row is not None
+        return {**dict(row), "enabled": bool(row["enabled"])}
+
+    def delete_extension_source(self, source_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            changed = conn.execute(
+                "DELETE FROM extension_sources WHERE id = ?;",
+                (source_id,),
+            ).rowcount
+        return changed > 0
 
     # -- reminders and timers ----------------------------------------------------------------
 

@@ -105,6 +105,13 @@ class WorkspaceItem(_Item):
     volume: int | None = Field(default=None, ge=0, le=100)
 
 
+class ExtensionBackupItem(_Item):
+    id: str = Field(..., min_length=2, max_length=60)
+    version: str = Field(..., min_length=1, max_length=40)
+    source: str = Field(default="local", max_length=200)
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
 class Backup(_Item):
     format: Literal["aether-backup"]
     version: Literal[1]
@@ -118,6 +125,7 @@ class Backup(_Item):
     scenes: list[SceneInput] = Field(default=[], max_length=30)
     workspaces: list[WorkspaceItem] = Field(default=[], max_length=MAX_WORKSPACES)
     context_rules: list[ContextRule] = Field(default=[], max_length=20)
+    extensions: list[ExtensionBackupItem] = Field(default=[], max_length=200)
 
     @field_validator("settings")
     @classmethod
@@ -161,8 +169,42 @@ class BackupService:
             days = conn.execute("SELECT * FROM habit_days ORDER BY day;").fetchall()
             documents = conn.execute("SELECT * FROM markdown_docs WHERE deleted_at IS NULL ORDER BY id;").fetchall()
             layouts = conn.execute("SELECT * FROM workspaces ORDER BY created_at, rowid;").fetchall()
+            ext_table = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='installed_extensions';"
+            ).fetchone()
+            extensions_rows = (
+                conn.execute("SELECT id, version, source FROM installed_extensions ORDER BY id;").fetchall()
+                if ext_table
+                else []
+            )
         saved = {key: self._store.get_setting(key) for key in _SETTINGS}
         scenes = [SceneInput(name=item["name"], steps=item["steps"]) for item in self._scenes.list()]
+        exported_extensions: list[ExtensionBackupItem] = []
+        for row in extensions_rows:
+            ext_id = str(row["id"])
+            ext_source = str(row["source"])
+            raw_ext_settings = self._store.get_setting(f"extensions.settings.{ext_id}")
+            ext_settings: dict[str, Any] = {}
+            if raw_ext_settings:
+                try:
+                    parsed = json.loads(raw_ext_settings)
+                    if isinstance(parsed, dict):
+                        ext_settings = {
+                            k: v
+                            for k, v in parsed.items()
+                            if _safe(str(k), json.dumps(v, ensure_ascii=False))
+                        }
+                except json.JSONDecodeError:
+                    ext_settings = {}
+            if _safe(ext_id, ext_source):
+                exported_extensions.append(
+                    ExtensionBackupItem(
+                        id=ext_id,
+                        version=str(row["version"]),
+                        source=ext_source,
+                        settings=ext_settings,
+                    )
+                )
         return Backup(
             format="aether-backup",
             version=VERSION,
@@ -195,6 +237,7 @@ class BackupService:
                 for row in layouts if (layout := json.loads(row["layout_json"])) and _safe(row["name"])
             ],
             context_rules=[rule for rule in self._context.rules() if _safe(rule.title)],
+            extensions=exported_extensions,
         )  # fmt: skip
 
     def export(self) -> dict[str, Any]:
@@ -212,7 +255,7 @@ class BackupService:
         return {
             name: len(getattr(backup, name))
             for name in ("settings", "notes", "flashcards", "habits", "documents", "playbooks", "scenes", "workspaces",
-                         "context_rules")
+                         "context_rules", "extensions")
         }  # fmt: skip
 
     @staticmethod
@@ -306,6 +349,19 @@ class BackupService:
             except ValidationError:
                 added["context_rules"] = 0
             skipped += len(backup.context_rules) - added["context_rules"]
+        for ext in backup.extensions:
+            key = f"extensions.settings.{ext.id}"
+            existing = self._store.get_setting(key)
+            safe_settings = {
+                k: v
+                for k, v in ext.settings.items()
+                if _safe(str(k), json.dumps(v, ensure_ascii=False))
+            }
+            if existing is None and safe_settings:
+                self._store.set_setting(key, json.dumps(safe_settings, ensure_ascii=False))
+                count("extensions", True)
+            else:
+                count("extensions", False)
         self._on_imported(backup.settings)
         self._store.record_event(
             event_type="backup_imported", source="aether.backup", message=f"Wczytano kopię ({sum(added.values())} wpisów)."

@@ -24,6 +24,25 @@ describe("NavRail", () => {
     rerender(<NavRail view="plugins" plugins={null} status={status} onNavigate={onNavigate} />);
     expect(screen.queryByTestId("plugins-badge")).not.toBeInTheDocument();
   });
+
+  it("shows installed and enabled extension counts when store summary is provided", () => {
+    const onNavigate = vi.fn();
+    render(
+      <NavRail
+        view="assistant"
+        plugins={[plugin("git-pulse", true)]}
+        installedExtensionsCount={3}
+        enabledExtensionsCount={2}
+        status={status}
+        onNavigate={onNavigate}
+      />
+    );
+    expect(screen.getByTestId("plugins-badge")).toHaveTextContent(/^3$/);
+    expect(screen.getByRole("button", { name: "Wtyczki" })).toHaveAttribute(
+      "title",
+      "Zainstalowane rozszerzenia: 3 · włączone: 3"
+    );
+  });
 });
 
 describe("AppHeader", () => {
