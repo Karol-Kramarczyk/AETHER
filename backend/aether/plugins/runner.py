@@ -28,8 +28,9 @@ import sys
 def main():
     entry_path = sys.argv[1]
     extra_paths = [os.path.dirname(entry_path)]
-    if len(sys.argv) > 2 and sys.argv[2]:
-        extra_paths.append(sys.argv[2])
+    for raw_extra in sys.argv[2:]:
+        if raw_extra:
+            extra_paths.append(raw_extra)
     for p in extra_paths:
         if p and os.path.isdir(p) and p not in sys.path:
             sys.path.insert(0, p)
@@ -91,6 +92,7 @@ def execute_plugin_tool(
     args: dict[str, Any],
     *,
     timeout_sec: float = DEFAULT_PLUGIN_TIMEOUT_SEC,
+    extra_sys_paths: tuple[Path, ...] = (),
 ) -> tuple[bool, dict[str, Any] | None, str | None]:
     """Execute a plugin tool in an isolated `python -I` subprocess with stripped env and timeout.
 
@@ -105,6 +107,10 @@ def execute_plugin_tool(
     cmd = [sys.executable, "-I", "-X", "utf8", "-c", _HARNESS_CODE, str(entry_path)]
     if sdk_dir.is_dir():
         cmd.append(str(sdk_dir))
+    for extra in extra_sys_paths:
+        extra_resolved = Path(extra).resolve()
+        if extra_resolved.is_dir():
+            cmd.append(str(extra_resolved))
 
     stdin_payload = json.dumps({"tool_name": tool_name, "args": args}, ensure_ascii=False)
     try:

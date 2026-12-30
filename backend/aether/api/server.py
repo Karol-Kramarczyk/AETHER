@@ -30,6 +30,7 @@ from aether.api.commands import router as commands_router
 from aether.api.computer import SETTING_FILES_ROOT, router as computer_router
 from aether.api.memory import router as memory_router
 from aether.api.permissions import router as permissions_router
+from aether.api.extensions import router as extensions_router
 from aether.api.plugins import router as plugins_router
 from aether.api.security import LocalIsolationMiddleware, require_session_token
 from aether.api.system import (
@@ -76,6 +77,11 @@ from aether.core.usage_stats import UsageStats
 from aether.core.window_context import WindowContext
 from aether.core.workspaces import WorkspaceService
 from aether.database.sqlite_store import SQLiteStore
+from aether.extensions.manager import (
+    ExtensionManager,
+    default_extensions_root,
+    default_store_cache_dir,
+)
 from aether.hand_steering.service import HandSteeringService
 from aether.plugins.factory import PluginCodeGenerator, PluginFactoryService
 from aether.plugins.host import HostServices, dev_ports
@@ -128,6 +134,10 @@ def create_app(
     plugin_transport: httpx.BaseTransport | None = None,
     computer_backend: ComputerBackend | None = None,
     local_model_transport: httpx.BaseTransport | None = None,
+    catalog_dir: Path | None = None,
+    extensions_root: Path | None = None,
+    extension_pip_runner: Any | None = None,
+    extension_http_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Construct and wire the FastAPI application."""
     resolved_settings = settings or load_settings()
@@ -642,8 +652,27 @@ def create_app(
     app.state.tool_registry = resolved_registry
     app.state.tool_context = tool_context
     app.state.permission_manager = permission_manager
+    resolved_catalog_dir = (
+        Path(catalog_dir) if catalog_dir is not None else (default_project_root() / "catalog")
+    )
+    resolved_extensions_root = (
+        Path(extensions_root)
+        if extensions_root is not None
+        else default_extensions_root(resolved_settings.data_dir)
+    )
+    extension_manager = ExtensionManager(
+        store,
+        catalog_dir=resolved_catalog_dir,
+        extensions_root=resolved_extensions_root,
+        store_cache_dir=default_store_cache_dir(resolved_settings.data_dir),
+        session_id_provider=lambda: app.state.session_id,
+        pip_runner=extension_pip_runner,
+        http_transport=extension_http_transport,
+    )
+
     app.state.plugin_manager = plugin_manager
     app.state.plugin_factory = plugin_factory
+    app.state.extension_manager = extension_manager
     app.state.host_services = host_services
     app.state.notifications = notifications
     app.state.usage_stats = usage
@@ -692,6 +721,7 @@ def create_app(
     app.include_router(routines_router)
     app.include_router(permissions_router)
     app.include_router(plugins_router)
+    app.include_router(extensions_router)
     app.include_router(memory_router)
     app.include_router(voice_router)
     app.include_router(vision_router)

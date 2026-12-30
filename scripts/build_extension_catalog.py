@@ -1,0 +1,571 @@
+"""Deterministic builder for AETHER Extension Store local catalog & .aext packages."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PLUGINS_DIR = REPO_ROOT / "plugins"
+CATALOG_DIR = REPO_ROOT / "catalog"
+PACKAGES_DIR = CATALOG_DIR / "packages"
+
+# Fixed ZIP timestamp so builds are deterministic across runs.
+_ZIP_DT = (2026, 12, 30, 0, 0, 0)
+
+REFLEX_PULSE_HTML = """<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Test refleksu — AETHER Extension</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07101d;
+      --surface: rgba(13, 23, 40, 0.84);
+      --border: rgba(186, 230, 253, 0.18);
+      --fg: #f0f6fc;
+      --muted: #8fa3b8;
+      --accent: #38bdf8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 100vh;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .title { margin: 0; font-size: 15px; font-weight: 600; }
+    .sub { margin: 0; font-size: 12px; color: var(--muted); }
+    #pad {
+      width: 100%;
+      min-height: 112px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(56, 189, 248, 0.10);
+      color: var(--fg);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 140ms ease, opacity 140ms ease;
+    }
+    #pad:active { transform: scale(0.99); }
+    #pad.wait { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); }
+    #pad.go { background: rgba(16, 185, 129, 0.24); border-color: rgba(16, 185, 129, 0.65); }
+    .stats {
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .stats strong { color: var(--fg); }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+      padding: 2px 8px;
+      width: fit-content;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">sandbox_html · R0 · zero session_token</span>
+    <h1 class="title">Test refleksu (Reflex Pulse)</h1>
+    <p class="sub">Kliknij przycisk, poczekaj aż zmieni kolor na zielony i zareaguj jak najszybciej.</p>
+    <button id="pad" type="button">Kliknij, aby rozpocząć</button>
+    <div class="stats">
+      <span>Ostatni: <strong id="last">—</strong></span>
+      <span>Najlepszy: <strong id="best">—</strong></span>
+      <span>Próby: <strong id="count">0</strong></span>
+    </div>
+  </div>
+  <script>
+    const pad = document.getElementById("pad");
+    const lastEl = document.getElementById("last");
+    const bestEl = document.getElementById("best");
+    const countEl = document.getElementById("count");
+
+    let state = "idle";
+    let timer = null;
+    let startedAt = 0;
+    let bestMs = null;
+    let attempts = 0;
+
+    function notifyHost(type, payload) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type, extensionId: "reflex-pulse", payload }, "*");
+      }
+    }
+
+    pad.addEventListener("click", () => {
+      if (state === "idle" || state === "done") {
+        state = "wait";
+        pad.className = "wait";
+        pad.textContent = "Czekaj na zielony sygnał…";
+        const delay = 650 + Math.floor(Math.random() * 1400);
+        timer = setTimeout(() => {
+          state = "go";
+          startedAt = performance.now();
+          pad.className = "go";
+          pad.textContent = "TERAZ! Kliknij!";
+        }, delay);
+        return;
+      }
+      if (state === "wait") {
+        clearTimeout(timer);
+        state = "idle";
+        pad.className = "";
+        pad.textContent = "Za wcześnie! Kliknij ponownie.";
+        notifyHost("aether:ext:notify", { message: "Test refleksu: kliknięto przed sygnałem." });
+        return;
+      }
+      if (state === "go") {
+        const ms = Math.max(1, Math.round(performance.now() - startedAt));
+        attempts += 1;
+        if (bestMs === null || ms < bestMs) bestMs = ms;
+        lastEl.textContent = ms + " ms";
+        bestEl.textContent = bestMs + " ms";
+        countEl.textContent = String(attempts);
+        state = "done";
+        pad.className = "";
+        pad.textContent = ms + " ms — kliknij, aby spróbować ponownie";
+        notifyHost("aether:ext:notify", { message: "Wynik testu refleksu: " + ms + " ms" });
+      }
+    });
+
+    window.addEventListener("message", (event) => {
+      if (event.data && event.data.type === "aether:host:pong") {
+        pad.setAttribute("data-host-connected", "true");
+      }
+    });
+
+    notifyHost("aether:ext:ready", { version: "1.0.0" });
+    notifyHost("aether:ext:ping", {});
+  </script>
+</body>
+</html>
+"""
+
+
+def _write_deterministic_zip(dest: Path, files: dict[str, bytes]) -> tuple[str, int]:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel_name in sorted(files):
+            info = zipfile.ZipInfo(rel_name, date_time=_ZIP_DT)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, files[rel_name])
+    raw = dest.read_bytes()
+    return hashlib.sha256(raw).hexdigest(), len(raw)
+
+
+def _package_from_plugin(
+    *,
+    plugin_id: str,
+    category: str,
+    max_risk: str,
+    permissions: list[str],
+    python_deps: list[str] | None = None,
+    python_deps_size_mb: float = 0.0,
+    heavy: bool = False,
+    heavy_label: str | None = None,
+) -> dict[str, Any]:
+    src_dir = PLUGINS_DIR / plugin_id
+    legacy_manifest = json.loads((src_dir / "manifest.json").read_text(encoding="utf-8"))
+    plugin_py = (src_dir / "plugin.py").read_bytes()
+
+    ext_manifest: dict[str, Any] = {
+        "schema_version": "2.0",
+        "id": legacy_manifest["id"],
+        "name": legacy_manifest["name"],
+        "version": legacy_manifest["version"],
+        "category": category,
+        "description": legacy_manifest["description"],
+        "min_aether_version": "1.0.0",
+        "max_risk": max_risk,
+        "permissions": permissions,
+        "host_services": legacy_manifest.get("permissions", {}).get("host_services", []),
+        "python_deps": list(python_deps or []),
+        "python_deps_size_mb": python_deps_size_mb,
+        "ui_mode": "builtin_lazy",
+        "entry_backend": "plugin.py",
+        "entry_ui": None,
+        "heavy": heavy,
+        "heavy_label": heavy_label,
+        "tools": legacy_manifest.get("tools", []),
+    }
+
+    pkg_name = f"{plugin_id}-{ext_manifest['version']}.aext"
+    pkg_path = PACKAGES_DIR / pkg_name
+    sha256, size_bytes = _write_deterministic_zip(
+        pkg_path,
+        {
+            "manifest.json": json.dumps(ext_manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+            "plugin.py": plugin_py,
+        },
+    )
+
+    return {
+        "id": ext_manifest["id"],
+        "name": ext_manifest["name"],
+        "version": ext_manifest["version"],
+        "category": ext_manifest["category"],
+        "description": ext_manifest["description"],
+        "min_aether_version": ext_manifest["min_aether_version"],
+        "max_risk": ext_manifest["max_risk"],
+        "permissions": ext_manifest["permissions"],
+        "host_services": ext_manifest["host_services"],
+        "python_deps": ext_manifest["python_deps"],
+        "python_deps_size_mb": ext_manifest["python_deps_size_mb"],
+        "ui_mode": ext_manifest["ui_mode"],
+        "entry_backend": ext_manifest["entry_backend"],
+        "entry_ui": None,
+        "heavy": ext_manifest["heavy"],
+        "heavy_label": ext_manifest["heavy_label"],
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "package_file": f"packages/{pkg_name}",
+        "installable": True,
+        "builtin_plugin_id": plugin_id,
+    }
+
+
+def _package_reflex_pulse() -> dict[str, Any]:
+    ext_manifest: dict[str, Any] = {
+        "schema_version": "2.0",
+        "id": "reflex-pulse",
+        "name": "Test refleksu",
+        "version": "1.0.0",
+        "category": "hobby",
+        "description": "Mini-rozszerzenie sandbox_html w stylu Smoked Glass: mierzy czas reakcji w milisekundach bez dostępu do session_token ani DOM hosta.",
+        "min_aether_version": "1.0.0",
+        "max_risk": "R0",
+        "permissions": [],
+        "host_services": [],
+        "python_deps": [],
+        "python_deps_size_mb": 0.0,
+        "ui_mode": "sandbox_html",
+        "entry_backend": None,
+        "entry_ui": "ui/index.html",
+        "heavy": False,
+        "heavy_label": None,
+        "tools": [],
+    }
+    pkg_name = "reflex-pulse-1.0.0.aext"
+    pkg_path = PACKAGES_DIR / pkg_name
+    sha256, size_bytes = _write_deterministic_zip(
+        pkg_path,
+        {
+            "manifest.json": json.dumps(ext_manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+            "ui/index.html": REFLEX_PULSE_HTML.encode("utf-8"),
+        },
+    )
+    return {
+        "id": ext_manifest["id"],
+        "name": ext_manifest["name"],
+        "version": ext_manifest["version"],
+        "category": ext_manifest["category"],
+        "description": ext_manifest["description"],
+        "min_aether_version": ext_manifest["min_aether_version"],
+        "max_risk": ext_manifest["max_risk"],
+        "permissions": ext_manifest["permissions"],
+        "host_services": [],
+        "python_deps": [],
+        "python_deps_size_mb": 0.0,
+        "ui_mode": "sandbox_html",
+        "entry_backend": None,
+        "entry_ui": "ui/index.html",
+        "heavy": False,
+        "heavy_label": None,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "package_file": f"packages/{pkg_name}",
+        "installable": True,
+        "builtin_plugin_id": None,
+    }
+
+
+def _lazy_builtin_entry(
+    *,
+    ext_id: str,
+    name: str,
+    category: str,
+    description: str,
+    max_risk: str,
+    permissions: list[str],
+    heavy: bool = False,
+    heavy_label: str | None = None,
+    python_deps: list[str] | None = None,
+    python_deps_size_mb: float = 0.0,
+    builtin_plugin_id: str | None = None,
+    external_bridge: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": ext_id,
+        "name": name,
+        "version": "1.0.0",
+        "category": category,
+        "description": description,
+        "min_aether_version": "1.0.0",
+        "max_risk": max_risk,
+        "permissions": permissions,
+        "host_services": [],
+        "python_deps": list(python_deps or []),
+        "python_deps_size_mb": python_deps_size_mb,
+        "ui_mode": "builtin_lazy",
+        "entry_backend": None,
+        "entry_ui": None,
+        "heavy": heavy,
+        "heavy_label": heavy_label,
+        "sha256": None,
+        "size_bytes": 0,
+        "package_file": None,
+        "installable": False,
+        "builtin_plugin_id": builtin_plugin_id,
+        "external_bridge": external_bridge,
+    }
+
+
+def build_catalog() -> None:
+    extensions: list[dict[str, Any]] = [
+        # Stage 1 real installable .aext packages
+        _package_from_plugin(
+            plugin_id="duplicate-finder",
+            category="productivity",
+            max_risk="R2",
+            permissions=["fs_read", "fs_write"],
+        ),
+        _package_from_plugin(
+            plugin_id="git-scribe",
+            category="dev",
+            max_risk="R0",
+            permissions=["fs_read"],
+        ),
+        _package_from_plugin(
+            plugin_id="study-pdf",
+            category="productivity",
+            max_risk="R1",
+            permissions=["fs_read"],
+            python_deps=["fpdf2>=2.8,<3"],
+            python_deps_size_mb=3.5,
+            heavy=False,
+            heavy_label="Wymaga fpdf2 (izolowane)",
+        ),
+        _package_reflex_pulse(),
+        # External local XTTS-v2 bridge card (zero torch in Core)
+        _lazy_builtin_entry(
+            ext_id="xtts-local-bridge",
+            name="XTTS-v2 Local Bridge",
+            category="ai_media",
+            description="Lekki mostek statusu i konfiguracji do zewnętrznego serwera klonu głosu (C:\\Users\\Dinoz\\aether-voice-clone\\ na 127.0.0.1:8770). Zero torch i XTTS w rdzeniu Basic.",
+            max_risk="R0",
+            permissions=["gpu_optional"],
+            heavy=True,
+            heavy_label="Zewnętrzny serwer XTTS-v2 (0 MB w Core)",
+            external_bridge={
+                "kind": "xtts_local",
+                "default_url": "http://127.0.0.1:8770",
+                "external_path": r"C:\Users\Dinoz\aether-voice-clone",
+                "settings_tab": "voice",
+            },
+        ),
+        # Heavy AR module (lazy-loaded, disabled from Basic startup)
+        _lazy_builtin_entry(
+            ext_id="aether-space",
+            name="AetherSpace (AR i gesty dłoni)",
+            category="ai_media",
+            description="Scena AR z kamerą na żywo, szkieletem dłoni i pływającymi oknami na CPU (0 MB VRAM). Ładowana leniwie poza rdzeniem Basic.",
+            max_risk="R1",
+            permissions=["os_control"],
+            heavy=True,
+            heavy_label="Wymaga mediapipe",
+            python_deps=["mediapipe>=1.5,<2.0", "numpy>=2.0"],
+            python_deps_size_mb=145.0,
+        ),
+        # Remaining optional lazy-loaded modules (Stage 2 migration targets)
+        _lazy_builtin_entry(
+            ext_id="gcode-inspector",
+            name="Inspektor G-code",
+            category="hobby",
+            description="Czas druku, zużycie filamentu, wymiary modelu i podgląd warstw G-code (tylko odczyt).",
+            max_risk="R0",
+            permissions=["fs_read"],
+            builtin_plugin_id="gcode-inspector",
+        ),
+        _lazy_builtin_entry(
+            ext_id="music-chord-lab",
+            name="Laboratorium akordów",
+            category="hobby",
+            description="Akordy, skale, progresje i koło kwintowe z odsłuchem Web Audio.",
+            max_risk="R0",
+            permissions=[],
+            builtin_plugin_id="music-chord-lab",
+        ),
+        _lazy_builtin_entry(
+            ext_id="metronome-studio",
+            name="Metronom Studio",
+            category="hobby",
+            description="Precyzyjny metronom z Tap Tempo, podziałami i akcentem.",
+            max_risk="R0",
+            permissions=[],
+            builtin_plugin_id="metronome-studio",
+        ),
+        _lazy_builtin_entry(
+            ext_id="speed-scramble",
+            name="Speedcubing & Timer",
+            category="hobby",
+            description="Mieszania WCA, timer kostki oraz statystyki Ao5 i Ao12.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="speed-scramble",
+        ),
+        _lazy_builtin_entry(
+            ext_id="sqlite-inspector",
+            name="Inspektor SQLite",
+            category="dev",
+            description="Przegląd tabel i bezpieczne zapytania SELECT w lokalnych bazach SQLite.",
+            max_risk="R0",
+            permissions=["fs_read"],
+            builtin_plugin_id="sqlite-inspector",
+        ),
+        _lazy_builtin_entry(
+            ext_id="http-scratchpad",
+            name="Brudnopis HTTP",
+            category="dev",
+            description="Pojedyncze żądania HTTP z podglądem nagłówków, czasu odpowiedzi i JSON.",
+            max_risk="R2",
+            permissions=["network"],
+            builtin_plugin_id="http-scratchpad",
+        ),
+        _lazy_builtin_entry(
+            ext_id="regex-log-tailer",
+            name="Podgląd logów (Regex)",
+            category="dev",
+            description="Podgląd końca pliku logu z filtrem regex i licznikiem błędów.",
+            max_risk="R0",
+            permissions=["fs_read"],
+            builtin_plugin_id="regex-log-tailer",
+        ),
+        _lazy_builtin_entry(
+            ext_id="qr-barcode-lab",
+            name="Generator QR i kodów",
+            category="productivity",
+            description="Tworzenie kodów QR (tekst, Wi-Fi, wizytówka) i EAN-13 z zapisem.",
+            max_risk="R1",
+            permissions=["fs_write"],
+            builtin_plugin_id="qr-barcode-lab",
+        ),
+        _lazy_builtin_entry(
+            ext_id="net-pulse",
+            name="NetPulse (Diagnostyka sieci)",
+            category="system",
+            description="Karty sieciowe, czas odpowiedzi DNS i kontrola połączenia z hostami.",
+            max_risk="R1",
+            permissions=["network"],
+            builtin_plugin_id="net-pulse",
+        ),
+        _lazy_builtin_entry(
+            ext_id="markdown-studio",
+            name="Studio Markdown",
+            category="productivity",
+            description="Edytor Markdown z podglądem, spisem treści i eksportem.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="markdown-studio",
+        ),
+        _lazy_builtin_entry(
+            ext_id="notes-quickpad",
+            name="Szybkie notatki",
+            category="productivity",
+            description="Lokalne notatki z tagami, przypinaniem, koszem i eksportem .md.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="notes-quickpad",
+        ),
+        _lazy_builtin_entry(
+            ext_id="habit-streak",
+            name="Nawyki i passy",
+            category="productivity",
+            description="Śledzenie codziennych nawyków, pass i kalendarza postępów.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="habit-streak",
+        ),
+        _lazy_builtin_entry(
+            ext_id="flashcard-deck",
+            name="Fiszki (Spaced Repetition)",
+            category="productivity",
+            description="Talie fiszek z powtórkami w odstępach oraz importem CSV i Markdown.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="flashcard-deck",
+        ),
+        _lazy_builtin_entry(
+            ext_id="focus-tracker",
+            name="Licznik skupienia",
+            category="productivity",
+            description="Sesje głębokiej pracy powiązane z timerem i dziennymi statystykami.",
+            max_risk="R1",
+            permissions=[],
+            builtin_plugin_id="focus-tracker",
+        ),
+        _lazy_builtin_entry(
+            ext_id="cron-date-lab",
+            name="Daty, strefy i Cron",
+            category="dev",
+            description="Różnice dat, dni robocze, strefy czasowe, harmonogramy cron i odliczanie.",
+            max_risk="R0",
+            permissions=[],
+            builtin_plugin_id="cron-date-lab",
+        ),
+        _lazy_builtin_entry(
+            ext_id="file-organizer",
+            name="Porządkowanie plików",
+            category="productivity",
+            description="Podgląd porządków w folderze, przeniesienie po zgodzie R2 i bezpieczne cofanie.",
+            max_risk="R2",
+            permissions=["fs_read", "fs_write"],
+            builtin_plugin_id="file-organizer",
+        ),
+    ]
+
+    catalog = {
+        "schema_version": "1.0",
+        "generated_at": datetime(2026, 12, 30, 0, 0, 0, tzinfo=timezone.utc).isoformat(),
+        "extensions": extensions,
+    }
+    CATALOG_DIR.mkdir(parents=True, exist_ok=True)
+    (CATALOG_DIR / "catalog.json").write_text(
+        json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(f"Built {len(extensions)} catalog entries ({sum(1 for e in extensions if e['installable'])} .aext packages).")
+
+
+if __name__ == "__main__":
+    build_catalog()

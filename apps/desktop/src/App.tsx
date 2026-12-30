@@ -1,19 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ArContext } from "./aetherspace/registry";
 import type { ArStore } from "./aetherspace/store";
-import { ActivityView } from "./components/ActivityView";
 import type { QuickAction } from "./components/ActionRow";
 import { AppHeader } from "./components/AppHeader";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
-import { ClipboardHistoryList } from "./components/ClipboardHistoryList";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
-import { CommandPalette, type PaletteView } from "./components/CommandPalette";
-import { ConversationHistory } from "./components/ConversationHistory";
-import { DocumentPanel } from "./components/DocumentPanel";
-import { FloatingGlassOrb, type OrbPanel } from "./components/FloatingGlassOrb";
+import type { PaletteView } from "./components/CommandPalette";
+import type { OrbPanel } from "./components/FloatingGlassOrb";
 import { FileDropZone } from "./components/FileDropZone";
-import { HistoryView, type HistorySection } from "./components/HistoryView";
+import type { HistorySection } from "./components/HistoryView";
 import { CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, StopIcon } from "./components/icons";
 import { NavRail, type RailStatus } from "./components/NavRail";
 import { OrbDock } from "./components/OrbDock";
@@ -23,17 +19,11 @@ import { NotificationsPanel } from "./components/NotificationsPanel";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { OrbRings } from "./components/OrbRings";
 import { NowPlayingPill, OrbWidgetPanel, PlayingPill } from "./components/OrbWidget";
-import { PluginFactoryCard } from "./components/PluginFactoryCard";
-import { RegionPanel } from "./components/RegionPanel";
 import { noticePills, RemindersPanel } from "./components/RemindersPanel";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
-import { KnowledgeCard } from "./components/settings/KnowledgeCard";
 import type { SettingsTabId } from "./components/settings/SettingsSidebar";
 import { SmartChips } from "./components/SmartChips";
-import { TaskTile } from "./components/TaskTile";
 import { UndoPill } from "./components/UndoPill";
-import { VisionObservationCard } from "./components/VisionObservationCard";
-import { VoiceNotePanel } from "./components/VoiceNotePanel";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64, type DropIntent } from "./services/documentFile";
@@ -199,10 +189,52 @@ interface DocumentSession {
 const MAX_SPOKEN_CHARS = 4000;
 const VOICE_POLL_MS = 800;
 
-// The camera space and Settings are large and rarely needed at start.
+// Heavy and secondary views/panels are loaded lazily so AETHER Basic starts with a minimal JS chunk.
 const AetherSpace = lazy(() => import("./aetherspace/LazyAetherSpace"));
 const SettingsView = lazy(async () => ({ default: (await import("./components/SettingsView")).SettingsView }));
+const ExtensionsView = lazy(async () => ({
+  default: (await import("./components/extensions/ExtensionsView")).ExtensionsView,
+}));
 const HelpSheet = lazy(() => import("./components/HelpSheet"));
+const FloatingGlassOrb = lazy(async () => ({
+  default: (await import("./components/FloatingGlassOrb")).FloatingGlassOrb,
+}));
+const CommandPalette = lazy(async () => ({
+  default: (await import("./components/CommandPalette")).CommandPalette,
+}));
+const PluginFactoryCard = lazy(async () => ({
+  default: (await import("./components/PluginFactoryCard")).PluginFactoryCard,
+}));
+const ActivityView = lazy(async () => ({
+  default: (await import("./components/ActivityView")).ActivityView,
+}));
+const HistoryView = lazy(async () => ({
+  default: (await import("./components/HistoryView")).HistoryView,
+}));
+const ConversationHistory = lazy(async () => ({
+  default: (await import("./components/ConversationHistory")).ConversationHistory,
+}));
+const KnowledgeCard = lazy(async () => ({
+  default: (await import("./components/settings/KnowledgeCard")).KnowledgeCard,
+}));
+const DocumentPanel = lazy(async () => ({
+  default: (await import("./components/DocumentPanel")).DocumentPanel,
+}));
+const RegionPanel = lazy(async () => ({
+  default: (await import("./components/RegionPanel")).RegionPanel,
+}));
+const VoiceNotePanel = lazy(async () => ({
+  default: (await import("./components/VoiceNotePanel")).VoiceNotePanel,
+}));
+const VisionObservationCard = lazy(async () => ({
+  default: (await import("./components/VisionObservationCard")).VisionObservationCard,
+}));
+const ClipboardHistoryList = lazy(async () => ({
+  default: (await import("./components/ClipboardHistoryList")).ClipboardHistoryList,
+}));
+const TaskTile = lazy(async () => ({
+  default: (await import("./components/TaskTile")).TaskTile,
+}));
 const STEERING_POLL_MS = 500;
 const NO_REMINDERS: ReminderItem[] = [];
 const NO_NOTICES: PillItem[] = [];
@@ -3061,6 +3093,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, [backendOnline, safeOptional, transport]);
 
   // The number next to "Wtyczki" is needed before anyone opens the list.
+  const [installedExtSummary, setInstalledExtSummary] = useState<{ total: number; enabled: number } | null>(null);
   const pluginsKnown = pluginsData !== null;
   useEffect(() => {
     if (backendOnline && !pluginsKnown) {
@@ -3070,7 +3103,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         }
       });
     }
-  }, [backendOnline, pluginsKnown, safeOptional, transport]);
+    if (backendOnline && transport.getInstalledExtensions && installedExtSummary === null) {
+      void safeOptional(transport.getInstalledExtensions()).then((res) => {
+        if (res) {
+          setInstalledExtSummary({ total: res.total, enabled: res.enabled_count });
+        }
+      });
+    }
+  }, [backendOnline, installedExtSummary, pluginsKnown, safeOptional, transport]);
 
   const widgetOn = Boolean(desktopSettings?.orb_widget_enabled && transport.getOrbWidget);
 
@@ -3101,6 +3141,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       <main className="flex min-h-screen items-center justify-center text-fg">
         {documentInput}
         {dropZone}
+        <Suspense fallback={null}>
         <FloatingGlassOrb
           state={floatingOrbState}
           label={floatingOrbState === "thinking" && submitting ? "Analizuję polecenie…" : orbLabel}
@@ -3228,6 +3269,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           onApprove={(approvalId) => void handleApproveFromOrb(approvalId)}
           onDeny={(approvalId) => void handleDecideApproval(approvalId, false)}
         />
+        </Suspense>
       </main>
     );
   }
@@ -3366,7 +3408,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           <HelpSheet onClose={() => setHelpOpen(false)} />
         </Suspense>
       )}
-      <NavRail view={view} plugins={pluginsData?.plugins ?? null} status={railStatus} onNavigate={(next) => setView(next)} />
+      <NavRail
+        view={view}
+        plugins={pluginsData?.plugins ?? null}
+        installedExtensionsCount={installedExtSummary?.total}
+        enabledExtensionsCount={installedExtSummary?.enabled}
+        status={railStatus}
+        onNavigate={(next) => setView(next)}
+      />
 
       <div className={`relative flex min-w-0 flex-1 flex-col ${side === "left" ? "order-last" : ""}`}>
       <AppHeader
@@ -3432,6 +3481,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       )}
 
       {palette && (
+        <Suspense fallback={null}>
         <CommandPalette
           transport={transport}
           initialView={palette}
@@ -3468,6 +3518,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }}
           onSpeak={handleSpeak}
         />
+        </Suspense>
       )}
 
       <main className="flex min-h-0 flex-1 flex-col">
@@ -3723,7 +3774,45 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           />
         )}
 
-        {(view === "settings" || view === "plugins") && (
+        {view === "plugins" && (
+          <ExtensionsView
+            transport={transport}
+            pluginsData={pluginsData}
+            pluginCandidatesData={pluginCandidatesData}
+            updatingPlugins={updatingPlugins}
+            loadingPluginCandidates={loadingPluginCandidates}
+            generatingPlugin={generatingPlugin}
+            pluginFactoryActionId={pluginFactoryActionId}
+            pluginFactoryError={pluginFactoryError}
+            pluginFactoryFeedback={pluginFactoryFeedback}
+            geminiConfigured={Boolean(aiStatus?.api_key_configured)}
+            onTaskStarted={(task) => {
+              showTask(task);
+              setView("assistant");
+            }}
+            onOpenSettingsTab={(tabId) => {
+              setSettingsTab(tabId);
+              setView("settings");
+            }}
+            onOpenAetherSpace={() => void openAetherSpace()}
+            onExtensionsChanged={setInstalledExtSummary}
+            onPreparePlugin={handlePreparePlugin}
+            onAcceptAndEnablePlugin={handleAcceptAndEnablePlugin}
+            onRefreshPlugins={handleRefreshPlugins}
+            onValidatePlugin={handleValidatePlugin}
+            onTestPlugin={handleTestPlugin}
+            onAcceptPlugin={handleAcceptPlugin}
+            onEnablePlugin={handleEnablePlugin}
+            onDisablePlugin={handleDisablePlugin}
+            onRevokePlugin={handleRevokePlugin}
+            onRefreshPluginCandidates={loadPluginCandidates}
+            onGeneratePluginCandidate={handleGeneratePluginCandidate}
+            onInstallPluginCandidate={handleInstallPluginCandidate}
+            onRejectPluginCandidate={handleRejectPluginCandidate}
+          />
+        )}
+
+        {view === "settings" && (
           <SettingsView
             transport={transport}
             reminders={reminders}
@@ -3744,7 +3833,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onPreparePlugin={handlePreparePlugin}
             onAcceptAndEnablePlugin={handleAcceptAndEnablePlugin}
             onVoicesChanged={refreshVoice}
-            activeTab={view === "plugins" ? "plugins" : settingsTab}
+            activeTab={settingsTab}
             onSelectTab={setSettingsTab}
             aiUsage={aiUsage}
             speaking={speaking}
