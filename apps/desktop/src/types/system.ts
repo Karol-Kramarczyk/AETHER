@@ -332,12 +332,33 @@ export type GeminiProviderStatus = "not_configured" | "ready" | "error";
 
 /** Length of chat replies, stored by the backend. */
 export type ResponseStyle = "short" | "normal" | "detailed";
+export type PersonaId = "konkret" | "nauczyciel" | "senior_dev" | "minimal";
+export type ChatModeId = "rubberduck" | "roast_code" | "decide";
+export type XPSource = "task" | "routine" | "focus" | "blitz" | "mode";
+
+export interface XPStats {
+  xp: number;
+  level: number;
+  next_level_xp: number;
+  level_progress: number;
+  streak_days: number;
+  last_active_day: string | null;
+  counts: Record<XPSource, number>;
+}
+
+export interface ScreenPickImage {
+  cancelled: boolean;
+  width: number;
+  height: number;
+  image_base64: string | null;
+}
 
 export interface GeminiAIConfigUpdatePayload {
   model?: string;
   api_key?: string | null;
   clear_api_key?: boolean;
   response_style?: ResponseStyle;
+  persona?: PersonaId;
 }
 
 export interface GeminiAITestResult {
@@ -365,6 +386,7 @@ export interface AIStatusResponse {
   privacy_notice?: string | null;
   local_execution_notice?: string | null;
   response_style?: ResponseStyle;
+  persona?: PersonaId;
   capabilities: {
     streaming: boolean;
     local: boolean;
@@ -599,6 +621,7 @@ export interface VoiceSettings {
   push_to_talk_shortcut: string;
   wake_word_enabled?: boolean;
   wake_word_sensitivity?: number;
+  wake_alias_enabled?: boolean;
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
@@ -615,6 +638,7 @@ export interface VoiceSettingsUpdatePayload {
   push_to_talk_shortcut?: string;
   wake_word_enabled?: boolean;
   wake_word_sensitivity?: number;
+  wake_alias_enabled?: boolean;
   double_clap_enabled?: boolean;
   clap_sensitivity?: number;
   auto_speak_replies?: boolean;
@@ -1040,6 +1064,8 @@ export interface DesktopSettings {
   accent?: AccentId;
   orb_widget_enabled?: boolean;
   orb_eyes_enabled?: boolean;
+  ui_sounds_enabled?: boolean;
+  auto_dnd_fullscreen?: boolean;
   orb_panel_side?: OrbPanelSide;
   /** Approvals of clipboard actions are logged without any part of the text. */
   clipboard_private_log?: boolean;
@@ -1061,6 +1087,8 @@ export interface DesktopSettingsUpdatePayload {
   accent?: AccentId;
   orb_widget_enabled?: boolean;
   orb_eyes_enabled?: boolean;
+  ui_sounds_enabled?: boolean;
+  auto_dnd_fullscreen?: boolean;
   orb_panel_side?: OrbPanelSide;
   clipboard_private_log?: boolean;
 }

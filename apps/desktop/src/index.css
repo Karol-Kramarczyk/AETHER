@@ -595,6 +595,33 @@ html.aether-floating .aether-float {
   mask: radial-gradient(circle, #000 9px, transparent 10px 13px, #000 14px);
 }
 
+/* Sleepy Orb (idle/night): gentle dimming using strictly opacity & transform. */
+.aether-orb[data-orb-sleepy="true"] {
+  opacity: 0.72;
+  transform: scale(0.985);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+/* Short coin-flip feedback for /decide tie-breaker (transform & opacity only). */
+.orb-coinflip {
+  animation: orb-coin-flip 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes orb-coin-flip {
+  0% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scaleX(0.12) scale(1.04);
+    opacity: 0.82;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

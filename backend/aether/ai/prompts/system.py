@@ -6,6 +6,47 @@ ResponseStyle = Literal["short", "normal", "detailed"]
 RESPONSE_STYLES: tuple[ResponseStyle, ...] = get_args(ResponseStyle)
 DEFAULT_RESPONSE_STYLE: ResponseStyle = "short"
 
+PersonaId = Literal["konkret", "nauczyciel", "senior_dev", "minimal"]
+PERSONAS: tuple[PersonaId, ...] = get_args(PersonaId)
+DEFAULT_PERSONA: PersonaId = "konkret"
+
+ChatModeId = Literal["rubberduck", "roast_code", "decide"]
+CHAT_MODES: tuple[ChatModeId, ...] = get_args(ChatModeId)
+
+PERSONA_RULES: dict[PersonaId, str] = {
+    "konkret": "PERSONA (Konkret): Rzeczowo, bezpośrednio i praktycznie, bez zbędnych ozdobników.",
+    "nauczyciel": (
+        "PERSONA (Nauczyciel): Tłumacz klarownie krok po kroku, używaj trafnych analogii "
+        "i wskazuj, dlaczego dane rozwiązanie działa."
+    ),
+    "senior_dev": (
+        "PERSONA (Senior Dev): Odpowiadaj jak doświadczony architekt oprogramowania — zwracaj uwagę "
+        "na przypadki brzegowe, złożoność, bezpieczeństwo i jakość produkcyjną kodu."
+    ),
+    "minimal": (
+        "PERSONA (Minimal): Maksymalna zwięzłość — podawaj wyłącznie esencję w 1–2 krótkich zdaniach "
+        "lub surowych punktach, bez żadnego wstępu."
+    ),
+}
+
+CHAT_MODE_DIRECTIVES: dict[ChatModeId, str] = {
+    "rubberduck": (
+        "TRYB KACZUSZKI (/rubberduck): NIE podawaj gotowej odpowiedzi ani gotowego poprawionego kodu. "
+        "Zamiast tego zadaj dokładnie 2–3 trafne, krótkie pytania naprowadzające po polsku, które pomogą "
+        "użytkownikowi samodzielnie zlokalizować błąd lub lukę w rozumowaniu."
+    ),
+    "roast_code": (
+        "TRYB ROAST CODE (/roast-code): Przeprowadź rzeczowy, lekko sarkastyczny, ale merytoryczny code review "
+        "wklejonego kodu bez lania wody. Wskaż konkretne błędy, pułapki wydajnościowe/bezpieczeństwa "
+        "oraz zwięzłe priorytety poprawy (P1, P2, P3)."
+    ),
+    "decide": (
+        "TRYB DECYZJI (/decide): Porównaj podane opcje w zwięzłej macierzy plusów i minusów, "
+        "wypunktuj ukryte ryzyka każdej opcji i zakończ jednoznacznym werdyktem. Jeśli opcje są w remisie, "
+        "wskaż wynik rzutu monetą Orba."
+    ),
+}
+
 _IDENTITY = (
     "Jesteś AETHER — osobistym asystentem komputerowym dla Windows 11, działającym lokalnie. "
     "Odpowiadaj po polsku (chyba że użytkownik pisze w innym języku)."
@@ -41,7 +82,22 @@ _LENGTH_RULES: dict[ResponseStyle, str] = {
 }
 
 
-def build_chat_system_prompt(style: ResponseStyle = DEFAULT_RESPONSE_STYLE, *, memory_context: str = "") -> str:
-    """Compose the chat prompt; safety rules are identical for every response style."""
-    parts = [f"{_IDENTITY} {_SAFETY_RULES}", memory_context.strip(), _STYLE_RULES + _LENGTH_RULES[style]]
+def build_chat_system_prompt(
+    style: ResponseStyle = DEFAULT_RESPONSE_STYLE,
+    *,
+    persona: PersonaId = DEFAULT_PERSONA,
+    chat_mode: ChatModeId | None = None,
+    memory_context: str = "",
+) -> str:
+    """Compose the chat prompt; safety rules are identical for every response style and persona."""
+    persona_block = PERSONA_RULES.get(persona, PERSONA_RULES[DEFAULT_PERSONA])
+    mode_block = CHAT_MODE_DIRECTIVES[chat_mode] if chat_mode in CHAT_MODE_DIRECTIVES else ""
+    length_block = "" if chat_mode is not None else _LENGTH_RULES[style]
+    parts = [
+        f"{_IDENTITY} {_SAFETY_RULES}",
+        memory_context.strip(),
+        _STYLE_RULES + length_block,
+        persona_block,
+        mode_block,
+    ]
     return "\n\n".join(part for part in parts if part)

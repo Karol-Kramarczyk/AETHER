@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RegEx & Cron Lab — AETHER</title>
+  <style>
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
+    button.active { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.16); color: #cdeefe; }
+    .panel { display: none; flex-direction: column; gap: 10px; }
+    .panel.active { display: flex; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, textarea, select { background: var(--elev); border: 1px solid var(--border); color: var(--fg); border-radius: 9px; padding: 7px 10px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+    textarea { width: 100%; min-height: 95px; resize: vertical; }
+    .box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-word; }
+    mark { background: rgba(56,189,248,0.28); color: #f0f6fc; border-radius: 3px; padding: 0 2px; }
+    .warn { color: #fbd58a; font-size: 11px; }
+    .cron-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .cron-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+    ul { margin: 4px 0 0; padding-left: 18px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="regex">Tester RegEx</button>
+    <button type="button" data-tab="cron">Kreator Cron (5 uruchomień)</button>
+  </div>
+
+  <section id="p-regex" class="panel active">
+    <div class="row">
+      <input id="rx-pat" style="flex:1;min-width:180px" value="([a-z0-9._%+-]+)@([a-z0-9.-]+\.[a-z]{2,})" placeholder="Wzorzec RegEx…" />
+      <input id="rx-flags" style="width:76px" value="gi" placeholder="flagi" aria-label="Flagi RegEx" />
+      <button type="button" id="btn-explain">Wyjaśnij przez Gemini</button>
+    </div>
+    <textarea id="rx-text" placeholder="Tekst testowy…">Kontakt: dev@aether.local oraz ops@example.com</textarea>
+    <div id="rx-warn" class="warn"></div>
+    <div id="rx-preview" class="box"></div>
+    <div id="rx-groups" class="box"></div>
+  </section>
+
+  <section id="p-cron" class="panel">
+    <div class="row">
+      <input id="cron-expr" style="flex:1" value="30 8 * * 1-5" aria-label="Wyrażenie cron" />
+      <button type="button" data-preset="*/15 * * * *">Co 15 min</button>
+      <button type="button" data-preset="0 9 * * *">Codziennie 09:00</button>
+      <button type="button" data-preset="30 8 * * 1-5">Dni robocze 08:30</button>
+    </div>
+    <div class="cron-grid">
+      <label>Minuta<input id="c-min" value="30" /></label>
+      <label>Godzina<input id="c-hour" value="8" /></label>
+      <label>Dzień m-ca<input id="c-dom" value="*" /></label>
+      <label>Miesiąc<input id="c-mon" value="*" /></label>
+      <label>Dzień tyg.<input id="c-dow" value="1-5" /></label>
+    </div>
+    <div id="cron-desc" class="box"></div>
+    <div class="box"><strong>5 najbliższych uruchomień:</strong><ul id="cron-next"></ul></div>
+  </section>
+
+  <script>
+    document.querySelectorAll(".tabs button").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("p-" + b.dataset.tab).classList.add("active");
+      };
+    });
+
+    // Safe regex evaluator with nested-quantifier guard + Web Worker 250ms timeout
+    const NESTED_QUANT = /(\([^)]*[+*][^)]*\))[+*]|\(\?![^)]*[+*]\)/;
+    let activeWorker = null;
+    let workerTimer = null;
+
+    function escHtml(s) {
+      return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+
+    function runRegex() {
+      const pat = document.getElementById("rx-pat").value;
+      const flags = document.getElementById("rx-flags").value.replace(/[^gimsuy]/g, "");
+      const text = document.getElementById("rx-text").value.slice(0, 20000);
+      const warn = document.getElementById("rx-warn");
+      const prev = document.getElementById("rx-preview");
+      const grp = document.getElementById("rx-groups");
+      warn.textContent = "";
+      if (!pat) { prev.textContent = text; grp.textContent = "Wpisz wzorzec."; return; }
+      if (NESTED_QUANT.test(pat)) {
+        warn.textContent = "Ostrzeżenie: wykryto zagnieżdżone kwantyfikatory (ryzyko katastroficznego backtrackingu) — wykonanie ograniczone limitem 250 ms.";
+      }
+      if (activeWorker) { activeWorker.terminate(); activeWorker = null; }
+      clearTimeout(workerTimer);
+
+      const code = `self.onmessage = function(e) {
+        try {
+          const re = new RegExp(e.data.pat, e.data.flags.includes("g") ? e.data.flags : e.data.flags + "g");
+          const matches = [];
+          let m, guard = 0;
+          while ((m = re.exec(e.data.text)) !== null && guard++ < 200) {
+            matches.push({ index: m.index, text: m[0], groups: Array.from(m).slice(1) });
+            if (m[0].length === 0) re.lastIndex++;
+          }
+          self.postMessage({ ok: true, matches });
+        } catch (err) { self.postMessage({ ok: false, error: err.message }); }
+      };`;
+      const blob = new Blob([code], { type: "application/javascript" });
+      const worker = new Worker(URL.createObjectURL(blob));
+      activeWorker = worker;
+      workerTimer = setTimeout(() => {
+        if (activeWorker === worker) {
+          worker.terminate();
+          activeWorker = null;
+          warn.textContent = "Przerwano wykonanie RegEx po 250 ms (ochrona przed katastroficznym backtrackingiem).";
+          grp.textContent = "Zoptymalizuj wzorzec.";
+        }
+      }, 250);
+      worker.onmessage = (ev) => {
+        clearTimeout(workerTimer);
+        worker.terminate();
+        if (activeWorker === worker) activeWorker = null;
+        if (!ev.data.ok) { warn.textContent = "Błąd RegEx: " + ev.data.error; return; }
+        const matches = ev.data.matches;
+        let html = "", cursor = 0;
+        for (const m of matches) {
+          html += escHtml(text.slice(cursor, m.index)) + "<mark>" + escHtml(m.text) + "</mark>";
+          cursor = m.index + m.text.length;
+        }
+        html += escHtml(text.slice(cursor));
+        prev.innerHTML = html || "(pusty tekst)";
+        grp.textContent = matches.length
+          ? `Trafienia (${matches.length}):\n` + matches.slice(0, 20).map((m, i) => `#${i + 1} [${m.index}]: "${m.text}"` + (m.groups.length ? " · grupy: " + JSON.stringify(m.groups) : "")).join("\n")
+          : "Brak dopasowań.";
+      };
+      worker.postMessage({ pat, flags, text });
+    }
+
+    document.getElementById("rx-pat").oninput = runRegex;
+    document.getElementById("rx-flags").oninput = runRegex;
+    document.getElementById("rx-text").oninput = runRegex;
+    document.getElementById("btn-explain").onclick = () => {
+      const pat = document.getElementById("rx-pat").value.trim();
+      const flags = document.getElementById("rx-flags").value.trim();
+      if (!pat) return;
+      window.parent.postMessage({
+        type: "aether:ext:send_to_chat",
+        extensionId: "regex-cron-lab",
+        payload: { prompt: `Wyjaśnij krótko po polsku działanie wyrażenia regularnego: /${pat}/${flags}` },
+      }, "*");
+    };
+    runRegex();
+
+    // Cron parser + Polish description + 5 next runs
+    const DAYS_PL = ["ndz", "pon", "wt", "śr", "czw", "pt", "sob"];
+    function expandField(expr, min, max) {
+      const set = new Set();
+      for (const part of expr.split(",")) {
+        const [range, stepStr] = part.split("/");
+        const step = stepStr ? Math.max(1, parseInt(stepStr, 10)) : 1;
+        let start = min, end = max;
+        if (range !== "*") {
+          if (range.includes("-")) { const [a, b] = range.split("-").map(Number); start = a; end = b; }
+          else { start = end = Number(range); }
+        }
+        if (isNaN(start) || isNaN(end) || start < min || end > max || start > end) return null;
+        for (let v = start; v <= end; v += step) set.add(v);
+      }
+      return set;
+    }
+
+    function describeCron(parts) {
+      const [mi, hr, dom, mon, dow] = parts;
+      const pieces = [];
+      if (mi.startsWith("*/")) pieces.push(`Co ${mi.slice(2)} minut`);
+      else if (hr === "*" && mi === "*") pieces.push("Co minutę");
+      else if (hr === "*") pieces.push(`Co godzinę w minucie :${mi.padStart(2, "0")}`);
+      else pieces.push(`O godzinie ${hr.padStart(2, "0")}:${mi.padStart(2, "0")}`);
+      if (dow === "1-5") pieces.push("w dni robocze (pon–pt)");
+      else if (dow !== "*") pieces.push("w dni tyg.: " + dow.replace(/\d/g, (d) => DAYS_PL[Number(d) % 7] || d));
+      if (dom !== "*") pieces.push(`dnia miesiąca: ${dom}`);
+      if (mon !== "*") pieces.push(`w miesiącu: ${mon}`);
+      return pieces.join(", ") + ".";
+    }
+
+    function updateCron(fromGrid) {
+      const exprEl = document.getElementById("cron-expr");
+      const ids = ["c-min", "c-hour", "c-dom", "c-mon", "c-dow"];
+      if (fromGrid) {
+        exprEl.value = ids.map((id) => document.getElementById(id).value.trim() || "*").join(" ");
+      } else {
+        const ps = exprEl.value.trim().split(/\s+/);
+        if (ps.length === 5) ids.forEach((id, i) => { document.getElementById(id).value = ps[i]; });
+      }
+      const parts = exprEl.value.trim().split(/\s+/);
+      const desc = document.getElementById("cron-desc");
+      const list = document.getElementById("cron-next");
+      if (parts.length !== 5) { desc.textContent = "Podaj dokładnie 5 pól cron (minuta godzina dzień miesiąc dzień_tyg)."; list.innerHTML = ""; return; }
+      const mins = expandField(parts[0], 0, 59);
+      const hrs = expandField(parts[1], 0, 23);
+      const doms = expandField(parts[2], 1, 31);
+      const mons = expandField(parts[3], 1, 12);
+      const dows = expandField(parts[4].replace(/7/g, "0"), 0, 6);
+      if (!mins || !hrs || !doms || !mons || !dows) { desc.textContent = "Nieprawidłowa wartość w wyrażeniu cron."; list.innerHTML = ""; return; }
+      desc.textContent = "Opis: " + describeCron(parts);
+      const runs = [];
+      const cur = new Date();
+      cur.setSeconds(0, 0);
+      cur.setMinutes(cur.getMinutes() + 1);
+      for (let i = 0; i < 525600 && runs.length < 5; i++) {
+        if (mons.has(cur.getMonth() + 1) && doms.has(cur.getDate()) && dows.has(cur.getDay()) && hrs.has(cur.getHours()) && mins.has(cur.getMinutes())) {
+          runs.push(cur.toLocaleString("pl-PL", { weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }));
+        }
+        cur.setMinutes(cur.getMinutes() + 1);
+      }
+      list.innerHTML = runs.length ? runs.map((r) => `<li>${r}</li>`).join("") : "<li>Brak uruchomień w ciągu roku.</li>";
+    }
+    document.getElementById("cron-expr").oninput = () => updateCron(false);
+    ["c-min", "c-hour", "c-dom", "c-mon", "c-dow"].forEach((id) => { document.getElementById(id).oninput = () => updateCron(true); });
+    document.querySelectorAll("button[data-preset]").forEach((b) => {
+      b.onclick = () => { document.getElementById("cron-expr").value = b.dataset.preset; updateCron(false); };
+    });
+    updateCron(false);
+
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "regex-cron-lab", payload: { version: "1.0.0" } }, "*");
+  </script>
+</body>
+</html>

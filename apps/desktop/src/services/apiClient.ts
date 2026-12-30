@@ -6,6 +6,7 @@ import type {
   AIChatStreamEvent,
   AIStatusResponse,
   ApprovalRequestRecord,
+  ChatModeId,
   ClipboardActionType,
   ClipboardHistoryResponse,
   ClipboardMonitorResponse,
@@ -48,6 +49,7 @@ import type {
   RoutinesResponse,
   Scene,
   SceneStep,
+  ScreenPickImage,
   ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
@@ -86,6 +88,8 @@ import type {
   VoiceUtterancePayload,
   VoiceUtteranceResponse,
   Workspace,
+  XPStats,
+  XPSource,
   XttsConfigPayload,
   XttsStatus,
   ExtensionCatalogResponse,
@@ -127,7 +131,8 @@ export interface AetherTransport {
     onEvent: (event: AIChatStreamEvent) => void,
     signal?: AbortSignal,
     /** Let the backend read the reply aloud, sentence by sentence, while it streams. */
-    speak?: boolean
+    speak?: boolean,
+    chatMode?: ChatModeId | null
   ): Promise<void>;
   routeCommand(command: string): Promise<CommandRouteResponse>;
   listTools(): Promise<RegisteredToolInfo[]>;
@@ -337,11 +342,22 @@ export interface AetherTransport {
   addExtensionSource?(name: string, url: string): Promise<{ source: ExtensionSourceRecord }>;
   removeExtensionSource?(sourceId: string): Promise<{ id: string; removed: boolean }>;
   getExtensionSandboxUI?(extensionId: string): Promise<ExtensionSandboxUIResponse>;
+  getExtensionState?(extensionId: string): Promise<{ id: string; state: Record<string, unknown> }>;
+  saveExtensionState?(
+    extensionId: string,
+    state: Record<string, unknown>
+  ): Promise<{ id: string; state: Record<string, unknown> }>;
   runExtensionTool?(
     extensionId: string,
     tool: string,
-    args?: Record<string, unknown>
+    args?: Record<string, unknown>,
+    confirmedRisk?: "R2" | "R3"
   ): Promise<{ id: string; tool: string; result: Record<string, unknown> }>;
+  getScratchpad?(): Promise<{ content: string }>;
+  saveScratchpad?(content: string): Promise<{ content: string; saved: boolean }>;
+  pickScreenImage?(): Promise<ScreenPickImage>;
+  getXPStats?(): Promise<XPStats>;
+  awardXP?(source: XPSource, points?: number): Promise<XPStats>;
 }
 
 async function parseErrorDetail(response: Response): Promise<string> {
@@ -678,8 +694,8 @@ export const httpTransport: AetherTransport = {
       protectedEndpoint: true,
     }),
 
-  streamAIChat: async (message, onEvent, signal, speak = false) => {
-    const payload = { message, task_kind: "chat", speak };
+  streamAIChat: async (message, onEvent, signal, speak = false, chatMode = null) => {
+    const payload = { message, task_kind: "chat", speak, ...(chatMode ? { chat_mode: chatMode } : {}) };
     const frames = createSseFrameReader(onEvent);
 
     if (isTauriRuntime()) {
@@ -1320,6 +1336,20 @@ export const httpTransport: AetherTransport = {
     send("DELETE", `/api/extensions/sources/${encodeURIComponent(sourceId)}`),
   getExtensionSandboxUI: (extensionId) =>
     send("GET", `/api/extensions/${encodeURIComponent(extensionId)}/ui`),
-  runExtensionTool: (extensionId, tool, args = {}) =>
-    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/run`, { tool, args }),
+  getExtensionState: (extensionId) =>
+    send("GET", `/api/extensions/${encodeURIComponent(extensionId)}/state`),
+  saveExtensionState: (extensionId, state) =>
+    send("PUT", `/api/extensions/${encodeURIComponent(extensionId)}/state`, { state }),
+  runExtensionTool: (extensionId, tool, args = {}, confirmedRisk) =>
+    send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/run`, {
+      tool,
+      args,
+      ...(confirmedRisk ? { confirmed_risk: confirmedRisk } : {}),
+    }),
+  getScratchpad: () => send("GET", "/api/v1/scratchpad"),
+  saveScratchpad: (content) => send("PUT", "/api/v1/scratchpad", { content }),
+  pickScreenImage: () => send("POST", "/api/v1/vision/pick-image"),
+  getXPStats: () => send("GET", "/api/v1/system/xp"),
+  awardXP: (source, points) =>
+    send("POST", "/api/v1/system/xp/award", { source, ...(points !== undefined ? { points } : {}) }),
 };

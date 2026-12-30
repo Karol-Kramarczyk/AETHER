@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -140,3 +141,28 @@ def analyze_region(
         return {"task": request.app.state.task_manager.submit_command(plan.title, resolved_plan=plan)}
     except (RegionUnavailableError, TaskConflictError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/pick-image")
+def pick_region_image(request: Request) -> dict[str, Any]:
+    """Capture a screen region in RAM (with R4 sensitive-window check, zero disk writes) for /pick Color Picker & Ruler."""
+    picker: RegionPicker = request.app.state.region_picker
+    try:
+        region = picker.pick()
+    except RegionBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except RegionUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if region is None:
+        return {"cancelled": True, "width": 0, "height": 0, "image_base64": None}
+    try:
+        picture = picker.picture(str(region["ref"]))
+    finally:
+        picker.forget()
+    raw_bytes = picture.image_bytes or b""
+    return {
+        "cancelled": False,
+        "width": picture.width,
+        "height": picture.height,
+        "image_base64": base64.b64encode(raw_bytes).decode("ascii"),
+    }

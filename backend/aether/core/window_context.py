@@ -27,6 +27,8 @@ logger = logging.getLogger("aether.window_context")
 
 SETTING_DND = "notifications.dnd"
 SETTING_RULES = "notifications.context_rules"
+SETTING_AUTO_DND_FULLSCREEN = "desktop.auto_dnd_fullscreen"
+_DESKTOP_SHELL_PROCESSES = frozenset({"explorer.exe", "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe"})
 POLL_SECONDS = 2.0
 GUARD_AFTER_SECONDS = 6.0
 GUARD_COOLDOWN_SECONDS = 120.0
@@ -95,6 +97,7 @@ class WindowContext:
         self._notify = notify
         self._clock = clock
         self._active: ContextRule | None = None
+        self._auto_fullscreen_active: bool = False
         self._distracted_since: float | None = None
         self._reminded_at = float("-inf")
         self._alert: dict[str, Any] | None = None
@@ -110,7 +113,17 @@ class WindowContext:
         manual = self._store.get_setting(SETTING_DND, "false") == "true"
         rule = self._active
         by_rule = rule.describe() if rule is not None and rule.dnd else None
-        return {"active": manual or by_rule is not None, "manual": manual, "rule": by_rule}
+        auto_fs = self._auto_fullscreen_active and self._auto_dnd_fullscreen_enabled()
+        effective_rule = by_rule or ("pełny ekran (auto-DND)" if auto_fs else None)
+        return {
+            "active": manual or by_rule is not None or auto_fs,
+            "manual": manual,
+            "rule": effective_rule,
+            "auto_fullscreen": auto_fs,
+        }
+
+    def _auto_dnd_fullscreen_enabled(self) -> bool:
+        return (self._store.get_setting(SETTING_AUTO_DND_FULLSCREEN, "true") or "true").strip().lower() == "true"
 
     def quiet(self) -> bool:
         return self.dnd()["active"]
@@ -149,8 +162,10 @@ class WindowContext:
         rules = self.rules()
         label = self._focus_label()
         distractors = self._distractors() if label is not None else []
-        if self._backend is None or not (rules or distractors):
+        auto_fs_enabled = self._auto_dnd_fullscreen_enabled()
+        if self._backend is None or not (rules or distractors or auto_fs_enabled):
             self._active = None
+            self._auto_fullscreen_active = False
             return
         window = self._backend.user_window()
         if window is not None and classify_sensitive_window(
@@ -158,6 +173,13 @@ class WindowContext:
         ).blocked:
             window = None
         self._active = next((rule for rule in rules if window and self._applies(rule, window)), None)
+        self._auto_fullscreen_active = bool(
+            auto_fs_enabled
+            and window is not None
+            and not is_own(window)
+            and window.process_name.lower() not in _DESKTOP_SHELL_PROCESSES
+            and self._fullscreen(window)
+        )
         self._guard(window, label, distractors)
 
     # -- focus guard -------------------------------------------------------------------------

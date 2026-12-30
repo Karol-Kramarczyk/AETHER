@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>60-sekundowy Blitz z notatek — AETHER</title>
+  <style>
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; display: flex; flex-direction: column; gap: 10px; }
+    textarea { width: 100%; min-height: 120px; background: var(--elev); border: 1px solid var(--border); color: var(--fg); border-radius: 10px; padding: 9px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+    button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 7px 12px; font-size: 12px; cursor: pointer; }
+    button.primary { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.18); color: #cdeefe; }
+    button.ok { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.18); color: #86e8c0; }
+    button.bad { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.16); color: #fca5a5; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .bar-bg { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .bar-fill { height: 100%; background: #38bdf8; transform-origin: left; transition: transform 120ms linear; }
+    .flash { min-height: 110px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; cursor: pointer; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); padding: 14px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <section id="v-setup" class="card">
+    <strong>Wklej pary (pojęcie — definicja lub pytanie | odpowiedź):</strong>
+    <textarea id="pairs-in">HTTP 429 — Too Many Requests (limit zapytań)
+SQLite WAL — Write-Ahead Logging poprawiające współbieżność
+R4 w AETHER | Twarda blokada operacji krytycznych bez możliwości zgody
+SHA-256 | Funkcja skrótu weryfikująca integralność paczek .aext</textarea>
+    <div class="row">
+      <button type="button" class="primary" id="btn-start">Start: Sprint 60 s</button>
+      <span id="setup-msg" style="color:var(--muted)">Gotowe pary zostaną potasowane do sprintu.</span>
+    </div>
+  </section>
+
+  <section id="v-run" class="card hidden">
+    <div class="row" style="justify-content:space-between">
+      <span>Czas: <strong id="r-time">60 s</strong></span>
+      <span>Karta: <strong id="r-pos">1/1</strong> · Znam: <strong id="r-ok">0</strong> · Błędy: <strong id="r-bad">0</strong></span>
+    </div>
+    <div class="bar-bg"><div id="r-bar" class="bar-fill" style="transform:scaleX(1)"></div></div>
+    <div id="r-card" class="flash" tabindex="0">
+      <div id="r-front" style="font-size:16px;font-weight:600"></div>
+      <div id="r-back" style="margin-top:10px;color:#a5e0fc" class="hidden"></div>
+      <div id="r-hint" style="margin-top:8px;font-size:11px;color:var(--muted)">Kliknij kartę lub Spację, aby odsłonić odpowiedź</div>
+    </div>
+    <div class="row">
+      <button type="button" class="ok" id="btn-know">Znam</button>
+      <button type="button" class="bad" id="btn-miss">Pomyłka</button>
+      <button type="button" id="btn-stop">Zakończ sprint</button>
+    </div>
+  </section>
+
+  <section id="v-done" class="card hidden">
+    <strong id="d-title">Podsumowanie Blitz</strong>
+    <div id="d-stats" style="color:var(--muted)"></div>
+    <div class="row">
+      <button type="button" class="primary" id="btn-retry-missed">Powtórz tylko błędne</button>
+      <button type="button" id="btn-exp-md">Eksportuj Markdown (.md)</button>
+      <button type="button" id="btn-exp-html">HTML do druku (.html)</button>
+      <button type="button" id="btn-back">Nowe notatki</button>
+    </div>
+  </section>
+
+  <script>
+    let deck = [], idx = 0, known = [], missed = [], flipped = false, leftSec = 60, timer = null;
+
+    function parsePairs(raw) {
+      return raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line) => {
+        const m = line.split(/\s*(?:—|–|\||::|\t| - )\s*/);
+        if (m.length >= 2) return { q: m[0].trim(), a: m.slice(1).join(" — ").trim() };
+        const colon = line.indexOf(":");
+        if (colon > 0) return { q: line.slice(0, colon).trim(), a: line.slice(colon + 1).trim() };
+        return null;
+      }).filter((x) => x && x.q && x.a);
+    }
+
+    function show(id) {
+      ["v-setup", "v-run", "v-done"].forEach((v) => document.getElementById(v).classList.toggle("hidden", v !== id));
+    }
+
+    function renderCard() {
+      if (idx >= deck.length) { finish(); return; }
+      const c = deck[idx];
+      flipped = false;
+      document.getElementById("r-pos").textContent = `${idx + 1}/${deck.length}`;
+      document.getElementById("r-ok").textContent = String(known.length);
+      document.getElementById("r-bad").textContent = String(missed.length);
+      document.getElementById("r-front").textContent = c.q;
+      document.getElementById("r-back").textContent = c.a;
+      document.getElementById("r-back").classList.add("hidden");
+      document.getElementById("r-hint").classList.remove("hidden");
+    }
+
+    function startSprint(cards) {
+      if (!cards.length) { document.getElementById("setup-msg").textContent = "Dodaj przynajmniej jedną parę pojęcie — definicja."; return; }
+      deck = [...cards];
+      idx = 0; known = []; missed = []; leftSec = 60;
+      show("v-run");
+      renderCard();
+      clearInterval(timer);
+      document.getElementById("r-time").textContent = "60 s";
+      document.getElementById("r-bar").style.transform = "scaleX(1)";
+      timer = setInterval(() => {
+        leftSec = Math.max(0, leftSec - 1);
+        document.getElementById("r-time").textContent = leftSec + " s";
+        document.getElementById("r-bar").style.transform = `scaleX(${leftSec / 60})`;
+        if (leftSec === 0) finish();
+      }, 1000);
+    }
+
+    function finish() {
+      clearInterval(timer);
+      show("v-done");
+      document.getElementById("d-stats").textContent = `Oceniono: ${known.length + missed.length} · Znam: ${known.length} · Do powtórki: ${missed.length}`;
+      document.getElementById("btn-retry-missed").disabled = missed.length === 0;
+      if (known.length > 0) {
+        window.parent.postMessage({ type: "aether:ext:award_xp", extensionId: "blitz-notes", payload: { source: "blitz" } }, "*");
+      }
+    }
+
+    function flip() {
+      flipped = !flipped;
+      document.getElementById("r-back").classList.toggle("hidden", !flipped);
+      document.getElementById("r-hint").classList.toggle("hidden", flipped);
+    }
+
+    document.getElementById("btn-start").onclick = () => startSprint(parsePairs(document.getElementById("pairs-in").value));
+    document.getElementById("r-card").onclick = flip;
+    document.getElementById("btn-know").onclick = () => { if (idx < deck.length) { known.push(deck[idx++]); renderCard(); } };
+    document.getElementById("btn-miss").onclick = () => { if (idx < deck.length) { missed.push(deck[idx++]); renderCard(); } };
+    document.getElementById("btn-stop").onclick = finish;
+    document.getElementById("btn-retry-missed").onclick = () => startSprint(missed);
+    document.getElementById("btn-back").onclick = () => show("v-setup");
+
+    function buildMarkdown() {
+      const lines = ["# Podsumowanie Blitz (AETHER)", "", `- Znam: **${known.length}**`, `- Do powtórki: **${missed.length}**`, ""];
+      if (missed.length) { lines.push("## Do powtórki"); missed.forEach((c) => lines.push(`- **${c.q}** — ${c.a}`)); lines.push(""); }
+      if (known.length) { lines.push("## Opanowane"); known.forEach((c) => lines.push(`- **${c.q}** — ${c.a}`)); }
+      return lines.join("\n");
+    }
+
+    document.getElementById("btn-exp-md").onclick = () => {
+      window.parent.postMessage({
+        type: "aether:ext:export_file",
+        extensionId: "blitz-notes",
+        payload: { filename: "blitz-podsumowanie.md", mime: "text/markdown", content: buildMarkdown() },
+      }, "*");
+    };
+    document.getElementById("btn-exp-html").onclick = () => {
+      const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Blitz — Karta powtórek</title><style>body{font-family:Segoe UI,sans-serif;max-width:740px;margin:24px auto;color:#111}h1{font-size:20px}li{margin:6px 0}</style></head><body><h1>Podsumowanie 60s Blitz</h1><p>Znam: ${known.length} · Do powtórki: ${missed.length}</p><h2>Do powtórki</h2><ul>${missed.map((c) => `<li><strong>${esc(c.q)}</strong> — ${esc(c.a)}</li>`).join("")}</ul><h2>Opanowane</h2><ul>${known.map((c) => `<li><strong>${esc(c.q)}</strong> — ${esc(c.a)}</li>`).join("")}</ul></body></html>`;
+      window.parent.postMessage({
+        type: "aether:ext:export_file",
+        extensionId: "blitz-notes",
+        payload: { filename: "blitz-druk.html", mime: "text/html", content: html },
+      }, "*");
+    };
+
+    window.parent.postMessage({ type: "aether:ext:ready", extensionId: "blitz-notes", payload: { version: "1.0.0" } }, "*");
+  </script>
+</body>
+</html>

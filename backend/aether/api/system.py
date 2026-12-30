@@ -16,6 +16,7 @@ from aether.api.security import require_session_token
 from aether.browser.adapter import abort_active_browser_sessions
 from aether.config.logging_setup import redact_text
 from aether.core.clipboard_history import ClipboardHistory
+from aether.core.xp_stats import XPSource
 from aether.core.tasks.computer_commands import single_step_plan
 from aether.core.tasks.manager import TaskConflictError
 from aether.core.tasks.models import TaskPlan
@@ -38,6 +39,8 @@ SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
 SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
 SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
 SETTING_ORB_EYES = "desktop.orb_eyes_enabled"
+SETTING_UI_SOUNDS = "desktop.ui_sounds_enabled"
+SETTING_AUTO_DND_FULLSCREEN = "desktop.auto_dnd_fullscreen"
 SETTING_ORB_SIDE = "desktop.orb_panel_side"
 SETTING_THEME = "desktop.theme"
 SETTING_ACCENT = "desktop.accent"
@@ -110,6 +113,8 @@ class DesktopSettingsModel(BaseModel):
     clipboard_private_log: bool = False
     orb_widget_enabled: bool = False
     orb_eyes_enabled: bool = True
+    ui_sounds_enabled: bool = True
+    auto_dnd_fullscreen: bool = True
     orb_panel_side: OrbPanelSide = "right"
     theme: Theme = DEFAULT_THEME
     accent: Accent = "theme"
@@ -129,6 +134,8 @@ class DesktopSettingsUpdateRequest(BaseModel):
     clipboard_private_log: bool | None = None
     orb_widget_enabled: bool | None = None
     orb_eyes_enabled: bool | None = None
+    ui_sounds_enabled: bool | None = None
+    auto_dnd_fullscreen: bool | None = None
     orb_panel_side: OrbPanelSide | None = None
     theme: Theme | None = None
     accent: Accent | None = None
@@ -201,6 +208,8 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         clipboard_private_log=_read_bool_setting(store, SETTING_CLIPBOARD_PRIVATE_LOG, False),
         orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
         orb_eyes_enabled=_read_bool_setting(store, SETTING_ORB_EYES, True),
+        ui_sounds_enabled=_read_bool_setting(store, SETTING_UI_SOUNDS, True),
+        auto_dnd_fullscreen=_read_bool_setting(store, SETTING_AUTO_DND_FULLSCREEN, True),
         orb_panel_side=side if side in get_args(OrbPanelSide) else "right",
         theme=theme if theme in get_args(Theme) else DEFAULT_THEME,
         accent=accent if accent in get_args(Accent) else "theme",
@@ -369,6 +378,8 @@ def update_desktop_settings(
         (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log),
         (SETTING_ORB_WIDGET, payload.orb_widget_enabled),
         (SETTING_ORB_EYES, payload.orb_eyes_enabled),
+        (SETTING_UI_SOUNDS, payload.ui_sounds_enabled),
+        (SETTING_AUTO_DND_FULLSCREEN, payload.auto_dnd_fullscreen),
     ):
         if value is not None:
             store.set_setting(key, "true" if value else "false")
@@ -482,3 +493,22 @@ def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: 
         return {"task": request.app.state.task_manager.submit_command(plan.title, resolved_plan=plan)}
     except TaskConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+class XPAwardRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: XPSource
+    points: int | None = Field(default=None, ge=1, le=100)
+
+
+@router.get("/xp")
+def get_xp_stats(request: Request) -> dict[str, Any]:
+    """Return local XP, level, and daily streak counters from SQLite."""
+    return request.app.state.xp_service.snapshot()
+
+
+@router.post("/xp/award")
+def award_xp_stats(payload: XPAwardRequest, request: Request) -> dict[str, Any]:
+    """Award local XP for completed focus/blitz/mode sessions."""
+    return request.app.state.xp_service.award(payload.source, points=payload.points)

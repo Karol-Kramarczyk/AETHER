@@ -200,6 +200,8 @@ export function CommandPalette({
       ? [{ id: "history", group: "Przejdź do", label: "Historia rozmów", keywords: "rozmowy czat", run: onOpenHistory }]
       : []),
     { id: "new", group: "Akcje", label: "Nowa rozmowa", keywords: "new czat wyczysc", run: onNewConversation },
+    { id: "pick", group: "Akcje", label: "Color Picker & Linijka", hint: "/pick", keywords: "kolor hex rgb hsl piksel linijka", run: () => onSubmitCommand("/pick") },
+    { id: "note", group: "Akcje", label: "Szybka karteczka (Scratchpad)", hint: "/note", keywords: "notatka karteczka scratchpad", run: () => onSubmitCommand("/note") },
     { id: "brief", group: "Akcje", label: "Szybki raport", hint: "/brief", keywords: "raport dnia sesji", run: () => onSubmitCommand("/brief") },
     ...(transport.getRoutines
       ? [{ id: "routines", group: "Akcje", label: "Rutyny", hint: "/routine", keywords: "harmonogram brief poranek wieczor powitanie", keepOpen: true, run: () => setView({ kind: "routines" }) }]

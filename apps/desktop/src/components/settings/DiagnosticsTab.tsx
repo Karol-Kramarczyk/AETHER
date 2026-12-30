@@ -9,7 +9,7 @@ const MODULES: Record<string, string> = {
   voice_tts: "Głos · Synteza mowy (TTS)",
   voice_microphone: "Głos · Mikrofon",
   voice_stt: "Głos · Rozpoznawanie mowy (STT)",
-  wake_word: "Wake Word („Hey Jarvis”)",
+  wake_word: "Wake Word („Hej AETHER”)",
   double_clap: "Podwójne klaśnięcie",
   vision_capture: "Vision · Przechwytywanie ekranu",
   vision_ocr: "Vision · Silnik OCR",

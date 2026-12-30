@@ -43,7 +43,17 @@ const gyro = (tilt: string, radius: number, dash: string) => (
 );
 
 /** The sphere of smoked glass. CSS decides by `data-orb-motion` which layers are seen and which move. */
-export function OrbGeometry({ state, eyes = {} }: { state: OrbState; eyes?: OrbEyesOptions }) {
+export function OrbGeometry({
+  state,
+  eyes = {},
+  sleepy = false,
+  coinflip = false,
+}: {
+  state: OrbState;
+  eyes?: OrbEyesOptions;
+  sleepy?: boolean;
+  coinflip?: boolean;
+}) {
   const id = useId().replace(/\W/g, "");
   const { color, motion } = STATE_PALETTES[state];
   return (
@@ -51,7 +61,8 @@ export function OrbGeometry({ state, eyes = {} }: { state: OrbState; eyes?: OrbE
       aria-hidden="true"
       data-testid="orb-geometry"
       data-orb-motion={motion}
-      className={`aether-orb ${eyes?.feeling === "boop" ? "orb-boop" : ""}`}
+      data-orb-sleepy={sleepy && state === "idle" ? "true" : undefined}
+      className={`aether-orb ${eyes?.feeling === "boop" ? "orb-boop" : ""} ${coinflip ? "orb-coinflip" : ""}`}
       style={{ "--orb": color } as CSSProperties}
     >
       <span className="orb-aura" />
@@ -100,12 +111,14 @@ interface AetherOrbProps {
   /** Audio and timer rings drawn around the sphere, for the given diameter. */
   rings?: (size: string) => ReactNode;
   eyes?: OrbEyesOptions;
+  sleepy?: boolean;
+  coinflip?: boolean;
   /** The button that covers the sphere. */
   children?: ReactNode;
 }
 
 /** The big Orb of the main window; it grows with the window. Hovering wakes only its eyes. */
-export function AetherOrb({ state, label, rings, eyes, children }: AetherOrbProps) {
+export function AetherOrb({ state, label, rings, eyes, sleepy = false, coinflip = false, children }: AetherOrbProps) {
   const [hovered, setHovered] = useState(false);
   return (
     <div
@@ -114,7 +127,12 @@ export function AetherOrb({ state, label, rings, eyes, children }: AetherOrbProp
       onPointerLeave={() => setHovered(false)}
     >
       <div role="img" aria-label={`Kula AETHER — stan: ${label}`} data-orb-state={state} className="absolute inset-0">
-        <OrbGeometry state={state} eyes={eyes === null ? null : { ...eyes, hovered }} />
+        <OrbGeometry
+          state={state}
+          sleepy={sleepy && !hovered}
+          coinflip={coinflip}
+          eyes={eyes === null ? null : { ...eyes, hovered, asleep: Boolean(eyes?.asleep || (sleepy && !hovered)) }}
+        />
         {rings?.("92%")}
       </div>
       {children}

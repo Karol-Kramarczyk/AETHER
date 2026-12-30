@@ -47,6 +47,7 @@ class VoiceSettingsModel(BaseModel):
     push_to_talk_shortcut: str = Field(default="Ctrl+Shift+Space", min_length=1, max_length=64)
     wake_word_enabled: bool = False
     wake_word_sensitivity: float = Field(default=0.55, ge=0.1, le=1.0)
+    wake_alias_enabled: bool = True
     double_clap_enabled: bool = False
     clap_sensitivity: float = Field(default=0.6, ge=0.1, le=1.0)
     auto_speak_replies: bool = False

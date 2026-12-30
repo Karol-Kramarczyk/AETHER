@@ -53,6 +53,10 @@ class BackupRequest(_Body):
     content: str = Field(..., min_length=2, max_length=30_000_000)
 
 
+class ScratchpadRequest(_Body):
+    content: str = Field(default="", max_length=20_000)
+
+
 # -- questions about the user's own files --------------------------------------------------------
 
 
@@ -306,3 +310,18 @@ def import_backup(payload: BackupRequest, request: Request) -> dict[str, Any]:
         return request.app.state.backup.restore(payload.content)
     except BackupError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# -- quick scratchpad (SQLite app_metadata, zero localStorage) -----------------------------------
+
+
+@router.get("/scratchpad")
+def get_scratchpad(request: Request) -> dict[str, Any]:
+    content = request.app.state.store.get_setting("assistant.scratchpad", "") or ""
+    return {"content": content}
+
+
+@router.put("/scratchpad")
+def save_scratchpad(payload: ScratchpadRequest, request: Request) -> dict[str, Any]:
+    request.app.state.store.set_setting("assistant.scratchpad", payload.content)
+    return {"content": payload.content, "saved": True}

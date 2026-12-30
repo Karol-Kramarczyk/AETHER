@@ -195,6 +195,111 @@ describe("ExtensionsView", () => {
     });
     expect(window.localStorage.length).toBe(0);
   });
+
+  it("supports Store multi-select, Select All on filtered items, R3 escalation, and resilient partial batch install", async () => {
+    const batchCatalog: ExtensionCatalogItem[] = [
+      CATALOG_ITEMS[0], // reflex-pulse (R0 -> R2 consent)
+      {
+        ...CATALOG_ITEMS[0],
+        id: "dev-monitor",
+        name: "Porty & Procesy",
+        category: "dev",
+        max_risk: "R3",
+        permissions: ["os_control", "subprocess"],
+        required_consent: "R3",
+        size_bytes: 6500,
+      },
+      {
+        ...CATALOG_ITEMS[0],
+        id: "offline-inspector",
+        name: "Inspektor Offline",
+        category: "dev",
+        max_risk: "R0",
+        permissions: [],
+        required_consent: "R2",
+        size_bytes: 4800,
+      },
+    ];
+    const installedList: InstalledExtensionRecord[] = [];
+    const confirmMock = vi.fn(async (payload: { extension_id: string }) => {
+      if (payload.extension_id === "dev-monitor") {
+        throw new Error("Symulowany błąd jednej paczki");
+      }
+      const item = batchCatalog.find((x) => x.id === payload.extension_id)!;
+      const rec: InstalledExtensionRecord = {
+        id: item.id,
+        name: item.name,
+        description: item.description,
+        category: item.category,
+        version: item.version,
+        status: "enabled",
+        enabled: true,
+        installed_at: "2026-12-30T00:00:00Z",
+        source: "local-repo",
+        sha256: "a".repeat(64),
+        install_path: `/ext/${item.id}/1.0.0`,
+        granted_permissions: item.permissions,
+        venv_path: null,
+        error_message: null,
+        ui_mode: item.ui_mode,
+        max_risk: item.max_risk,
+        entry_backend: null,
+        entry_ui: "ui/index.html",
+        heavy: false,
+        heavy_label: null,
+        python_deps: [],
+        update_available: false,
+        latest_version: "1.0.0",
+      };
+      installedList.push(rec);
+      return { stage: "installed" as const, extension: rec };
+    });
+
+    const onExtensionsChanged = vi.fn();
+    const transport = {
+      getExtensionCatalog: vi.fn(async () => ({
+        extensions: batchCatalog.map((item) => ({
+          ...item,
+          installed: installedList.some((x) => x.id === item.id),
+        })),
+        total: batchCatalog.length,
+        offline_mode: true,
+        source_errors: [],
+      })),
+      getInstalledExtensions: vi.fn(async () => ({
+        extensions: [...installedList],
+        total: installedList.length,
+        enabled_count: installedList.filter((x) => x.enabled).length,
+      })),
+      listExtensionSources: vi.fn(async () => ({ sources: [] })),
+      confirmExtensionInstall: confirmMock,
+    } as unknown as AetherTransport;
+
+    render(<ExtensionsView transport={transport} onExtensionsChanged={onExtensionsChanged} />);
+    fireEvent.click(screen.getByTestId("extensions-tab-store"));
+    expect(await screen.findByTestId("store-card-dev-monitor")).toBeInTheDocument();
+
+    // Filter to "dev" category -> only dev-monitor and offline-inspector visible
+    fireEvent.click(screen.getByTestId("store-cat-dev"));
+    fireEvent.click(screen.getByTestId("store-select-all-btn"));
+    expect(screen.getByTestId("store-selected-count")).toHaveTextContent("Zaznaczono: 2");
+    expect(screen.getByTestId("store-batch-consent-badge")).toHaveTextContent("R3");
+
+    // Open Batch Permission Card -> escalated to R3
+    fireEvent.click(screen.getByTestId("store-batch-install-btn"));
+    expect(await screen.findByTestId("batch-permission-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("batch-modal-risk")).toHaveTextContent("R3");
+
+    // Confirm batch install: dev-monitor fails, offline-inspector still installs cleanly!
+    fireEvent.click(screen.getByTestId("batch-install-confirm-btn"));
+    const summary = await screen.findByTestId("batch-install-summary");
+    expect(summary).toHaveTextContent("zainstalowano 1, nieudane 1");
+    expect(summary).toHaveTextContent("Inspektor Offline");
+    expect(summary).toHaveTextContent("Symulowany błąd jednej paczki");
+    expect(confirmMock).toHaveBeenCalledTimes(2);
+    expect(onExtensionsChanged).toHaveBeenLastCalledWith({ total: 1, enabled: 1 });
+    expect(window.localStorage.length).toBe(0);
+  });
 });
 
 describe("SandboxHtmlHost", () => {

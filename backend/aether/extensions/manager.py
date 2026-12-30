@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import ValidationError
 
+from aether.config.secret_scan import looks_like_secret
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.installer import (
     MAX_UNPACKED_BYTES,
@@ -38,10 +39,21 @@ from aether.extensions.models import (
     required_install_risk,
 )
 from aether.plugins.runner import DEFAULT_PLUGIN_TIMEOUT_SEC, execute_plugin_tool
+from aether.tools.deep_windows import is_critical_pid, is_critical_process_name, normalize_process_name
 
 _BLOCKED_HOSTNAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"})
 _LOCAL_SOURCE_ID = "local-repo"
 _STORE_CACHE_SOURCE_ID = "local-cache"
+
+
+def running_process_name(pid: int) -> str | None:
+    """Name of a running process, or None when it is gone or Windows refuses to tell."""
+    try:
+        import psutil
+
+        return str(psutil.Process(pid).name())
+    except Exception:
+        return None
 
 
 class ExtensionNotFoundError(LookupError):
@@ -753,15 +765,45 @@ class ExtensionManager:
             "html": html,
         }
 
+    def get_extension_state(self, extension_id: str) -> dict[str, Any]:
+        """Load non-secret JSON state for an installed extension from SQLite app_metadata (zero localStorage)."""
+        with self._lock:
+            existing = self._store.get_installed_extension(extension_id)
+            if existing is None:
+                raise ExtensionNotFoundError(f"Rozszerzenie '{extension_id}' nie jest zainstalowane.")
+            raw = self._store.get_setting(f"extensions.settings.{extension_id}", "")
+        if not raw:
+            return {"id": extension_id, "state": {}}
+        try:
+            parsed = json.loads(raw)
+            return {"id": extension_id, "state": parsed if isinstance(parsed, dict) else {}}
+        except json.JSONDecodeError:
+            return {"id": extension_id, "state": {}}
+
+    def save_extension_state(self, extension_id: str, state: dict[str, Any]) -> dict[str, Any]:
+        """Persist non-secret JSON state for an installed extension in SQLite app_metadata (max 32 KB)."""
+        with self._lock:
+            existing = self._store.get_installed_extension(extension_id)
+            if existing is None:
+                raise ExtensionNotFoundError(f"Rozszerzenie '{extension_id}' nie jest zainstalowane.")
+            dumped = json.dumps(state, ensure_ascii=False)
+            if len(dumped.encode("utf-8")) > 32768:
+                raise ExtensionPolicyError("Stan rozszerzenia przekracza limit 32 KB.")
+            if looks_like_secret(dumped):
+                raise ExtensionPolicyError("Stan rozszerzenia nie może zawierać sekretów ani tokenów.")
+            self._store.set_setting(f"extensions.settings.{extension_id}", dumped)
+        return {"id": extension_id, "state": state}
+
     def run_extension_tool(
         self,
         extension_id: str,
         *,
         tool_name: str,
         args: dict[str, Any],
+        confirmed_risk: Literal["R2", "R3"] | None = None,
         timeout_sec: float = DEFAULT_PLUGIN_TIMEOUT_SEC,
     ) -> dict[str, Any]:
-        """Execute an installed extension's backend entrypoint in isolated python -I with stripped env."""
+        """Execute an installed extension's backend entrypoint in isolated python -I with stripped env and R2/R3/R4 gates."""
         with self._lock:
             existing = self._store.get_installed_extension(extension_id)
             if existing is None:
@@ -776,6 +818,50 @@ class ExtensionManager:
             if existing.get("venv_path"):
                 extra_paths = (Path(str(existing["venv_path"])),)
 
+        tool_meta = next((t for t in manifest.tools if isinstance(t, dict) and t.get("name") == tool_name), None)
+        tool_risk = str((tool_meta or {}).get("risk_level") or manifest.max_risk)
+
+        # Hard R4 guard for process termination / OS control tools before spawning subprocess.
+        if tool_name in {"terminate_process", "kill_process"} or (tool_risk in {"R2", "R3"} and ("pid" in args or "process_name" in args)):
+            raw_pid = args.get("pid")
+            pid_val = int(raw_pid) if isinstance(raw_pid, int) and not isinstance(raw_pid, bool) else None
+            proc_name = str(args.get("process_name") or "")
+            # The name comes from the sandboxed page and is what the user saw in the consent, so it must be the real one.
+            actual_name = running_process_name(pid_val) if pid_val is not None else None
+            if is_critical_pid(pid_val) or is_critical_process_name(proc_name) or is_critical_process_name(actual_name):
+                proc_name = actual_name or proc_name
+                self._audit(
+                    extension_id=extension_id,
+                    risk_level="R4",
+                    decision="blocked",
+                    reason=f"Zablokowano (R4) próbę zakończenia krytycznego procesu ({proc_name or pid_val}).",
+                )
+                raise ExtensionPolicyError(
+                    f"Zablokowano (R4): proces systemowy '{proc_name or pid_val}' jest chroniony."
+                )
+            if actual_name and normalize_process_name(actual_name) != normalize_process_name(proc_name):
+                raise ExtensionPolicyError(
+                    f"PID {pid_val} należy teraz do procesu '{actual_name}', a zgoda dotyczyła '{proc_name or 'bez nazwy'}'. "
+                    "Odśwież listę i spróbuj ponownie."
+                )
+
+        if tool_risk == "R4":
+            self._audit(
+                extension_id=extension_id,
+                risk_level="R4",
+                decision="blocked",
+                reason=f"Narzędzie '{tool_name}' poziomu R4 jest zablokowane.",
+            )
+            raise ExtensionPolicyError("Operacje poziomu R4 są bezwarunkowo zablokowane.")
+        if tool_risk == "R3" and confirmed_risk != "R3":
+            raise ExtensionPolicyError(
+                f"Narzędzie '{tool_name}' wymaga jawnego potwierdzenia R3 przed wykonaniem."
+            )
+        if tool_risk == "R2" and confirmed_risk not in {"R2", "R3"}:
+            raise ExtensionPolicyError(
+                f"Narzędzie '{tool_name}' wymaga jawnego potwierdzenia R2 przed wykonaniem."
+            )
+
         ok, result, error = execute_plugin_tool(
             install_dir,
             manifest.entry_backend,
@@ -786,4 +872,11 @@ class ExtensionManager:
         )
         if not ok or result is None:
             raise ExtensionInstallError(error or "Wykonanie narzędzia rozszerzenia nie powiodło się.")
+        if tool_risk in {"R2", "R3"}:
+            self._audit(
+                extension_id=extension_id,
+                risk_level=tool_risk,
+                decision="approved",
+                reason=f"Wykonano narzędzie '{tool_name}' po potwierdzeniu {confirmed_risk}.",
+            )
         return {"id": extension_id, "tool": tool_name, "result": result}

@@ -38,9 +38,10 @@ def setup_hand_model() -> str:
 
 def setup_wake_word() -> str:
     from openwakeword import utils
+    from aether.voice.wake_word import bundled_openwakeword_model_id
 
-    utils.download_models(["hey_jarvis"])
-    return "gotowy („Hey Jarvis”)"
+    utils.download_models([bundled_openwakeword_model_id()])
+    return "pobrany model wbudowany; „Hej AETHER” rozpoznaje tryb uśpienia albo własny plik hej_aether.onnx"
 
 
 def setup_stt() -> str:

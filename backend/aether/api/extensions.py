@@ -65,6 +65,13 @@ class ExtensionRunToolRequest(BaseModel):
 
     tool: str = Field(..., pattern=r"^[a-z][a-z0-9_]{1,48}$")
     args: dict[str, Any] = Field(default_factory=dict)
+    confirmed_risk: Literal["R2", "R3"] | None = None
+
+
+class ExtensionStateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.get("/catalog")
@@ -216,6 +223,33 @@ def get_extension_sandbox_ui(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+@router.get("/{extension_id}/state")
+def get_extension_state(
+    extension_id: str,
+    manager: ExtensionManager = Depends(_get_extension_manager),
+) -> dict[str, Any]:
+    """Return persisted non-secret state for an installed extension from SQLite."""
+    try:
+        return manager.get_extension_state(extension_id)
+    except ExtensionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.put("/{extension_id}/state")
+def save_extension_state(
+    extension_id: str,
+    payload: ExtensionStateRequest,
+    manager: ExtensionManager = Depends(_get_extension_manager),
+) -> dict[str, Any]:
+    """Persist non-secret state for an installed extension in SQLite (zero localStorage)."""
+    try:
+        return manager.save_extension_state(extension_id, payload.state)
+    except ExtensionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ExtensionPolicyError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
 @router.post("/{extension_id}/run")
 def run_extension_tool(
     extension_id: str,
@@ -228,10 +262,11 @@ def run_extension_tool(
             extension_id,
             tool_name=payload.tool,
             args=payload.args,
+            confirmed_risk=payload.confirmed_risk,
         )
     except ExtensionNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ExtensionPolicyError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ExtensionInstallError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

@@ -11,6 +11,7 @@ import type {
   PluginFactoryGeneratePayload,
   PluginListResponse,
   TaskRecord,
+  XPSource,
 } from "../../types/system";
 import type { SettingsTabId } from "../settings/SettingsSidebar";
 import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, Switch } from "../settings/ui";
@@ -72,6 +73,8 @@ export interface ExtensionsViewProps {
   pluginFactoryFeedback?: string | null;
   geminiConfigured?: boolean;
   onTaskStarted?: (task: TaskRecord) => void;
+  onSendToChat?: (prompt: string) => void;
+  onXPAwarded?: (source: XPSource) => void;
   onOpenSettingsTab?: (tab: SettingsTabId) => void;
   onOpenAetherSpace?: () => void;
   onExtensionsChanged?: (summary: { total: number; enabled: number }) => void;
@@ -102,6 +105,8 @@ export function ExtensionsView({
   pluginFactoryFeedback = null,
   geminiConfigured = false,
   onTaskStarted,
+  onSendToChat,
+  onXPAwarded,
   onOpenSettingsTab,
   onOpenAetherSpace,
   onExtensionsChanged,
@@ -130,11 +135,21 @@ export function ExtensionsView({
   const [storeError, setStoreError] = useState<string | null>(null);
   const [storeNotice, setStoreNotice] = useState<string | null>(null);
 
-  // Permission modal state
+  // Permission modal state (single)
   const [preview, setPreview] = useState<ExtensionInstallPreview | null>(null);
   const [previewMode, setPreviewMode] = useState<"install" | "update">("install");
   const [acceptDeps, setAcceptDeps] = useState(false);
   const [installProgress, setInstallProgress] = useState<number | null>(null);
+
+  // Multi-select batch install state
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchAcceptDeps, setBatchAcceptDeps] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; name: string } | null>(null);
+  const [batchReport, setBatchReport] = useState<{
+    succeeded: Array<{ id: string; name: string }>;
+    failed: Array<{ id: string; name: string; reason: string }>;
+  } | null>(null);
 
   // Sources panel state
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -208,6 +223,101 @@ export function ExtensionsView({
       return hay.includes(q);
     });
   }, [catalog, category, query]);
+
+  const visibleSelectable = useMemo(
+    () => filteredCatalog.filter((item) => item.installable && !item.installed && item.max_risk !== "R4"),
+    [filteredCatalog]
+  );
+
+  const selectedItems = useMemo(
+    () => catalog.filter((item) => selectedIds.has(item.id) && item.installable && !item.installed && item.max_risk !== "R4"),
+    [catalog, selectedIds]
+  );
+
+  const allVisibleSelected =
+    visibleSelectable.length > 0 && visibleSelectable.every((item) => selectedIds.has(item.id));
+
+  const batchSummary = useMemo(() => {
+    const totalArchiveBytes = selectedItems.reduce((acc, item) => acc + (item.size_bytes || 0), 0);
+    const totalDepsMb = selectedItems.reduce((acc, item) => acc + (item.python_deps_size_mb || 0), 0);
+    const permissions = Array.from(new Set(selectedItems.flatMap((item) => item.permissions)));
+    const pythonDeps = Array.from(new Set(selectedItems.flatMap((item) => item.python_deps)));
+    const hasR3 = selectedItems.some((item) => item.required_consent === "R3");
+    const requiredConsent: "R2" | "R3" = hasR3 ? "R3" : "R2";
+    const r2Count = selectedItems.filter((item) => item.required_consent === "R2").length;
+    const r3Count = selectedItems.filter((item) => item.required_consent === "R3").length;
+    return { totalArchiveBytes, totalDepsMb, permissions, pythonDeps, requiredConsent, r2Count, r3Count };
+  }, [selectedItems]);
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        visibleSelectable.forEach((item) => next.delete(item.id));
+      } else {
+        visibleSelectable.forEach((item) => next.add(item.id));
+      }
+      return next;
+    });
+  };
+
+  const openBatchPermissionModal = () => {
+    if (selectedItems.length === 0) return;
+    setStoreError(null);
+    setStoreNotice(null);
+    setBatchReport(null);
+    setBatchAcceptDeps(batchSummary.pythonDeps.length === 0);
+    setBatchModalOpen(true);
+  };
+
+  const runBatchInstall = async () => {
+    if (!transport?.confirmExtensionInstall || selectedItems.length === 0) return;
+    const queue = [...selectedItems];
+    const succeeded: Array<{ id: string; name: string }> = [];
+    const failed: Array<{ id: string; name: string; reason: string }> = [];
+    setStoreError(null);
+
+    for (let i = 0; i < queue.length; i += 1) {
+      const item = queue[i];
+      setBatchProgress({ current: i + 1, total: queue.length, name: item.name });
+      try {
+        await transport.confirmExtensionInstall({
+          extension_id: item.id,
+          consent_level: batchSummary.requiredConsent,
+          accept_python_deps: item.python_deps.length > 0 ? batchAcceptDeps : false,
+        });
+        succeeded.push({ id: item.id, name: item.name });
+      } catch (err) {
+        failed.push({
+          id: item.id,
+          name: item.name,
+          reason: err instanceof Error ? err.message : "Instalacja nie powiodła się.",
+        });
+      }
+    }
+
+    setBatchProgress(null);
+    setBatchModalOpen(false);
+    setBatchReport({ succeeded, failed });
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      succeeded.forEach((s) => next.delete(s.id));
+      return next;
+    });
+    await loadStoreData(false);
+    if (failed.length === 0 && succeeded.length > 0) {
+      setStoreNotice(`Zainstalowano pomyślnie ${succeeded.length} rozszerzeń.`);
+    }
+  };
 
   const openInstallPreview = async (extensionId: string, mode: "install" | "update" = "install") => {
     if (!transport?.previewExtensionInstall) return;
@@ -515,6 +625,8 @@ export function ExtensionsView({
             version={activeSandboxUI.version}
             html={activeSandboxUI.html}
             transport={transport}
+            onSendToChat={onSendToChat}
+            onXPAwarded={onXPAwarded}
             onClose={() => setActiveSandboxUI(null)}
           />
         )}
@@ -775,6 +887,99 @@ export function ExtensionsView({
               </div>
             </div>
 
+            {/* Multi-select toolbar */}
+            {visibleSelectable.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-surface px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    data-testid="store-select-all-btn"
+                    onClick={toggleSelectAllVisible}
+                    className={SECONDARY_BUTTON}
+                  >
+                    {allVisibleSelected ? "Odznacz wszystkie" : "Zaznacz wszystkie"}
+                  </button>
+                  <span data-testid="store-selected-count" className="text-muted tabular-nums">
+                    Zaznaczono: <strong className="text-fg">{selectedItems.length}</strong>
+                  </span>
+                </div>
+                {selectedItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="text-[11px] text-muted hover:text-fg"
+                  >
+                    Wyczyść zaznaczenie
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Compact Smoked Optical Glass batch action bar */}
+            {selectedItems.length > 0 && (
+              <div
+                data-testid="store-batch-bar"
+                className="aether-float aether-tile-enter sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <strong className="text-fg">Zaznaczono: {selectedItems.length}</strong>
+                  <span className="text-muted tabular-nums">
+                    Rozmiar: {formatBytes(batchSummary.totalArchiveBytes)}
+                    {batchSummary.totalDepsMb > 0 ? ` + ~${batchSummary.totalDepsMb.toFixed(1)} MB deps` : ""}
+                  </span>
+                  <span
+                    data-testid="store-batch-consent-badge"
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${riskBadgeClass(
+                      batchSummary.requiredConsent
+                    )}`}
+                  >
+                    Najwyższa zgoda: {batchSummary.requiredConsent}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="store-batch-install-btn"
+                  onClick={openBatchPermissionModal}
+                  className={PRIMARY_BUTTON}
+                >
+                  Zainstaluj zaznaczone ({selectedItems.length})
+                </button>
+              </div>
+            )}
+
+            {/* Batch install report */}
+            {batchReport && (
+              <div
+                data-testid="batch-install-summary"
+                role="status"
+                className="aether-card space-y-2 border border-edge bg-surface p-3.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-fg">
+                    Podsumowanie instalacji zbiorczej: zainstalowano {batchReport.succeeded.length}, nieudane{" "}
+                    {batchReport.failed.length}
+                  </strong>
+                  <button type="button" onClick={() => setBatchReport(null)} className={SECONDARY_BUTTON}>
+                    Zamknij
+                  </button>
+                </div>
+                {batchReport.succeeded.length > 0 && (
+                  <p className="text-ok-text">
+                    Zainstalowane: {batchReport.succeeded.map((s) => s.name).join(", ")}
+                  </p>
+                )}
+                {batchReport.failed.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-4 text-danger-text">
+                    {batchReport.failed.map((f) => (
+                      <li key={f.id}>
+                        <strong>{f.name}:</strong> {f.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
             {loadingStore && catalog.length === 0 ? (
               <p role="status" className="text-xs text-muted">
                 Wczytuję katalog rozszerzeń…
@@ -792,14 +997,35 @@ export function ExtensionsView({
                     className="aether-card flex flex-col gap-3 bg-surface p-4 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="truncate text-sm font-medium text-fg">{item.name}</h3>
-                          <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
-                            v{item.version}
-                          </span>
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        {item.installable && (
+                          <input
+                            type="checkbox"
+                            data-testid={`store-checkbox-${item.id}`}
+                            aria-label={item.installed ? `${item.name} (zainstalowane)` : `Zaznacz ${item.name}`}
+                            checked={item.installed ? true : selectedIds.has(item.id)}
+                            disabled={item.installed || item.max_risk === "R4"}
+                            onChange={() => toggleSelectItem(item.id)}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-accent disabled:opacity-45"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="truncate text-sm font-medium text-fg">{item.name}</h3>
+                            <span className="rounded bg-elevated px-1.5 py-0.5 text-[10px] tabular-nums text-muted">
+                              v{item.version}
+                            </span>
+                            {item.installed && (
+                              <span
+                                data-testid={`store-installed-badge-${item.id}`}
+                                className="rounded-full border border-ok/35 bg-ok/10 px-2 py-0.5 text-[10px] font-medium text-ok-text"
+                              >
+                                Zainstalowane
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 leading-relaxed text-muted">{item.description}</p>
                         </div>
-                        <p className="mt-1 leading-relaxed text-muted">{item.description}</p>
                       </div>
                       <span
                         data-testid={`store-risk-${item.id}`}
@@ -993,6 +1219,128 @@ export function ExtensionsView({
                 {installProgress !== null
                   ? "Instaluję…"
                   : `Zatwierdź (${preview.required_consent}) i ${previewMode === "update" ? "aktualizuj" : "zainstaluj"}`}
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+      {/* Batch Permission Card Modal */}
+      {batchModalOpen && selectedItems.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zbiorcza Karta uprawnień"
+          data-testid="batch-permission-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4"
+        >
+          <div className="aether-card max-h-[85vh] w-full max-w-xl space-y-4 overflow-y-auto border border-edge-strong bg-solid p-5 text-xs text-fg">
+            <header className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-accent-text">
+                  Zbiorcza Karta uprawnień · Wymagana zgoda {batchSummary.requiredConsent}
+                </p>
+                <h3 className="mt-0.5 text-base font-semibold text-fg">
+                  Instalacja {selectedItems.length} rozszerzeń
+                </h3>
+              </div>
+              <span
+                data-testid="batch-modal-risk"
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${riskBadgeClass(
+                  batchSummary.requiredConsent
+                )}`}
+              >
+                {batchSummary.requiredConsent}
+              </span>
+            </header>
+
+            <div className="space-y-1.5 rounded-xl border border-edge bg-surface p-3">
+              <p className="font-medium text-fg">
+                Wybrane paczki (R2: {batchSummary.r2Count}, R3: {batchSummary.r3Count} · R4 zablokowane):
+              </p>
+              <ul className="max-h-36 space-y-1 overflow-y-auto">
+                {selectedItems.map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-fg">
+                      {item.name} <span className="text-muted">v{item.version}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-muted">
+                      {item.max_risk} · {formatBytes(item.size_bytes)} · SHA-256 {(item.sha256 ?? "").slice(0, 10)}…
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-edge bg-surface p-3">
+              <p className="font-medium text-fg">Połączone uprawnienia wszystkich paczek:</p>
+              {batchSummary.permissions.length === 0 ? (
+                <p className="text-muted">Brak dodatkowych uprawnień systemowych (wyłącznie izolowane uruchomienie).</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-4 text-fg/85">
+                  {batchSummary.permissions.map((perm) => (
+                    <li key={perm}>{PERMISSION_LABELS[perm] ?? perm}</li>
+                  ))}
+                </ul>
+              )}
+              {batchSummary.pythonDeps.length > 0 && (
+                <div className="mt-2 border-t border-edge pt-2">
+                  <p className="font-medium text-info-text">
+                    Łączne izolowane zależności Pythona (~{batchSummary.totalDepsMb.toFixed(1)} MB):
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-muted">{batchSummary.pythonDeps.join(", ")}</p>
+                  <label className="mt-2 flex cursor-pointer items-center gap-2 text-fg">
+                    <input
+                      type="checkbox"
+                      data-testid="batch-accept-pydeps"
+                      checked={batchAcceptDeps}
+                      onChange={(e) => setBatchAcceptDeps(e.target.checked)}
+                    />
+                    Wyrażam zgodę (R3) na instalację izolowanych zależności Pythona poza rdzeniem .venv.
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] text-muted">
+              Każda paczka przechodzi niezależną weryfikację SHA-256 oraz kontrolę zip-slip przed rozpakowaniem. Błąd jednej paczki nie przerywa pozostałych.
+            </p>
+
+            {batchProgress && (
+              <div data-testid="batch-install-progress" className="space-y-1.5">
+                <p className="text-[11px] text-accent-text tabular-nums">
+                  Instaluję {batchProgress.current} / {batchProgress.total}: {batchProgress.name}…
+                </p>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+                  <div
+                    className="h-full bg-accent transition-transform"
+                    style={{
+                      transform: `scaleX(${batchProgress.current / Math.max(1, batchProgress.total)})`,
+                      transformOrigin: "left",
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <footer className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={batchProgress !== null}
+                onClick={() => setBatchModalOpen(false)}
+                className={SECONDARY_BUTTON}
+              >
+                Anuluj
+              </button>
+              <button
+                type="button"
+                data-testid="batch-install-confirm-btn"
+                disabled={batchProgress !== null || (batchSummary.pythonDeps.length > 0 && !batchAcceptDeps)}
+                onClick={() => void runBatchInstall()}
+                className={PRIMARY_BUTTON}
+              >
+                {batchProgress
+                  ? `Instaluję (${batchProgress.current}/${batchProgress.total})…`
+                  : `Zatwierdź (${batchSummary.requiredConsent}) i zainstaluj (${selectedItems.length})`}
               </button>
             </footer>
           </div>

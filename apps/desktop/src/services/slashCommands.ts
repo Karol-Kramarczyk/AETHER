@@ -1,4 +1,4 @@
-import type { ResponseStyle, VoiceEffect } from "../types/system";
+import type { PersonaId, ResponseStyle, VoiceEffect } from "../types/system";
 import { fold } from "./text";
 
 /** Expressions of the Orb; `idle` goes back to the ordinary face. */
@@ -16,7 +16,12 @@ const MOODS: Array<{ id: OrbFeeling | "idle"; label: string }> = [
 export type SlashAction =
   /** Sent through the ordinary command router. */
   | { type: "command"; command: string }
-  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" | "help" }
+  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" | "help" | "pick" }
+  | { type: "note"; text: string }
+  | { type: "rubberduck"; text: string }
+  | { type: "roast-code"; code: string }
+  | { type: "decide"; options: string[] }
+  | { type: "persona"; persona: PersonaId }
   | { type: "mood"; mood: OrbFeeling | "idle" }
   | { type: "ask-docs"; question: string }
   /** Without a name it opens the list. */
@@ -43,6 +48,12 @@ export interface SlashSuggestion {
 
 export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "timer", args: "<czas> [opis]", hint: "Timer, np. /timer 10m herbata" },
+  { name: "pick", hint: "Szklany Color Picker (#HEX/RGB/HSL) i linijka w pikselach" },
+  { name: "note", args: "[tekst]", hint: "Szybka karteczka (Scratchpad) obok Orba" },
+  { name: "rubberduck", args: "<problem>", hint: "Tryb kaczuszki: 2–3 pytania naprowadzające zamiast gotowca" },
+  { name: "roast-code", args: "<kod>", hint: "Rzeczowy, lekko sarkastyczny code review z priorytetami" },
+  { name: "decide", args: "<opcja 1 | opcja 2>", hint: "Macierz plusów/minusów, ryzyka i werdykt (2–4 opcje)" },
+  { name: "persona", args: "<tryb>", hint: "Persona: konkret, nauczyciel, senior, minimal" },
   { name: "clip", hint: "Historia schowka" },
   { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
   { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
@@ -59,6 +70,20 @@ export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "mood", args: "<mina>", hint: "Mina Orba, np. /mood boop" },
   { name: "help", hint: "Ściąga: skróty, gesty i komendy" },
 ];
+
+export const PERSONA_OPTIONS: Array<{ id: PersonaId; slash: string; label: string }> = [
+  { id: "konkret", slash: "konkret", label: "Konkret" },
+  { id: "nauczyciel", slash: "nauczyciel", label: "Nauczyciel" },
+  { id: "senior_dev", slash: "senior", label: "Senior Dev" },
+  { id: "minimal", slash: "minimal", label: "Minimal" },
+];
+
+export function parseDecideOptions(raw: string): string[] {
+  const cleaned = raw.trim();
+  if (!cleaned) return [];
+  const splitter = cleaned.includes("|") ? /\s*\|\s*/ : cleaned.includes(";") ? /\s*;\s*/ : /\s+vs\.?\s+/i;
+  return cleaned.split(splitter).map((s) => s.trim()).filter(Boolean);
+}
 
 export const VOICE_EFFECTS: Array<{ id: VoiceEffect; slash: string; label: string; description: string }> = [
   { id: "natural", slash: "naturalny", label: "Naturalny", description: "Bez zmian, tak jak mówi silnik." },
@@ -142,6 +167,7 @@ export function parseSlash(input: string): SlashAction | null {
       return args ? { type: name, question: args } : error("Podaj pytanie, np. /ask-docs kiedy jest sprawdzian z fizyki?");
     case "routine":
       return { type: name, name: args };
+    case "pick":
     case "clip":
     case "space":
     case "new":
@@ -150,6 +176,32 @@ export function parseSlash(input: string): SlashAction | null {
     case "voice-note":
     case "help":
       return { type: name };
+    case "note":
+      return { type: "note", text: args };
+    case "rubberduck":
+      return args
+        ? { type: "rubberduck", text: args }
+        : error("Opisz problem po /rubberduck, np. /rubberduck pętla kończy się za wcześnie.");
+    case "roast-code":
+      return args
+        ? { type: "roast-code", code: args }
+        : error("Wklej fragment kodu po /roast-code.");
+    case "decide": {
+      const options = parseDecideOptions(args);
+      return options.length >= 2 && options.length <= 4
+        ? { type: "decide", options }
+        : error("Podaj od 2 do 4 opcji rozdzielonych znakiem |, np. /decide React | Vue | Svelte.");
+    }
+    case "persona": {
+      const found =
+        args &&
+        PERSONA_OPTIONS.find(
+          (item) => item.slash.startsWith(fold(args)) || item.id.startsWith(fold(args)) || fold(item.label).startsWith(fold(args))
+        );
+      return found
+        ? { type: "persona", persona: found.id }
+        : error("Wybierz personę: konkret, nauczyciel, senior albo minimal.");
+    }
     case "mood": {
       const mood = MOODS.find((item) => item.id === fold(args || "idle"));
       return mood ? { type: "mood", mood: mood.id } : error(`Wybierz minę: ${MOODS.map((item) => item.id).join(", ")}.`);
@@ -220,6 +272,9 @@ export function suggestSlash(input: string, context: SlashContext): SlashSuggest
   }
   if (name === "style") {
     return matching(STYLES.map((item) => [item.slash, item.label]), args, "/style ");
+  }
+  if (name === "persona") {
+    return matching(PERSONA_OPTIONS.map((item) => [item.slash, item.label]), args, "/persona ");
   }
   if (name === "mood") {
     return matching(MOODS.map((item) => [item.id, item.label]), args, "/mood ");

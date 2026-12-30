@@ -10,7 +10,7 @@ import type { PaletteView } from "./components/CommandPalette";
 import type { OrbPanel } from "./components/FloatingGlassOrb";
 import { FileDropZone } from "./components/FileDropZone";
 import type { HistorySection } from "./components/HistoryView";
-import { CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, StopIcon } from "./components/icons";
+import { ClipboardIcon, CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon, StopIcon } from "./components/icons";
 import { NavRail, type RailStatus } from "./components/NavRail";
 import { OrbDock } from "./components/OrbDock";
 import { PillStack, type PillItem } from "./components/MicroPill";
@@ -28,7 +28,14 @@ import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64, type DropIntent } from "./services/documentFile";
 import { createDraft } from "./services/draft";
-import { findByName, parseSlash, VOICE_EFFECTS, type OrbFeeling, type SlashAction } from "./services/slashCommands";
+import {
+  findByName,
+  parseSlash,
+  PERSONA_OPTIONS,
+  VOICE_EFFECTS,
+  type OrbFeeling,
+  type SlashAction,
+} from "./services/slashCommands";
 import {
   hideNativeToTray,
   isTauriRuntime,
@@ -48,6 +55,7 @@ import type {
   AIStatusResponse,
   AIUsageResponse,
   AppView,
+  ChatModeId,
   ClipboardActionType,
   CommandRouteResponse,
   ConversationMessage,
@@ -66,6 +74,7 @@ import type {
   MemoryListResponse,
   OrbState,
   PermissionsStatusResponse,
+  PersonaId,
   PlaybookListResponse,
   PluginCandidateListResponse,
   PluginFactoryGeneratePayload,
@@ -84,6 +93,8 @@ import type {
   VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
+  XPStats,
+  XPSource,
   XttsStatus,
 } from "./types/system";
 
@@ -234,6 +245,15 @@ const ClipboardHistoryList = lazy(async () => ({
 }));
 const TaskTile = lazy(async () => ({
   default: (await import("./components/TaskTile")).TaskTile,
+}));
+const ColorPickerPanel = lazy(async () => ({
+  default: (await import("./components/ColorPickerPanel")).ColorPickerPanel,
+}));
+const ScratchpadPanel = lazy(async () => ({
+  default: (await import("./components/ScratchpadPanel")).ScratchpadPanel,
+}));
+const AmbientAudioPopover = lazy(async () => ({
+  default: (await import("./components/AmbientAudioPopover")).AmbientAudioPopover,
 }));
 const STEERING_POLL_MS = 500;
 const NO_REMINDERS: ReminderItem[] = [];
@@ -471,6 +491,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [voiceNoteKey, setVoiceNoteKey] = useState<string | null>(null);
   const [noteRecording, setNoteRecording] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpadAppend, setScratchpadAppend] = useState<string | null>(null);
+  const [ambientOpen, setAmbientOpen] = useState(false);
+  const [ambientPlaying, setAmbientPlaying] = useState(false);
+  const [xpStats, setXpStats] = useState<XPStats | null>(null);
+  const [sleepyIdle, setSleepyIdle] = useState(() => {
+    const h = new Date().getHours();
+    return h >= 23 || h < 6;
+  });
+  const [coinflip, setCoinflip] = useState(false);
   const [feeling, setFeeling] = useState<OrbFeeling | null>(null);
   const feelingTimerRef = useRef(0);
   const [historySection, setHistorySection] = useState<HistorySection>("conversations");
@@ -932,6 +963,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     streamAbortRef.current?.abort();
     stopBrowserRecognition();
     stopLocalSpeech();
+    void import("./services/ambientAudio").then((m) => m.ambientAudio.stop()).catch(() => undefined);
+    setAmbientPlaying(false);
     setVoiceStatus((prev) => (prev ? { ...prev, speaking: false, state: "idle" } : prev));
     setHandSteeringStatus((prev) => (prev ? { ...prev, running: false, active_mode: null } : prev));
     setStreamingAI(false);
@@ -1291,6 +1324,71 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
   const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
 
+  const playUiSound = useCallback(
+    (kind: "openBar" | "boop" | "routineDone" | "clickAction") => {
+      if (desktopSettings?.ui_sounds_enabled === false || dndActiveRef.current) {
+        return;
+      }
+      void import("./services/uiSounds")
+        .then((m) => m.playGlassSound(kind, { enabled: desktopSettings?.ui_sounds_enabled !== false, quiet: dndActiveRef.current }))
+        .catch(() => undefined);
+    },
+    [desktopSettings?.ui_sounds_enabled]
+  );
+
+  const awardXP = useCallback(
+    async (source: XPSource) => {
+      if (!transport.awardXP) return;
+      try {
+        setXpStats(await transport.awardXP(source));
+      } catch {
+        // Ignore optional XP award failures
+      }
+    },
+    [transport]
+  );
+
+  // Sync ambient audio playing state only once the ambient popover/audio is interacted with.
+  useEffect(() => {
+    if (!ambientOpen && !ambientPlaying) return;
+    let unsub: (() => void) | undefined;
+    void import("./services/ambientAudio").then(({ ambientAudio }) => {
+      setAmbientPlaying(ambientAudio.getState().playing);
+      unsub = ambientAudio.subscribe(() => setAmbientPlaying(ambientAudio.getState().playing));
+    });
+    return () => unsub?.();
+  }, [ambientOpen, ambientPlaying]);
+
+  // Esc silences ambient focus audio cleanly.
+  useEscapeLayer(ambientPlaying, ESC.speech, () => {
+    void import("./services/ambientAudio").then(({ ambientAudio }) => ambientAudio.stop());
+    setAmbientPlaying(false);
+  });
+
+  // Sleepy Orb: gently dim & half-close eyes after 90 s of inactivity or late at night.
+  useEffect(() => {
+    let idleTimer = 0;
+    const arm = () => {
+      const hour = new Date().getHours();
+      setSleepyIdle(hour >= 23 || hour < 6);
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => setSleepyIdle(true), 90_000);
+    };
+    arm();
+    const wake = () => {
+      setSleepyIdle(false);
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => setSleepyIdle(true), 90_000);
+    };
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("keydown", wake, { passive: true });
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, []);
+
   const showFeeling = (next: OrbFeeling | null) => {
     window.clearTimeout(feelingTimerRef.current);
     setFeeling(next);
@@ -1298,7 +1396,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       feelingTimerRef.current = window.setTimeout(() => setFeeling(null), next === "boop" ? BOOP_MS : FEELING_MS);
     }
   };
-  const handleBoop = () => showFeeling("boop");
+  const handleBoop = () => {
+    playUiSound("boop");
+    showFeeling("boop");
+  };
 
   /** Everything except commands that simply stand for an ordinary sentence. */
   const runSlashAction = async (action: Exclude<SlashAction, { type: "command" }>) => {
@@ -1306,6 +1407,47 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       case "error":
         setCommandError(action.message);
         return;
+      case "pick":
+        playUiSound("clickAction");
+        setView("assistant");
+        setPickOpen(true);
+        return;
+      case "note":
+        playUiSound("clickAction");
+        setScratchpadAppend(action.text || null);
+        setScratchpadOpen(true);
+        return;
+      case "rubberduck":
+        void awardXP("mode");
+        await handleSubmitCommand(action.text, false, true, "rubberduck");
+        return;
+      case "roast-code":
+        void awardXP("mode");
+        await handleSubmitCommand(action.code, false, true, "roast_code");
+        return;
+      case "decide": {
+        playUiSound("clickAction");
+        setCoinflip(true);
+        window.setTimeout(() => setCoinflip(false), 620);
+        void awardXP("mode");
+        const coinChoice = action.options[Math.floor(Math.random() * action.options.length)];
+        const prompt = `Porównaj opcje: ${action.options.join(" | ")}. Podaj macierz plusów/minusów, ukryte ryzyka i jednoznaczny werdykt (rzut monetą Orba przy remisie: „${coinChoice}”).`;
+        if (!isGeminiKeyConfigured) {
+          setCommandNotice(
+            `Werdykt rzutu monetą Orba (${action.options.join(" vs ")}): ${coinChoice}. Skonfiguruj klucz Gemini, aby otrzymać pełną macierz plusów/minusów.`
+          );
+          return;
+        }
+        await handleSubmitCommand(prompt, false, true, "decide");
+        return;
+      }
+      case "persona": {
+        const updated = await transport.updateAIConfig({ persona: action.persona });
+        setAIStatus(updated);
+        const label = PERSONA_OPTIONS.find((p) => p.id === action.persona)?.label ?? action.persona;
+        setCommandNotice(`Persona odpowiedzi: ${label}.`);
+        return;
+      }
       case "clip":
         if (windowModeRef.current === "floating") {
           setOrbPanelRequest((prev) => ({ panel: "clipboard", seq: (prev?.seq ?? 0) + 1 }));
@@ -1341,6 +1483,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         }
         if (match) {
           await transport.routineAction!(match.id, "run-now");
+          playUiSound("routineDone");
         }
         await openPalette({ kind: "routines", id: match?.id });
         return;
@@ -1404,7 +1547,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   /** `direct` continues the conversation without looking for a command in the text. Returns a finished reply. */
-  const handleSubmitCommand = async (typed: string, fromVoice = false, direct = false): Promise<string | void> => {
+  const handleSubmitCommand = async (
+    typed: string,
+    fromVoice = false,
+    direct = false,
+    chatMode: ChatModeId | null = null
+  ): Promise<string | void> => {
     setQuickReply(null);
     quickTaskRef.current = null;
     let command = typed;
@@ -1538,7 +1686,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }
         },
         controller.signal,
-        speak
+        speak,
+        chatMode
       );
 
       if (!streamCompleted) {
@@ -2242,6 +2391,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, []);
   const dueReminders = reminders?.due ?? [];
   const systemAlerts = reminders?.alerts ?? [];
+  const lastRoutineAt = Math.max(0, ...systemAlerts.filter((item) => item.kind === "routine").map((item) => item.at));
+  const heardRoutineAt = useRef(Date.now() / 1000);
+  useEffect(() => {
+    if (lastRoutineAt > heardRoutineAt.current) {
+      heardRoutineAt.current = lastRoutineAt;
+      playUiSound("routineDone");
+    }
+  }, [lastRoutineAt, playUiSound]);
 
   const runningTaskIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -3110,7 +3267,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         }
       });
     }
-  }, [backendOnline, installedExtSummary, pluginsKnown, safeOptional, transport]);
+    if (backendOnline && transport.getXPStats && xpStats === null) {
+      void safeOptional(transport.getXPStats()).then((res) => {
+        if (res) {
+          setXpStats(res);
+        }
+      });
+    }
+  }, [backendOnline, installedExtSummary, pluginsKnown, safeOptional, transport, xpStats]);
 
   const widgetOn = Boolean(desktopSettings?.orb_widget_enabled && transport.getOrbWidget);
 
@@ -3349,11 +3513,30 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       disabled: voiceDisabled || voiceBusy,
     },
     {
-      label: "Tekst z ekranu",
+      label: "Color Picker (/pick)",
       icon: <ScanTextIcon />,
-      run: fromDock(() => void handleReadScreenText()),
-      hidden: !transport.copyRegionText,
-      disabled: !backendOnline,
+      run: fromDock(() => {
+        playUiSound("clickAction");
+        setView("assistant");
+        setPickOpen(true);
+      }),
+    },
+    {
+      label: "Karteczka (/note)",
+      icon: <ClipboardIcon />,
+      run: fromDock(() => {
+        playUiSound("clickAction");
+        setScratchpadAppend(null);
+        setScratchpadOpen((prev) => !prev);
+      }),
+    },
+    {
+      label: "Dźwięki skupienia",
+      icon: <SpeakerIcon />,
+      run: fromDock(() => {
+        playUiSound("clickAction");
+        setAmbientOpen((prev) => !prev);
+      }),
     },
     { label: "Szukaj (Ctrl+K)", icon: <CommandIcon />, run: fromDock(() => void openPalette({ kind: "search" })) },
     { label: "Wtyczki", icon: <PlugIcon />, run: fromDock(() => setView("plugins")) },
@@ -3366,6 +3549,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       label={orbLabel}
       rings={orbRings}
       eyes={eyesEnabled ? { asleep: Boolean(dnd?.active || voiceStatus?.standby?.enabled), feeling } : null}
+      sleepy={sleepyIdle}
+      coinflip={coinflip}
       pills={mainPills}
       timers={reminders?.active}
       onCancelTimer={(id) => void removeReminder(id)}
@@ -3394,6 +3579,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }}
       onOpenChat={fromDock(() => void openChat())}
       onBoop={handleBoop}
+      onBarToggle={(open) => {
+        if (open) playUiSound("openBar");
+      }}
       onClose={drawerOpen ? () => setOrbDrawerOpen(false) : undefined}
     />
   );
@@ -3423,6 +3611,24 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         dnd={dnd}
         eyesEnabled={eyesEnabled}
         orbOpen={drawerOpen}
+        persona={aiStatus?.persona ?? "konkret"}
+        xpStats={xpStats}
+        scratchpadOpen={scratchpadOpen}
+        ambientOpen={ambientOpen}
+        ambientPlaying={ambientPlaying}
+        onSelectPersona={(nextPersona: PersonaId) => {
+          playUiSound("clickAction");
+          void handleUpdateAIConfig({ persona: nextPersona });
+        }}
+        onToggleScratchpad={() => {
+          playUiSound("clickAction");
+          setScratchpadAppend(null);
+          setScratchpadOpen((prev) => !prev);
+        }}
+        onToggleAmbient={() => {
+          playUiSound("clickAction");
+          setAmbientOpen((prev) => !prev);
+        }}
         onNavigate={(next) => setView(next)}
         onOpenPalette={() => void openPalette({ kind: "search" })}
         onFloatingOrb={() => void handleToggleWindowMode("floating")}
@@ -3478,6 +3684,31 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         <div className="relative z-20 flex shrink-0 justify-end px-4 pt-3">
           <PillStack items={sparePills} />
         </div>
+      )}
+
+      {(scratchpadOpen || ambientOpen) && (
+        <Suspense fallback={null}>
+          <div className="relative z-20 mx-auto flex w-full max-w-[clamp(42rem,72%,64rem)] flex-col items-end gap-2 px-4 pt-3">
+            {scratchpadOpen && (
+              <ScratchpadPanel
+                transport={transport}
+                initialAppend={scratchpadAppend}
+                onSendToChat={(text) => {
+                  drafts.composer.set(text);
+                  setScratchpadAppend(null);
+                  setScratchpadOpen(false);
+                  setView("assistant");
+                  setComposerFocus((prev) => prev + 1);
+                }}
+                onClose={() => {
+                  setScratchpadAppend(null);
+                  setScratchpadOpen(false);
+                }}
+              />
+            )}
+            {ambientOpen && <AmbientAudioPopover onClose={() => setAmbientOpen(false)} />}
+          </div>
+        </Suspense>
       )}
 
       {palette && (
@@ -3619,6 +3850,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             {voiceNotePanel && <div className="w-full">{voiceNotePanel}</div>}
+
+            {pickOpen && (
+              <div className="w-full">
+                <ColorPickerPanel transport={transport} onClose={() => setPickOpen(false)} />
+              </div>
+            )}
 
             {regionPanel && <div className="w-full">{regionPanel}</div>}
 
@@ -3790,6 +4027,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               showTask(task);
               setView("assistant");
             }}
+            onSendToChat={(prompt) => {
+              drafts.composer.set(prompt);
+              setView("assistant");
+              setComposerFocus((prev) => prev + 1);
+            }}
+            onXPAwarded={(source) => void awardXP(source)}
             onOpenSettingsTab={(tabId) => {
               setSettingsTab(tabId);
               setView("settings");

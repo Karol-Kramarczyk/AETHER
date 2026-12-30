@@ -13,7 +13,11 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
 from aether.ai.prompts.system import (
+    ChatModeId,
+    DEFAULT_PERSONA,
     DEFAULT_RESPONSE_STYLE,
+    PERSONAS,
+    PersonaId,
     RESPONSE_STYLES,
     ResponseStyle,
     build_chat_system_prompt,
@@ -49,6 +53,7 @@ GEMINI_INTENT_MAX_OUTPUT_TOKENS = 1024
 GEMINI_API_KEY_SECRET = "gemini_api_key"
 SETTING_GEMINI_MODEL = "ai.cloud.gemini.model"
 SETTING_RESPONSE_STYLE = "ai.response_style"
+SETTING_PERSONA = "ai.persona"
 LOCAL_EXECUTION_NOTICE = (
     "Wykonywanie narzędzi, Permission Manager (R0–R4) i izolowany Sandbox Python (-I) "
     "działają w 100% lokalnie na Twoim komputerze."
@@ -184,6 +189,11 @@ class AIEngine:
         saved = self._store.get_setting(SETTING_RESPONSE_STYLE, "")
         return next((style for style in RESPONSE_STYLES if style == saved), DEFAULT_RESPONSE_STYLE)
 
+    def get_persona(self) -> PersonaId:
+        """Return the saved assistant persona (konkret by default)."""
+        saved = self._store.get_setting(SETTING_PERSONA, "")
+        return next((p for p in PERSONAS if p == saved), DEFAULT_PERSONA)
+
     def get_active_provider_name(self) -> str:
         """Always returns 'gemini' in Gemini-only architecture."""
         return "gemini"
@@ -208,6 +218,7 @@ class AIEngine:
         api_key: str | None = None,
         clear_api_key: bool = False,
         response_style: ResponseStyle | None = None,
+        persona: PersonaId | None = None,
     ) -> None:
         """Validate and persist Gemini model preference and/or API key (never stored in SQLite/logs)."""
         cleaned_model: str | None = None
@@ -234,6 +245,8 @@ class AIEngine:
             self._store.set_setting(SETTING_GEMINI_MODEL, cleaned_model)
         if response_style is not None:
             self._store.set_setting(SETTING_RESPONSE_STYLE, response_style)
+        if persona is not None:
+            self._store.set_setting(SETTING_PERSONA, persona)
 
         session_id = self._session_id_provider()
         resolved_session = session_id if session_id != "uninitialized" else None
@@ -387,6 +400,7 @@ class AIEngine:
             "status_message": status_message,
             "warning": warning,
             "response_style": self.get_response_style(),
+            "persona": self.get_persona(),
             "privacy_notice": GEMINI_PRIVACY_NOTICE,
             "local_execution_notice": LOCAL_EXECUTION_NOTICE,
             "capabilities": asdict(caps),
@@ -625,6 +639,7 @@ class AIEngine:
         cleaned_user_message: str,
         *,
         conversation_id: str,
+        chat_mode: ChatModeId | None = None,
     ) -> tuple[str, dict[str, Any], list[ChatMessage]]:
         conversation = self._store.ensure_conversation(conversation_id)
         if conversation.get("title") == DEFAULT_CONVERSATION_TITLE:
@@ -642,7 +657,11 @@ class AIEngine:
         }
         memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
         system_content = build_chat_system_prompt(
-            self.style_override() or self.get_response_style(), memory_context=memory)
+            self.style_override() or self.get_response_style(),
+            persona=self.get_persona(),
+            chat_mode=chat_mode,
+            memory_context=memory,
+        )
 
         prompt_messages: list[ChatMessage] = [
             ChatMessage(role="system", content=self.redact_for_cloud(system_content)),
@@ -670,6 +689,7 @@ class AIEngine:
         *,
         conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
+        chat_mode: ChatModeId | None = None,
     ) -> dict[str, Any]:
         """Execute a non-streaming AI turn against Google Gemini API."""
         cleaned = user_message.strip()
@@ -679,7 +699,7 @@ class AIEngine:
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, _provisional, prompt_messages = self._build_prompt_messages(
-            cleaned, conversation_id=conversation_id
+            cleaned, conversation_id=conversation_id, chat_mode=chat_mode
         )
 
         result = await self._provider.generate(
@@ -728,6 +748,7 @@ class AIEngine:
         *,
         conversation_id: str | None = None,
         task_kind: TaskKind = "chat",
+        chat_mode: ChatModeId | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream a Google Gemini response as SSE events while maintaining SQLite context."""
         cleaned = user_message.strip()
@@ -737,7 +758,7 @@ class AIEngine:
 
         selected_model, options = self._resolve_chat_target(task_kind)
         user_msg_id, provisional_user_msg, prompt_messages = self._build_prompt_messages(
-            cleaned, conversation_id=conversation_id
+            cleaned, conversation_id=conversation_id, chat_mode=chat_mode
         )
 
         yield {
