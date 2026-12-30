@@ -17,10 +17,12 @@ from aether.core.reminders import ReminderService
 from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.host import dev_ports, git_pulse, klipper, net_pulse, qr_files, rss, sentinel
 from aether.plugins.host.cube import CubeService
+from aether.plugins.host.duplicates import SKIPPED_FOLDERS, DuplicateFinder
 from aether.plugins.host.file_organizer import FileOrganizer
 from aether.plugins.host.flashcards import FlashcardService
 from aether.plugins.host.focus import FocusService
 from aether.plugins.host.gcode import GcodeInspector
+from aether.plugins.host.git_scribe import GitScribe
 from aether.plugins.host.habits import HabitService
 from aether.plugins.host.http_scratchpad import HttpScratchpad
 from aether.plugins.host.log_tailer import SUFFIXES as LOG_SUFFIXES
@@ -30,6 +32,7 @@ from aether.plugins.host.netguard import client, fetch_public, lan_address_probl
 from aether.plugins.host.notes import NotesService
 from aether.plugins.host.sqlite_inspector import SUFFIXES as SQLITE_SUFFIXES
 from aether.plugins.host.sqlite_inspector import SqliteInspector
+from aether.plugins.host.study_pdf import StudyPdf
 from aether.plugins.host.weather import WeatherService
 from aether.plugins.host_api import HOST_SERVICES
 from aether.tools.models import RISK_LEVEL_ORDER, RiskLevel, ToolExecutionError
@@ -177,6 +180,28 @@ class OrganizerConfig(_Strict):
         return _paths(value, lambda raw: folder_problem(raw, _protected(info)))
 
 
+class DuplicatesConfig(_Strict):
+    folders: list[str] = Field(default=[], max_length=10, title="Foldery do przeszukania (pełna ścieżka, jeden w wierszu)")
+
+    @field_validator("folders")
+    @classmethod
+    def _check(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        found = _paths(value, lambda raw: folder_problem(raw, _protected(info)))
+        for path in found:
+            if SKIPPED_FOLDERS.intersection(part.lower() for part in Path(path).parts):
+                raise ValueError(f"{path[:160]}: to folder programu, środowiska albo kwarantanny")
+        return found
+
+
+class StudyPdfConfig(_Strict):
+    folder: str = Field(default="", max_length=300, title="Folder na karty (puste = folder roboczy AETHER-a)")
+
+    @field_validator("folder")
+    @classmethod
+    def _check(cls, value: str, info: ValidationInfo) -> str:
+        return next(iter(_paths([value], lambda raw: folder_problem(raw, _protected(info)))), "")
+
+
 class GcodeConfig(_Strict):
     folder: str = Field(default="", max_length=300, title="Folder z plikami G-code")
     bed_x: int = Field(default=220, ge=50, le=1000, title="Stół X (mm)")
@@ -222,6 +247,7 @@ class EventsConfig(_Strict):
 
 
 CONFIG_MODELS: dict[str, type[_Strict]] = {
+    "duplicate-finder": DuplicatesConfig, "study-pdf": StudyPdfConfig, "git-scribe": GitPulseConfig,
     "git-pulse": GitPulseConfig, "weather-openmeteo": WeatherConfig, "system-sentinel": SentinelConfig,
     "focus-tracker": FocusConfig, "klipper-monitor": KlipperConfig, "metronome-studio": MetronomeConfig,
     "rss-digest": RssConfig, "net-pulse": NetPulseConfig, "sqlite-inspector": SqliteConfig,
@@ -309,6 +335,35 @@ class _Preview(_Strict):
 
 class _Ref(_Strict):
     ref: str = Field(..., pattern=r"^[0-9a-f]{32}$")
+
+
+class _Picked(_Ref):
+    picked: str = Field(..., min_length=1, max_length=20000, pattern=r"^[0-9]{1,6}(,[0-9]{1,6})*$")
+
+
+class _Folder(_Strict):
+    folder: str = Field(default="", max_length=400)
+
+
+class _Repository(_Strict):
+    repository: str = Field(default="", max_length=400)
+
+
+class _Card(_Strict):
+    title: str = Field(default="", max_length=200)
+    text: str = Field(..., max_length=20000)
+
+
+class _CardFile(_Card):
+    name: str = Field(default="", max_length=120)
+
+
+class _CardSource(_Strict):
+    source: str = Field(..., min_length=1, max_length=300)
+
+
+class _CardOpen(_Ref):
+    folder: bool = False
 
 
 class _Code(_Strict):
@@ -416,6 +471,9 @@ class HostServices:
         sentinel_enabled: Callable[[], bool] = lambda: False,
         protected: tuple[Path, ...] = (),
         own_ports: Callable[[], set[int]] = set,
+        describe_locally: Callable[[str, str], tuple[str, str] | None] = lambda _system, _text: None,
+        notes_dir: Path | None = None,
+        count: Callable[[str], None] = lambda _kind: None,
     ) -> None:
         self._store = store
         self._generate = generate_text
@@ -430,12 +488,15 @@ class HostServices:
         self.net = net_pulse.NetPulse(self._resolver)
         self.sqlite = SqliteInspector(self.protected)
         self.files = FileOrganizer(self.protected)
+        self.duplicates = DuplicateFinder(store, self.protected, lambda: count("tidy"))
+        self.scribe = GitScribe(describe_locally, generate_text, lambda: count("scribe"))
         self.gcode = GcodeInspector(self.protected)
         self.cards = FlashcardService(store)
         self.requests = HttpScratchpad(self.http, self._resolver, own_ports)
         self.habits = HabitService(store)
         self.logs = LogTailer(self.protected)
         self.markdown = MarkdownService(store, export_dir)
+        self.study = StudyPdf(self.markdown, notes_dir, export_dir / "karty", self.protected)
 
         def monitor_config() -> BaseModel | None:
             config = self.config("system-sentinel") if sentinel_enabled() else None
@@ -477,6 +538,26 @@ class HostServices:
             ),
             "files.move": (_Ref, lambda a: self.files.move(a.ref)),
             "files.undo": (_Ref, lambda a: self.files.undo(a.ref)),
+            "duplicates.scan": (
+                _Folder, lambda a: self.duplicates.scan(self.config("duplicate-finder").folders, a.folder)
+            ),
+            "duplicates.quarantine": (_Picked, lambda a: self.duplicates.quarantine(a.ref, a.picked)),
+            "duplicates.undo": (_Ref, lambda a: self.duplicates.undo(a.ref)),
+            "scribe.status": (
+                _Repository, lambda a: self.scribe.status(self.config("git-scribe").repositories, a.repository)
+            ),
+            "scribe.describe": (
+                _Repository, lambda a: self.scribe.describe(self.config("git-scribe").repositories, a.repository)
+            ),
+            "scribe.result": (_Ref, lambda a: self.scribe.result(a.ref)),
+            "scribe.cloud": (
+                _Repository, lambda a: self.scribe.describe_in_cloud(self.config("git-scribe").repositories, a.repository)
+            ),
+            "card.sources": (_None, lambda _a: self.study.sources(self.config("study-pdf").folder)),
+            "card.load": (_CardSource, lambda a: self.study.load(a.source)),
+            "card.preview": (_Card, lambda a: self.study.preview(a.title, a.text)),
+            "card.save": (_CardFile, lambda a: self.study.save(self.config("study-pdf").folder, a.title, a.text, a.name)),
+            "card.open": (_CardOpen, lambda a: self.study.open(a.ref, a.folder)),
             "qr.save": (_Code, lambda a: qr_files.save(export_dir / "kody", a.rows)),
             "gcode.files": (_None, lambda _a: self.gcode.files(self.config("gcode-inspector").folder)),
             "gcode.inspect": (_GcodeFile, self._gcode),
@@ -597,7 +678,16 @@ class HostServices:
         if (plugin_id, tool) == ("rss-digest", "summarize"):
             count = len(self.config("rss-digest").feeds)
             return f"Pobranie wpisów z {count} kanałów i wysłanie tytułów oraz skrótów do Google Gemini.", None
+        if (plugin_id, tool) == ("git-scribe", "describe_cloud"):
+            effect = (
+                f"Wysłanie do Google Gemini przygotowanych zmian (git diff --staged) z repozytorium {args['repository']}. "
+                "Pliki .env są pomijane, a wiersze wyglądające na sekrety zamaskowane."
+            )
+            return effect, None
+        if (plugin_id, tool) == ("duplicate-finder", "quarantine"):
+            return self.duplicates.describe(args["ref"], args["picked"]), None
         describe = {
+            ("duplicate-finder", "undo"): self.duplicates.describe_undo,
             ("file-organizer", "move"): self.files.describe, ("file-organizer", "undo"): self.files.describe_undo,
             ("http-scratchpad", "send"): self.requests.describe,
         }.get((plugin_id, tool))  # fmt: skip

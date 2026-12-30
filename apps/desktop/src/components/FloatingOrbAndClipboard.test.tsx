@@ -95,7 +95,7 @@ describe("FloatingGlassOrb & ClipboardQuickActionsBar", () => {
     }
   });
 
-  it("opens compact popover on single click, submits command, forwards R2 approval, expands on double click, and triggers Kill-Switch", () => {
+  it("opens the bar on single click and the consent from its micro-pill, submits command, forwards R2 approval, expands on double click, and triggers Kill-Switch", async () => {
     const onSubmit = vi.fn();
     const onExpand = vi.fn();
     const onKill = vi.fn();
@@ -118,16 +118,20 @@ describe("FloatingGlassOrb & ClipboardQuickActionsBar", () => {
     const orb = screen.getByTestId("floating-glass-orb");
     expect(screen.queryByTestId("floating-orb-popover")).not.toBeInTheDocument();
 
-    // Pointer down + up without drag -> opens compact popover
+    // Pointer down + up without drag -> the bar; the micro-pill leads to the consent
     fireEvent.pointerDown(orb, { pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerUp(orb, { pointerId: 1, clientX: 100, clientY: 100 });
-    expect(screen.getByTestId("floating-orb-popover")).toBeInTheDocument();
+    await screen.findByTestId("quick-command-bar");
+    expect(screen.getByTestId("micro-pill")).toHaveTextContent("Zgoda R2: Zapis pliku raport.txt");
+    expect(screen.queryByRole("button", { name: "Zatwierdź" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Otwórz" }));
+    expect(screen.getByTestId("consent-rows")).toHaveTextContent("Narzędzie: files.write");
     expect(screen.getByTestId("floating-orb-task-summary")).toHaveTextContent(
       "Zapis pliku raport.txt"
     );
 
     // Submit command inside popover
-    const input = screen.getByTestId("floating-command-input");
+    const input = screen.getByTestId("quick-command-input");
     fireEvent.change(input, { target: { value: "Sprawdź stan backendu" } });
     fireEvent.submit(input.closest("form")!);
     expect(onSubmit).toHaveBeenCalledWith("Sprawdź stan backendu");

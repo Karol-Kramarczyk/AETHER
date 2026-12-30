@@ -39,20 +39,20 @@ function ToolTable({ caption, rows }: { caption: string; rows: Array<[string, To
   return (
     <table className="w-full table-fixed text-left">
       <caption className="sr-only">{caption}</caption>
-      <thead className="text-[11px] text-[#F2F2F5]/50">
+      <thead className="text-[11px] text-muted">
         <tr>
           <th className="w-[36%] pb-2 font-normal">Moduł</th>
           <th className="pb-2 font-normal">Szczegóły</th>
           <th className="w-24 pb-2 text-right font-normal">Stan</th>
         </tr>
       </thead>
-      <tbody className="divide-y divide-white/6">
+      <tbody className="divide-y divide-edge/60">
         {rows.map(([label, tool]) => (
           <tr key={tool.name} data-testid={`diag-tool-${tool.name}`}>
             <th scope="row" className="py-2.5 pr-3 align-top font-medium">
               {label}
             </th>
-            <td className="py-2.5 pr-3 align-top break-words text-[#F2F2F5]/60">
+            <td className="py-2.5 pr-3 align-top break-words text-muted">
               {[tool.version, tool.details].filter(Boolean).join(" — ") || "Brak informacji"}
             </td>
             <td className="py-2.5 text-right align-top">
@@ -106,7 +106,7 @@ export function DiagnosticsTab({ transport, status, diagnostics }: DiagnosticsTa
             title="Moduły"
             badge={
               diagnostics.plugins && (
-                <span data-testid="diagnostics-plugins-summary" className="text-[#F2F2F5]/55">
+                <span data-testid="diagnostics-plugins-summary" className="text-muted">
                   Pluginy: {diagnostics.plugins.enabled}/{diagnostics.plugins.discovered} aktywnych
                 </span>
               )

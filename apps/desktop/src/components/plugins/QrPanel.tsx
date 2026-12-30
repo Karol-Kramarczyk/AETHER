@@ -131,7 +131,7 @@ export function QrPanel(props: PluginPanelProps) {
               setMessage(null);
             }}
             className={`rounded-lg px-2.5 py-1.5 ${
-              item.id === kind ? "bg-white/10 text-white" : "text-[#F2F2F5]/60 hover:bg-white/5"
+              item.id === kind ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
             }`}
           >
             {item.label}
@@ -160,13 +160,13 @@ export function QrPanel(props: PluginPanelProps) {
               <option value="WPA">WPA / WPA2 / WPA3</option>
               <option value="WEP">WEP</option>
             </select>
-            <p className="rounded-lg bg-[#E5A93C]/12 px-3 py-2 text-[#F2C97D]">
+            <p className="rounded-lg bg-warn/12 px-3 py-2 text-warn-text">
               Hasło jest tylko w pamięci i nie zostanie zapisane. Każdy, kto zeskanuje kod, je pozna.
             </p>
           </>
         )}
         {kind === "vcard" && (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 @lg:grid-cols-2">
             {field("name", "Imię i nazwisko", { required: true })}
             {field("organization", "Firma")}
             {field("phone", "Telefon")}

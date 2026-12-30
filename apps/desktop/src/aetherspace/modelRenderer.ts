@@ -141,7 +141,7 @@ function createWireframe(canvas: HTMLCanvasElement, mesh: Mesh): ModelRenderer |
         return [((x + 1) / 2) * canvas.width, ((1 - y) / 2) * canvas.height];
       };
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = "rgba(169, 139, 240, 0.7)";
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent-soft").trim();
       ctx.beginPath();
       for (let t = 0; t < mesh.triangles; t += step) {
         ctx.moveTo(...project(t * 9));

@@ -45,11 +45,11 @@ export function RegionPanel({
     <section
       aria-label="Zaznaczony obszar"
       data-testid="region-panel"
-      className="w-full space-y-2.5 rounded-xl border border-white/10 bg-[#111217] p-3 text-xs text-[#F2F2F5]"
+      className="w-full space-y-2.5 rounded-xl border border-edge bg-surface p-3 text-xs text-fg"
     >
       <p className="font-medium">
         Zaznaczony obszar{" "}
-        <span className="font-normal text-[#F2F2F5]/55 tabular-nums">
+        <span className="font-normal text-muted tabular-nums">
           {region.width} × {region.height} px
         </span>
       </p>
@@ -68,7 +68,7 @@ export function RegionPanel({
         <>
           <pre
             data-testid="region-text"
-            className="max-h-48 overflow-auto rounded-lg bg-[#0B0C10] p-2.5 font-mono text-[11px] whitespace-pre-wrap select-text"
+            className="max-h-48 overflow-auto rounded-lg bg-canvas p-2.5 font-mono text-[11px] whitespace-pre-wrap select-text"
           >
             {text}
           </pre>
@@ -76,15 +76,15 @@ export function RegionPanel({
         </>
       )}
       {error && (
-        <p role="alert" className="text-[#F2C97D]">
+        <p role="alert" className="text-warn-text">
           {error}
         </p>
       )}
-      <div className="flex gap-3 text-[#F2F2F5]/55">
-        <button type="button" onClick={onAgain} className="hover:text-white">
+      <div className="flex gap-3 text-muted">
+        <button type="button" onClick={onAgain} className="hover:text-fg">
           Zaznacz ponownie
         </button>
-        <button type="button" onClick={onDismiss} className="hover:text-white">
+        <button type="button" onClick={onDismiss} className="hover:text-fg">
           Zamknij
         </button>
       </div>

@@ -54,7 +54,7 @@ function Keyboard({ active, onPress }: { active: Set<number>; onPress: (midi: nu
         height={black ? 78 : 128}
         rx="4"
         fill={on ? "var(--color-accent-soft)" : black ? "#15161C" : "#E9E9EE"}
-        stroke="#0A0B0E"
+        stroke="var(--bg)"
         className="cursor-pointer"
         onPointerDown={() => onPress(midi)}
       />
@@ -84,17 +84,17 @@ function Circle({ keys, root, onChoose }: { keys: Key[]; root: string; onChoose:
             className="cursor-pointer"
             onClick={() => onChoose(key)}
           >
-            <circle cx={at(98).x} cy={at(98).y} r="23" fill={chosen ? "var(--color-accent)" : "rgba(255,255,255,0.07)"} />
-            <text {...at(98)} dy="5" textAnchor="middle" fontSize="15" fill={chosen ? "var(--color-on-accent)" : "#F2F2F5"}>
+            <circle cx={at(98).x} cy={at(98).y} r="23" fill={chosen ? "var(--color-accent)" : "var(--surface-elevated)"} />
+            <text {...at(98)} dy="5" textAnchor="middle" fontSize="15" fill={chosen ? "var(--color-on-accent)" : "var(--text)"}>
               {key.major}
             </text>
-            <text {...at(58)} dy="4" textAnchor="middle" fontSize="11" fill="rgba(242,242,245,0.6)">
+            <text {...at(58)} dy="4" textAnchor="middle" fontSize="11" fill="var(--text-muted)">
               {key.minor}
             </text>
           </g>
         );
       })}
-      <text y="4" textAnchor="middle" fontSize="11" fill="rgba(242,242,245,0.75)">
+      <text y="4" textAnchor="middle" fontSize="11" fill="var(--text)">
         {signs(keys.find((key) => key.major === root)?.signs ?? 0)}
       </text>
     </svg>
@@ -161,7 +161,7 @@ export function ChordPanel(props: PluginPanelProps) {
               aria-selected={item.id === mode}
               onClick={() => setMode(item.id)}
               className={`rounded-lg px-2.5 py-1.5 ${
-                item.id === mode ? "bg-white/10 text-white" : "text-[#F2F2F5]/60 hover:bg-white/5"
+                item.id === mode ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
               }`}
             >
               {item.label}
@@ -205,7 +205,7 @@ export function ChordPanel(props: PluginPanelProps) {
                     setShown(index);
                     player.current!.play([step.midi], 0.9);
                   }}
-                  className={`rounded-lg px-3 py-1.5 ${index === shown ? "bg-accent/30 text-white" : "bg-white/6"}`}
+                  className={`rounded-lg px-3 py-1.5 ${index === shown ? "bg-accent/30 text-fg" : "bg-tint/6"}`}
                 >
                   {step.name}
                 </button>

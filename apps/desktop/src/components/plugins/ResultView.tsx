@@ -52,9 +52,9 @@ function Table({ section, rows, rowAction }: { section: string; rows: Row[]; row
   );
   const actions = rows.map((row) => rowAction?.(section, row));
   return (
-    <div className="max-h-72 overflow-auto rounded-lg bg-white/4">
+    <div className="max-h-72 overflow-auto rounded-lg bg-tint/4">
       <table className="w-full text-left text-[11px]">
-        <thead className="sticky top-0 bg-[#17181E] text-[#F2F2F5]/55">
+        <thead className="sticky top-0 bg-elevated text-muted">
           <tr>
             {columns.map((key) => (
               <th key={key} className="px-2.5 py-1.5 font-normal whitespace-nowrap">
@@ -68,7 +68,7 @@ function Table({ section, rows, rowAction }: { section: string; rows: Row[]; row
             )}
           </tr>
         </thead>
-        <tbody className="divide-y divide-white/6">
+        <tbody className="divide-y divide-edge/60">
           {rows.map((row, index) => (
             <tr key={index}>
               {columns.map((key) => (
@@ -91,7 +91,7 @@ function Section({ name, value, rowAction }: { name: string; value: unknown; row
     return nested ? (
       <div className="space-y-3">
         {value.map((row, index) => (
-          <div key={index} className="rounded-lg border border-white/8 p-3">
+          <div key={index} className="rounded-lg border border-edge p-3">
             <Fields data={row} rowAction={rowAction} />
           </div>
         ))}
@@ -114,7 +114,7 @@ function Fields({ data, rowAction }: { data: Row; rowAction?: RowAction }) {
         .filter(([, value]) => isSection(value))
         .map(([key, value]) => (
           <div key={key} className="space-y-1.5">
-            <p className="text-[11px] text-[#F2F2F5]/55">{labelOf(key)}</p>
+            <p className="text-[11px] text-muted">{labelOf(key)}</p>
             <Section name={key} value={value} rowAction={rowAction} />
           </div>
         ))}
@@ -150,14 +150,14 @@ export function ResultView({ result, rowAction }: { result: Row; rowAction?: Row
       {summary && (
         <p className="flex items-center gap-2 leading-relaxed font-medium select-text">
           {color && (
-            <span aria-hidden="true" className="h-5 w-5 rounded border border-white/20" style={{ background: color }} />
+            <span aria-hidden="true" className="h-5 w-5 rounded border border-edge" style={{ background: color }} />
           )}
           {summary}
         </p>
       )}
       {content !== null && (
         <>
-          <pre className="max-h-72 overflow-auto rounded-lg bg-[#0B0C10] p-3 font-mono text-[11px] break-all whitespace-pre-wrap select-text">
+          <pre className="max-h-72 overflow-auto rounded-lg bg-canvas p-3 font-mono text-[11px] break-all whitespace-pre-wrap select-text">
             {content}
           </pre>
           <CopyButton key={content} text={content} />
@@ -165,7 +165,7 @@ export function ResultView({ result, rowAction }: { result: Row; rowAction?: Row
       )}
       <Fields data={result} rowAction={rowAction} />
       {typeof result.privacy_note === "string" && (
-        <p className="text-[11px] text-[#F2F2F5]/50">{result.privacy_note}</p>
+        <p className="text-[11px] text-muted">{result.privacy_note}</p>
       )}
     </div>
   );

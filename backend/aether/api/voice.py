@@ -308,29 +308,38 @@ def _get_xtts(tts: TTSRouter = Depends(_get_tts)) -> XttsLocalTTS:
     return tts.xtts
 
 
-def _xtts_status(tts: TTSRouter, xtts: XttsLocalTTS) -> dict[str, Any]:
+def _xtts_status(tts: TTSRouter, xtts: XttsLocalTTS, engine: VoiceEngine) -> dict[str, Any]:
     found = xtts.status()
     if found["online"]:
         tts.retry_now(xtts.id)  # the server was started after a failure
+        if not found["model_loaded"] and engine.uses_voice(xtts.voice_id):
+            xtts.warm_up()
     return found
 
 
 @router.get("/tts/xtts")
-def get_xtts(tts: TTSRouter = Depends(_get_tts), xtts: XttsLocalTTS = Depends(_get_xtts)) -> dict[str, Any]:
+def get_xtts(
+    tts: TTSRouter = Depends(_get_tts),
+    xtts: XttsLocalTTS = Depends(_get_xtts),
+    engine: VoiceEngine = Depends(_get_voice_engine),
+) -> dict[str, Any]:
     """Settings and state of the local clone; ``online: false`` only means that the user has not started it."""
-    return _xtts_status(tts, xtts)
+    return _xtts_status(tts, xtts, engine)
 
 
 @router.post("/tts/xtts")
 def update_xtts(
-    payload: XttsConfigRequest, tts: TTSRouter = Depends(_get_tts), xtts: XttsLocalTTS = Depends(_get_xtts)
+    payload: XttsConfigRequest,
+    tts: TTSRouter = Depends(_get_tts),
+    xtts: XttsLocalTTS = Depends(_get_xtts),
+    engine: VoiceEngine = Depends(_get_voice_engine),
 ) -> dict[str, Any]:
     try:
         xtts.configure(url=payload.url, language=payload.language, voice=payload.voice)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     tts.retry_now(xtts.id)
-    return _xtts_status(tts, xtts)
+    return _xtts_status(tts, xtts, engine)
 
 
 @router.post("/pause-listening")

@@ -5,7 +5,7 @@ import type { ArWindowDefinition } from "./registry";
 import type { ArStore, ArWindowState } from "./store";
 
 const HEADER_BUTTON =
-  "aether-ar-target flex w-12 items-center justify-center text-white/60 hover:bg-white/10 hover:text-white";
+  "aether-ar-target flex w-12 items-center justify-center text-muted hover:bg-tint/10 hover:text-fg";
 
 interface ArWindowFrameProps {
   store: ArStore;
@@ -59,13 +59,13 @@ export function ArWindowFrame({ store, definition, window: win, active, cameraOn
         display: win.minimized ? "none" : undefined,
         transform: offset ? `translateX(${offset}px)` : undefined,
       }}
-      className={`${seeThrough ? "bg-black/20" : "aether-ar-glass"} absolute flex flex-col overflow-hidden rounded-2xl border transition-transform duration-300 ease-out ${
-        active ? "border-white/25" : "border-white/12"
+      className={`${seeThrough ? "bg-canvas/20" : "aether-ar-glass"} absolute flex flex-col overflow-hidden rounded-2xl border transition-transform duration-300 ease-out ${
+        active ? "border-edge-strong" : "border-edge"
       }`}
     >
       <header
-        className={`flex shrink-0 items-stretch border-b border-white/8 ${
-          seeThrough ? "bg-[#0B0C10]/75" : ""
+        className={`flex shrink-0 items-stretch border-b border-edge ${
+          seeThrough ? "bg-canvas" : ""
         }`}
       >
         <div
@@ -74,7 +74,7 @@ export function ArWindowFrame({ store, definition, window: win, active, cameraOn
           data-testid={`ar-move-${win.id}`}
           className="flex h-11 min-w-0 flex-1 cursor-grab touch-none items-center gap-2.5 px-4 text-[13px] font-medium select-none active:cursor-grabbing"
         >
-          <span className={active ? "text-[#A98BF0]" : "text-white/55"}>
+          <span className={active ? "text-accent-text" : "text-muted"}>
             <Icon />
           </span>
           <span className="truncate">{definition.title}</span>
@@ -104,7 +104,7 @@ export function ArWindowFrame({ store, definition, window: win, active, cameraOn
         data-testid={`ar-resize-${win.id}`}
         className="absolute right-0 bottom-0 h-9 w-9 cursor-nwse-resize touch-none"
       >
-        <span className="absolute right-2 bottom-2 h-3 w-3 rounded-br-md border-r-2 border-b-2 border-white/40" />
+        <span className="absolute right-2 bottom-2 h-3 w-3 rounded-br-md border-r-2 border-b-2 border-edge-strong" />
       </div>
     </section>
   );

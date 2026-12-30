@@ -56,7 +56,7 @@ export function FocusPanel(props: PluginPanelProps) {
   return (
     <div data-testid="focus-panel" className="space-y-4">
       {stats?.active ? (
-        <div className="flex items-center gap-4 rounded-lg bg-white/4 p-4">
+        <div className="flex items-center gap-4 rounded-lg bg-tint/4 p-4">
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium">{stats.active.label || "Skupienie"}</p>
             <p className="text-2xl font-semibold tabular-nums">{remainingLabel(stats.active.ends_at - now)}</p>
@@ -106,8 +106,8 @@ export function FocusPanel(props: PluginPanelProps) {
               ["Ten tydzień", `${stats.week_minutes} min`],
               ["Passa", stats.streak_days === 1 ? "1 dzień" : `${stats.streak_days} dni`],
             ].map(([name, value]) => (
-              <div key={name} className="rounded-lg bg-white/4 p-2">
-                <dt className="text-[11px] text-[#F2F2F5]/55">{name}</dt>
+              <div key={name} className="rounded-lg bg-tint/4 p-2">
+                <dt className="text-[11px] text-muted">{name}</dt>
                 <dd className="mt-0.5 font-medium tabular-nums">{value}</dd>
               </div>
             ))}
@@ -115,22 +115,22 @@ export function FocusPanel(props: PluginPanelProps) {
           <ul aria-label="Minuty skupienia w tym tygodniu" className="flex h-28 items-end gap-2">
             {stats.week.map((day) => (
               <li key={day.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1 text-[11px]">
-                <span className="text-[#F2F2F5]/70 tabular-nums">{day.minutes || ""}</span>
+                <span className="text-fg/70 tabular-nums">{day.minutes || ""}</span>
                 <span
                   aria-hidden="true"
                   className="w-full max-w-10 rounded-t bg-accent"
                   style={{ height: `${Math.max(2, (day.minutes / longest) * 72)}px`, opacity: day.minutes ? 1 : 0.25 }}
                 />
-                <span className="text-[#F2F2F5]/55">{day.day}</span>
+                <span className="text-muted">{day.day}</span>
               </li>
             ))}
           </ul>
           {stats.recent.length > 0 && (
-            <ul className="divide-y divide-white/6">
+            <ul className="divide-y divide-edge/60">
               {stats.recent.map((item) => (
                 <li key={item.started} className="flex justify-between gap-3 py-1.5">
                   <span className="min-w-0 truncate">{item.label}</span>
-                  <span className="shrink-0 text-[#F2F2F5]/55 tabular-nums">
+                  <span className="shrink-0 text-muted tabular-nums">
                     {item.started.replace("T", " ")} · {item.minutes} min{!item.completed && " · przerwana"}
                   </span>
                 </li>

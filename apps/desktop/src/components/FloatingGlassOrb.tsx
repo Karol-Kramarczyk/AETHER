@@ -4,7 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type FormEvent,
+  type CSSProperties,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -15,13 +15,21 @@ import {
   isTauriRuntime,
   setNativeOrbPanel,
 } from "../services/tauriBridge";
-import { useSlashCompletion } from "../services/useSlashCompletion";
+import type { Draft } from "../services/draft";
+import type { OrbFeeling } from "../services/slashCommands";
+import { useOrbClicks } from "../services/useOrbClicks";
 import type { OrbState, TaskRecord } from "../types/system";
-import { STATE_PALETTES } from "./AetherOrb";
-import { MutedIcon, NewChatIcon, PaperclipIcon, SpeakerIcon, StopIcon } from "./icons";
-import { SlashSuggestions } from "./SlashSuggestions";
+import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
+import { OrbGeometry, STATE_PALETTES } from "./AetherOrb";
+import { CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon } from "./icons";
+import type { QuickAction } from "./ActionRow";
+import { ConsentRows } from "./ConsentRows";
+import { MicroPill, PillList, useCurrentPills, type PillItem } from "./MicroPill";
+import { ERROR_MS } from "./OrbEyes";
+import { QuickCommandBar } from "./QuickCommandBar";
 
-export type OrbPanel = "bar" | "menu" | "clipboard" | "timers" | "notifications" | "widget";
+/** `bar` is the two-row command bar alone; `details` adds the reply, the task and its consent. */
+export type OrbPanel = "bar" | "details" | "help" | "menu" | "clipboard" | "timers" | "notifications" | "widget" | "queue";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -35,10 +43,21 @@ export interface FloatingGlassOrbProps {
   errorMessage?: string | null;
   /** Confirmation of a "/" command, e.g. where a file was saved. */
   noticeMessage?: string | null;
+  /** Earlier commands for ↑/↓. */
+  commandHistory?: string[];
+  /** Text of the command field, kept by the parent. */
+  draft?: Draft;
+  /** AETHER writes or speaks and can be stopped. */
+  onStop?: () => void;
+  waiting?: boolean;
+  feeling?: OrbFeeling | null;
+  onBoop?: () => void;
+  onOpenPlugins?: () => void;
+  helpPanel?: ReactNode;
   /** Completes names in "/" commands. */
   transport?: AetherTransport;
   /** Audio and timer rings drawn around the sphere. */
-  rings?: ReactNode;
+  rings?: (size: number) => ReactNode;
   /** Increment to toggle the command bar (global shortcut). */
   commandBarSignal?: number;
   listening?: boolean;
@@ -58,7 +77,7 @@ export interface FloatingGlassOrbProps {
   holdOpen?: boolean;
   notificationsPanel?: ReactNode | null;
   unreadCount?: number;
-  /** Status widget: one line under the sphere, given only when the user turned it on. */
+  /** Now playing: one line under the sphere, given only when the user turned it on. */
   renderWidgetPill?: ((open: () => void) => ReactNode) | null;
   widgetPanel?: ReactNode | null;
   widgetEnabled?: boolean;
@@ -69,9 +88,12 @@ export interface FloatingGlassOrbProps {
   /** Running timers and reminders. */
   timersPanel?: ReactNode | null;
   timerCount?: number;
-  /** Fired reminders; a new `noticeKey` opens the Orb without taking focus. */
-  noticePanel?: ReactNode | null;
-  noticeKey?: string | null;
+  /** Fired reminders and warnings, most important first. */
+  notices?: PillItem[];
+  /** Do Not Disturb: the eyes rest. */
+  dnd?: boolean;
+  eyesEnabled?: boolean;
+  onOpenSettings?: () => void;
   /** "Hej AETHER" standby; `null` when the backend does not report it. */
   standby?: boolean | null;
   onToggleStandby?: () => void;
@@ -83,7 +105,6 @@ export interface FloatingGlassOrbProps {
   speaking?: boolean;
   autoSpeak?: boolean;
   onToggleAutoSpeak?: () => void;
-  onStopSpeaking?: () => void;
   onSpeak?: (text: string) => void;
   onNewConversation?: () => void;
   onAttachFile?: () => void;
@@ -99,11 +120,34 @@ export interface FloatingGlassOrbProps {
   onDeny?: (approvalId: string) => void;
 }
 
-const ICON_BUTTON_CLASS =
-  "rounded-md p-1.5 text-[#F2F2F5]/60 transition hover:bg-white/8 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent";
-
 const DRAG_THRESHOLD_PX = 5;
-const DOUBLE_CLICK_MS = 350;
+/** Diameter of the drawn sphere; its cell (the collapsed window) is 180 px wide. */
+const SPHERE_PX = 114;
+/** The micro-pill starts under the edge of the sphere and ends before the 380 px window does. */
+const SIDE_OFFSET_PX = 134;
+/** How often a resting Orb checks that the screen under it has not changed. */
+const SCREEN_CHECK_MS = 5000;
+const RESULT_MS = 10_000;
+const NOTICE_MS = 8000;
+const NO_NOTICES: PillItem[] = [];
+const NO_HISTORY: string[] = [];
+
+/** Work area and scale of the monitor under the Orb. */
+function screenSignature(): string {
+  const { availLeft = 0, availTop = 0, availWidth, availHeight } = window.screen as Screen & {
+    availLeft?: number;
+    availTop?: number;
+  };
+  return [availLeft, availTop, availWidth, availHeight, window.devicePixelRatio].join();
+}
+
+/**
+ * The shell opens a panel upwards when 340 px do not fit below. On a low screen there may be less room
+ * above than that, so the panel has to be lower there.
+ */
+export function maxPanelHeight(availableHeight: number): number {
+  return Math.max(160, Math.min(328, availableHeight - 468));
+}
 
 const RESTING_STATES = new Set<OrbState>(["sleeping", "idle", "paused", "completed"]);
 const ACTIVE_TASK_STATUSES = ["pending", "planning", "running", "waiting_for_approval", "paused"];
@@ -112,7 +156,7 @@ const FINISHED_TASK_STATUSES = ["completed", "failed"];
 const CONTENT_TOOL = /^(knowledge\.ask|clipboard\.ai_action|system\.brief|plugin\..+)$/;
 
 const MENU_ITEM_CLASS =
-  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-[#F2F2F5]/85 transition hover:bg-white/8 hover:text-white disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-fg/85 transition hover:bg-tint/8 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent";
 
 export function FloatingGlassOrb({
   state,
@@ -125,6 +169,14 @@ export function FloatingGlassOrb({
   errorMessage = null,
   noticeMessage = null,
   transport,
+  commandHistory = NO_HISTORY,
+  draft,
+  onStop,
+  waiting = false,
+  feeling = null,
+  onBoop,
+  onOpenPlugins,
+  helpPanel = null,
   rings,
   commandBarSignal = 0,
   listening = false,
@@ -147,8 +199,10 @@ export function FloatingGlassOrb({
   onOpenPalette,
   timersPanel = null,
   timerCount = 0,
-  noticePanel = null,
-  noticeKey = null,
+  notices = NO_NOTICES,
+  dnd = false,
+  eyesEnabled = true,
+  onOpenSettings,
   standby = null,
   onToggleStandby,
   documentPanel = null,
@@ -157,7 +211,6 @@ export function FloatingGlassOrb({
   speaking = false,
   autoSpeak = false,
   onToggleAutoSpeak,
-  onStopSpeaking,
   onSpeak,
   onNewConversation,
   onAttachFile,
@@ -173,13 +226,14 @@ export function FloatingGlassOrb({
   onDeny,
 }: FloatingGlassOrbProps) {
   const [panel, setPanel] = useState<OrbPanel | null>(null);
-  const [command, setCommand] = useState("");
   const [hovered, setHovered] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [finishedId, setFinishedId] = useState<string | null>(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [placement, setPlacement] = useState({ opens_left: false, opens_up: false });
+  const [screenKey, setScreenKey] = useState(screenSignature);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const lastClickRef = useRef(Number.NEGATIVE_INFINITY);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -190,6 +244,7 @@ export function FloatingGlassOrb({
   } | null>(null);
 
   const native = isTauriRuntime();
+  const maxPanel = native ? maxPanelHeight(window.screen.availHeight) : 328;
   const palette = STATE_PALETTES[state] ?? STATE_PALETTES.idle;
   const panelOpen = panel !== null;
   const dimmed = RESTING_STATES.has(state) && !hovered && !panelOpen;
@@ -213,17 +268,70 @@ export function FloatingGlassOrb({
   }, []);
   const closePanel = useCallback(() => setPanel(null), []);
 
+  const approvalId = approval?.id ?? null;
+  const taskId = currentTask?.id ?? null;
+  const taskFinished = currentTask !== null && FINISHED_TASK_STATUSES.includes(currentTask.status);
+  const open = { label: "Otwórz", run: () => openPanel("details") };
+  const news: PillItem[] = [];
+  if (approval) {
+    // Consent itself needs the whole description, so the pill only leads to it.
+    news.push({ id: approval.id, tone: "warn", urgent: true, text: `Zgoda ${approval.risk_level}: ${approval.operation_summary}`, actions: [open] });
+  }
+  news.push(...notices);
+  if (errorMessage) {
+    news.push({ id: `error:${errorMessage}`, tone: "danger", urgent: true, text: errorMessage, ttl: ERROR_MS, actions: [open] });
+  }
+  if (noticeMessage && !errorMessage) {
+    news.push({ id: `notice:${noticeMessage}`, tone: "ok", text: noticeMessage, ttl: NOTICE_MS });
+  }
+  if (currentTask && taskFinished && finishedId === taskId) {
+    const failed = currentTask.status === "failed";
+    news.push({
+      id: `done:${currentTask.id}`,
+      tone: failed ? "danger" : "ok",
+      text: `${failed ? "Nie udało się" : "Gotowe"}: ${!failed && taskSummary && taskSummary.length <= 140 ? taskSummary : currentTask.title}`,
+      whole: true,
+      ttl: RESULT_MS,
+      actions: [open],
+    });
+  }
+  if (currentTask && isActiveTask && !approval) {
+    news.push({
+      id: `task:${currentTask.id}`,
+      tone: currentTask.status === "paused" ? "info" : "busy",
+      text: currentTask.title,
+      detail: `${currentTask.progress.completed_steps}/${currentTask.progress.total_steps}`,
+      actions: [open],
+    });
+  }
+  const pills = useCurrentPills(news);
+  const sideOpen = (!panelOpen || panel === "bar") && !dragging && pills.length > 0;
+
   // Keep the native window exactly as large as the sphere plus the open panel.
   useLayoutEffect(() => {
     if (!native) {
       return;
     }
     const el = panelRef.current;
-    if (!panelOpen || !el) {
-      void setNativeOrbPanel(0, false);
-      return;
-    }
     let cancelled = false;
+    if (!panelOpen || !el) {
+      if (!sideOpen) {
+        void setNativeOrbPanel(0, false);
+        return;
+      }
+      // The smallest panel height widens the window beside the sphere without making it taller.
+      void getNativeOrbPlacement().then((next) => {
+        if (!cancelled) {
+          if (next) {
+            setPlacement(next);
+          }
+          void setNativeOrbPanel(1, false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     let lastHeight = 0;
     const fit = (focus: boolean) => {
       // Coarse steps avoid resizing the window on every streamed token.
@@ -254,34 +362,34 @@ export function FloatingGlassOrb({
       cancelled = true;
       observer.disconnect();
     };
-  }, [native, panelOpen]);
+  }, [native, panelOpen, screenKey, sideOpen]);
+
+  // Another monitor, resolution or scale may leave a resting Orb outside the work area.
+  useEffect(() => {
+    if (!native) {
+      return;
+    }
+    const timer = window.setInterval(() => setScreenKey(screenSignature()), SCREEN_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [native]);
 
   useEffect(() => {
-    if (panel === "bar" && takeFocusRef.current) {
+    if ((panel === "bar" || panel === "details") && takeFocusRef.current) {
       inputRef.current?.focus();
     }
   }, [panel]);
 
   // Esc or losing focus (click on the desktop / another app) collapses back to the sphere.
-  useEffect(() => {
+    useEffect(() => {
     if (!panelOpen) {
       return;
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closePanel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
     if (!holdOpen) {
       window.addEventListener("blur", closePanel);
     }
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("blur", closePanel);
-    };
+    return () => window.removeEventListener("blur", closePanel);
   }, [closePanel, holdOpen, panelOpen]);
+  useEscapeLayer(panelOpen, ESC.menu, closePanel);
 
   const handledSignalRef = useRef(0);
   useEffect(() => {
@@ -289,7 +397,7 @@ export function FloatingGlassOrb({
       return;
     }
     handledSignalRef.current = commandBarSignal;
-    if (panel === "bar") {
+    if (panel === "bar" || panel === "details") {
       closePanel();
     } else {
       openPanel("bar");
@@ -306,21 +414,11 @@ export function FloatingGlassOrb({
 
   useEffect(() => {
     if (documentKey) {
-      openPanel("bar");
+      openPanel("details");
     }
   }, [documentKey, openPanel]);
 
-  useEffect(() => {
-    if (noticeKey) {
-      takeFocusRef.current = false;
-      setPanel((prev) => prev ?? "bar");
-    }
-  }, [noticeKey]);
-
-  // Surface a new approval request or a finished task even if the bar was closed meanwhile.
-  const approvalId = approval?.id ?? null;
-  const taskId = currentTask?.id ?? null;
-  const taskFinished = currentTask !== null && FINISHED_TASK_STATUSES.includes(currentTask.status);
+  // A new approval or a task that ended while AETHER was watching it shows up as a micro-pill.
   const seenApprovalRef = useRef(approvalId);
   const runningTaskRef = useRef<string | null>(null);
   useEffect(() => {
@@ -328,9 +426,12 @@ export function FloatingGlassOrb({
     const justFinished = taskFinished && runningTaskRef.current === taskId;
     seenApprovalRef.current = approvalId;
     runningTaskRef.current = isActiveTask ? taskId : null;
+    if (justFinished) {
+      setFinishedId(taskId);
+    }
     if (newApproval || justFinished) {
       takeFocusRef.current = false;
-      setPanel((prev) => (prev === null || prev === "clipboard" ? "bar" : prev));
+      setPanel((prev) => (prev === "clipboard" ? "details" : prev));
     }
   }, [approvalId, isActiveTask, taskFinished, taskId]);
 
@@ -362,52 +463,39 @@ export function FloatingGlassOrb({
       // Windows takes over the pointer from here, so no pointerup follows.
       dragRef.current = null;
       closePanel();
-      void dragNativeOrb();
+      // The window is only as large as the sphere while it moves.
+      setDragging(true);
+      void dragNativeOrb().finally(() => setDragging(false));
       return;
     }
     drag.moved = true;
     setOffset({ x: drag.originX + dx, y: drag.originY + dy });
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || drag.moved) {
       return;
     }
-    const now = performance.now();
-    const secondClick = now - lastClickRef.current < DOUBLE_CLICK_MS;
-    lastClickRef.current = now;
-    if (secondClick) {
-      // The first click resized the native window, which moves the Orb in page coordinates, so
-      // WebView2 never reports a dblclick there. In a browser onDoubleClick handles it.
-      if (native) {
-        onExpandFullPanel();
-      }
-      return;
-    }
-    if (panelOpen) {
-      if (!holdOpen) {
-        closePanel();
-      }
-    } else {
-      openPanel("bar");
-    }
+    click(e.shiftKey);
   };
 
-  const send = async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || disabled || submitting) {
-      return;
+  const toggleBar = () => {
+    if (!panelOpen) {
+      openPanel("bar");
+    } else if (!holdOpen) {
+      closePanel();
     }
-    setCommand("");
-    await onSubmitCommand(trimmed);
   };
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    void send(command);
-  };
-  const slash = useSlashCompletion(command, setCommand, (text) => void send(text), transport);
+  const { click, expand } = useOrbClicks({
+    onToggle: toggleBar,
+    onExpand: () => {
+      closePanel();
+      onExpandFullPanel();
+    },
+    onBoop,
+  });
 
   const runAndClose = (action?: () => void) => () => {
     closePanel();
@@ -416,6 +504,33 @@ export function FloatingGlassOrb({
 
   const horizontal = placement.opens_left ? "right" : "left";
   const vertical = placement.opens_up ? "bottom" : "top";
+  const quickActions: QuickAction[] = [
+    { label: "Notatka głosowa", icon: <MicIcon />, run: runAndClose(onVoiceNote), hidden: !onVoiceNote, disabled: voiceDisabled },
+    { label: "Tekst z ekranu", icon: <ScanTextIcon />, run: runAndClose(onReadScreenText), hidden: !onReadScreenText, disabled: visionDisabled },
+    { label: "Szukaj (Ctrl+K)", icon: <CommandIcon />, run: runAndClose(onOpenPalette), hidden: !onOpenPalette },
+    { label: "Wtyczki", icon: <PlugIcon />, run: runAndClose(onOpenPlugins), hidden: !onOpenPlugins },
+    { label: "Ustawienia", icon: <GearIcon />, run: runAndClose(onOpenSettings), hidden: !onOpenSettings },
+  ];
+  const commandBar = (panel === "bar" || panel === "details") && (
+    <QuickCommandBar
+      draft={draft}
+      history={commandHistory}
+      actions={quickActions}
+      disabled={disabled || submitting}
+      waiting={waiting}
+      onStop={onStop}
+      transport={transport}
+      inputRef={inputRef}
+      framed={panel === "bar"}
+      onSubmit={(command) => {
+        // The answer comes back as a micro-pill or opens the conversation.
+        if (panel === "bar") {
+          closePanel();
+        }
+        void onSubmitCommand(command);
+      }}
+    />
+  );
 
   return (
     <div
@@ -435,69 +550,39 @@ export function FloatingGlassOrb({
         data-testid="floating-orb-sphere"
         data-dimmed={dimmed}
       >
-        <div
-          aria-hidden="true"
-          className="absolute inset-2 rounded-full transition-all duration-500"
-          style={{
-            background: `radial-gradient(circle closest-side, ${palette.glow} 45%, transparent 100%)`,
-            opacity: hovered || dropActive || !dimmed ? 1 : 0.7,
-          }}
-        />
-        {rings}
-        {palette.active && (
-          <div
-            aria-hidden="true"
-            className="absolute h-[108px] w-[108px] animate-spin rounded-full p-px"
-            style={{
-              animationDuration: "3.6s",
-              background: `conic-gradient(from 0deg, transparent 0deg 215deg, ${palette.ring} 320deg, transparent 360deg)`,
-              WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-            }}
+        <span
+          className={`absolute transition-transform ${dropActive ? "scale-110" : ""}`}
+          style={{ width: SPHERE_PX, height: SPHERE_PX }}
+        >
+          <OrbGeometry
+            state={state}
+            eyes={eyesEnabled ? { asleep: dnd || standby === true, hovered, feeling } : null}
           />
-        )}
+        </span>
+        {rings?.(Math.round(SPHERE_PX * 0.92))}
         <button
           type="button"
           data-testid="floating-glass-orb"
           aria-label={`Floating Orb AETHER — ${label}`}
           aria-expanded={panelOpen}
+          onClick={(e) => {
+            // Only the keyboard: pointer presses are handled above to tell a click from a drag.
+            if (e.detail === 0 && e.nativeEvent.isTrusted) {
+              toggleBar();
+            }
+          }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
-          onDoubleClick={onExpandFullPanel}
+          onDoubleClick={(e) => !e.shiftKey && expand()}
           onContextMenu={(e) => {
             e.preventDefault();
             openPanel("menu");
           }}
-          className={`pointer-events-auto relative h-24 w-24 cursor-pointer touch-none overflow-hidden rounded-full border transition-[border-color,box-shadow] duration-500 focus:outline-none ${
-            state === "speaking" ? "aether-orb-speaking" : ""
-          }`}
-          style={{
-            borderColor: dropActive ? "#FFFFFF" : palette.ring,
-            background:
-              "radial-gradient(circle at 32% 26%, rgba(255,255,255,0.18) 0%, rgba(16,17,24,0.78) 40%, rgba(8,9,13,0.95) 100%)",
-            boxShadow:
-              "inset 0 1px 1.5px rgba(255,255,255,0.28), inset 0 -12px 24px rgba(0,0,0,0.6)",
-          }}
+          className="pointer-events-auto relative h-24 w-24 cursor-pointer touch-none rounded-full"
         >
-          <span
-            aria-hidden="true"
-            className="absolute -bottom-2 left-1/2 h-16 w-16 -translate-x-1/2 rounded-full blur-lg transition-all duration-500"
-            style={{
-              background: `radial-gradient(circle, ${palette.coreTint} 0%, transparent 72%)`,
-            }}
-          />
-          <span
-            aria-hidden="true"
-            className="absolute top-3 left-4 h-5 w-8 -rotate-24 rounded-full bg-white/25 blur-[3px]"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute inset-[2px] rounded-full border border-white/10"
-          />
           <span data-testid="floating-orb-state-code" className="sr-only">
             {label}
           </span>
@@ -508,18 +593,50 @@ export function FloatingGlassOrb({
             data-testid="floating-orb-clipboard-dot"
             aria-label="Tekst w schowku"
             role="status"
-            className="absolute top-[50px] right-[50px] h-2 w-2 rounded-full border border-black/40 bg-white"
+            className="absolute top-[50px] right-[50px] h-2 w-2 rounded-full border border-canvas bg-fg"
           />
         )}
       </div>
+
+      {sideOpen && (
+        <div
+          data-testid="floating-orb-side"
+          className="pointer-events-none absolute top-0 flex h-[180px] w-[240px] flex-col justify-center gap-1.5"
+          style={{
+            [horizontal]: SIDE_OFFSET_PX,
+            alignItems: placement.opens_left ? "flex-end" : "flex-start",
+            ...(placement.opens_up ? { top: "auto", bottom: 0 } : {}),
+          }}
+        >
+          <MicroPill
+            items={pills}
+            side={placement.opens_left ? "left" : "right"}
+            onMore={() => openPanel("queue")}
+          />
+        </div>
+      )}
 
       {panelOpen && (
         <div
           ref={panelRef}
           data-testid="floating-orb-popover"
-          className="aether-orb-panel absolute max-h-[328px] w-[330px] space-y-2.5 overflow-y-auto rounded-2xl border border-white/12 bg-[#0C0D12]/88 p-3 text-xs text-[#F2F2F5]"
-          style={{ [horizontal]: 42, [vertical]: 148 }}
+          className={`absolute w-[330px] text-xs text-fg ${
+            panel === "bar" ? "" : "aether-orb-panel space-y-2.5 overflow-y-auto rounded-2xl border border-edge bg-solid p-3"
+          }`}
+          style={
+            {
+              [horizontal]: 42,
+              [vertical]: 148,
+              maxHeight: panel === "bar" ? undefined : maxPanel,
+              // The two rows of the bar take 108 px.
+              "--slash-list": `${Math.min(208, maxPanel - 108)}px`,
+            } as CSSProperties
+          }
         >
+          {commandBar}
+
+          {panel === "help" && helpPanel}
+
           {panel === "menu" && (
             <div role="menu" aria-label="Menu Orba" data-testid="floating-orb-menu">
               <button
@@ -541,7 +658,7 @@ export function FloatingGlassOrb({
                   className={MENU_ITEM_CLASS}
                 >
                   Tryb uśpienia («Hej AETHER»)
-                  <span className={standby ? "text-[#7FDAB3]" : "opacity-60"}>
+                  <span className={standby ? "text-ok-text" : "opacity-60"}>
                     {standby ? "wł." : "wył."}
                   </span>
                 </button>
@@ -553,8 +670,30 @@ export function FloatingGlassOrb({
                 onClick={runAndClose(onDescribeScreen)}
                 className={MENU_ITEM_CLASS}
               >
-                Opisz ekran <span className="text-[#F2C97D]/80">zgoda R2</span>
+                Opisz ekran <span className="text-warn-text/80">zgoda R2</span>
               </button>
+              {onAttachFile && (
+                <button type="button" role="menuitem" onClick={runAndClose(onAttachFile)} className={MENU_ITEM_CLASS}>
+                  Zapytaj o plik <span className="opacity-60">lub upuść</span>
+                </button>
+              )}
+              {onNewConversation && (
+                <button type="button" role="menuitem" onClick={runAndClose(onNewConversation)} className={MENU_ITEM_CLASS}>
+                  Nowa rozmowa
+                </button>
+              )}
+              {onToggleAutoSpeak && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={autoSpeak}
+                  onClick={runAndClose(onToggleAutoSpeak)}
+                  className={MENU_ITEM_CLASS}
+                >
+                  Czytaj odpowiedzi
+                  <span className={autoSpeak ? "text-ok-text" : "opacity-60"}>{autoSpeak ? "wł." : "wył."}</span>
+                </button>
+              )}
               {onCaptureRegion && (
                 <button
                   type="button"
@@ -628,18 +767,18 @@ export function FloatingGlassOrb({
                   className={MENU_ITEM_CLASS}
                 >
                   Widżet statusu
-                  <span className={widgetEnabled ? "text-[#7FDAB3]" : "opacity-60"}>{widgetEnabled ? "wł." : "wył."}</span>
+                  <span className={widgetEnabled ? "text-ok-text" : "opacity-60"}>{widgetEnabled ? "wł." : "wył."}</span>
                 </button>
               )}
               <button
                 type="button"
                 role="menuitem"
                 onClick={runAndClose(onTriggerKillSwitch)}
-                className={`${MENU_ITEM_CLASS} text-[#F4A6B0]`}
+                className={`${MENU_ITEM_CLASS} text-danger-text`}
               >
                 Kill-Switch <span className="opacity-60">Ctrl+Alt+F9</span>
               </button>
-              <div className="my-1 h-px bg-white/10" />
+              <div className="my-1 h-px bg-tint/10" />
               <button
                 type="button"
                 role="menuitem"
@@ -680,7 +819,9 @@ export function FloatingGlassOrb({
             </div>
           )}
 
-          {noticePanel}
+          {(panel === "queue" || (panel === "details" && notices.length > 0)) && (
+            <PillList items={panel === "queue" ? pills : notices} />
+          )}
 
           {panel === "timers" && timersPanel}
 
@@ -695,81 +836,11 @@ export function FloatingGlassOrb({
                 {clipboardHistoryPanel}
               </>
             ) : (
-              <p className="text-[#F2F2F5]/60">Schowek jest pusty.</p>
+              <p className="text-muted">Schowek jest pusty.</p>
             ))}
 
-          {panel === "bar" && (
+          {panel === "details" && (
             <>
-              <form onSubmit={handleSubmit}>
-                <input
-                  ref={inputRef}
-                  type="text"
-                  data-testid="floating-command-input"
-                  aria-label="Szybkie polecenie Floating Orb"
-                  value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                  onKeyDown={slash.onKeyDown}
-                  placeholder="Zapytaj, wydaj polecenie lub wpisz /…"
-                  className="w-full bg-transparent px-1 py-0.5 text-[13px] text-[#F2F2F5] placeholder:text-[#F2F2F5]/40 focus:outline-none"
-                />
-              </form>
-              <SlashSuggestions
-                suggestions={slash.suggestions}
-                selected={slash.selected}
-                onChoose={slash.choose}
-              />
-
-              <div className="flex items-center gap-0.5" data-testid="floating-orb-toolbar">
-                {onAttachFile && (
-                  <button
-                    type="button"
-                    data-testid="floating-attach-btn"
-                    aria-label="Zapytaj o plik"
-                    title="Zapytaj o plik — możesz też upuścić go na Orba"
-                    onClick={onAttachFile}
-                    className={ICON_BUTTON_CLASS}
-                  >
-                    <PaperclipIcon />
-                  </button>
-                )}
-                {onToggleAutoSpeak && (
-                  <button
-                    type="button"
-                    data-testid="floating-auto-speak-btn"
-                    aria-label="Czytaj odpowiedzi na głos"
-                    aria-pressed={autoSpeak}
-                    title={autoSpeak ? "Czytanie odpowiedzi: włączone" : "Czytanie odpowiedzi: wyłączone"}
-                    onClick={onToggleAutoSpeak}
-                    className={`${ICON_BUTTON_CLASS} ${autoSpeak ? "text-accent-text" : ""}`}
-                  >
-                    {autoSpeak ? <SpeakerIcon /> : <MutedIcon />}
-                  </button>
-                )}
-                {onNewConversation && (
-                  <button
-                    type="button"
-                    data-testid="floating-new-chat-btn"
-                    aria-label="Nowa rozmowa"
-                    title="Nowa rozmowa — czyści kontekst"
-                    onClick={onNewConversation}
-                    className={ICON_BUTTON_CLASS}
-                  >
-                    <NewChatIcon />
-                  </button>
-                )}
-                {speaking && onStopSpeaking && (
-                  <button
-                    type="button"
-                    data-testid="floating-stop-speaking-btn"
-                    title="Przerwij czytanie (Esc)"
-                    onClick={onStopSpeaking}
-                    className="ml-auto flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] hover:bg-white/18"
-                  >
-                    <StopIcon /> Stop
-                  </button>
-                )}
-              </div>
-
               <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
                 <span className={`truncate ${palette.text}`}>{label}</span>
                 <button
@@ -777,21 +848,21 @@ export function FloatingGlassOrb({
                   data-testid="floating-kill-switch-btn"
                   onClick={onTriggerKillSwitch}
                   title="Globalny Kill-Switch (Ctrl+Alt+F9)"
-                  className="shrink-0 text-[#F4A6B0]/75 transition hover:text-[#F4A6B0]"
+                  className="shrink-0 text-danger-text/75 transition hover:text-danger-text"
                 >
                   Kill-Switch
                 </button>
               </div>
 
               {noticeMessage && !errorMessage && (
-                <p role="status" className="px-1 text-[11px] break-all text-[#7FDAB3]">
+                <p role="status" className="px-1 text-[11px] break-all text-ok-text">
                   {noticeMessage}
                 </p>
               )}
               {errorMessage && (
                 <p
                   role="alert"
-                  className="rounded-lg bg-[#E05A6D]/12 px-2.5 py-1.5 text-[11px] text-[#F4A6B0]"
+                  className="rounded-lg bg-danger/12 px-2.5 py-1.5 text-[11px] text-danger-text"
                 >
                   {errorMessage}
                 </p>
@@ -800,7 +871,7 @@ export function FloatingGlassOrb({
               {documentPanel}
 
               {replyText && (
-                <div className="rounded-lg bg-white/5 px-2.5 py-2">
+                <div className="rounded-lg bg-tint/5 px-2.5 py-2">
                   <p
                     data-testid="floating-orb-reply"
                     className="max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap select-text"
@@ -814,7 +885,7 @@ export function FloatingGlassOrb({
                       aria-label="Przeczytaj odpowiedź na głos"
                       title="Przeczytaj na głos"
                       onClick={() => onSpeak(replyText)}
-                      className="mt-1 text-[#F2F2F5]/55 transition hover:text-white"
+                      className="mt-1 text-muted transition hover:text-fg"
                     >
                       <SpeakerIcon />
                     </button>
@@ -826,16 +897,16 @@ export function FloatingGlassOrb({
               {currentTask && (
                 <div
                   data-testid="floating-orb-task-summary"
-                  className="space-y-2 rounded-lg bg-white/5 p-2.5"
+                  className="space-y-2 rounded-lg bg-tint/5 p-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate font-medium">{currentTask.title}</p>
-                    <span className="shrink-0 text-[11px] text-[#F2F2F5]/60 tabular-nums">
+                    <span className="shrink-0 text-[11px] text-muted tabular-nums">
                       {currentTask.progress.completed_steps}/{currentTask.progress.total_steps}
                     </span>
                   </div>
                   {currentTask.current_step && (
-                    <p className="text-[11px] text-[#F2F2F5]/70">
+                    <p className="text-[11px] text-fg/70">
                       {currentTask.current_step.title}
                     </p>
                   )}
@@ -851,7 +922,7 @@ export function FloatingGlassOrb({
                       aria-label="Przeczytaj wynik na głos"
                       title="Przeczytaj na głos"
                       onClick={() => onSpeak(taskSummary)}
-                      className="block text-[#F2F2F5]/55 transition hover:text-white"
+                      className="block text-muted transition hover:text-fg"
                     >
                       <SpeakerIcon />
                     </button>
@@ -864,19 +935,18 @@ export function FloatingGlassOrb({
                       {taskContent}
                     </p>
                   )}
-                  {currentTask.error && <p className="text-[#F4A6B0]">{currentTask.error}</p>}
+                  {currentTask.error && <p className="text-danger-text">{currentTask.error}</p>}
 
                   {approval && onApprove && onDeny && (
-                    <div className="space-y-1.5 border-t border-white/10 pt-2">
-                      <p className="text-[11px] text-[#F2C97D]">
-                        Zgoda {approval.risk_level}: {approval.operation_summary}
-                      </p>
+                    <div className="space-y-2 border-t border-edge pt-2">
+                      <p className="text-[11px] text-warn-text">Potrzebna zgoda {approval.risk_level}</p>
+                      <ConsentRows approval={approval} />
                       <div className="flex gap-1.5">
                         <button
                           type="button"
                           disabled={decidingApproval}
                           onClick={() => onApprove(approval.id)}
-                          className="flex-1 rounded-md bg-white/12 px-2 py-1 text-[11px] font-medium hover:bg-white/20 disabled:opacity-40"
+                          className="flex-1 rounded-md bg-tint/12 px-2 py-1 text-[11px] font-medium hover:bg-tint/20 disabled:opacity-40"
                         >
                           Zatwierdź
                         </button>
@@ -884,7 +954,7 @@ export function FloatingGlassOrb({
                           type="button"
                           disabled={decidingApproval}
                           onClick={() => onDeny(approval.id)}
-                          className="flex-1 rounded-md bg-[#E05A6D]/20 px-2 py-1 text-[11px] font-medium text-[#F4A6B0] hover:bg-[#E05A6D]/30 disabled:opacity-40"
+                          className="flex-1 rounded-md bg-danger/20 px-2 py-1 text-[11px] font-medium text-danger-text hover:bg-danger/30 disabled:opacity-40"
                         >
                           Odrzuć
                         </button>
@@ -896,7 +966,7 @@ export function FloatingGlassOrb({
                     <button
                       type="button"
                       onClick={() => onCancelTask(currentTask.id)}
-                      className="text-[11px] text-[#F4A6B0]/80 hover:text-[#F4A6B0]"
+                      className="text-[11px] text-danger-text/80 hover:text-danger-text"
                     >
                       Zatrzymaj zadanie
                     </button>

@@ -37,6 +37,10 @@ _VOICE_CATEGORIES: tuple[str, ...] = (
 _LANG_PL = "415"
 _LANG_EN_US = "409"
 _SAPI_FORMAT_22KHZ_16BIT_MONO = 22
+# Windows voices are about 8 dB quieter than XTTS-v2 or Edge.
+_SPEECH_RMS = 0.12
+_SPEECH_PEAK = 0.9
+_MAX_GAIN = 3.0
 # Never let SAPI interpret model/file text as SSML/XML markup.
 _SAPI_FLAG_IS_NOT_XML = 16
 
@@ -74,6 +78,21 @@ class WindowsVoice:
 def _short_name(name: str) -> str:
     """"Microsoft Paulina Desktop" -> "Paulina"."""
     return name.removeprefix("Microsoft ").removesuffix(" Desktop")
+
+
+def level_speech(pcm: bytes) -> bytes:
+    """Bring quiet PCM16 speech to the loudness of the other engines, without clipping."""
+    try:
+        import numpy as np
+    except ImportError:
+        return pcm
+    samples = np.frombuffer(pcm[: len(pcm) - len(pcm) % 2], dtype="<i2").astype(np.float32)
+    peak = float(np.abs(samples).max()) if samples.size else 0.0
+    if peak == 0.0:
+        return pcm
+    rms = float(np.sqrt(np.mean(samples**2)))
+    gain = min(_SPEECH_RMS * 32768 / rms, _SPEECH_PEAK * 32767 / peak, _MAX_GAIN)
+    return pcm if gain <= 1.0 else (samples * gain).astype("<i2").tobytes()
 
 
 def speech_rate_to_sapi(speech_rate: float) -> int:
@@ -227,7 +246,7 @@ class LocalTTSEngine:
             raise ValueError(f"Nieznany profil głosu: '{voice_id}'.")
 
         voice = self._voice_for_profile(voice_id)
-        pcm = self._render_pcm(cleaned, voice, speech_rate) if voice else b""
+        pcm = level_speech(self._render_pcm(cleaned, voice, speech_rate)) if voice else b""
         return TTSResult(
             text=cleaned,
             voice_id=voice_id,

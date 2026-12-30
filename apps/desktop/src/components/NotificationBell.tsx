@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import type { DndStatus } from "../types/system";
+import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import { BellIcon } from "./icons";
 import { NotificationsPanel } from "./NotificationsPanel";
 
@@ -17,6 +18,7 @@ export function NotificationBell({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
+  useEscapeLayer(open, ESC.menu, () => setOpen(false));
   useEffect(() => {
     if (!open) {
       return;
@@ -26,17 +28,8 @@ export function NotificationBell({
         setOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-      }
-    };
     window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
   return (
@@ -47,17 +40,15 @@ export function NotificationBell({
         aria-label={`Powiadomienia, nieprzeczytane: ${unread}${dnd?.active ? ", nie przeszkadzać włączone" : ""}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`relative p-2 transition hover:text-white ${dnd?.active ? "text-accent-text" : "text-[#F2F2F5]/65"}`}
+        className={`relative rounded-full p-2 hover:bg-tint/8 hover:text-fg ${dnd?.active ? "text-accent-text" : "text-muted"}`}
       >
         <BellIcon />
         {unread > 0 && (
-          <span className="absolute top-0 right-0 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-semibold text-on-accent tabular-nums">
-            {unread > 99 ? "99+" : unread}
-          </span>
+          <span aria-hidden="true" data-testid="bell-dot" className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-accent" />
         )}
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-40 mt-2 w-80 rounded-xl border border-white/12 bg-[#0C0D12] p-4 shadow-2xl">
+        <div className="absolute top-full right-0 z-40 mt-2 w-80 max-w-[calc(100vw-16px)] rounded-xl border border-edge-strong bg-menu p-4">
           <NotificationsPanel transport={transport} onChange={onChange} />
         </div>
       )}

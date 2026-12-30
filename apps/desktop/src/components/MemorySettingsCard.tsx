@@ -108,14 +108,14 @@ export function MemorySettingsCard({
   return (
     <div
       data-testid="memory-manager-card"
-      className="aether-tactical-panel aether-chamfer space-y-3 border border-white/15 bg-[#13151B] p-4 text-xs"
+      className="aether-card space-y-3 border border-edge bg-surface p-4 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent-soft">
+          <h2 className="text-[11px] font-semibold text-accent-soft">
             Pamięć lokalna AETHER (Etap 7)
           </h2>
-          <p className="mt-1 text-[#F2F2F5]/70">
+          <p className="mt-1 text-fg/70">
             Preferencje użytkownika, pamięć projektowa, systemowa oraz wyszukiwanie wcześniejszych zadań (bez sekretów)
           </p>
         </div>
@@ -124,7 +124,7 @@ export function MemorySettingsCard({
           data-testid="refresh-memory-btn"
           disabled={busy}
           onClick={() => void onRefreshProbes()}
-          className="aether-cut-sm border border-accent/60 bg-accent/20 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
+          className="rounded-lg border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
         >
           Odśwież system i projekt
         </button>
@@ -145,10 +145,10 @@ export function MemorySettingsCard({
               key={tab.id}
               type="button"
               onClick={() => handleTabChange(tab.id)}
-              className={`aether-cut-sm px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] tabular-nums transition ${
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
                 activeTab === tab.id
                   ? "bg-accent text-on-accent"
-                  : "border border-white/15 bg-[#0A0B0E] text-[#F2F2F5]/75 hover:border-accent-soft/60"
+                  : "border border-edge bg-canvas text-fg/75 hover:border-accent-soft/60"
               }`}
             >
               {tab.label}
@@ -162,7 +162,7 @@ export function MemorySettingsCard({
             data-testid="clear-memory-category-btn"
             disabled={busy}
             onClick={() => void onClearCategory(activeTab)}
-            className="aether-cut-sm border border-[#E05A6D]/50 bg-[#E05A6D]/12 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#F4A6B0] hover:bg-[#E05A6D]/25 disabled:opacity-50"
+            className="rounded-lg border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text hover:bg-danger/25 disabled:opacity-50"
           >
             Wyczyść kategorię: {CATEGORY_LABELS[activeTab]}
           </button>
@@ -176,12 +176,12 @@ export function MemorySettingsCard({
           onChange={(e) => setSearchQuery(e.target.value)}
           aria-label="Szukaj w pamięci i zadaniach"
           placeholder="Szukaj we wspomnieniach, projektach i wcześniejszych zadaniach..."
-          className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#0A0B0E] px-3 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-edge bg-canvas px-3 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none"
         />
         <button
           type="submit"
           disabled={busy}
-          className="aether-cut-sm border border-white/15 bg-[#0A0B0E] px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/85 hover:border-accent-soft/70 disabled:opacity-50"
+          className="rounded-lg border border-edge bg-canvas px-3 py-1.5 text-[11px] font-semibold text-fg/85 hover:border-accent-soft/70 disabled:opacity-50"
         >
           Szukaj
         </button>
@@ -190,7 +190,7 @@ export function MemorySettingsCard({
       {activeTab !== "tasks" && (
         <form
           onSubmit={(e) => void handleCreateSubmit(e)}
-          className="grid gap-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 sm:grid-cols-3"
+          className="grid gap-2 rounded-lg border border-edge bg-canvas p-3 @lg:grid-cols-3"
         >
           <input
             type="text"
@@ -198,7 +198,7 @@ export function MemorySettingsCard({
             onChange={(e) => setNewKey(e.target.value)}
             aria-label="Klucz wpisu pamięci"
             placeholder="Klucz (np. styl_raportow)"
-            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
+            className="rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none"
           />
           <input
             type="text"
@@ -206,7 +206,7 @@ export function MemorySettingsCard({
             onChange={(e) => setNewTitle(e.target.value)}
             aria-label="Tytuł wpisu pamięci"
             placeholder="Tytuł preferencji"
-            className="rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
+            className="rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none"
           />
           <div className="flex gap-2">
             <input
@@ -215,12 +215,12 @@ export function MemorySettingsCard({
               onChange={(e) => setNewContent(e.target.value)}
               aria-label="Treść wpisu pamięci"
               placeholder="Treść (bez haseł i tokenów)"
-              className="min-w-0 flex-1 rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent-soft focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-muted focus:border-accent-soft focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy || !newKey.trim() || !newTitle.trim() || !newContent.trim()}
-              className="aether-cut-sm shrink-0 bg-accent px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-40"
+              className="rounded-lg shrink-0 bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:opacity-40"
             >
               Dodaj
             </button>
@@ -231,7 +231,7 @@ export function MemorySettingsCard({
       {activeTab !== "tasks" && (
         <ul className="space-y-2" data-testid="memory-entries-list">
           {entries.length === 0 && (
-            <li className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/50">
+            <li className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted">
               Brak wpisów pamięci w wybranym widoku.
             </li>
           )}
@@ -240,31 +240,31 @@ export function MemorySettingsCard({
             return (
               <li
                 key={entry.id}
-                className="space-y-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+                className="space-y-2 rounded-lg border border-edge bg-canvas p-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-[2px] border border-accent/45 bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-accent-text">
+                    <span className="rounded-lg border border-accent/45 bg-accent/20 px-1.5 py-0.5 text-[11px] font-semibold text-accent-text">
                       {CATEGORY_LABELS[entry.category]}
                     </span>
-                    <span className="font-medium text-[#F2F2F5]">{entry.title}</span>
+                    <span className="font-medium text-fg">{entry.title}</span>
                     <span
-                      className={`rounded-[2px] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] ${
+                      className={`rounded-lg px-2 py-0.5 text-[11px] ${
                         entry.confirmed
-                          ? "bg-[#5AC89A]/20 text-[#7FDAB3]"
-                          : "bg-[#E5A93C]/20 text-[#F2C97D]"
+                          ? "bg-ok/20 text-ok-text"
+                          : "bg-warn/20 text-warn-text"
                       }`}
                     >
                       {entry.confirmed ? "Potwierdzone" : "Wniosek AETHER"}
                     </span>
                     {entry.is_stale && (
-                      <span className="rounded-[2px] bg-[#E5A93C]/20 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#F2C97D]">
+                      <span className="rounded-lg bg-warn/20 px-2 py-0.5 text-[11px] text-warn-text">
                         Nieaktualne
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em]">
+                  <div className="flex items-center gap-2 text-[11px] ">
                     {!isEditing && (
                       <button
                         type="button"
@@ -279,7 +279,7 @@ export function MemorySettingsCard({
                       type="button"
                       disabled={busy}
                       onClick={() => void onDelete(entry.id)}
-                      className="text-[#F4A6B0] hover:underline disabled:opacity-40"
+                      className="text-danger-text hover:underline disabled:opacity-40"
                     >
                       Usuń
                     </button>
@@ -293,17 +293,17 @@ export function MemorySettingsCard({
                       aria-label="Edytuj tytuł wpisu"
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5]"
+                      className="w-full rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-fg"
                     />
                     <textarea
                       aria-label="Edytuj treść wpisu"
                       rows={2}
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full rounded-[3px] border border-white/15 bg-[#13151B] px-2.5 py-1.5 text-xs text-[#F2F2F5]"
+                      className="w-full rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-fg"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="flex items-center gap-1.5 text-[11px] text-[#F2F2F5]/75">
+                      <label className="flex items-center gap-1.5 text-[11px] text-fg/75">
                         <input
                           type="checkbox"
                           checked={editConfirmed}
@@ -316,7 +316,7 @@ export function MemorySettingsCard({
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="aether-cut-sm border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/75"
+                          className="rounded-lg border border-edge px-2.5 py-1 text-[11px] text-fg/75"
                         >
                           Anuluj
                         </button>
@@ -324,7 +324,7 @@ export function MemorySettingsCard({
                           type="button"
                           disabled={busy}
                           onClick={() => void saveEdit(entry.id)}
-                          className="aether-cut-sm bg-accent px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-on-accent"
+                          className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-on-accent"
                         >
                           Zapisz
                         </button>
@@ -333,8 +333,8 @@ export function MemorySettingsCard({
                   </div>
                 ) : (
                   <>
-                    <p className="text-[#F2F2F5]/80">{entry.content}</p>
-                    <p className="font-mono text-[10px] tabular-nums text-[#F2F2F5]/45">
+                    <p className="text-fg/80">{entry.content}</p>
+                    <p className="font-mono text-[10px] tabular-nums text-muted">
                       Źródło: <code>{entry.source}</code> · Klucz: <code>{entry.key}</code>
                       {entry.verified_at ? ` · Sprawdzone: ${formatTimestamp(entry.verified_at)}` : ""}
                     </p>
@@ -349,20 +349,20 @@ export function MemorySettingsCard({
       {activeTab === "tasks" && (
         <ul className="space-y-1.5" data-testid="memory-tasks-list">
           {matchingTasks.length === 0 && (
-            <li className="rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3 text-center text-[#F2F2F5]/50">
+            <li className="rounded-lg border border-edge bg-canvas p-3 text-center text-muted">
               Brak wcześniejszych zadań pasujących do zapytania.
             </li>
           )}
           {matchingTasks.map((t) => (
             <li
               key={t.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-white/10 bg-[#0A0B0E] p-3"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-edge bg-canvas p-3"
             >
               <div className="min-w-0 flex-1">
-                <p className="font-medium text-[#F2F2F5]">{t.title}</p>
-                <p className="truncate text-[11px] text-[#F2F2F5]/60">„{t.command}”</p>
+                <p className="font-medium text-fg">{t.title}</p>
+                <p className="truncate text-[11px] text-muted">„{t.command}”</p>
               </div>
-              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/55">
+              <span className="shrink-0 text-[11px] tabular-nums text-muted">
                 {t.status} · {t.progress.completed_steps}/{t.progress.total_steps}
               </span>
             </li>

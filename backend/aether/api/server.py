@@ -20,7 +20,7 @@ from aether import __version__
 from aether.aether_space.service import AetherSpaceService
 from aether.ai.engine import AIEngine, GEMINI_API_KEY_SECRET
 from aether.ai.intent import HybridIntentPlanner
-from aether.ai.local_model import LocalModel
+from aether.ai.local_model import LocalModel, LocalModelError
 from aether.ai.providers.base import AIProvider
 from aether.ai.providers.gemini import GeminiProvider
 from aether.api.ai import router as ai_router
@@ -39,7 +39,9 @@ from aether.api.system import (
     plan_clipboard_action,
     router as system_router,
 )
+from aether.api.routines import router as routines_router
 from aether.api.tasks import router as tasks_router
+from aether.api.tool_runs import run_without_consent
 from aether.api.vision import router as vision_router
 from aether.api.daily import router as daily_router
 from aether.api.documents import DocumentStore
@@ -62,6 +64,7 @@ from aether.core.memory.playbooks import PlaybookService
 from aether.core.notifications import NotificationCenter
 from aether.core.permissions.manager import PermissionManager
 from aether.core.reminders import ReminderService
+from aether.core.routines import RoutineService
 from aether.core.scenes import SceneService
 from aether.core.tasks.computer_commands import fold, plan_computer_command, single_step_plan
 from aether.core.tasks.manager import TaskManager
@@ -80,12 +83,12 @@ from aether.plugins.manager import PluginManager
 from aether.tools.builtin import build_default_tool_registry
 from aether.tools.daily import ClipboardAI, ClipboardAction
 from aether.tools.deep_windows import resolve_platform_adapter
-from aether.tools.models import ToolError, ToolExecutionContext
+from aether.tools.models import ToolError, ToolExecutionContext, ToolExecutionError
 from aether.tools.registry import ToolRegistry
 from aether.vision.region import RegionPicker
 from aether.vision.service import VisionService
 from aether.voice.cloud_tts import ELEVENLABS_API_KEY_SECRET, ElevenLabsTTS, GeminiTTS
-from aether.voice.controller import VoiceEngine
+from aether.voice.controller import MAX_SPOKEN_CHARS, VoiceEngine
 from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
 from aether.voice.tts_router import TTSRouter
@@ -198,6 +201,19 @@ def create_app(
             text = f"{prefix}." if reminder["kind"] == "timer" else f"{prefix}: {reminder['text']}"
             resolved_voice_engine.speak(text, wait=False)
 
+    local_model = LocalModel(local_model_transport)
+
+    def _describe_locally(system: str, text: str) -> tuple[str, str] | None:
+        """A description from Ollama, or None when it is off or too slow; never the cloud."""
+        models = local_model.models()
+        if not models:
+            return None
+        try:
+            reply = local_model.answer(text, models[-1], system=system, seconds=100.0, as_json=True)
+        except LocalModelError:
+            return None
+        return reply["answer"], reply["model"]
+
     host_services = HostServices(
         store,
         reminders=reminder_service,
@@ -208,6 +224,8 @@ def create_app(
         sentinel_enabled=lambda: plugin_holder["manager"].is_enabled("system-sentinel"),
         protected=(resolved_settings.data_dir,),
         own_ports=lambda: {resolved_settings.port},
+        describe_locally=_describe_locally,
+        notes_dir=workspace_notes_dir,
     )
     host_services.monitor.on_alert = lambda text: notifications.add("system", text)
 
@@ -283,6 +301,10 @@ def create_app(
     clipboard_history = (
         ClipboardHistory(computer.backend, extra_secrets=lambda: _collect_extra_secrets()) if computer else None
     )
+    brief = BriefService(
+        store, reminder_service, host_services, _plugin_enabled,
+        xtts=getattr(resolved_voice_engine.tts_engine, "xtts", None), ollama=local_model, notes_dir=workspace_notes_dir,
+    )  # fmt: skip
     tool_context = ToolExecutionContext(
         workspace_notes_dir=workspace_notes_dir,
         host=resolved_settings.host,
@@ -335,7 +357,7 @@ def create_app(
         reminders=reminder_service,
         clipboard_ai=ClipboardAI(lambda system, text: ai_holder["engine"].generate_text_sync(system, text)),
         pause_listening_provider=resolved_voice_engine.pause_listening,
-        brief=BriefService(store, reminder_service, host_services, _plugin_enabled),
+        brief=brief,
         workspaces=workspace_service,
         knowledge=knowledge,
     )
@@ -377,6 +399,25 @@ def create_app(
     )
     plugin_holder["manager"] = plugin_manager
     scene_service = SceneService(store, resolved_registry, tool_context)
+
+    def _run_routine_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        """The usual permission check; a routine never gets more than R1 and never asks for consent."""
+        _spec, result = run_without_consent(app.state, name, args)
+        if result is None:
+            raise ToolExecutionError("To działanie wymaga Twojej zgody, więc rutyna go nie wykona.")
+        return result
+
+    def _speak_quietly(text: str) -> None:
+        if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
+            resolved_voice_engine.speak(text[:MAX_SPOKEN_CHARS], wait=False)
+
+    routines = RoutineService(
+        store,
+        run_tool=_run_routine_tool,
+        quiet=window_context.quiet,
+        notify=lambda text: notifications.add("routine", text),
+        speak=_speak_quietly,
+    )
 
     def _apply_imported(saved: dict[str, str]) -> None:
         resolved_voice_engine.update_settings(
@@ -562,6 +603,7 @@ def create_app(
         reminder_service.start()
         host_services.monitor.start()
         window_context.start()
+        routines.start()
         if knowledge.folders():
             knowledge.start_refresh()
         if clipboard_history is not None:
@@ -577,6 +619,7 @@ def create_app(
             reminder_service.stop()
             host_services.monitor.stop()
             window_context.stop()
+            routines.stop()
             knowledge.stop()
             region_picker.cancel()
             if clipboard_history is not None:
@@ -607,7 +650,9 @@ def create_app(
     app.state.window_context = window_context
     app.state.knowledge = knowledge
     app.state.backup = backup
-    app.state.local_model = LocalModel(local_model_transport)
+    app.state.local_model = local_model
+    app.state.brief = brief
+    app.state.routines = routines
     app.state.workspace_service = workspace_service
     app.state.region_picker = region_picker
     app.state.clipboard_history = clipboard_history
@@ -634,7 +679,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(resolved_settings.allowed_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Aether-UI"],
     )
     app.add_middleware(LocalIsolationMiddleware, settings=resolved_settings)
@@ -644,6 +689,7 @@ def create_app(
     app.include_router(commands_router)
     app.include_router(computer_router)
     app.include_router(daily_router)
+    app.include_router(routines_router)
     app.include_router(permissions_router)
     app.include_router(plugins_router)
     app.include_router(memory_router)

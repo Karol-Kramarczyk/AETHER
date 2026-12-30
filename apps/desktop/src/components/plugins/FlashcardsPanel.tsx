@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { offerUndo } from "../../services/undo";
 import { DANGER_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../settings/ui";
 import { Notice } from "./pluginInfo";
 import { usePluginTool, type PluginPanelProps } from "./usePluginTool";
@@ -80,7 +81,7 @@ function Study({ props, deck, onEnd }: { props: PluginPanelProps; deck: string; 
   return (
     <div data-testid="flashcard-study" className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-[#F2F2F5]/60 tabular-nums">{state ? `Zostało: ${state.left}` : ""}</span>
+        <span className="text-muted tabular-nums">{state ? `Zostało: ${state.left}` : ""}</span>
         <button type="button" onClick={onEnd} className={SECONDARY_BUTTON}>
           Zakończ naukę
         </button>
@@ -89,10 +90,10 @@ function Study({ props, deck, onEnd }: { props: PluginPanelProps; deck: string; 
       {state && !card && <Notice tone="info">Na teraz to wszystko. Wróć, gdy pojawią się kolejne powtórki.</Notice>}
       {card && (
         <>
-          <div className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-xl bg-white/5 p-6 text-center">
+          <div className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-xl bg-tint/5 p-6 text-center">
             <p className="text-base font-medium whitespace-pre-wrap select-text">{card.front}</p>
             {turned && (
-              <p data-testid="flashcard-back" className="w-full border-t border-white/10 pt-4 text-base whitespace-pre-wrap select-text">
+              <p data-testid="flashcard-back" className="w-full border-t border-edge pt-4 text-base whitespace-pre-wrap select-text">
                 {card.back}
               </p>
             )}
@@ -109,7 +110,7 @@ function Study({ props, deck, onEnd }: { props: PluginPanelProps; deck: string; 
                   className={SECONDARY_BUTTON}
                 >
                   {item.label}
-                  <span className="block text-[11px] font-normal text-[#F2F2F5]/55">{nextLabel(card.next_days[item.id])}</span>
+                  <span className="block text-[11px] font-normal text-muted">{nextLabel(card.next_days[item.id])}</span>
                 </button>
               ))}
             </div>
@@ -139,7 +140,6 @@ export function FlashcardsPanel({
   const [query, setQuery] = useState(initialQuery);
   const [cards, setCards] = useState<Card[]>([]);
   const [message, setMessage] = useState<string | null>(null);
-  const [removed, setRemoved] = useState<Omit<Card, "id"> | null>(null);
 
   const load = useCallback(async () => {
     const next = await run<Overview>("overview");
@@ -161,11 +161,17 @@ export function FlashcardsPanel({
 
   const change = async (tool: string, args: Record<string, unknown>) => {
     setMessage(null);
-    setRemoved(null);
     const result = await run<{ summary: string; removed?: Omit<Card, "id"> }>(tool, args);
     if (result) {
       setMessage(result.summary);
-      setRemoved(result.removed ?? null);
+      const { removed } = result;
+      if (removed) {
+        offerUndo(`Usunięto fiszkę: ${removed.front}`, async () => {
+          if (!(await change("save", { ...removed }))) {
+            throw new Error("Nie udało się przywrócić fiszki.");
+          }
+        });
+      }
       await Promise.all([load(), search()]);
     }
     return result !== null;
@@ -183,17 +189,17 @@ export function FlashcardsPanel({
             <button type="button" disabled={overview.due === 0} onClick={() => setStudying("")} className={PRIMARY_BUTTON}>
               {overview.due > 0 ? `Ucz się (${overview.due})` : "Nic do powtórki"}
             </button>
-            <span className="text-[#F2F2F5]/60 tabular-nums">
+            <span className="text-muted tabular-nums">
               Dziś {overview.today} · passa {overview.streak_days} dni
               {overview.remembered_percent !== null && ` · pamiętane ${overview.remembered_percent}%`}
             </span>
           </div>
-          <ul className="divide-y divide-white/6">
+          <ul className="divide-y divide-edge/60">
             {decks.map((deck) => (
               <li key={deck.name} className="flex items-center justify-between gap-3 py-2">
                 <span className="min-w-0">
                   <span className="font-medium">{deck.name}</span>
-                  <span className="block text-[11px] text-[#F2F2F5]/55 tabular-nums">
+                  <span className="block text-[11px] text-muted tabular-nums">
                     fiszki {deck.cards} · nowe {deck.new} · utrwalone {deck.mature}
                   </span>
                 </span>
@@ -221,7 +227,7 @@ export function FlashcardsPanel({
           );
         }}
       >
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 @lg:grid-cols-2">
           <textarea
             aria-label="Pytanie"
             required
@@ -278,7 +284,7 @@ export function FlashcardsPanel({
       </form>
       {importing && (
         <form
-          className="space-y-2 rounded-lg bg-white/4 p-3"
+          className="space-y-2 rounded-lg bg-tint/4 p-3"
           onSubmit={(e) => {
             e.preventDefault();
             void change("import_cards", { ...importing, deck: draft.deck }).then((done) => done && setImporting(null));
@@ -322,14 +328,7 @@ export function FlashcardsPanel({
       )}
       {error && <Notice>{error}</Notice>}
       {message && !error && (
-        <div className="flex items-center gap-2">
-          <Notice tone="info">{message}</Notice>
-          {removed && (
-            <button type="button" onClick={() => void change("save", { ...removed })} className={SECONDARY_BUTTON}>
-              Cofnij
-            </button>
-          )}
-        </div>
+        <Notice tone="info">{message}</Notice>
       )}
       <input
         type="search"
@@ -341,10 +340,10 @@ export function FlashcardsPanel({
       />
       <ul className="space-y-1.5">
         {cards.map((card) => (
-          <li key={card.id} data-testid="flashcard-row" className="flex items-center gap-2 rounded-lg bg-white/4 px-3 py-2">
+          <li key={card.id} data-testid="flashcard-row" className="flex items-center gap-2 rounded-lg bg-tint/4 px-3 py-2">
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{card.front}</span>
-              <span className="block truncate text-[#F2F2F5]/60">
+              <span className="block truncate text-muted">
                 {card.back} · {card.deck}
               </span>
             </span>

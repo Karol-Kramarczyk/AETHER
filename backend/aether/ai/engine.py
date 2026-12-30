@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -41,6 +42,8 @@ DEFAULT_CONVERSATION_ID = "default"
 DEFAULT_CONVERSATION_TITLE = "Rozmowa AETHER"
 SETTING_CURRENT_CONVERSATION = "ai.current_conversation_id"
 MAX_CONTEXT_MESSAGES = 16
+#: Longer than the button is shown, because a slow click or request must still work.
+UNDO_SECONDS = 60
 GEMINI_INTENT_MAX_OUTPUT_TOKENS = 1024
 
 GEMINI_API_KEY_SECRET = "gemini_api_key"
@@ -55,7 +58,7 @@ GEMINI_PRIVACY_NOTICE = (
     "wykonywanie narzędzi i uprawnienia R0–R4 pozostają w 100% lokalne."
 )
 MISSING_API_KEY_MESSAGE = (
-    "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini."
+    "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini."
 )
 
 
@@ -106,6 +109,7 @@ class AIEngine:
         extra_secrets_provider: Callable[[], tuple[str, ...]] | None = None,
     ) -> None:
         self._store = store
+        self._removed_conversation: tuple[str, dict[str, list[dict[str, Any]]], float] | None = None
         self._provider = provider
         self._session_id_provider = session_id_provider or (lambda: "uninitialized")
         self._memory_context_provider = memory_context_provider
@@ -557,9 +561,19 @@ class AIEngine:
     def delete_conversation(self, conversation_id: str) -> bool:
         if self._store.get_conversation(conversation_id) is None:
             return False
-        self._store.delete_conversation(conversation_id)
+        removed = self._store.delete_conversation(conversation_id)
+        # Only in memory and only until the next one, so that "Usuń" still really deletes.
+        self._removed_conversation = (conversation_id, removed, time.monotonic())
         if conversation_id == self.current_conversation_id():
             self._store.set_setting(SETTING_CURRENT_CONVERSATION, str(uuid.uuid4()))
+        return True
+
+    def restore_conversation(self, conversation_id: str) -> bool:
+        """Undo the latest ``delete_conversation``, for up to ``UNDO_SECONDS``."""
+        kept, self._removed_conversation = self._removed_conversation, None
+        if kept is None or kept[0] != conversation_id or time.monotonic() - kept[2] > UNDO_SECONDS:
+            return False
+        self._store.restore_conversation(kept[1])
         return True
 
     def export_conversation(self, conversation_id: str, directory: Path) -> Path | None:

@@ -372,7 +372,7 @@ class KnowledgeBase:
         if not fragments:
             empty = not self.folders() and not self._notes_enabled()
             raise KnowledgeError(
-                "Najpierw wskaż foldery w Settings → Pamięć i Playbooki." if empty
+                "Najpierw wskaż foldery w Ustawienia → Pamięć i Playbooki." if empty
                 else "Nie znalazłem w Twoich plikach nic na ten temat."
             )  # fmt: skip
         for item in fragments:

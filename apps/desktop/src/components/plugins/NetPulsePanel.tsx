@@ -49,9 +49,9 @@ export function NetPulsePanel(props: PluginPanelProps) {
               <li key={item.name} className={`flex flex-wrap justify-between gap-x-4 ${item.active ? "" : "opacity-55"}`}>
                 <span>
                   {item.name}
-                  {item.virtual && <span className="text-[#F2F2F5]/50"> · wirtualny</span>}
+                  {item.virtual && <span className="text-muted"> · wirtualny</span>}
                 </span>
-                <span className="text-[#F2F2F5]/70 tabular-nums select-text">
+                <span className="text-fg/70 tabular-nums select-text">
                   {item.ips.join(", ") || "bez adresu"}
                   {item.speed_mbps ? ` · ${item.speed_mbps} Mb/s` : ""}
                 </span>
@@ -65,12 +65,12 @@ export function NetPulsePanel(props: PluginPanelProps) {
       </button>
       {error && <Notice>{error}</Notice>}
       {measured && (
-        <ul className="divide-y divide-white/6">
+        <ul className="divide-y divide-edge/60">
           {measured.hosts.map((item) => (
             <li key={item.host} className="flex flex-wrap items-center justify-between gap-3 py-2">
               <span className="min-w-0">
                 <span className="font-medium">{item.host}</span>
-                <span className="block text-[11px] text-[#F2F2F5]/55 tabular-nums">
+                <span className="block text-[11px] text-muted tabular-nums">
                   {item.error ?? `DNS ${item.dns_ms ?? "–"} ms · połączenie ${item.connect_ms ?? "–"} ms`}
                 </span>
               </span>

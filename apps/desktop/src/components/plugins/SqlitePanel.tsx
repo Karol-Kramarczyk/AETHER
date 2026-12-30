@@ -65,23 +65,23 @@ export function SqlitePanel(props: PluginPanelProps) {
           <ul aria-label="Tabele" className="max-h-64 space-y-1 overflow-y-auto">
             {data.tables.map((table) => (
               <li key={table.name}>
-                <details className="rounded-lg bg-white/4 px-3 py-2">
+                <details className="rounded-lg bg-tint/4 px-3 py-2">
                   <summary className="cursor-pointer">
                     <span className="font-medium">{table.name}</span>{" "}
-                    <span className="text-[#F2F2F5]/55">
+                    <span className="text-muted">
                       {table.kind === "view" ? "widok" : "tabela"} · kolumn: {table.columns.length}
                     </span>
                   </summary>
-                  <ul className="mt-2 grid gap-x-4 gap-y-0.5 font-mono text-[11px] text-[#F2F2F5]/75 sm:grid-cols-2">
+                  <ul className="mt-2 grid gap-x-4 gap-y-0.5 font-mono text-[11px] text-fg/75 @lg:grid-cols-2">
                     {table.columns.map((column) => (
                       <li key={column.name}>
-                        {column.name} <span className="text-[#F2F2F5]/45">{column.type}</span>
+                        {column.name} <span className="text-muted">{column.type}</span>
                         {column.key && <span className="text-accent-text"> klucz</span>}
                       </li>
                     ))}
                   </ul>
                   {table.sql && (
-                    <pre className="mt-2 max-h-32 overflow-auto rounded-md bg-[#0B0C10] p-2 font-mono text-[11px] whitespace-pre-wrap select-text">
+                    <pre className="mt-2 max-h-32 overflow-auto rounded-md bg-canvas p-2 font-mono text-[11px] whitespace-pre-wrap select-text">
                       {table.sql}
                     </pre>
                   )}
@@ -93,7 +93,7 @@ export function SqlitePanel(props: PluginPanelProps) {
                       setSql(text);
                       void execute(text);
                     }}
-                    className="mt-2 text-accent-text hover:text-white"
+                    className="mt-2 text-accent-text hover:text-fg"
                   >
                     Pokaż 50 wierszy
                   </button>
@@ -124,7 +124,7 @@ export function SqlitePanel(props: PluginPanelProps) {
               className={`${FIELD} w-full font-mono`}
             />
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] text-[#F2F2F5]/50">Tylko odczyt: zapis i zmiany są zablokowane.</span>
+              <span className="text-[11px] text-muted">Tylko odczyt: zapis i zmiany są zablokowane.</span>
               <button type="submit" disabled={busy} className={PRIMARY_BUTTON}>
                 Wykonaj
               </button>
@@ -134,12 +134,12 @@ export function SqlitePanel(props: PluginPanelProps) {
       )}
       {result && (
         <div className="space-y-1.5">
-          <p className="text-[#F2F2F5]/60 tabular-nums">
+          <p className="text-muted tabular-nums">
             {result.summary} {result.ms} ms.
           </p>
-          <div className="max-h-80 overflow-auto rounded-lg bg-white/4">
+          <div className="max-h-80 overflow-auto rounded-lg bg-tint/4">
             <table data-testid="sqlite-result" className="w-full text-left font-mono text-[11px]">
-              <thead className="sticky top-0 bg-[#17181E] text-[#F2F2F5]/60">
+              <thead className="sticky top-0 bg-elevated text-muted">
                 <tr>
                   {result.columns.map((name, index) => (
                     <th key={index} className="px-2.5 py-1.5 font-normal whitespace-nowrap">
@@ -148,12 +148,12 @@ export function SqlitePanel(props: PluginPanelProps) {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/6">
+              <tbody className="divide-y divide-edge/60">
                 {result.rows.map((row, index) => (
                   <tr key={index}>
                     {row.map((cell, column) => (
                       <td key={column} className="max-w-72 px-2.5 py-1 break-words select-text">
-                        {cell === null ? <span className="text-[#F2F2F5]/40">NULL</span> : String(cell)}
+                        {cell === null ? <span className="text-muted">NULL</span> : String(cell)}
                       </td>
                     ))}
                   </tr>

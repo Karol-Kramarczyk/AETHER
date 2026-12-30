@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { DropIntent } from "../services/documentFile";
 import { errorText } from "../services/errors";
 import type { DocumentAction, ExtractedDocument } from "../types/system";
 import { CopyButton } from "./plugins/ResultView";
@@ -22,7 +23,7 @@ const IMAGE_ACTIONS: QuickAction[] = [
 ];
 
 const ACTION_CLASS =
-  "rounded-md bg-white/10 px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-white/18 disabled:opacity-40 disabled:hover:bg-white/10";
+  "rounded-md bg-tint/10 px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-tint/18 disabled:opacity-40 disabled:hover:bg-tint/10";
 
 export interface DocumentPanelProps {
   filename: string;
@@ -36,6 +37,8 @@ export interface DocumentPanelProps {
   /** Local text recognition of a dropped picture; nothing is sent. */
   onReadImage?: () => Promise<string>;
   onDismiss: () => void;
+  /** What the user chose when dropping the file. Sending it still needs the consent below. */
+  intent?: DropIntent | null;
 }
 
 /** Mount with key={document_id} so that consent never carries over to another file. */
@@ -50,6 +53,7 @@ export function DocumentPanel({
   onSpeak,
   onReadImage,
   onDismiss,
+  intent = null,
 }: DocumentPanelProps) {
   const [consent, setConsent] = useState(false);
   const [question, setQuestion] = useState("");
@@ -72,6 +76,21 @@ export function DocumentPanel({
     }
   };
 
+  // Reading text from a picture stays on this computer, so it can start at once.
+  const startedRef = useRef(false);
+  const questionRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!document || startedRef.current) {
+      return;
+    }
+    startedRef.current = true;
+    if (intent === "ocr" && image && onReadImage) {
+      void readLocally();
+    } else if (intent === "question") {
+      questionRef.current?.focus();
+    }
+  });
+
   const handleQuestion = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = question.trim();
@@ -84,7 +103,7 @@ export function DocumentPanel({
     <section
       aria-label="Dokument"
       data-testid="document-panel"
-      className="w-full space-y-2.5 rounded-xl border border-white/10 bg-[#111217] p-3 text-xs text-[#F2F2F5]"
+      className="w-full space-y-2.5 rounded-xl border border-edge bg-surface p-3 text-xs text-fg"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -92,7 +111,7 @@ export function DocumentPanel({
             {filename}
           </p>
           {document && (
-            <p className="text-[11px] text-[#F2F2F5]/55">
+            <p className="text-[11px] text-muted">
               {image
                 ? `Obraz ${document.width} × ${document.height} px · tylko w pamięci`
                 : `${document.char_count.toLocaleString("pl-PL")} znaków`}
@@ -106,7 +125,7 @@ export function DocumentPanel({
           aria-label="Zamknij dokument"
           data-testid="document-dismiss-btn"
           onClick={onDismiss}
-          className="px-1 text-[#F2F2F5]/60 hover:text-white"
+          className="px-1 text-muted hover:text-fg"
         >
           ✕
         </button>
@@ -132,7 +151,7 @@ export function DocumentPanel({
                   <>
                     <pre
                       data-testid="document-ocr-text"
-                      className="max-h-40 overflow-auto rounded-md bg-black/30 p-2 font-mono text-[11px] whitespace-pre-wrap select-text"
+                      className="max-h-40 overflow-auto rounded-md bg-canvas/30 p-2 font-mono text-[11px] whitespace-pre-wrap select-text"
                     >
                       {localText}
                     </pre>
@@ -140,7 +159,7 @@ export function DocumentPanel({
                   </>
                 )}
                 {localError && (
-                  <p role="alert" className="text-[#F2C97D]">
+                  <p role="alert" className="text-warn-text">
                     {localError}
                   </p>
                 )}
@@ -149,12 +168,12 @@ export function DocumentPanel({
           ) : (
             <p
               data-testid="document-preview"
-              className="line-clamp-2 break-words text-[11px] text-[#F2F2F5]/55"
+              className="line-clamp-2 break-words text-[11px] text-muted"
             >
               {document.preview}
             </p>
           )}
-          <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-[#F2C97D]">
+          <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-warn-text">
             <input
               type="checkbox"
               data-testid="document-consent"
@@ -166,7 +185,7 @@ export function DocumentPanel({
             nic nie opuszcza komputera.
           </label>
           {!geminiReady && (
-            <p className="text-[11px] text-[#F2F2F5]/60">
+            <p className="text-[11px] text-muted">
               Najpierw dodaj klucz w Ustawienia → AI / Gemini.
             </p>
           )}
@@ -178,7 +197,7 @@ export function DocumentPanel({
                 data-testid={`document-action-${action}`}
                 disabled={locked}
                 onClick={() => onAsk(action)}
-                className={ACTION_CLASS}
+                className={`${ACTION_CLASS} ${action === intent ? "outline-1 outline-accent" : ""}`}
               >
                 {label}
               </button>
@@ -186,6 +205,7 @@ export function DocumentPanel({
           </div>
           <form onSubmit={handleQuestion} className="flex gap-1.5">
             <input
+              ref={questionRef}
               type="text"
               aria-label="Pytanie o dokument"
               data-testid="document-question-input"
@@ -193,7 +213,7 @@ export function DocumentPanel({
               maxLength={1000}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Własne pytanie o plik…"
-              className="min-w-0 flex-1 rounded-md border border-white/12 bg-black/30 px-2 py-1.5 placeholder:text-[#F2F2F5]/40 focus:border-accent focus:outline-none"
+              className="min-w-0 flex-1 rounded-md border border-edge bg-canvas/30 px-2 py-1.5 placeholder:text-muted focus:border-accent focus:outline-none"
             />
             <button type="submit" disabled={locked || !question.trim()} className={ACTION_CLASS}>
               Zapytaj
@@ -204,12 +224,12 @@ export function DocumentPanel({
 
       {busy === "asking" && <p role="status">Gemini czyta dokument…</p>}
       {errorMessage && (
-        <p role="alert" className="rounded-md bg-[#E05A6D]/12 px-2.5 py-1.5 text-[#F4A6B0]">
+        <p role="alert" className="rounded-md bg-danger/12 px-2.5 py-1.5 text-danger-text">
           {errorMessage}
         </p>
       )}
       {answer && (
-        <div className="rounded-md bg-white/5 px-2.5 py-2">
+        <div className="rounded-md bg-tint/5 px-2.5 py-2">
           <p
             data-testid="document-answer"
             className="max-h-56 overflow-y-auto leading-relaxed whitespace-pre-wrap select-text"
@@ -220,7 +240,7 @@ export function DocumentPanel({
             <button
               type="button"
               onClick={() => onSpeak(answer)}
-              className="mt-1.5 text-[11px] text-accent-text hover:text-white"
+              className="mt-1.5 text-[11px] text-accent-text hover:text-fg"
             >
               Przeczytaj na głos
             </button>

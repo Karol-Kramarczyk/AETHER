@@ -72,7 +72,7 @@ export function BackupCard({ transport, onImported }: { transport: AetherTranspo
         >
           Eksportuj
         </button>
-        <label className={`${SECONDARY_BUTTON} cursor-pointer focus-within:border-white/40`}>
+        <label className={`${SECONDARY_BUTTON} cursor-pointer focus-within:border-edge-strong`}>
           Wybierz plik do importu
           <input
             type="file"
@@ -90,7 +90,7 @@ export function BackupCard({ transport, onImported }: { transport: AetherTranspo
         </label>
       </div>
       {file && (
-        <div data-testid="backup-preview" className="flex flex-wrap items-center gap-3 rounded-lg bg-white/5 p-3">
+        <div data-testid="backup-preview" className="flex flex-wrap items-center gap-3 rounded-lg bg-tint/5 p-3">
           <p className="min-w-0 flex-1">
             <span className="font-medium">{file.name}</span>: {describe(file.counts)}. Import dodaje brakujące rzeczy i niczego nie usuwa.
           </p>
@@ -112,12 +112,12 @@ export function BackupCard({ transport, onImported }: { transport: AetherTranspo
         </div>
       )}
       {message && (
-        <p role="status" className="break-all text-[#7FDAB3]">
+        <p role="status" className="break-all text-ok-text">
           {message}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

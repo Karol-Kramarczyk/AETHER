@@ -8,18 +8,18 @@ function Meter({ label, percent, detail }: { label: string; percent: number | nu
   return (
     <div>
       <p className="flex items-baseline justify-between text-[13px]">
-        <span className="text-white/65">{label}</span>
+        <span className="text-muted">{label}</span>
         <span className="text-xl tabular-nums">
           {percent === null ? "brak pomiaru" : `${Math.round(percent)}%`}
         </span>
       </p>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-tint/12">
         <div
-          className="h-full rounded-full bg-accent transition-[width] duration-500"
+          className="h-full rounded-full bg-accent"
           style={{ width: `${percent ?? 0}%` }}
         />
       </div>
-      {detail && <p className="mt-1 text-xs text-white/50 tabular-nums">{detail}</p>}
+      {detail && <p className="mt-1 text-xs text-muted tabular-nums">{detail}</p>}
     </div>
   );
 }
@@ -77,12 +77,12 @@ export function SystemWindow({ context }: ArWindowProps) {
       <dl className="space-y-2 text-[13px]">
         {rows.map(([label, value, on]) => (
           <div key={label} className="flex justify-between gap-3">
-            <dt className="text-white/65">{label}</dt>
+            <dt className="text-muted">{label}</dt>
             <dd className="flex min-w-0 items-center gap-2">
               <span className="truncate">{value}</span>
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${on ? "bg-[#7FE3C0]" : "bg-white/25"}`}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${on ? "bg-ok-text" : "bg-tint/25"}`}
               />
             </dd>
           </div>

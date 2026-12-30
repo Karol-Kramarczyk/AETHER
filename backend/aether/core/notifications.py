@@ -9,7 +9,7 @@ from typing import Any, Literal
 from aether.config.logging_setup import redact_text
 from aether.database.sqlite_store import SQLiteStore
 
-NotificationKind = Literal["system", "timer", "voice", "security", "focus"]
+NotificationKind = Literal["system", "timer", "voice", "security", "focus", "routine"]
 KEEP = 200
 
 

@@ -24,6 +24,9 @@ const PATHS: Record<string, string> = {
   scroll: "M5 3.5h10v13H5v-13ZM7.5 7h5M7.5 10h5M7.5 13h3",
   calendar: "M4.5 5h11A1.5 1.5 0 0 1 17 6.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5ZM3 9h14M7 3v3.5M13 3v3.5",
   markdown: "M3.5 5h13A1.5 1.5 0 0 1 18 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 13.5v-7A1.5 1.5 0 0 1 3.5 5ZM5 12.5v-5l2.2 2.5 2.3-2.5v5M13.5 7.5v5m0 0-1.8-2m1.8 2 1.8-2",
+  copies: "M7 3h7.5A1.5 1.5 0 0 1 16 4.5V13M5.5 6h6A1.5 1.5 0 0 1 13 7.5v8a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 4 15.5v-8A1.5 1.5 0 0 1 5.5 6Z",
+  quill: "M4 16.5c1-6 4.5-11.5 12.5-13-.5 6-4 10-9.5 10M4 16.5 10 9.5",
+  page: "M5.5 3h6L16 7.5v8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 15.5v-11A1.5 1.5 0 0 1 5.5 3ZM11 3v5h5M7 11h2.5M7 14h2.5M12 11h1.5M12 14h1.5",
   rss: "M4 4a12 12 0 0 1 12 12M4 9a7 7 0 0 1 7 7M5 15.5h.01",
 };
 const DEFAULT_PATH = "M8 4a2 2 0 1 1 4 0v1.5h3.5V9H14a2 2 0 1 0 0 4h1.5v3.5h-11V13H6a2 2 0 1 0 0-4H4.5V5.5H8V4Z";
@@ -49,12 +52,12 @@ export type PluginFilter = "all" | PluginCategory | "enabled";
 
 export const PLUGIN_FILTERS: Array<{ id: PluginFilter; label: string }> = [
   { id: "all", label: "Wszystkie" },
-  { id: "dev", label: "Deweloperskie" },
-  { id: "system", label: "System" },
+  { id: "enabled", label: "Włączone" },
   { id: "productivity", label: "Produktywność" },
-  { id: "hobby", label: "Hobby i Studio" },
+  { id: "dev", label: "Deweloperskie" },
   { id: "network", label: "Sieć" },
-  { id: "enabled", label: "Aktywne" },
+  { id: "hobby", label: "Hobby i Studio" },
+  { id: "system", label: "System" },
 ];
 
 export interface PermissionBadge {
@@ -108,6 +111,18 @@ const SERVICE_TEXT: Record<string, string> = {
   "files.preview": "odczytuje nazwy, rozmiary i sumy kontrolne plików we wskazanych folderach",
   "files.move": "przenosi pliki według podglądu, zawsze po zgodzie R2",
   "files.undo": "cofa ostatnie przeniesienie, zawsze po zgodzie R2",
+  "duplicates.scan": "odczytuje nazwy, rozmiary i sumy kontrolne plików we wskazanych folderach",
+  "duplicates.quarantine": "przenosi zaznaczone kopie do podfolderu kwarantanny, zawsze po zgodzie R2",
+  "duplicates.undo": "przywraca pliki z kwarantanny, zawsze po zgodzie R2",
+  "scribe.status": "odczytuje stan wskazanych przez Ciebie repozytoriów (bez commit i push)",
+  "scribe.describe": "opisuje przygotowane zmiany na tym komputerze",
+  "scribe.result": "odbiera gotowy opis",
+  "scribe.cloud": "po zgodzie R2 wysyła zamaskowane zmiany do Google Gemini",
+  "card.sources": "odczytuje listę dokumentów Studia Markdown i notatek roboczych",
+  "card.load": "odczytuje wybrany dokument lub notatkę",
+  "card.preview": "składa stronę A4 do podglądu",
+  "card.save": "zapisuje kartę jako nowy plik we wskazanym folderze",
+  "card.open": "otwiera w Windows kartę zapisaną przed chwilą",
   "qr.save": "zapisuje kod jako nowe pliki SVG i PNG (nigdy hasła Wi-Fi)",
   "gcode.files": "odczytuje listę plików G-code we wskazanym folderze",
   "gcode.inspect": "odczytuje wybrany plik G-code; niczym nie steruje",
@@ -160,11 +175,11 @@ export function riskSummary(plugin: PluginRecord): string[] {
 
 export function Notice({ tone = "error", children }: { tone?: "error" | "info"; children: ReactNode }) {
   return tone === "error" ? (
-    <p role="alert" className="rounded-lg bg-[#E05A6D]/12 px-3 py-2 text-[#F4A6B0]">
+    <p role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-danger-text">
       {children}
     </p>
   ) : (
-    <p role="status" className="rounded-lg bg-white/6 px-3 py-2 text-[#F2F2F5]/80">
+    <p role="status" className="rounded-lg bg-tint/6 px-3 py-2 text-fg/80">
       {children}
     </p>
   );

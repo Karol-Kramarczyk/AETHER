@@ -283,7 +283,7 @@ async def route_command(
         "route": "task",
         "source": "offline_fallback",
         "reason": (
-            "Google Gemini API wymaga skonfigurowania klucza w Settings → AI / Gemini "
+            "Google Gemini API wymaga skonfigurowania klucza w Ustawienia → AI / Gemini "
             "lub jest chwilowo niedostępne; użyto lokalnego planera awaryjnego."
         ),
     }

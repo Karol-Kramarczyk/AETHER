@@ -3,8 +3,9 @@ import type {
   CommandBarShortcut,
   DesktopSettings,
   DesktopSettingsUpdatePayload,
+  OrbPanelSide,
 } from "../../types/system";
-import { AccentPicker } from "./AccentPicker";
+import { AccentPicker, ThemePicker } from "./AccentPicker";
 import { BackupCard } from "./BackupCard";
 import { Card, DANGER_BUTTON, FIELD, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
 
@@ -13,6 +14,11 @@ const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
   { value: "Ctrl+Alt+A", label: "Ctrl+Alt+A" },
   { value: "Ctrl+Alt+Space", label: "Ctrl+Alt+Space" },
   { value: "disabled", label: "Wyłączony" },
+];
+
+const ORB_SIDES: Array<{ value: OrbPanelSide; label: string }> = [
+  { value: "right", label: "Prawa (domyślna)" },
+  { value: "left", label: "Lewa" },
 ];
 
 interface GeneralTabProps {
@@ -52,15 +58,21 @@ export function GeneralTab({
         />
       </Card>
 
-      <Card title="Akcent" description="Kolor przycisków, zaznaczeń i Orba.">
+      <Card title="Wygląd" description="Motyw ustala tło, powierzchnie i tekst. Akcent zmienia tylko przyciski, zaznaczenia i Orba.">
+        <ThemePicker
+          value={settings?.theme ?? "obsidian-glass"}
+          disabled={locked}
+          onChange={(theme) => void onUpdate?.({ theme })}
+        />
         <AccentPicker
-          value={settings?.accent ?? "violet"}
+          theme={settings?.theme ?? "obsidian-glass"}
+          value={settings?.accent ?? "theme"}
           disabled={locked}
           onChange={(accent) => void onUpdate?.({ accent })}
         />
       </Card>
 
-      <Card title="Pływający Orb">
+      <Card title="Orb">
         <Row
           label="Tryb pływającej kuli"
           description="Podwójne kliknięcie Orba wraca do pełnego panelu."
@@ -85,15 +97,44 @@ export function GeneralTab({
           onChange={(next) => void onUpdate?.({ floating_orb_always_on_top: next })}
         />
         <ToggleRow
-          label="Widżet statusu pod Orbem"
-          description="Jedna linia: najbliższy timer, procesor i RAM. Po kliknięciu także multimedia i „Nie przeszkadzać”."
+          label="Teraz odtwarzane pod Orbem"
+          description="Wąska pigułka z tytułem, tylko gdy coś gra. Po kliknięciu: multimedia, procesor, RAM i „Nie przeszkadzać”."
           checked={Boolean(settings?.orb_widget_enabled)}
           disabled={locked}
           testId="orb-widget-toggle"
           onChange={(next) => void onUpdate?.({ orb_widget_enabled: next })}
         />
+        <ToggleRow
+          label="Oczy Orba"
+          description="Spokojne oczy w szklanej kuli: mrugają, zerkają na kursor i pokazują stan AETHER-a."
+          checked={settings?.orb_eyes_enabled ?? true}
+          disabled={locked}
+          testId="orb-eyes-toggle"
+          onChange={(next) => void onUpdate?.({ orb_eyes_enabled: next })}
+        />
+        <Row label="Strona panelu Orba" description="Po której stronie obszaru roboczego jest duży Orb w głównym oknie.">
+          <div role="radiogroup" aria-label="Strona panelu Orba" className="flex gap-1 rounded-lg border border-edge p-1">
+            {ORB_SIDES.map(({ value, label }) => {
+              const checked = (settings?.orb_panel_side ?? "right") === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  data-testid={`orb-side-${value}`}
+                  disabled={locked}
+                  onClick={() => void onUpdate?.({ orb_panel_side: value })}
+                  className={`rounded-md px-2.5 py-1.5 disabled:opacity-45 ${checked ? "bg-accent/15 text-fg" : "text-muted hover:text-fg"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </Row>
         <Row
-          label="Pozycja Orba"
+          label="Pozycja pływającego Orba"
           description="Przeciągnij Orba w dowolne miejsce — pozycja jest zapamiętywana."
         >
           <button
@@ -175,7 +216,7 @@ export function GeneralTab({
         title="Kill-Switch"
         description="Natychmiast zatrzymuje zadania, mowę, mikrofon, kamerę i przeglądarkę. Działa z każdego programu."
       >
-        <Row label={<kbd className="rounded bg-white/8 px-2 py-1 font-mono">Ctrl+Alt+F9</kbd>}>
+        <Row label={<kbd className="rounded bg-tint/8 px-2 py-1 font-mono">Ctrl+Alt+F9</kbd>}>
           <button
             type="button"
             data-testid="settings-kill-switch-btn"

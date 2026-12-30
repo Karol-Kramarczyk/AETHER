@@ -43,7 +43,7 @@ function Tool({
   return (
     <form
       aria-label={title}
-      className="space-y-2 rounded-lg bg-white/4 p-3"
+      className="space-y-2 rounded-lg bg-tint/4 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         void run<{ summary: string }>(tool, args).then(setResult);
@@ -63,7 +63,7 @@ function Tool({
         </p>
       )}
       {result?.runs && (
-        <ol className="list-decimal space-y-0.5 pl-6 text-[#F2F2F5]/75 tabular-nums">
+        <ol className="list-decimal space-y-0.5 pl-6 text-fg/75 tabular-nums">
           {result.runs.map((item) => (
             <li key={item.time}>
               {item.time.slice(0, 16).replace("T", " ")} · {item.day}
@@ -111,17 +111,17 @@ export function DatesPanel(props: PluginPanelProps) {
   return (
     <div data-testid="dates-panel" className="space-y-3">
       {events && events.length > 0 ? (
-        <ul aria-label="Odliczanie" className="grid gap-2 sm:grid-cols-3">
+        <ul aria-label="Odliczanie" className="grid gap-2 @lg:grid-cols-3">
           {events.map((event) => (
-            <li key={`${event.date}${event.name}`} className={`rounded-lg bg-white/6 p-3 ${event.days < 0 ? "opacity-55" : ""}`}>
-              <p className="truncate text-[#F2F2F5]/70">{event.name}</p>
+            <li key={`${event.date}${event.name}`} className={`rounded-lg bg-tint/6 p-3 ${event.days < 0 ? "opacity-55" : ""}`}>
+              <p className="truncate text-fg/70">{event.name}</p>
               <p className="text-base font-semibold tabular-nums">{when(event.days)}</p>
-              <p className="text-[11px] text-[#F2F2F5]/50 tabular-nums">{event.date}</p>
+              <p className="text-[11px] text-muted tabular-nums">{event.date}</p>
             </li>
           ))}
         </ul>
       ) : (
-        events && <p className="text-[#F2F2F5]/60">Wydarzenia do odliczania dodasz w ustawieniach tej wtyczki.</p>
+        events && <p className="text-muted">Wydarzenia do odliczania dodasz w ustawieniach tej wtyczki.</p>
       )}
       <Tool props={props} tool="difference" title="Dni między datami" args={{ ...range, start: range.start || "dziś", end: range.end || "dziś" }}>
         {date("Od", range.start, (start) => setRange({ ...range, start }))}

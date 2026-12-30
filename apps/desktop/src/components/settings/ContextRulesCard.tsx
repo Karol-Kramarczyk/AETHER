@@ -58,7 +58,7 @@ export function ContextRulesCard({ transport }: { transport: AetherTransport }) 
     >
       <ul className="space-y-2">
         {rules?.map((rule, index) => (
-          <li key={index} data-testid="context-rule" className="flex flex-wrap items-center gap-2 rounded-lg bg-white/4 p-3">
+          <li key={index} data-testid="context-rule" className="flex flex-wrap items-center gap-2 rounded-lg bg-tint/4 p-3">
             <input
               aria-label={`Reguła ${index + 1}: program`}
               placeholder="Program, np. Code.exe"
@@ -109,7 +109,7 @@ export function ContextRulesCard({ transport }: { transport: AetherTransport }) 
               type="button"
               aria-label={`Usuń regułę ${index + 1}`}
               onClick={() => edit(rules.filter((_, i) => i !== index))}
-              className="ml-auto px-1.5 text-[#F2F2F5]/60 hover:text-white"
+              className="ml-auto px-1.5 text-muted hover:text-fg"
             >
               ×
             </button>
@@ -136,7 +136,7 @@ export function ContextRulesCard({ transport }: { transport: AetherTransport }) 
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

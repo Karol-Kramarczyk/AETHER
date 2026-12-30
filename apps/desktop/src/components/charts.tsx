@@ -28,7 +28,7 @@ export function DayBars({
     <figure className="space-y-1.5">
       <figcaption className="flex items-baseline justify-between gap-3">
         <span className="font-medium">{title}</span>
-        <span role="status" className="text-[#F2F2F5]/60 tabular-nums">
+        <span role="status" className="text-muted tabular-nums">
           {shown ? `${dayLabel(shown.day)}: ${count(shown.value)} ${unit}` : `razem ${count(total)} ${unit}`}
         </span>
       </figcaption>
@@ -39,7 +39,7 @@ export function DayBars({
         className="block h-auto w-full"
         onPointerLeave={() => setActive(null)}
       >
-        <line x1="0" x2={WIDTH} y1={BASE} y2={BASE} stroke="rgba(255,255,255,0.14)" />
+        <line x1="0" x2={WIDTH} y1={BASE} y2={BASE} stroke="var(--border)" />
         {days.map((item, index) => {
           const height = highest ? (item.value / highest) * (BASE - TOP) : 0;
           const x = index * step + (step - bar) / 2;
@@ -56,12 +56,12 @@ export function DayBars({
                 />
               )}
               {item.value > 0 && item.value === highest && (
-                <text x={x + bar / 2} y={BASE - height - 5} textAnchor="middle" fontSize="11" fill="rgba(242,242,245,0.75)">
+                <text x={x + bar / 2} y={BASE - height - 5} textAnchor="middle" fontSize="11" fill="var(--text)">
                   {count(item.value)}
                 </text>
               )}
               {(index % 3 === 0 || index === days.length - 1) && index !== days.length - 2 && (
-                <text x={x + bar / 2} y={HEIGHT - 6} textAnchor="middle" fontSize="11" fill="rgba(242,242,245,0.5)">
+                <text x={x + bar / 2} y={HEIGHT - 6} textAnchor="middle" fontSize="11" fill="var(--text-muted)">
                   {dayLabel(item.day)}
                 </text>
               )}
@@ -99,7 +99,7 @@ export function RankBars({ items }: { items: Array<{ name: string; value: number
           <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" className="h-2 w-full">
             <rect width={(item.value / highest) * 100} height="8" rx="1" fill="var(--color-accent)" />
           </svg>
-          <span className="text-right text-[#F2F2F5]/70 tabular-nums">{item.value.toLocaleString("pl-PL")}</span>
+          <span className="text-right text-fg/70 tabular-nums">{item.value.toLocaleString("pl-PL")}</span>
         </li>
       ))}
     </ul>
@@ -135,13 +135,13 @@ export function Sparkline({ values, label, unit }: { values: Array<number | null
           setActive(Math.max(0, Math.min(values.length - 1, Math.round((share / 152) * (values.length - 1)))));
         }}
       >
-        <line x1="0" x2="160" y1="31" y2="31" stroke="rgba(255,255,255,0.14)" />
+        <line x1="0" x2="160" y1="31" y2="31" stroke="var(--border)" />
         <path d={path} fill="none" stroke="var(--color-accent-soft)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
         {current !== null && current !== undefined && (
-          <circle cx={x(at)} cy={y(current)} r="4" fill="var(--color-accent-text)" stroke="#111217" strokeWidth="2" />
+          <circle cx={x(at)} cy={y(current)} r="4" fill="var(--color-accent-text)" stroke="var(--surface)" strokeWidth="2" />
         )}
       </svg>
-      <span className="w-16 text-[#F2F2F5]/70 tabular-nums">
+      <span className="w-16 text-fg/70 tabular-nums">
         {current === null || current === undefined ? "brak" : `${current} ${unit}`}
       </span>
     </span>

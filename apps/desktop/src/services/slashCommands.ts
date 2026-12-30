@@ -1,11 +1,26 @@
 import type { ResponseStyle, VoiceEffect } from "../types/system";
 import { fold } from "./text";
 
+/** Expressions of the Orb; `idle` goes back to the ordinary face. */
+export type OrbFeeling = "happy" | "thinking" | "surprised" | "sleepy" | "worry" | "boop";
+const MOODS: Array<{ id: OrbFeeling | "idle"; label: string }> = [
+  { id: "idle", label: "Zwykła mina" },
+  { id: "happy", label: "Radość" },
+  { id: "thinking", label: "Namysł" },
+  { id: "surprised", label: "Zdziwienie" },
+  { id: "sleepy", label: "Senność" },
+  { id: "worry", label: "Zmartwienie" },
+  { id: "boop", label: "Szturchnij Orba" },
+];
+
 export type SlashAction =
   /** Sent through the ordinary command router. */
   | { type: "command"; command: string }
-  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" }
+  | { type: "clip" | "space" | "new" | "export" | "ocr" | "voice-note" | "help" }
+  | { type: "mood"; mood: OrbFeeling | "idle" }
   | { type: "ask-docs"; question: string }
+  /** Without a name it opens the list. */
+  | { type: "routine"; name: string }
   | { type: "voice"; effect: VoiceEffect }
   | { type: "style"; style: ResponseStyle }
   | { type: "run"; name: string }
@@ -26,12 +41,13 @@ export interface SlashSuggestion {
   complete: boolean;
 }
 
-const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
+export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "timer", args: "<czas> [opis]", hint: "Timer, np. /timer 10m herbata" },
   { name: "clip", hint: "Historia schowka" },
   { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
   { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
   { name: "brief", hint: "Szybki raport dnia" },
+  { name: "routine", args: "[nazwa]", hint: "Rutyny: lista albo uruchomienie jednej" },
   { name: "space", hint: "Otwórz AetherSpace" },
   { name: "new", hint: "Nowa rozmowa" },
   { name: "export", hint: "Zapisz bieżącą rozmowę jako .md" },
@@ -40,6 +56,8 @@ const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "style", args: "<styl>", hint: "Długość odpowiedzi" },
   { name: "run", args: "<scena>", hint: "Uruchom scenę lub układ okien" },
   { name: "plugin", args: "<id> [akcja]", hint: "Otwórz wtyczkę" },
+  { name: "mood", args: "<mina>", hint: "Mina Orba, np. /mood boop" },
+  { name: "help", hint: "Ściąga: skróty, gesty i komendy" },
 ];
 
 export const VOICE_EFFECTS: Array<{ id: VoiceEffect; slash: string; label: string; description: string }> = [
@@ -122,13 +140,20 @@ export function parseSlash(input: string): SlashAction | null {
       return { type: "command", command: "szybki raport" };
     case "ask-docs":
       return args ? { type: name, question: args } : error("Podaj pytanie, np. /ask-docs kiedy jest sprawdzian z fizyki?");
+    case "routine":
+      return { type: name, name: args };
     case "clip":
     case "space":
     case "new":
     case "export":
     case "ocr":
     case "voice-note":
+    case "help":
       return { type: name };
+    case "mood": {
+      const mood = MOODS.find((item) => item.id === fold(args || "idle"));
+      return mood ? { type: "mood", mood: mood.id } : error(`Wybierz minę: ${MOODS.map((item) => item.id).join(", ")}.`);
+    }
     case "voice": {
       const effect = args && VOICE_EFFECTS.find((item) => item.slash.startsWith(fold(args)) || item.id === fold(args));
       return effect
@@ -195,6 +220,9 @@ export function suggestSlash(input: string, context: SlashContext): SlashSuggest
   }
   if (name === "style") {
     return matching(STYLES.map((item) => [item.slash, item.label]), args, "/style ");
+  }
+  if (name === "mood") {
+    return matching(MOODS.map((item) => [item.id, item.label]), args, "/mood ");
   }
   if (name === "run") {
     return matching(context.scenes.map((scene) => [scene, ""]), args, "/run ");

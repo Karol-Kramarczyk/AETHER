@@ -54,17 +54,17 @@ export function TimerWindow({ store }: ArWindowProps) {
           data-testid="ar-timer-clock"
           style={{ fontSize: "clamp(40px, calc(100cqh - 156px), 84px)" }}
           className={`leading-none font-light tabular-nums ${
-            view.finished ? "text-[#A98BF0]" : ""
+            view.finished ? "text-accent-text" : ""
           }`}
         >
           {formatClock(view.shownMs, timer.mode !== "stopwatch")}
         </p>
         {timer.mode !== "stopwatch" && (
-          <div className="mx-auto mt-2 h-1 w-4/5 overflow-hidden rounded-full bg-white/12">
+          <div className="mx-auto mt-2 h-1 w-4/5 overflow-hidden rounded-full bg-tint/12">
             <div className="h-full bg-accent" style={{ width: `${view.progress * 100}%` }} />
           </div>
         )}
-        <p role="status" className="mt-1 h-4 text-xs text-white/70">
+        <p role="status" className="mt-1 h-4 text-xs text-fg/70">
           {view.finished ? "Czas minął" : ""}
         </p>
       </div>

@@ -9,7 +9,7 @@ const AI_ACTIONS: Array<[ClipboardActionType, string]> = [
   ["translate", "Przetłumacz"],
   ["explain", "Wyjaśnij"],
 ];
-const SMALL_BUTTON = "rounded-md bg-white/8 px-2 py-1 text-[11px] hover:bg-white/16 disabled:opacity-40";
+const SMALL_BUTTON = "rounded-md bg-tint/8 px-2 py-1 text-[11px] hover:bg-tint/16 disabled:opacity-40";
 
 /** Recently copied texts. A click copies one back; AI actions ask for R2 consent as usual. */
 export function ClipboardHistoryList({
@@ -50,8 +50,8 @@ export function ClipboardHistoryList({
   return (
     <div data-testid="clipboard-history" className="space-y-2 text-xs">
       {history && !history.enabled && (
-        <p className="leading-relaxed text-[#F2F2F5]/60">
-          Historia schowka jest wyłączona. Włączysz ją w Settings → Ogólne i Orb.{" "}
+        <p className="leading-relaxed text-muted">
+          Historia schowka jest wyłączona. Włączysz ją w Ustawienia → Ogólne i Orb.{" "}
           {onOpenSettings && (
             <button type="button" onClick={onOpenSettings} className="text-accent-text hover:underline">
               Otwórz ustawienia
@@ -60,11 +60,11 @@ export function ClipboardHistoryList({
         </p>
       )}
       {history?.enabled && history.entries.length === 0 && (
-        <p className="text-[#F2F2F5]/60">Historia jest pusta. Hasła i klucze nigdy do niej nie trafiają.</p>
+        <p className="text-muted">Historia jest pusta. Hasła i klucze nigdy do niej nie trafiają.</p>
       )}
       <ul className="space-y-1.5">
         {history?.entries.map((entry) => (
-          <li key={entry.id} className="rounded-lg bg-white/4 p-2">
+          <li key={entry.id} className="rounded-lg bg-tint/4 p-2">
             <button
               type="button"
               title="Kopiuj z powrotem do schowka"
@@ -75,10 +75,10 @@ export function ClipboardHistoryList({
                   onCopied?.();
                 }, "Nie udało się skopiować tekstu.")
               }
-              className="block w-full text-left hover:text-white"
+              className="block w-full text-left hover:text-fg"
             >
               <span className="line-clamp-2 break-all">{entry.preview}</span>
-              <span className="text-[11px] text-[#F2F2F5]/45 tabular-nums">
+              <span className="text-[11px] text-muted tabular-nums">
                 {copiedId === entry.id
                   ? "Skopiowano"
                   : `${entry.chars} zn.${entry.source ? ` · ${entry.source}` : ""} · ${new Date(
@@ -124,7 +124,7 @@ export function ClipboardHistoryList({
         </button>
       )}
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

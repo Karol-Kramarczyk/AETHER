@@ -45,7 +45,7 @@ export function FileOrganizerPanel(props: PluginPanelProps) {
     <div data-testid="file-organizer-panel" className="space-y-4">
       {start?.folders.length === 0 && <Notice tone="info">{start.summary}</Notice>}
       {start?.undo && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white/6 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-tint/6 px-3 py-2">
           <span>
             Ostatnio przeniesione pliki: {start.undo.count}, folder <span className="break-all">{start.undo.folder}</span>.
           </span>
@@ -102,18 +102,18 @@ export function FileOrganizerPanel(props: PluginPanelProps) {
           {(preview.groups?.length ?? 0) > 0 && (
             <ul className="flex flex-wrap gap-1.5">
               {preview.groups!.map((group) => (
-                <li key={group.name} className="rounded-md bg-white/6 px-2 py-1 tabular-nums">
+                <li key={group.name} className="rounded-md bg-tint/6 px-2 py-1 tabular-nums">
                   {group.name} · {group.count}
                 </li>
               ))}
             </ul>
           )}
           {(preview.moves?.length ?? 0) > 0 && (
-            <ul aria-label="Planowane przeniesienia" className="max-h-64 space-y-1 overflow-y-auto rounded-lg bg-white/4 p-3">
+            <ul aria-label="Planowane przeniesienia" className="max-h-64 space-y-1 overflow-y-auto rounded-lg bg-tint/4 p-3">
               {preview.moves!.map((move) => (
                 <li key={move.name} className="flex justify-between gap-3">
                   <span className="min-w-0 truncate">{move.name}</span>
-                  <span className="shrink-0 text-[#F2F2F5]/60 tabular-nums">
+                  <span className="shrink-0 text-muted tabular-nums">
                     → {move.to} · {size(move.size)}
                   </span>
                 </li>
@@ -122,11 +122,11 @@ export function FileOrganizerPanel(props: PluginPanelProps) {
           )}
           {(preview.duplicates?.length ?? 0) > 0 && (
             <details>
-              <summary className="cursor-pointer text-[#F2F2F5]/75">
+              <summary className="cursor-pointer text-fg/75">
                 Grupy jednakowych plików: {preview.duplicates!.length}
                 {preview.duplicates_complete === false && " (sprawdzono tylko część)"}
               </summary>
-              <ul className="mt-1.5 space-y-1 text-[#F2F2F5]/70">
+              <ul className="mt-1.5 space-y-1 text-fg/70">
                 {preview.duplicates!.map((names) => (
                   <li key={names.join()}>{names.join(" = ")}</li>
                 ))}
@@ -145,7 +145,7 @@ export function FileOrganizerPanel(props: PluginPanelProps) {
           )}
         </div>
       )}
-      <p className="text-[11px] text-[#F2F2F5]/50">
+      <p className="text-[11px] text-muted">
         Nic nie jest usuwane ani nadpisywane. Ostatnie przeniesienie można cofnąć do zamknięcia AETHER-a.
       </p>
     </div>

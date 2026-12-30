@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
-import type { ConversationListResponse, ConversationResponse } from "../types/system";
-import { FIELD, SECONDARY_BUTTON } from "./settings/ui";
+import { offerUndo } from "../services/undo";
+import type { ConversationListResponse, ConversationResponse, ConversationSummary } from "../types/system";
+import { PinIcon } from "./icons";
+import { FIELD } from "./settings/ui";
 
 const SEARCH_DELAY_MS = 250;
 const ACTION =
-  "rounded-md px-2 py-1 text-[11px] text-[#F2F2F5]/65 transition hover:bg-white/8 hover:text-white disabled:opacity-40";
+  "rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-tint/8 hover:text-fg disabled:opacity-40";
+
+/** Pinned first, then by the day of the latest message. */
+export function groupConversations(items: ConversationSummary[], now = new Date()): Array<[string, ConversationSummary[]]> {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+  const groups: Record<string, ConversationSummary[]> = { Przypięte: [], Dzisiaj: [], Wczoraj: [], Starsze: [] };
+  for (const item of items) {
+    const at = new Date(item.updated_at).getTime();
+    groups[item.pinned ? "Przypięte" : at >= today ? "Dzisiaj" : at >= yesterday ? "Wczoraj" : "Starsze"].push(item);
+  }
+  return Object.entries(groups).filter(([, list]) => list.length > 0);
+}
 
 interface ConversationHistoryProps {
   transport: AetherTransport;
@@ -14,7 +28,8 @@ interface ConversationHistoryProps {
   busy: boolean;
   onOpened: (conversation: ConversationResponse) => void;
   onCurrentDeleted: () => void;
-  onClose: () => void;
+  /** The deleted current conversation came back. */
+  onCurrentRestored: (conversation: ConversationResponse) => void;
 }
 
 export function ConversationHistory({
@@ -22,11 +37,10 @@ export function ConversationHistory({
   busy,
   onOpened,
   onCurrentDeleted,
-  onClose,
+  onCurrentRestored,
 }: ConversationHistoryProps) {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<ConversationListResponse | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,7 +84,7 @@ export function ConversationHistory({
     <section
       aria-label="Historia rozmów"
       data-testid="conversation-history"
-      className="w-full max-w-xl space-y-3 rounded-xl border border-white/10 bg-[#111217] p-4 text-xs text-[#F2F2F5]"
+      className="space-y-3 text-xs text-fg"
     >
       <div className="flex items-center gap-2">
         <input
@@ -82,20 +96,37 @@ export function ConversationHistory({
           onChange={(e) => setQuery(e.target.value)}
           className={`${FIELD} min-w-0 flex-1`}
         />
-        <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
-          Zamknij
-        </button>
       </div>
       {data?.conversations.length === 0 && (
-        <p className="text-[#F2F2F5]/60">
+        <p className="text-muted">
           {query.trim() ? "Nic nie znaleziono." : "Nie masz jeszcze zapisanych rozmów."}
         </p>
       )}
-      <ul className="max-h-80 divide-y divide-white/6 overflow-y-auto">
-        {data?.conversations.map((item) => {
-          const current = item.id === data.current_id;
+      {groupConversations(data?.conversations ?? []).map(([group, items]) => (
+      <section key={group} aria-label={group}>
+      <h2 className="pt-2 pb-1 text-[11px] font-medium text-muted">{group}</h2>
+      <ul className="divide-y divide-edge">
+        {items.map((item) => {
+          const current = item.id === data?.current_id;
           return (
-            <li key={item.id} className="flex items-center gap-2 py-2">
+            <li key={item.id} className="flex items-center gap-2 py-2.5">
+              {transport.pinConversation && (
+                <button
+                  type="button"
+                  aria-label={`${item.pinned ? "Odepnij" : "Przypnij"}: ${item.title}`}
+                  aria-pressed={Boolean(item.pinned)}
+                  data-tip={item.pinned ? "Odepnij" : "Przypnij"}
+                  onClick={() =>
+                    void run(async () => {
+                      await transport.pinConversation!(item.id, !item.pinned);
+                      await load(query);
+                    }, "Nie udało się przypiąć rozmowy.")
+                  }
+                  className={`aether-tip rounded-full p-1.5 hover:bg-tint/8 hover:text-fg ${item.pinned ? "text-accent-text" : "text-muted"}`}
+                >
+                  <PinIcon filled={Boolean(item.pinned)} />
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -105,10 +136,10 @@ export function ConversationHistory({
                     "Nie udało się otworzyć rozmowy."
                   )
                 }
-                className="min-w-0 flex-1 text-left transition hover:text-white disabled:opacity-60"
+                className="min-w-0 flex-1 text-left transition hover:text-fg disabled:opacity-60"
               >
                 <span className="block truncate font-medium">{item.title}</span>
-                <span className="text-[11px] text-[#F2F2F5]/50 tabular-nums">
+                <span className="text-[11px] text-muted tabular-nums">
                   {new Date(item.updated_at).toLocaleString("pl-PL", {
                     dateStyle: "short",
                     timeStyle: "short",
@@ -132,35 +163,38 @@ export function ConversationHistory({
               <button
                 type="button"
                 disabled={busy && current}
-                aria-label={
-                  confirmDelete === item.id ? `Potwierdź usunięcie: ${item.title}` : `Usuń: ${item.title}`
-                }
-                onBlur={() => setConfirmDelete(null)}
-                onClick={() => {
-                  if (confirmDelete !== item.id) {
-                    setConfirmDelete(item.id);
-                    return;
-                  }
-                  setConfirmDelete(null);
+                aria-label={`Usuń: ${item.title}`}
+                onClick={() =>
                   void run(async () => {
                     await transport.deleteConversation!(item.id);
                     if (current) {
                       onCurrentDeleted();
                     }
+                    if (transport.restoreConversation) {
+                      offerUndo(`Usunięto rozmowę: ${item.title}`, async () => {
+                        await transport.restoreConversation!(item.id);
+                        if (current) {
+                          onCurrentRestored(await transport.openConversation!(item.id));
+                        }
+                        await load(query);
+                      });
+                    }
                     await load(query);
-                  }, "Nie udało się usunąć rozmowy.");
-                }}
-                className={`${ACTION} ${confirmDelete === item.id ? "bg-[#E05A6D]/20 text-[#F4A6B0]" : ""}`}
+                  }, "Nie udało się usunąć rozmowy.")
+                }
+                className={ACTION}
               >
-                {confirmDelete === item.id ? "Na pewno?" : "Usuń"}
+                Usuń
               </button>
             </li>
           );
         })}
       </ul>
-      {message && <p className="break-all text-[#7FDAB3]">{message}</p>}
+      </section>
+      ))}
+      {message && <p className="break-all text-ok-text">{message}</p>}
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

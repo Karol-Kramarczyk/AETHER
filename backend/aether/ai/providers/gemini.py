@@ -178,7 +178,7 @@ class GeminiProvider:
         key = self._api_key_provider()
         if not key or not key.strip():
             raise ProviderUnavailableError(
-                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini."
+                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini."
             )
         return key.strip()
 
@@ -204,13 +204,13 @@ class GeminiProvider:
         if status_code in (401, 403):
             raise AIProviderError(
                 "Nieprawidłowy lub odrzucony klucz API Google Gemini (HTTP 401/403). "
-                "Sprawdź klucz w Settings → AI / Gemini."
+                "Sprawdź klucz w Ustawienia → AI / Gemini."
             )
         if status_code == 404:
             if model:
                 raise ModelNotFoundError(
                     f"Model Google Gemini '{model}' nie został znaleziony w Google AI Studio (HTTP 404). "
-                    "Wybierz dostępny model w Settings → AI / Gemini."
+                    "Wybierz dostępny model w Ustawienia → AI / Gemini."
                 )
             raise AIProviderError("Endpoint Google Gemini API nie został znaleziony (HTTP 404).")
         if status_code == 429:
@@ -336,7 +336,7 @@ class GeminiProvider:
                 provider=self.name,
                 available=False,
                 base_url=self._base_url,
-                details="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini.",
+                details="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini.",
             )
         cleaned_key = api_key.strip()
         try:

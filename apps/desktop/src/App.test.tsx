@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SPACE_OFF, STEERING_OFF, STEERING_ON } from "./aetherspace/testing";
 import App from "./App";
@@ -735,7 +735,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const modelSelect = await screen.findByTestId("gemini-model-select");
     fireEvent.change(modelSelect, { target: { value: "gemini-2.5-pro" } });
@@ -818,14 +818,15 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-permissions"));
     await waitFor(() => {
       expect(screen.getByTestId("tool-registry-card")).toBeInTheDocument();
       expect(screen.getByText("notes.save")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    fireEvent.click(screen.getByRole("button", { name: "Historia" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dziennik zadań" }));
     fireEvent.click(await screen.findByRole("button", { name: /Bezpieczeństwo i zgody/ }));
     await waitFor(() => {
       expect(screen.getByTestId("security-events-list")).toBeInTheDocument();
@@ -868,7 +869,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("task-result-preview")).toHaveTextContent("## main...origin/main");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-permissions"));
     const tsBtn = await screen.findByRole("button", { name: "Uruchom sesję zaufaną" });
     fireEvent.click(tsBtn);
@@ -969,7 +970,7 @@ describe("AETHER Stage 3 App", () => {
     });
   });
 
-  it("renders TaskTile in a HUD slot around the Orb with an SVG connector line", async () => {
+  it("renders TaskTile in the stage under the Orb", async () => {
     const transport = makeTransport({
       createTask: vi.fn().mockResolvedValue(COMPLETED_TASK),
     });
@@ -985,12 +986,10 @@ describe("AETHER Stage 3 App", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("main-task-tile")).toBeInTheDocument();
-      expect(screen.getByTestId("orb-task-connector")).toBeInTheDocument();
+      expect(screen.getByTestId("orb-hud-task-slot")).toBeInTheDocument();
     });
     const stage = screen.getByTestId("orb-hud-stage");
-    expect(["top-left", "top-right", "bottom-left", "bottom-right"]).toContain(
-      stage.getAttribute("data-hud-slot")
-    );
+    expect(stage).toHaveAttribute("data-content", "task");
   });
 
   it("shows single startup session recovery prompt and resumes task on user click", async () => {
@@ -1078,7 +1077,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-memory"));
     await waitFor(() => {
       expect(screen.getByTestId("memory-manager-card")).toBeInTheDocument();
@@ -1110,7 +1109,7 @@ describe("AETHER Stage 3 App", () => {
     });
   });
 
-  it("renders AI chat bubble inside OrbHudStage slot with a single accent SVG connector and no duplicate outside HUD", async () => {
+  it("renders AI chat bubble inside OrbHudStage once, with no duplicate outside of it", async () => {
     const transport = makeTransport({
       getAIStatus: vi.fn().mockResolvedValue(MOCK_AI_READY),
       routeCommand: vi.fn().mockResolvedValue({ route: "chat", reason: "LLM chat" }),
@@ -1171,17 +1170,8 @@ describe("AETHER Stage 3 App", () => {
     expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
     expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
 
-    // Valid HUD slot and single #9275E8 SVG connector line attached to the Orb.
-    const chatSlot = stage.getAttribute("data-chat-slot");
-    expect(["top-left", "top-right", "bottom-left", "bottom-right"]).toContain(chatSlot);
-    expect(stage.getAttribute("data-hud-slot")).toBe(chatSlot);
-
-    const connector = within(stage).getByTestId("orb-chat-connector");
-    expect(connector).toHaveAttribute("data-slot", chatSlot);
-    const paths = connector.querySelectorAll("path");
-    expect(paths).toHaveLength(1);
-    expect(paths[0]).toHaveAttribute("stroke", "var(--color-accent-soft)");
-    expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
+    expect(stage).toHaveAttribute("data-content", "chat");
+    expect(within(stage).queryByTestId("orb-hud-task-slot")).not.toBeInTheDocument();
 
     // Model & provider metadata + user/assistant content displayed cleanly inside HUD bubble.
     expect(within(stage).getByTestId("chat-model-label")).toHaveTextContent("gemini-3.5-flash-lite");
@@ -1191,12 +1181,12 @@ describe("AETHER Stage 3 App", () => {
     // Dismissing hides the HUD bubble cleanly and exposes subtle reopen control.
     fireEvent.click(screen.getByTestId("dismiss-chat-btn"));
     expect(screen.queryByTestId("ai-conversation-card")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("orb-chat-connector")).not.toBeInTheDocument();
-    expect(stage).toHaveAttribute("data-hud-slot", "idle");
+    expect(screen.queryByTestId("orb-hud-chat-slot")).not.toBeInTheDocument();
+    expect(stage).toHaveAttribute("data-content", "idle");
 
     fireEvent.click(screen.getByTestId("reopen-chat-btn"));
     expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
-    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
   });
 
   it("switches cleanly between TaskTile and AI chat bubble inside OrbHudStage and supports full history toggle", async () => {
@@ -1226,7 +1216,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("ai-conversation-card")).toBeInTheDocument();
     });
     const stage = screen.getByTestId("orb-hud-stage");
-    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
     expect(screen.queryByText("Wiadomość numer 1")).not.toBeInTheDocument();
     expect(screen.getByText("Wiadomość numer 6")).toBeInTheDocument();
 
@@ -1240,16 +1230,16 @@ describe("AETHER Stage 3 App", () => {
 
     await waitFor(() => {
       expect(within(stage).getByTestId("main-task-tile")).toBeInTheDocument();
-      expect(within(stage).getByTestId("orb-task-connector")).toBeInTheDocument();
+      expect(within(stage).getByTestId("orb-hud-task-slot")).toBeInTheDocument();
     });
-    expect(within(stage).queryByTestId("orb-chat-connector")).not.toBeInTheDocument();
+    expect(within(stage).queryByTestId("orb-hud-chat-slot")).not.toBeInTheDocument();
     expect(screen.queryByTestId("ai-conversation-card")).not.toBeInTheDocument();
 
     // User can switch back to the saved conversation in HUD via reopen button.
     fireEvent.click(screen.getByTestId("reopen-chat-btn"));
     expect(within(stage).getByTestId("ai-conversation-card")).toBeInTheDocument();
-    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
-    expect(within(stage).queryByTestId("orb-task-connector")).not.toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
+    expect(within(stage).queryByTestId("orb-hud-task-slot")).not.toBeInTheDocument();
   });
 
   it("shows Gemini API not_configured status cleanly when API key is missing", async () => {
@@ -1263,9 +1253,9 @@ describe("AETHER Stage 3 App", () => {
     });
 
     expect(screen.getByTestId("gemini-hud-indicator")).toHaveTextContent("Gemini · Brak klucza");
-    expect(screen.getByTestId("command-gemini-status-bar")).toHaveTextContent("Wymagany klucz w Settings");
+    expect(screen.getByTestId("command-gemini-status-bar")).toHaveTextContent("Brak klucza");
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const geminiCard = await screen.findByTestId("gemini-ai-settings-card");
     expect(within(geminiCard).getByTestId("gemini-key-status")).toHaveTextContent("Brak klucza");
@@ -1317,7 +1307,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     await screen.findByTestId("gemini-ai-settings-card");
 
@@ -1331,7 +1321,6 @@ describe("AETHER Stage 3 App", () => {
     await waitFor(() => {
       expect(updateAIConfig).toHaveBeenCalledWith({ api_key: "demo-secret-key-value" });
       expect(screen.getByTestId("gemini-key-status")).toHaveTextContent("Klucz skonfigurowany");
-      expect(screen.getByTestId("gemini-hud-indicator")).toHaveTextContent("Gemini · gemini-3.5-flash-lite");
     });
     expect(keyInput.value).toBe("");
     expect(window.localStorage.length).toBe(0);
@@ -1356,8 +1345,9 @@ describe("AETHER Stage 3 App", () => {
     await waitFor(() => {
       expect(updateAIConfig).toHaveBeenCalledWith({ clear_api_key: true });
       expect(screen.getByTestId("gemini-key-status")).toHaveTextContent("Brak klucza");
-      expect(screen.getByTestId("gemini-hud-indicator")).toHaveTextContent("Gemini · Brak klucza");
     });
+    fireEvent.click(screen.getByRole("button", { name: "Czat" }));
+    expect(screen.getByTestId("gemini-hud-indicator")).toHaveTextContent("Gemini · Brak klucza");
   });
 
   it("displays Gemini API and local R0-R4 execution badges in Assistant HUD and chat bubble", async () => {
@@ -1418,7 +1408,6 @@ describe("AETHER Stage 3 App", () => {
 
     // Gemini + local R0-R4 indicators visible in header and command bar.
     expect(screen.getByTestId("gemini-hud-indicator")).toHaveTextContent("Gemini · gemini-3.5-flash-lite");
-    expect(screen.getByTestId("local-security-hud-badge")).toHaveTextContent("R0–R4 · Lokalnie");
     expect(screen.getByTestId("command-gemini-status-bar")).toHaveTextContent("kontrola R0–R4 odbywa się lokalnie");
 
     const input = screen.getByLabelText("Polecenie dla AETHER");
@@ -1431,9 +1420,8 @@ describe("AETHER Stage 3 App", () => {
 
     const stage = screen.getByTestId("orb-hud-stage");
     const card = within(stage).getByTestId("ai-conversation-card");
-    expect(within(card).getByTestId("chat-status-badge")).toHaveTextContent("Gemini API");
     expect(within(card).getByText("Odpowiedź z Gemini.")).toBeInTheDocument();
-    expect(within(stage).getByTestId("orb-chat-connector")).toBeInTheDocument();
+    expect(within(stage).getByTestId("orb-hud-chat-slot")).toBeInTheDocument();
   });
 
   it("keeps microphone OFF by default on load and does not auto-start voice session", async () => {
@@ -1601,7 +1589,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     // Shortcut is ignored when focused inside a password input (API key field).
     const passwordInput = await screen.findByTestId("gemini-api-key-input");
@@ -1673,6 +1661,7 @@ describe("AETHER Stage 3 App", () => {
     expect(screen.queryByTestId("vision-observation-card")).not.toBeInTheDocument();
 
     // User explicitly clicks "Analizuj ekran".
+    fireEvent.click(screen.getByTestId("composer-menu-btn"));
     fireEvent.click(screen.getByTestId("vision-analyze-btn"));
 
     const visionCard = await screen.findByTestId("vision-observation-card");
@@ -1732,7 +1721,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-vision"));
     const visionSettingsCard = await screen.findByTestId("vision-settings-card");
 
@@ -1811,8 +1800,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
+    fireEvent.click(screen.getByRole("button", { name: "Wtyczki" }));
     const pluginsCard = await screen.findByTestId("plugins-settings-card");
     expect(within(pluginsCard).getByTestId("plugins-isolation-notice")).toHaveTextContent(
       "python -I"
@@ -1930,8 +1918,7 @@ describe("AETHER Stage 3 App", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
+    fireEvent.click(screen.getByRole("button", { name: "Wtyczki" }));
     const pluginsCard = await screen.findByTestId("plugins-settings-card");
 
     expect(within(pluginsCard).getByTestId("plugin-status-unsafe-plugin")).toHaveTextContent(
@@ -2017,7 +2004,7 @@ describe("Settings tabs, spoken replies and documents", () => {
 
     submit("Otwórz AetherSpace");
     expect(await screen.findByTestId("aetherspace-scene")).toHaveAttribute("data-camera", "off");
-    fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Czat" }));
     expect(screen.queryByTestId("aetherspace-scene")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "AetherSpace" }));
     expect(screen.getByTestId("aetherspace-scene")).toBeInTheDocument();
@@ -2036,7 +2023,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     render(<App transport={transport} />);
     await waitUntilReady();
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-vision"));
     const badge = await screen.findByTestId("hand-steering-status-badge");
     expect(badge).toHaveTextContent("Wyłączone");
@@ -2089,7 +2076,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     render(<App transport={transport} />);
     await waitUntilReady();
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
 
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const style = await screen.findByTestId<HTMLSelectElement>("gemini-response-style-select");
@@ -2107,6 +2094,21 @@ describe("Settings tabs, spoken replies and documents", () => {
     await waitFor(() => expect(label).toHaveTextContent("100% offline"));
   });
 
+  it.each([
+    [{ online: true, model_loaded: true, device: "cuda" as const }, "XTTS CUDA"],
+    [{ online: true, model_loaded: false, device: "cuda" as const }, "XTTS ładuje się"],
+    [{ online: false, model_loaded: false, device: null }, "Zastępczy"],
+  ])("tells in the rail whether the cloned voice really speaks: %o", async (state, label) => {
+    // The clone is always on the list of voices, also when its server is switched off.
+    const clone = { id: "xtts_local:clone", name: "Lokalny klon", language: "multi", engine: "xtts_local", available: true };
+    const getXtts = vi.fn().mockResolvedValue({
+      url: "http://127.0.0.1:8770", language: "pl", voice: "custom_ref.wav", voices: ["custom_ref.wav"], ...state,
+    });
+    const status = voiceWith({ default_voice_id: clone.id }, { voices: [clone] });
+    render(<App transport={makeTransport({ getVoiceStatus: vi.fn().mockResolvedValue(status), getXtts })} />);
+    await waitFor(() => expect(screen.getByTestId("rail-status")).toHaveTextContent(label));
+  });
+
   it("saves the Orb shortcut preset and reports a failed save", async () => {
     const updateDesktopSettings = vi
       .fn()
@@ -2118,7 +2120,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     render(<App transport={transport} />);
     await waitUntilReady();
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
 
     const select = await screen.findByTestId<HTMLSelectElement>("command-bar-shortcut-select");
     await waitFor(() => expect(transport.getDesktopSettings).toHaveBeenCalled());
@@ -2156,7 +2158,7 @@ describe("Settings tabs, spoken replies and documents", () => {
         return voice;
       }),
     });
-    const { container } = render(<App transport={transport} />);
+    render(<App transport={transport} />);
     await waitUntilReady();
     submit("Cześć");
 
@@ -2164,7 +2166,7 @@ describe("Settings tabs, spoken replies and documents", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Mówię...")
     );
     expect(transport.speakVoice).toHaveBeenCalledWith({ text: "Odpowiedź testowa.", wait: false });
-    expect(container.querySelector(".aether-orb-speaking")).toBeInTheDocument();
+    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "talk");
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitUntilReady();
@@ -2271,11 +2273,15 @@ describe("Settings tabs, spoken replies and documents", () => {
     const file = new File(["Treść"], "umowa.txt", { type: "text/plain" });
     const dataTransfer = { types: ["Files"], files: [file], dropEffect: "none" };
     fireEvent.dragOver(window, { dataTransfer });
-    expect(screen.getByTestId("document-drop-overlay")).toBeInTheDocument();
+    expect(screen.getByTestId("file-drop-zone")).toBeInTheDocument();
     fireEvent.drop(window, { dataTransfer });
+    // The frame names the file and waits for a choice; nothing is read before it.
+    expect(screen.getByTestId("file-drop-zone")).toHaveTextContent("umowa.txt");
+    expect(transport.extractDocument).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Streść" }));
 
     const summarize = await screen.findByTestId("document-action-summarize");
-    expect(screen.queryByTestId("document-drop-overlay")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("file-drop-zone")).not.toBeInTheDocument();
     expect(transport.extractDocument).toHaveBeenCalledWith("umowa.txt", expect.any(String));
     expect(summarize).toBeDisabled();
     fireEvent.click(summarize);
@@ -2300,6 +2306,79 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("Nieobsługiwany typ pliku");
     expect(transport.extractDocument).not.toHaveBeenCalled();
+  });
+
+  const quick = async (text: string) => {
+    fireEvent.click(screen.getByTestId("dock-orb"));
+    const input = screen.getByTestId("quick-command-input");
+    fireEvent.change(input, { target: { value: text } });
+    await act(async () => void fireEvent.submit(input.closest("form")!));
+  };
+
+  it("keeps a short answer to the quick bar in a pill and opens the chat for a long one", async () => {
+    let content = "Jest 12:30.";
+    const transport = chatTransport({
+      streamAIChat: vi.fn().mockImplementation(async (_command, onEvent) =>
+        onEvent({
+          event: "done",
+          data: { assistant_message: { id: content.slice(0, 5), conversation_id: "default", role: "assistant", content, created_at: "" }, model: "m" },
+        })
+      ),
+    });
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    fireEvent.click(screen.getByRole("button", { name: "Historia" }));
+    await quick("Która godzina?");
+    await waitFor(() => expect(screen.getByTestId("micro-pill")).toHaveTextContent("Jest 12:30."));
+    expect(screen.getByTestId("workspace-title")).toHaveTextContent("Pliki i historia");
+    content = "Długa odpowiedź. ".repeat(20);
+    await quick("Opowiedz więcej");
+    await waitFor(() => expect(screen.getByTestId("workspace-title")).toHaveTextContent("AETHER Czat"));
+    expect(screen.getByTestId("ai-conversation-card")).toHaveTextContent("Długa odpowiedź.");
+  });
+
+  it("opens /help and changes the face with /mood without asking the backend", async () => {
+    const transport = chatTransport({});
+    render(<App transport={transport} />);
+    await waitUntilReady();
+    submit("/help");
+    expect(await screen.findByTestId("help-sheet")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("help-sheet")).not.toBeInTheDocument();
+    submit("/mood boop");
+    await waitFor(() => expect(screen.getByTestId("orb-geometry")).toHaveClass("orb-boop"));
+    expect(transport.routeCommand).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft of the composer while other views are open", async () => {
+    render(<App transport={chatTransport({})} />);
+    await waitUntilReady();
+    fireEvent.change(screen.getByLabelText("Polecenie dla AETHER"), { target: { value: "niedokończone" } });
+    for (const name of ["Wtyczki", "Historia", "Ustawienia", "Czat"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+    }
+    expect(screen.getByLabelText("Polecenie dla AETHER")).toHaveValue("niedokończone");
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("finds an option in Settings and confirms only a change that was really saved", async () => {
+    const settings = { theme: "obsidian-glass", orb_eyes_enabled: true, orb_panel_side: "right" } as DesktopSettings;
+    const updateDesktopSettings = vi.fn().mockResolvedValueOnce(settings).mockRejectedValueOnce(new Error("Baza jest zajęta."));
+    render(<App transport={chatTransport({ getDesktopSettings: vi.fn().mockResolvedValue(settings), updateDesktopSettings })} />);
+    await waitUntilReady();
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
+    fireEvent.change(await screen.findByTestId("settings-search"), { target: { value: "xtts" } });
+    fireEvent.click(within(screen.getByTestId("settings-results")).getByRole("button", { name: /Lokalny klon/ }));
+    expect(screen.getByTestId("settings-tab-voice")).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByTestId("settings-tab-general"));
+    const eyes = await screen.findByTestId("orb-eyes-toggle");
+    await waitFor(() => expect(eyes).toBeEnabled());
+    fireEvent.click(eyes);
+    await waitFor(() => expect(screen.getByTestId("settings-saved")).toHaveTextContent("Zapisano ✓"));
+    await waitFor(() => expect(screen.getByTestId("orb-eyes-toggle")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("orb-eyes-toggle"));
+    expect(await screen.findByText("Baza jest zajęta.")).toHaveAttribute("role", "alert");
+    expect(screen.getByTestId("settings-saved")).toBeEmptyDOMElement();
   });
 
   it("starts a new conversation from the chat card", async () => {
@@ -2345,7 +2424,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     await waitFor(() => expect(transport.startConversation).toHaveBeenCalledTimes(1));
     expect(transport.clearCurrentConversation).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId("open-history-btn"));
+    fireEvent.click(screen.getByRole("button", { name: "Historia" }));
     fireEvent.click(await screen.findByText("Plan nauki"));
     expect(await screen.findByText("Zacznij od matematyki.")).toBeInTheDocument();
     expect(transport.openConversation).toHaveBeenCalledWith("old");
@@ -2389,9 +2468,9 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     render(<App transport={transport} />);
     await waitUntilReady();
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     await waitFor(() => expect(transport.getDesktopSettings).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Czat" }));
     vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "ala ma kota" } as Selection);
     await waitFor(() => {
       fireEvent.copy(document.body);
@@ -2400,7 +2479,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     expect(transport.startClipboardAction).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Popraw tekst" }));
-    expect(await screen.findByTestId("approval-prompt")).toHaveTextContent("Wysyła poza komputer");
+    expect(await screen.findByTestId("approval-prompt")).toHaveTextContent("Wysyła dane poza komputer");
     expect(transport.startClipboardAction).toHaveBeenCalledWith("fix", "ala ma kota");
 
     fireEvent.click(screen.getByTestId("approve-button"));
@@ -2416,12 +2495,48 @@ describe("Settings tabs, spoken replies and documents", () => {
       removeReminder: vi.fn().mockResolvedValue({ now, active: [], due: [] }),
     });
     render(<App transport={transport} />);
-    expect(await screen.findByTestId("due-reminders")).toHaveTextContent("Przypomnienie: trening");
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByTestId("micro-pill")).toHaveTextContent("Przypomnienie: trening");
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(screen.getByRole("button", { name: "Potwierdź: trening" }));
-    await waitFor(() => expect(screen.queryByTestId("due-reminders")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId("micro-pill")).not.toBeInTheDocument());
     expect(transport.removeReminder).toHaveBeenCalledWith("r1");
     expect(window.localStorage.length).toBe(0);
+  });
+});
+
+describe("three-zone layout", () => {
+  const narrowWindow = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  const settings = { theme: "obsidian-glass", orb_eyes_enabled: true, orb_panel_side: "left" } as DesktopSettings;
+
+  it("keeps the Orb beside every view, on the side stored in the backend", async () => {
+    render(<App transport={makeTransport({ getDesktopSettings: vi.fn().mockResolvedValue(settings) })} />);
+    await waitFor(() => expect(screen.getByTestId("orb-dock")).toHaveAttribute("data-side", "left"));
+    expect(within(screen.getByTestId("orb-dock")).getByTestId("orb-eyes")).toBeInTheDocument();
+    expect(within(screen.getByTestId("chat-scroll")).queryByTestId("orb-geometry")).not.toBeInTheDocument();
+    for (const name of ["Wtyczki", "Historia", "Ustawienia"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.getByTestId("orb-dock")).toBeInTheDocument();
+    }
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("hides the Orb behind a button in a narrow window", async () => {
+    narrowWindow();
+    render(<App transport={makeTransport()} />);
+    expect(screen.queryByTestId("orb-dock")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("orb-dock-toggle"));
+    expect(screen.getByTestId("orb-dock")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy"));
+    fireEvent.click(screen.getByTestId("dock-orb"));
+    fireEvent.click(within(screen.getByTestId("orb-dock-bar")).getByRole("button", { name: "Wtyczki" }));
+    expect(screen.queryByTestId("orb-dock")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("plugins-settings-card")).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
 
@@ -2456,6 +2571,7 @@ describe("assistant features in the app", () => {
     await ready();
     send("/ask-docs kiedy jest egzamin");
     await waitFor(() => expect(askKnowledge).toHaveBeenCalledWith("kiedy jest egzamin"));
+    fireEvent.click(screen.getByTestId("composer-menu-btn"));
     const toggle = screen.getByTestId("search-files-toggle");
     expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(toggle);
@@ -2496,24 +2612,47 @@ describe("assistant features in the app", () => {
     const bell = await screen.findByRole("button", {
       name: "Powiadomienia, nieprzeczytane: 1, nie przeszkadzać włączone",
     });
-    expect(screen.queryByTestId("due-reminders")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("micro-pill")).not.toBeInTheDocument();
     fireEvent.click(bell);
     expect(await screen.findByTestId("notification")).toHaveTextContent("Timer: herbata");
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("notifications-panel")).not.toBeInTheDocument());
   });
 
-  it("applies the saved accent to the whole window", async () => {
+  it("applies the saved theme and accent to the whole window", async () => {
     const settings = {
       autostart_enabled: false,
       floating_orb_always_on_top: true,
       clipboard_quick_actions_enabled: false,
       minimize_to_tray: true,
+      theme: "obsidian-matte",
       accent: "ice",
     } as DesktopSettings;
     render(<App transport={makeTransport({ getDesktopSettings: vi.fn().mockResolvedValue(settings) })} />);
     await waitFor(() => expect(document.documentElement.dataset.accent).toBe("ice"));
+    expect(document.documentElement.dataset.theme).toBe("obsidian-matte");
     expect(window.localStorage).toHaveLength(0);
+  });
+});
+
+describe("animations of the Orb", () => {
+  it("rest while the window is hidden or in the background", () => {
+    const motion = () => document.documentElement.dataset.motion;
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      render(<App transport={makeTransport()} />);
+      expect(motion()).toBe("active");
+      focused.mockReturnValue(false);
+      fireEvent.blur(window);
+      expect(motion()).toBe("background");
+      hidden.mockReturnValue(true);
+      fireEvent(document, new Event("visibilitychange"));
+      expect(motion()).toBe("hidden");
+    } finally {
+      hidden.mockRestore();
+      focused.mockRestore();
+    }
   });
 });
 

@@ -1,4 +1,4 @@
-"""The 24 built-in plugins: lifecycle, sandbox, permissions, host services and network guards."""
+"""The built-in plugins: lifecycle, sandbox, permissions, host services and network guards."""
 
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ RISKS = {
     "net-pulse": "R0", "sqlite-inspector": "R0", "file-organizer": "R0", "qr-barcode-lab": "R0", "music-chord-lab": "R0",
     "gcode-inspector": "R0", "flashcard-deck": "R0", "http-scratchpad": "R0", "habit-streak": "R0",
     "regex-log-tailer": "R0", "cron-date-lab": "R0", "markdown-studio": "R0",
+    "duplicate-finder": "R0", "study-pdf": "R0", "git-scribe": "R0",
 }  # fmt: skip
 
 

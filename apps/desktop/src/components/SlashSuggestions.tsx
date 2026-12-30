@@ -17,7 +17,7 @@ export function SlashSuggestions({
       role="listbox"
       aria-label="Komendy"
       data-testid="slash-suggestions"
-      className="aether-settings max-h-52 overflow-y-auto rounded-lg border border-white/10 bg-[#0C0D12] p-1 text-xs text-[#F2F2F5]"
+      className="aether-settings max-h-[var(--slash-list,13rem)] overflow-y-auto rounded-lg border border-edge bg-elevated p-1 text-xs text-fg"
     >
       {suggestions.map((item) => (
         <li
@@ -28,11 +28,11 @@ export function SlashSuggestions({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onChoose(item)}
           className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-md px-2.5 py-1.5 ${
-            item === selected ? "bg-accent/30" : "hover:bg-white/6"
+            item === selected ? "bg-accent/30" : "hover:bg-tint/6"
           }`}
         >
           <span className="shrink-0 font-mono">{item.value}</span>
-          <span className="truncate text-[#F2F2F5]/55">{item.hint}</span>
+          <span className="truncate text-muted">{item.hint}</span>
         </li>
       ))}
     </ul>

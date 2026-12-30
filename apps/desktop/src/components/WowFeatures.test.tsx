@@ -69,7 +69,7 @@ describe("CommandPalette", () => {
   it("opens a settings tab with the keyboard only, ignoring Polish letters", async () => {
     const { onOpenSettings, onClose } = setup();
     type("glos i au");
-    expect(selected()).toHaveTextContent("Settings → Głos i Audio");
+    expect(selected()).toHaveTextContent("Ustawienia → Głos i Audio");
     fireEvent.keyDown(input(), { key: "Enter" });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onOpenSettings).toHaveBeenCalledWith("voice");
@@ -159,7 +159,7 @@ describe("slash commands in the command field and the Orb", () => {
       clipboardHistoryPanel: <p>Moja historia</p>,
     };
     const { rerender } = render(<FloatingGlassOrb {...props} commandBarSignal={1} />);
-    const input = screen.getByTestId("floating-command-input");
+    const input = screen.getByTestId("quick-command-input");
     fireEvent.change(input, { target: { value: "/spa" } });
     fireEvent.click(within(screen.getByTestId("slash-suggestions")).getByRole("option"));
     expect(onSubmitCommand).toHaveBeenCalledWith("/space");
@@ -183,7 +183,7 @@ describe("slash commands in the command field and the Orb", () => {
         state="completed"
         label="Gotowe"
         currentTask={report}
-        commandBarSignal={1}
+        panelRequest={{ panel: "details", seq: 1 }}
         onSubmitCommand={vi.fn()}
         onExpandFullPanel={vi.fn()}
         onTriggerKillSwitch={vi.fn()}
@@ -232,7 +232,7 @@ describe("Plugin Hub", () => {
     const names = () => screen.queryAllByRole("heading", { level: 3 }).map((item) => item.textContent);
     fireEvent.click(screen.getByRole("button", { name: "Sieć" }));
     expect(names()).toEqual(["Pogoda"]);
-    fireEvent.click(screen.getByRole("button", { name: "Aktywne" }));
+    fireEvent.click(screen.getByRole("button", { name: "Włączone" }));
     expect(names()).toEqual(["Git Pulse"]);
     fireEvent.click(screen.getByRole("button", { name: "Wszystkie" }));
     fireEvent.change(screen.getByLabelText("Szukaj wtyczek"), { target: { value: "POGODA" } });
@@ -241,7 +241,7 @@ describe("Plugin Hub", () => {
 
   it("enables only after checks and an explicit agreement to the listed permissions", () => {
     const { onPrepare, onAcceptAndEnable, onEnable, update } = setup(records);
-    fireEvent.click(screen.getByTestId("plugin-activate-btn-weather-openmeteo"));
+    fireEvent.click(screen.getByTestId("plugin-toggle-weather-openmeteo"));
     expect(onPrepare).toHaveBeenCalledWith("weather-openmeteo");
     expect(screen.queryByTestId("plugin-accept-enable-btn-weather-openmeteo")).not.toBeInTheDocument();
     update([
@@ -258,7 +258,7 @@ describe("Plugin Hub", () => {
 
   it("does not offer acceptance when the checks failed", () => {
     const { update } = setup([records[1]]);
-    fireEvent.click(screen.getByTestId("plugin-activate-btn-weather-openmeteo"));
+    fireEvent.click(screen.getByTestId("plugin-toggle-weather-openmeteo"));
     update([{ ...records[1], status: "rejected", validation: { ...passed, passed: false } }]);
     expect(screen.getByTestId("plugin-guide-weather-openmeteo")).toHaveTextContent("nie przeszła sprawdzenia");
     expect(screen.queryByRole("button", { name: "Akceptuję i włączam" })).not.toBeInTheDocument();

@@ -12,25 +12,29 @@
 **AETHER 1.0** to osobisty operator komputera inspirowany J.A.R.V.I.S.-em — nie strona internetowa ani zwykły chatbot, lecz **lekka, natywna aplikacja Windows 11 działająca stale w tle (System Tray)**:
 
 - **Natywna powłoka Tauri 2 + System Tray:** zamykanie okna minimalizuje aplikację do zasobnika systemowego Windows z szybkim menu (*Pokaż/Ukryj Orba*, *Otwórz pełny panel*, *Wstrzymaj nasłuch*, *Włącz/Wyłącz tryb uśpienia*, *Ustawienia*, *Zakończ AETHER*). Backend Pythona startuje automatycznie bez okna konsoli (`CREATE_NO_WINDOW`) i zamyka się czysto przy wyjściu z zasobnika.
-- **Floating Orb („kropla szkła”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* (Glassmorphism) z płynnymi stanami: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`. Pojedyncze kliknięcie wysuwa kompaktowy kafelek polecenia i bieżącego zadania; dwuklik lub przycisk otwiera pełny panel (*Assistant / Activity / Settings*).
-- **Clipboard Quick Actions:** opcjonalny (włączany w *Settings*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw tekst*, *Przetłumacz (PL ↔ EN)*, *Wyjaśnij błąd kodu*, *Streść*). Wybrana akcja staje się zadaniem i **wysyła tekst do Gemini API dopiero po zgodzie R2** na kafelku (z obowiązkowym `redact_text`).
+- **Floating Orb („kropla szkła”):** bezramkowe, przezroczyste, przeciągalne okno *always-on-top* (Glassmorphism) z płynnymi stanami: `sleeping`, `idle`, `listening`, `thinking`, `executing`, `speaking`, `awaiting_approval`, `error`. Kliknięcie otwiera pasek szybkich poleceń: pole tekstowe, a pod nim mikrofon, tekst z ekranu, `Ctrl+K`, wtyczki i ustawienia. Krótka odpowiedź wraca w pigułce, dłuższa otwiera czat. Najechanie porusza tylko oczami, a `Shift`+klik szturcha Orba. Zadania, zgody i przypomnienia pokazuje jedna mała pigułka z licznikiem `+N`. Zgodę zatwierdza się dopiero w panelu z pełnym opisem. Dwuklik otwiera czat w pełnym panelu (*Czat / Wtyczki / Historia / Ustawienia*).
+- **Clipboard Quick Actions:** opcjonalny (włączany w *Ustawieniach*) nasłuch schowka wysuwający dyskretny pasek akcji (*Popraw tekst*, *Przetłumacz (PL ↔ EN)*, *Wyjaśnij błąd kodu*, *Streść*). Wybrana akcja staje się zadaniem i **wysyła tekst do Gemini API dopiero po zgodzie R2** na kafelku (z obowiązkowym `redact_text`).
 - **Lokalna aktywacja głosowa (CPU, 0 MB VRAM):** Push-to-Talk (`Ctrl+Shift+Space`), Conversation Mode, opcjonalny lokalny **Wake Word** (`openWakeWord`, ONNX CPU) oraz deterministyczny detektor **podwójnego klaśnięcia (Double Clap)** w czystym Pythonie (okno 150–600 ms). Przed wybudzeniem audio nigdy nie opuszcza pamięci RAM.
-- **Tryb uśpienia «Hej AETHER» (domyślnie wyłączony):** lokalny detektor energii wycina krótkie wypowiedzi (do 2,5 s), a `faster-whisper` na CPU sprawdza, czy zaczynają się od „Hej AETHER”. Po wybudzeniu AETHER słucha polecenia przez 8 s i wraca do uśpienia. Przełączniki, autostart i *Testuj wybudzanie* są w *Settings → Głos i Audio*, a skrót także w menu Orba i zasobnika.
-- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu), a także **lokalny klon XTTS-v2** (offline; własny serwer użytkownika pod `http://127.0.0.1:8770`, którego AETHER nie uruchamia ani nie instaluje). Każdy silnik ma w Settings oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
+- **Tryb uśpienia «Hej AETHER» (domyślnie wyłączony):** lokalny detektor energii wycina krótkie wypowiedzi (do 2,5 s), a `faster-whisper` na CPU sprawdza, czy zaczynają się od „Hej AETHER”. Po wybudzeniu AETHER słucha polecenia przez 8 s i wraca do uśpienia. Przełączniki, autostart i *Testuj wybudzanie* są w *Ustawienia → Głos i Audio*, a skrót także w menu Orba i zasobnika.
+- **Czytanie odpowiedzi na głos (opcjonalne):** naturalne polskie głosy **Neural** (Marek — domyślny, Zofia; usługa online Microsoft Edge TTS przez `edge-tts`), czytane zdanie po zdaniu już w trakcie generowania odpowiedzi. Bez internetu AETHER przechodzi na głosy **Windows SAPI5** (Paulina, Adam), które można też wybrać na stałe jako tryb w 100% offline. Dodatkowo można wybrać **Gemini TTS** (ten sam klucz co czat), **ElevenLabs** (własny klucz) albo **Piper** (offline; głos pobiera się dopiero po kliknięciu), a także **lokalny klon XTTS-v2** (offline; własny serwer użytkownika pod `http://127.0.0.1:8770`, którego AETHER nie uruchamia ani nie instaluje; [co zrobić, gdy klon milczy](#lokalny-klon-xtts-v2-milczy)). Każdy silnik ma w Ustawieniach oznaczenie *100% offline* lub *Wysyła czytany tekst do chmury*, a gdy chmura zawiedzie, zdanie czyta głos lokalny. `Esc`, *Stop* i Kill-Switch przerywają całą kolejkę.
 - **Obsługa komputera (Computer Control):** okna, strony, multimedia (R1) oraz mysz, pisanie, skróty i pliki w wybranym katalogu (R2). Plan wieloetapowy widać na kafelku zadania; można go wstrzymać, przerwać (`Ctrl+Alt+F9` lub mysz w róg ekranu) albo tylko obejrzeć w trybie **Dry Run**. Okna wrażliwe (R4) są sprawdzane przed każdym zdarzeniem myszy i klawiatury.
-- **Timery, sceny i historia rozmów:** przypomnienia z powiadomieniem Orba i głosem, sceny z bezpiecznych kroków R0/R1 (*Settings → Automatyzacje*) oraz przeszukiwalna historia rozmów z eksportem do `.md`. Wszystko w lokalnym SQLite.
-- **Paleta `Ctrl+K` i komendy `/`:** jedno pole do widoków, ustawień, wtyczek, scen oraz wyszukiwania w rozmowach, pamięci, notatkach, fiszkach, schowku, playbookach i wskazanych plikach. Komendy `/` działają też w pasku Orba.
-- **Efekty głosu i pierścień Orba:** *Naturalny*, *Asystent AI*, *Lekki robot* lub *Radio / Taktyczny* (przetwarzanie w `numpy` na CPU, *Settings → Głos i Audio*). Pierścień wokół Orba pokazuje rzeczywistą głośność mowy, a łuk — czas do końca timera.
+- **Timery, sceny i historia rozmów:** przypomnienia z powiadomieniem Orba i głosem, sceny z bezpiecznych kroków R0/R1 (*Ustawienia → Automatyzacje*) oraz przeszukiwalna historia rozmów z przypinaniem i eksportem do `.md`. Usuniętą rozmowę, fiszkę albo rutynę można przez 5 s przywrócić przyciskiem *Cofnij*. Wszystko w lokalnym SQLite.
+- **Rutyny i „Twój Dzień”:** raport dnia, przypomnienie o nawykach, zachęta do fiszek albo stan systemu o wybranej porze lub co pewien czas (*Ustawienia → Automatyzacje*, `/routine`). Rutyna wykonuje tylko te cztery stałe akcje, a w trybie „Nie przeszkadzać” działa po cichu.
+- **Paleta `Ctrl+K` i komendy `/`:** jedno pole do widoków, ustawień, wtyczek, scen oraz wyszukiwania w rozmowach, pamięci, notatkach, fiszkach, schowku, playbookach i wskazanych plikach. Komendy `/` działają też w pasku Orba, a `/help` pokazuje skróty, gesty i komendy. Strzałki `↑`/`↓` w polu polecenia przywołują wcześniejsze polecenia.
+- **Efekty głosu i pierścień Orba:** *Naturalny*, *Asystent AI*, *Lekki robot* lub *Radio / Taktyczny* (przetwarzanie w `numpy` na CPU, *Ustawienia → Głos i Audio*). Pierścień wokół Orba pokazuje rzeczywistą głośność mowy, a łuk — czas do końca timera.
+- **Główne okno w trzech strefach:** wąski pasek nawigacji po lewej (liczba przy *Wtyczki* to wtyczki z katalogu), szeroki obszar roboczy i panel z dużym Orbem, pigułkami zadań, odtwarzaniem i paskiem poleceń po kliknięciu Orba. Stronę panelu (*Prawa* / *Lewa*) ustawia się w *Ustawienia → Ogólne i Orb*; w oknie węższym niż 900 px panel otwiera przycisk w nagłówku.
+- **Oczy Orba:** mrugają, patrzą za kursorem w pobliżu i pokazują stan (skupienie, myślenie, mowa, błąd, „Nie przeszkadzać”). Wyłącza je *Ustawienia → Ogólne i Orb*; stoją w ukrytym oknie i przy ograniczonych animacjach Windows.
 - **Historia schowka (domyślnie wyłączona):** 20 ostatnich tekstów, tylko w pamięci RAM, bez haseł, kluczy i tekstów z okien wrażliwych.
 - **Wycinek ekranu, szybki raport i układy okien:** zaznaczony obszar odczytuje lokalny OCR albo Gemini (R2); `/brief` podsumowuje dzień z lokalnych danych; *Automatyzacje → Układy okien* zapisują i przywracają otwarte programy.
-- **Własne pliki i `/ask-docs`:** foldery wskazane w *Settings → Pamięć i Playbooki* są indeksowane lokalnie (SQLite FTS5). Odpowiedź podaje źródła `plik:linia`, a fragmenty trafiają do Gemini dopiero po zgodzie R2. Przełącznik *Szukaj w moich plikach* przy polu czatu robi to samo bez komendy.
-- **Obrazy i kod przez upuszczenie:** obraz odczytuje lokalny OCR albo opisuje Gemini (R2); dla kodu są akcje *Wyjaśnij*, *Znajdź błędy*, *Przerób / uprość* i *Streść* (R2).
+- **Własne pliki i `/ask-docs`:** foldery wskazane w *Ustawienia → Pamięć i Playbooki* są indeksowane lokalnie (SQLite FTS5). Odpowiedź podaje źródła `plik:linia`, a fragmenty trafiają do Gemini dopiero po zgodzie R2. Przełącznik *Szukaj w moich plikach* w menu `+` przy polu czatu robi to samo bez komendy.
+- **Obrazy i kod przez upuszczenie:** plik można upuścić w dowolnym miejscu głównego okna; AETHER proponuje wtedy akcje, ale niczego sam nie wysyła. Obraz odczytuje lokalny OCR albo opisuje Gemini (R2); dla kodu są akcje *Wyjaśnij*, *Znajdź błędy*, *Przerób / uprość* i *Streść* (R2).
 - **`/ocr` i `/voice-note`:** tekst z zaznaczonego fragmentu ekranu trafia do schowka bez internetu. Notatkę do 60 s zamienia na tekst lokalny `faster-whisper`; potem można ją zapisać, zamienić w przypomnienie albo wysłać do czatu.
-- **Powiadomienia i „Nie przeszkadzać”:** dzwonek zbiera timery, ostrzeżenia, blokady R4 i awarie głosu. Tryb ciszy włącza się ręcznie albo regułą aktywnego okna (*Settings → Automatyzacje*).
-- **Pod odpowiedzią:** *Skróć*, *Wyjaśnij prościej*, *Przykład kodu*, *Czytaj*, *Zapisz do notatek*, a gdy działa Ollama, także *Porównaj z lokalnym*.
-- **Widżet Orba, akcenty, statystyki i kopia danych:** wszystko w *Settings*; widżet jest domyślnie wyłączony, a kopia nie zawiera kluczy, tokenów, rozmów ani dzienników.
-- **Katalog 24 wbudowanych wtyczek (i 3 starszych):** domyślnie wyłączonych, włączanych w *Settings → Wtyczki* po sprawdzeniu i akceptacji uprawnień ([lista](#wbudowane-wtyczki)).
-- **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Settings → AI / Gemini*.
+- **Powiadomienia i „Nie przeszkadzać”:** dzwonek zbiera timery, ostrzeżenia, blokady R4 i awarie głosu. Tryb ciszy włącza się ręcznie albo regułą aktywnego okna (*Ustawienia → Automatyzacje*).
+- **Pod ostatnią odpowiedzią** (pod starszymi po najechaniu)**:** *Skróć*, *Wyjaśnij prościej*, *Przykład kodu*, *Czytaj*, *Zapisz do notatek*, a gdy działa Ollama, także *Porównaj z lokalnym*.
+- **Dwa motywy:** *Obsidian Glass* (domyślny) i *Obsidian Matte* w *Ustawienia → Ogólne i Orb*. *Glass* rozmywa tło wyłącznie pod małymi pływającymi warstwami, *Matte* nie używa rozmycia wcale. Akcent (*Kolor motywu* albo jeden z czterech) zmienia tylko przyciski, zaznaczenia i Orba. Animacje używają wyłącznie `transform` i `opacity`, a w ukrytym oknie stoją.
+- **„Teraz odtwarzane” pod Orbem, statystyki i kopia danych:** wszystko w *Ustawieniach*; pigułka utworu jest domyślnie wyłączona i widoczna tylko podczas odtwarzania, a kopia nie zawiera kluczy, tokenów, rozmów ani dzienników.
+- **Katalog 27 wbudowanych wtyczek (i 3 starszych):** domyślnie wyłączonych, włączanych w *Wtyczki* po sprawdzeniu i akceptacji uprawnień ([lista](#wbudowane-wtyczki)).
+- **Zwięzłe odpowiedzi po polsku:** domyślnie 1–3 krótkie zdania; styl *Krótki / Normalny / Szczegółowy* wybiera się w *Ustawienia → AI / Gemini*.
 - **AetherSpace (scena AR, CPU, 0 MB VRAM):** podgląd z kamery na żywo ze szkieletem dłoni i pływającymi oknami (AETHER, Tablica, Timer, Monitor systemu, Schowek i dokument, Kalkulator, Zadania, Podgląd 3D), które obsługuje się dłonią lub myszą. Gesty działają wyłącznie na tej scenie i nie przejmują kursora Windows.
 - **Hand Steering (sterowanie dłonią poza AR, CPU, 0 MB VRAM):** osobny, domyślnie wyłączony tryb, w którym gesty z kamery uruchamiają bezpieczne akcje w całym systemie (Orb, przewijanie, pauza zadania, wstrzymanie nasłuchu). Gest nigdy nie klika ani nie zatwierdza zgody.
 - **Screen Vision (Gemini Vision, R2 + blokada R4):** przechwytywanie ekranu lub aktywnego okna na żądanie (`mss`) i analiza obrazu bezpośrednio w Google Gemini Vision API (bez wymogu lokalnego Tesseracta), z twardą blokadą R4 dla okien wrażliwych (Incognito, bankowość, menedżery haseł, UAC).
@@ -102,7 +106,7 @@ npm.cmd --prefix apps\desktop ci
 
 ### 3.3. Opcjonalne pakiety lokalnych sensorów (CPU, 0 MB VRAM)
 
-Brak poniższych pakietów **nie blokuje** startu ani działania rdzenia AETHER — funkcje zgłaszają czytelny status w *Settings*:
+Brak poniższych pakietów **nie blokuje** startu ani działania rdzenia AETHER — funkcje zgłaszają czytelny status w *Ustawieniach*:
 
 ```cmd
 :: AetherSpace i Hand Steering (kamera + gesty dłoni na CPU)
@@ -114,13 +118,13 @@ backend\.venv\Scripts\python.exe -m pip install sounddevice openwakeword faster-
 :: Naturalne głosy Neural (Edge TTS, wymagają internetu; bez pakietu działają głosy Windows)
 backend\.venv\Scripts\python.exe -m pip install edge-tts sounddevice "av<17"
 
-:: Głosy offline Piper (licencja GPL-3.0); sam głos pobiera się w Settings → Głos i Audio
+:: Głosy offline Piper (licencja GPL-3.0); sam głos pobiera się w Ustawienia → Głos i Audio
 backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
 ```
 
 ### 3.4. Konfiguracja klucza Google Gemini API
 1. Uruchom AETHER (natywnie przez Tauri 2 lub w trybie dev przez `scripts\dev.cmd`).
-2. Przejdź do zakładki **Settings → Gemini API**.
+2. Przejdź do zakładki **Ustawienia → AI / Gemini**.
 3. Wklej swój klucz z Google AI Studio (zapisywany wyłącznie w lokalnym magazynie sekretów poza repozytorium i poza SQLite) i kliknij **Zapisz klucz**.
 4. Kliknij **Testuj połączenie**, aby pobrać listę dostępnych modeli i wybrać model (domyślnie `gemini-3.5-flash-lite`).
 
@@ -163,7 +167,9 @@ backend\.venv\Scripts\python.exe -m pip install "piper-tts>=1.9,<2"
 | `/voice <tryb>` | Efekt głosu |
 | `/style <krotki\|normalny\|szczegolowy>` | Długość odpowiedzi |
 | `/run <scena>` | Uruchomienie sceny |
+| `/routine [nazwa]` | Lista rutyn albo uruchomienie jednej |
 | `/plugin <id> [akcja]` | Otwarcie włączonej wtyczki |
+| `/mood <mina>` · `/help` | Mina Orba, np. `/mood boop` · ściąga ze skrótami |
 
 ---
 
@@ -175,7 +181,7 @@ Kamerę obsługuje jeden wspólny moduł (`backend/aether/camera/`), więc naraz
 
 ### AetherSpace — scena AR
 
-Otwierasz ją z górnej nawigacji, z menu Orba, z *Settings → Wzrok i AR* albo poleceniem *„Otwórz AetherSpace”*. Samo otwarcie nie włącza kamery. Każdą czynność można też wykonać myszą.
+Otwierasz ją z górnego paska, z menu Orba, z *Ustawienia → Wzrok i AR* albo poleceniem *„Otwórz AetherSpace”*. Samo otwarcie nie włącza kamery. Każdą czynność można też wykonać myszą.
 
 | Gest | Działanie na scenie |
 |---|---|
@@ -194,7 +200,7 @@ Wysłanie dokumentu do Gemini to zgoda R2, dlatego jego przycisk „Streść” 
 
 ### Hand Steering — sterowanie poza AR
 
-Włączasz je w *Settings → Wzrok i AR*; po ponownym uruchomieniu AETHER jest znowu wyłączone. Czułość, wygładzanie, martwą strefę i akcje gestów można zmienić.
+Włączasz je w *Ustawienia → Wzrok i AR*; po ponownym uruchomieniu AETHER jest znowu wyłączone. Czułość, wygładzanie, martwą strefę i akcje gestów można zmienić.
 
 | Gest | Kod gestu | Akcja domyślna |
 |---|---|---|
@@ -214,7 +220,7 @@ Opcjonalnie palec wskazujący może przesuwać kursor Windows, ale nigdy nie kli
 | Poziom | Zakres | Zasada egzekwowana przez `PermissionManager` |
 |---|---|---|
 | **R0 — Odczyt** | Status backendu, informacje systemowe, lista procesów, odczyt dozwolonych plików, wtyczki R0 | Automatycznie w dozwolonym zakresie |
-| **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, strony, multimedia, timery, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Settings) |
+| **R1 — Niskie ryzyko** | Uruchomienie aplikacji z allowlisty, głośność, okna, strony, multimedia, timery, Playbooki | Automatycznie (można wyłączyć `r1_auto_allow` w Ustawieniach) |
 | **R2 — Średnie ryzyko** | Zapis plików, terminal z allowlisty, Sandbox (odczyt), Browser (odczyt), UI Auto (odczyt), Screen Vision, mysz/pisanie/skróty (`computer.*`), akcje AI na schowku (zawsze osobna zgoda) | Wymaga jednorazowego potwierdzenia lub aktywnej sesji zaufanej |
 | **R3 — Wysokie ryzyko** | Sandbox (zapis), UI Auto (klikanie/wpisywanie), usuwanie notatek, formularze w przeglądarce | **Zawsze** osobne ręczne kliknięcie „Zatwierdź” (brak sesji zaufanej, brak zatwierdzania gestem) |
 | **R4 — Krytyczne** | Procesy krytyczne (`explorer.exe`, `csrss.exe`), SSRF (`127.0.0.1`, `169.254.169.254`, `file://`), okna wrażliwe (Incognito, KeePassXC/Bitwarden, banki, UAC), eskalacja uprawnień | **Bezwarunkowa twarda blokada** |
@@ -261,22 +267,22 @@ def run_tool(tool_name: str, args: dict) -> dict:
     return plugin.run(tool_name, args)
 ```
 
-2. Wygeneruj `manifest.json` (`plugin.write_manifest(Path("plugins/moja-wtyczka"))`), otwórz **Settings → Wtyczki**, kliknij **Odśwież → Waliduj → Testuj → Akceptuj → Włącz**.
+2. Wygeneruj `manifest.json` (`plugin.write_manifest(Path("plugins/moja-wtyczka"))`), otwórz **Wtyczki**, kliknij **Odśwież → Waliduj → Testuj → Akceptuj → Włącz**.
 3. Narzędzie `plugin.moja-wtyczka.hello` zostanie automatycznie zarejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) bez żadnej edycji kodu rdzenia!
 
 Zobacz pełny przewodnik w [docs/PLUGINS.md](docs/PLUGINS.md) oraz wzorcową wtyczkę [plugins/pomodoro-timer/plugin.py](plugins/pomodoro-timer/plugin.py).
 
 ### Wbudowane wtyczki
 
-Wszystkie są domyślnie wyłączone. *Settings → Wtyczki → Sprawdź i włącz…* uruchamia walidację i testy, pokazuje uprawnienia i czeka na akceptację. Włączona wtyczka działa z `Ctrl+K`, przez `/plugin` i w rozmowie.
+Wszystkie są domyślnie wyłączone. *Wtyczki → Sprawdź i włącz…* uruchamia walidację i testy, pokazuje uprawnienia i czeka na akceptację. Włączona wtyczka działa z `Ctrl+K`, przez `/plugin` i w rozmowie.
 
-- **Deweloperskie:** `git-pulse`, `dev-ports`, `text-dev-toolkit`, `unit-color-calc`, **`sqlite-inspector`**, **`http-scratchpad`**, **`regex-log-tailer`**, **`cron-date-lab`**
-- **Produktywność:** `notes-quickpad`, `focus-tracker`, **`file-organizer`**, **`qr-barcode-lab`**, **`flashcard-deck`**, **`habit-streak`**, **`markdown-studio`**
-- **Hobby i Studio:** `metronome-studio`, `klipper-monitor`, `speed-scramble`, **`music-chord-lab`**, **`gcode-inspector`**
-- **Sieć:** `weather-openmeteo`, `rss-digest`, **`net-pulse`**
+- **Deweloperskie:** `git-pulse`, `dev-ports`, `text-dev-toolkit`, `unit-color-calc`, `sqlite-inspector`, `http-scratchpad`, `regex-log-tailer`, `cron-date-lab`, **`git-scribe`**
+- **Produktywność:** `notes-quickpad`, `focus-tracker`, `file-organizer`, `qr-barcode-lab`, `flashcard-deck`, `habit-streak`, `markdown-studio`, **`duplicate-finder`**, **`study-pdf`**
+- **Hobby i Studio:** `metronome-studio`, `klipper-monitor`, `speed-scramble`, `music-chord-lab`, `gcode-inspector`
+- **Sieć:** `weather-openmeteo`, `rss-digest`, `net-pulse`
 - **System:** `system-sentinel`
 
-Pogrubiono 12 najnowszych. Opisy i poziomy ryzyka wszystkich 24 wtyczek są w [docs/PLUGINS.md](docs/PLUGINS.md#5-katalog-wbudowanych-wtyczek).
+Pogrubiono 3 najnowsze. Opisy i poziomy ryzyka wszystkich 27 wtyczek są w [docs/PLUGINS.md](docs/PLUGINS.md#5-katalog-wbudowanych-wtyczek).
 
 ---
 
@@ -311,9 +317,10 @@ cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 |---|---|---|
 | `npm.ps1 cannot be loaded` w PowerShell | `ExecutionPolicy: Restricted` na Windows 11 | Używaj `npm.cmd` oraz `scripts\dev.cmd` zamiast skryptów `.ps1`. |
 | `cargo is not recognized` | `%USERPROFILE%\.cargo\bin` nie dodane do bieżącej sesji PATH | Uruchom ponownie terminal po instalacji `rustup` lub dodaj `$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"`. |
-| Błąd `HTTP 429` lub `HTTP 503` z Gemini API | Chwilowy limit Free Tier lub przeciążenie serwerów Google | AETHER automatycznie ponawia zapytanie (exponential backoff `1s → 2s → 4s`). Jeśli błąd się utrzymuje, wybierz inny model w *Settings → Gemini API* (np. `gemini-3.5-flash-lite`). |
+| Błąd `HTTP 429` lub `HTTP 503` z Gemini API | Chwilowy limit Free Tier lub przeciążenie serwerów Google | AETHER automatycznie ponawia zapytanie (exponential backoff `1s → 2s → 4s`). Jeśli błąd się utrzymuje, wybierz inny model w *Ustawienia → AI / Gemini* (np. `gemini-3.5-flash-lite`). |
 | `Blokada R4 (Screen Vision)` | Aktywne okno to przeglądarka Incognito, bank, KeePassXC/Bitwarden lub UAC | Zamknij lub przełącz okno wrażliwe na zwykłe okno przed ponowną analizą ekranu. |
-| AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Settings → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
-| „Hej AETHER” nie wybudza | Cichy mikrofon lub inny domyślny mikrofon w Windows | Kliknij *Testuj wybudzanie* w *Settings → Głos i Audio* i sprawdź, co AETHER usłyszał. |
-| Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Settings → Głos i wybudzanie* (domyślnie `60%`). |
+| AetherSpace lub Hand Steering nie włącza kamery | Brak opcjonalnych pakietów `opencv-python` / `mediapipe`, brak modelu dłoni lub kamera zajęta przez inny program | Zainstaluj `pip install opencv-python mediapipe` w `backend\.venv` i wybierz właściwy indeks kamery (`0`, `1`, `2`) w *Ustawienia → Wzrok i AR*. Model dłoni pobiera `scripts\media_setup.py`. |
+| „Hej AETHER” nie wybudza | Cichy mikrofon lub inny domyślny mikrofon w Windows | Kliknij *Testuj wybudzanie* w *Ustawienia → Głos i Audio* i sprawdź, co AETHER usłyszał. |
+| <a id="lokalny-klon-xtts-v2-milczy"></a>Lokalny klon XTTS-v2 milczy albo mówi głos Windows | Serwer klonu nie działa (AETHER go nie uruchamia) albo czeka na akceptację licencji modelu | Uruchom `start_voice_server.ps1` w folderze serwera klonu: `powershell -ExecutionPolicy Bypass -File start_voice_server.ps1`. Przy pierwszym zdaniu serwer pyta o licencję Coqui: przeczytaj ją i odpowiedz `y` albo ustaw wcześniej `COQUI_TOS_AGREED=1`. Pierwsze zdanie może trwać około 40 s, bo ładuje się model. Stan pokazuje *Ustawienia → Głos i Audio*. |
+| Double Clap reaguje zbyt łatwo lub wcale | Różna czułość mikrofonu / pogłos w pokoju | Dostosuj suwak **Czułość Double Clap** w *Ustawienia → Głos i Audio* (domyślnie `60%`). |
 | Port `8765` jest zajęty | Poprzednia instancja backendu nie została zamknięta | Zamknij AETHER z ikony w System Tray (*Zakończ AETHER*) lub ustaw `AETHER_BACKEND_PORT`. |

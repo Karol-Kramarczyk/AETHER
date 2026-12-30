@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 11
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -110,6 +110,8 @@ class SQLiteStore:
                 self._migrate_to_v9(conn)
             if version < 10:
                 self._migrate_to_v10(conn)
+            if version < 11:
+                self._migrate_to_v11(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -562,6 +564,22 @@ class SQLiteStore:
                 value = excluded.value,
                 updated_at = excluded.updated_at;
             """,
+            ("10", _utc_now_iso()),
+        )
+
+    def _migrate_to_v11(self, conn: sqlite3.Connection) -> None:
+        """Conversations can be pinned to the top of the history."""
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(conversations);")}
+        if "pinned" not in columns:
+            conn.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;")
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
 
@@ -679,24 +697,31 @@ class SQLiteStore:
             conn.execute("UPDATE conversations SET title = ? WHERE id = ?;", (title, conversation_id))
 
     def list_conversations(self, query: str = "", *, limit: int = 100) -> list[dict[str, Any]]:
-        """Non-empty conversations, newest first, whose title or messages contain ``query``."""
+        """Non-empty conversations, pinned and then newest first, whose title or messages contain ``query``."""
         with closing(self._connect()) as conn:
             # SQLite ignores letter case only in ASCII; Polish letters need Python.
             conn.create_function("folded", 1, lambda text: str(text or "").casefold(), deterministic=True)
             rows = conn.execute(
                 """
-                SELECT c.id, c.title, c.created_at, c.updated_at,
+                SELECT c.id, c.title, c.created_at, c.updated_at, c.pinned,
                        (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
                 FROM conversations c
                 WHERE EXISTS (
                     SELECT 1 FROM messages m WHERE m.conversation_id = c.id
                     AND (? = '' OR instr(folded(m.content), ?) > 0 OR instr(folded(c.title), ?) > 0)
                 )
-                ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?;
+                ORDER BY c.pinned DESC, c.updated_at DESC, c.rowid DESC LIMIT ?;
                 """,
                 (*[query.strip().casefold()] * 3, max(1, min(limit, 500))),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "pinned": bool(row["pinned"])} for row in rows]
+
+    def pin_conversation(self, conversation_id: str, pinned: bool) -> bool:
+        with closing(self._connect()) as conn, conn:
+            changed = conn.execute(
+                "UPDATE conversations SET pinned = ? WHERE id = ?;", (int(pinned), conversation_id)
+            ).rowcount
+        return changed > 0
 
     def all_messages(self, conversation_id: str) -> list[dict[str, Any]]:
         """The whole conversation, for export."""
@@ -756,10 +781,30 @@ class SQLiteStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def delete_conversation(self, conversation_id: str) -> None:
-        """Delete a conversation and its messages."""
+    def delete_conversation(self, conversation_id: str) -> dict[str, list[dict[str, Any]]]:
+        """Delete a conversation and its messages; the removed rows are returned for ``restore_conversation``."""
         with closing(self._connect()) as conn, conn:
+            removed = {
+                table: [dict(row) for row in conn.execute(
+                    f"SELECT rowid AS rowid, * FROM {table} WHERE {column} = ? ORDER BY rowid;", (conversation_id,)
+                )]
+                for table, column in (("conversations", "id"), ("messages", "conversation_id"))
+            }  # fmt: skip
             conn.execute("DELETE FROM conversations WHERE id = ?;", (conversation_id,))
+        return removed
+
+    def restore_conversation(self, removed: dict[str, list[dict[str, Any]]]) -> None:
+        """Put back what ``delete_conversation`` returned. A row number taken in the meantime is not reused."""
+        with closing(self._connect()) as conn, conn:
+            for table in ("conversations", "messages"):
+                for row in removed[table]:
+                    values = dict(row)
+                    if conn.execute(f"SELECT 1 FROM {table} WHERE rowid = ?;", (row["rowid"],)).fetchone():
+                        del values["rowid"]
+                    conn.execute(
+                        f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))});",
+                        tuple(values.values()),
+                    )
 
     def record_session_start(self, session_id: str, client_type: str = "backend") -> dict[str, Any]:
         """Insert or update a session record and return its stored representation."""

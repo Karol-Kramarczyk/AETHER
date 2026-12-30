@@ -9,7 +9,7 @@ const REFRESH_MS = 2500;
 
 function Body({ text }: { text: string }) {
   return (
-    <p className="min-h-0 flex-1 overflow-auto rounded-xl bg-black/30 p-3.5 leading-relaxed break-words whitespace-pre-wrap">
+    <p className="min-h-0 flex-1 overflow-auto rounded-xl bg-canvas/30 p-3.5 leading-relaxed break-words whitespace-pre-wrap">
       {text}
     </p>
   );
@@ -37,11 +37,11 @@ function DocumentCard({ context }: Pick<ArWindowProps, "context">) {
       </p>
       <Body text={file.answer ?? file.preview ?? (file.busy ? "Odczytuję plik…" : "Brak podglądu.")} />
       {file.error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {file.error}
         </p>
       )}
-      <p role={needsMouse ? "alert" : undefined} className={needsMouse ? "text-[#F2C97D]" : "text-xs text-white/55"}>
+      <p role={needsMouse ? "alert" : undefined} className={needsMouse ? "text-warn-text" : "text-xs text-muted"}>
         {needsMouse
           ? "To zgoda R2: kliknij „Streść” myszą."
           : "„Streść” wysyła tekst z zamaskowanymi sekretami do Gemini (zgoda R2, tylko mysz)."}
@@ -117,8 +117,8 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
 
   if (clip && !clip.enabled) {
     return (
-      <p className="leading-relaxed text-white/70">
-        Podgląd schowka jest wyłączony. Włącz „Clipboard Quick Actions” w Settings → Ogólne i Orb
+      <p className="leading-relaxed text-fg/70">
+        Podgląd schowka jest wyłączony. Włącz „Clipboard Quick Actions” w Ustawienia → Ogólne i Orb
         albo wczytaj dokument, przeciągając plik na okno AETHER.
       </p>
     );
@@ -126,7 +126,7 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
   return (
     <>
       <p className="font-medium">
-        Schowek{visible && <span className="text-white/50"> · {clip?.char_count} znaków</span>}
+        Schowek{visible && <span className="text-muted"> · {clip?.char_count} znaków</span>}
       </p>
       <Body
         text={
@@ -136,13 +136,13 @@ function ClipboardCard({ context }: Pick<ArWindowProps, "context">) {
         }
       />
       {(error ?? task?.error) && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error ?? task?.error}
         </p>
       )}
       <p
         role={task?.pending_approval ? "alert" : undefined}
-        className={task?.pending_approval ? "text-[#F2C97D]" : "text-xs text-white/55"}
+        className={task?.pending_approval ? "text-warn-text" : "text-xs text-muted"}
       >
         {task?.pending_approval
           ? "Czeka na zgodę R2. Otwórz Assistant i zdecyduj myszą."

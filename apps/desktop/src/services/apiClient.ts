@@ -44,6 +44,8 @@ import type {
   RegionAnalysisResponse,
   RegisteredToolInfo,
   RemindersResponse,
+  RoutineInput,
+  RoutinesResponse,
   Scene,
   SceneStep,
   ScreenRegion,
@@ -253,6 +255,9 @@ export interface AetherTransport {
   startConversation?(): Promise<ConversationResponse>;
   openConversation?(id: string): Promise<ConversationResponse>;
   deleteConversation?(id: string): Promise<{ deleted: boolean }>;
+  /** Only the latest deletion, for a short while. */
+  restoreConversation?(id: string): Promise<{ restored: boolean }>;
+  pinConversation?(id: string, pinned: boolean): Promise<{ pinned: boolean }>;
   exportConversation?(id: string): Promise<{ path: string; filename: string }>;
   getSystemMetrics?(): Promise<SystemMetrics>;
   getAetherSpaceStatus?(): Promise<AetherSpaceStatus>;
@@ -265,6 +270,15 @@ export interface AetherTransport {
   updateHandSteeringSettings?(payload: HandSteeringSettingsUpdate): Promise<HandSteeringStatus>;
   startHandSteering?(): Promise<HandSteeringStatus>;
   stopHandSteering?(): Promise<HandSteeringStatus>;
+  getRoutines?(): Promise<RoutinesResponse>;
+  saveRoutine?(routine: RoutineInput, id?: string): Promise<RoutinesResponse>;
+  deleteRoutine?(id: string): Promise<RoutinesResponse>;
+  /** Only the latest deletion can be undone. */
+  restoreRoutine?(id: string): Promise<RoutinesResponse>;
+  routineAction?(id: string, action: "pause" | "resume" | "run-now"): Promise<RoutinesResponse>;
+  setGreeting?(enabled: boolean): Promise<RoutinesResponse>;
+  /** Speaks at most once a day and only when the user turned the greeting on. */
+  greet?(): Promise<{ text: string | null }>;
   getKnowledge?(): Promise<KnowledgeStatus>;
   setKnowledgeFolders?(folders: string[]): Promise<KnowledgeStatus>;
   refreshKnowledge?(): Promise<KnowledgeStatus>;
@@ -1126,6 +1140,8 @@ export const httpTransport: AetherTransport = {
   openConversation: (id) =>
     send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/open`),
   deleteConversation: (id) => send("DELETE", `/api/v1/ai/conversations/${encodeURIComponent(id)}`),
+  restoreConversation: (id) => send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/restore`),
+  pinConversation: (id, pinned) => send("PUT", `/api/v1/ai/conversations/${encodeURIComponent(id)}/pin`, { pinned }),
   exportConversation: (id) =>
     send("POST", `/api/v1/ai/conversations/${encodeURIComponent(id)}/export`),
 
@@ -1190,6 +1206,14 @@ export const httpTransport: AetherTransport = {
       method: "POST",
       protectedEndpoint: true,
     }),
+
+  getRoutines: () => send("GET", "/api/v1/routines"),
+  saveRoutine: (routine, id) => send(id ? "PUT" : "POST", `/api/v1/routines${id ? `/${encodeURIComponent(id)}` : ""}`, routine),
+  deleteRoutine: (id) => send("DELETE", `/api/v1/routines/${encodeURIComponent(id)}`),
+  restoreRoutine: (id) => send("POST", `/api/v1/routines/${encodeURIComponent(id)}/restore`),
+  routineAction: (id, action) => send("POST", `/api/v1/routines/${encodeURIComponent(id)}/${action}`),
+  setGreeting: (enabled) => send("PUT", "/api/v1/routines/settings/greeting", { enabled }),
+  greet: () => send("POST", "/api/v1/routines/settings/greet"),
 
   getKnowledge: () => send("GET", "/api/v1/knowledge"),
   setKnowledgeFolders: (folders) => send("PUT", "/api/v1/knowledge/folders", { folders }),

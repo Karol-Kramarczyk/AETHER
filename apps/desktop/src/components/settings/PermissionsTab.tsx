@@ -8,11 +8,11 @@ const TRUSTED_TOOLS = ["notes.save", "files.write", "terminal.run_allowed"];
 const TRUSTED_COMPUTER_TOOLS = ["computer.mouse", "computer.type_text", "computer.hotkey", "computer.files"];
 
 const RISK_STYLE: Record<string, string> = {
-  R0: "bg-white/8 text-[#F2F2F5]/70",
-  R1: "bg-white/8 text-[#F2F2F5]/85",
-  R2: "bg-[#E5A93C]/12 text-[#F2C97D]",
-  R3: "bg-[#E05A6D]/14 text-[#F4A6B0]",
-  R4: "bg-[#E05A6D]/30 text-white",
+  R0: "bg-tint/8 text-fg/70",
+  R1: "bg-tint/8 text-fg/85",
+  R2: "bg-warn/12 text-warn-text",
+  R3: "bg-danger/14 text-danger-text",
+  R4: "bg-danger/30 text-fg",
 };
 
 interface PermissionsTabProps {
@@ -143,12 +143,12 @@ export function PermissionsTab({
           title={`Zarejestrowane narzędzia (${tools.length})`}
           description="AETHER może użyć wyłącznie narzędzi z tej listy."
         >
-          <ul className="divide-y divide-white/6">
+          <ul className="divide-y divide-edge/60">
             {tools.map((tool) => (
               <li key={tool.name} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <p className="font-mono">{tool.name}</p>
-                  <p className="mt-0.5 text-[#F2F2F5]/55">{tool.description}</p>
+                  <p className="mt-0.5 text-muted">{tool.description}</p>
                 </div>
                 <span
                   className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${RISK_STYLE[tool.risk_level] ?? RISK_STYLE.R0}`}

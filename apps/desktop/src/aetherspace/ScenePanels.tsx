@@ -2,7 +2,7 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import { usePointerDrag } from "./pointerDrag";
 import { MAX_DIMMER, PRESETS, useArState, type ArStore } from "./store";
 
-const PANEL = "aether-ar-glass rounded-2xl border border-white/12 p-2";
+const PANEL = "aether-ar-glass rounded-2xl border border-edge p-2";
 
 /** A slider that can also be dragged with a pinch, unlike the native one. */
 function DimmerSlider({ store }: { store: ArStore }) {
@@ -25,7 +25,7 @@ function DimmerSlider({ store }: { store: ArStore }) {
     <div className="px-2 pt-2">
       <p className="flex justify-between text-xs">
         <span>Przyciemnienie tła</span>
-        <span className="text-white/60 tabular-nums">{dimmer}%</span>
+        <span className="text-muted tabular-nums">{dimmer}%</span>
       </p>
       <div
         {...drag}
@@ -40,14 +40,14 @@ function DimmerSlider({ store }: { store: ArStore }) {
         onKeyDown={onKeyDown}
         className="aether-ar-target flex h-11 cursor-pointer touch-none items-center rounded-lg"
       >
-        <span className="relative h-1.5 w-full rounded-full bg-white/15">
+        <span className="relative h-1.5 w-full rounded-full bg-tint/15">
           <span
             style={{ width: `${(dimmer / MAX_DIMMER) * 100}%` }}
             className="absolute inset-y-0 left-0 rounded-full bg-accent"
           />
           <span
             style={{ left: `${(dimmer / MAX_DIMMER) * 100}%` }}
-            className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"
+            className="absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg"
           />
         </span>
       </div>
@@ -68,7 +68,7 @@ export function PresetsPanel({ store, onDone }: { store: ArStore; onDone: () => 
             store.applyPreset(id);
             onDone();
           }}
-          className="aether-ar-target h-11 rounded-xl bg-white/8 px-4 text-xs font-medium transition hover:bg-white/15 disabled:opacity-40"
+          className="aether-ar-target h-11 rounded-xl bg-tint/8 px-4 text-xs font-medium transition hover:bg-tint/15 disabled:opacity-40"
         >
           {label}
         </button>
@@ -129,14 +129,14 @@ export function ViewPanel({ store, camera, disabled, onChangeCamera }: ViewPanel
           title={item.title}
           disabled={item.disabled}
           onClick={item.toggle}
-          className="aether-ar-target flex h-11 w-full items-center justify-between rounded-xl px-2 text-left text-xs transition hover:bg-white/8 disabled:opacity-40"
+          className="aether-ar-target flex h-11 w-full items-center justify-between rounded-xl px-2 text-left text-xs transition hover:bg-tint/8 disabled:opacity-40"
         >
           {item.label}
           <span
             aria-hidden="true"
-            className={`h-6 w-10 rounded-full p-1 transition ${item.on ? "bg-accent" : "bg-white/20"}`}
+            className={`h-6 w-10 rounded-full p-1 transition ${item.on ? "bg-accent" : "bg-tint/20"}`}
           >
-            <span className={`block h-4 w-4 rounded-full bg-white transition ${item.on ? "translate-x-4" : ""}`} />
+            <span className={`block h-4 w-4 rounded-full bg-fg transition ${item.on ? "translate-x-4" : ""}`} />
           </span>
         </button>
       ))}

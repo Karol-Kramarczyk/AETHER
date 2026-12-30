@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ApprovalRequestRecord, RiskLevel } from "../types/system";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./settings/ui";
 
 export const SANDBOX_EPHEMERAL_SCRIPT_TOOL = "sandbox.run_ephemeral_script";
 
@@ -20,18 +21,18 @@ function getRiskBadgeMeta(riskLevel: RiskLevel): RiskBadgeMeta {
   if (riskLevel === "R3") {
     return {
       label: "R3 — Modyfikacja plików",
-      className: "border border-[#E05A6D]/45 bg-[#E05A6D]/15 text-[#F4A6B0]",
+      className: "border border-danger/45 bg-danger/15 text-danger-text",
     };
   }
   if (riskLevel === "R2") {
     return {
       label: "R2 — Tylko odczyt",
-      className: "border border-[#E5A93C]/40 bg-[#E5A93C]/15 text-[#F7DC9E]",
+      className: "border border-warn/40 bg-warn/15 text-warn-text",
     };
   }
   return {
     label: `Poziom ${riskLevel}`,
-    className: "border border-white/15 bg-white/10 text-[#F2F2F5]/85",
+    className: "border border-edge bg-tint/10 text-fg/85",
   };
 }
 
@@ -118,18 +119,18 @@ export function SandboxScriptApproval({
     <div
       data-testid="approval-prompt"
       data-approval-kind="sandbox-script"
-      className="mt-4 space-y-3 rounded-[3px] border border-accent/60 border-l-2 border-l-accent-soft bg-[#181A22] p-3.5 text-xs text-[#F2F2F5]"
+      className="mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs text-fg"
     >
       {/* Header & security badges */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]">
-            Wymagana zgoda · Skrypt Python
+          <span className="text-[11px] font-semibold text-fg">
+            Potrzebna Twoja zgoda · Skrypt Python
             {stepContextLabel ? ` · ${stepContextLabel}` : ""}
           </span>
           <span
             data-testid="sandbox-risk-badge"
-            className={`rounded-[2px] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${riskBadge.className}`}
+            className={`rounded-lg px-2.5 py-0.5 text-[11px] font-semibold ${riskBadge.className}`}
           >
             {riskBadge.label}
           </span>
@@ -138,16 +139,16 @@ export function SandboxScriptApproval({
         <div className="flex flex-wrap items-center gap-1.5">
           <span
             data-testid="sandbox-isolation-badge"
-            className="inline-flex items-center gap-1.5 rounded-[2px] border border-accent/55 bg-accent/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-accent-pale"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-accent/55 bg-accent/20 px-2.5 py-0.5 text-[11px] font-semibold text-accent-pale"
           >
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 rotate-45 bg-accent-soft"
+              className="h-1.5 w-1.5 rounded-full bg-accent-soft"
             />
             Python -I Sandbox · brak sieci
           </span>
           {timeoutSeconds !== null && (
-            <span className="rounded-[2px] border border-white/15 bg-[#0A0B0E] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] tabular-nums text-[#F2F2F5]/75">
+            <span className="rounded-lg border border-edge bg-canvas px-2 py-0.5 text-[11px] tabular-nums text-fg/75">
               Limit: {timeoutSeconds} s
             </span>
           )}
@@ -155,31 +156,23 @@ export function SandboxScriptApproval({
       </div>
 
       {/* Mandatory 2-line summary */}
-      <div className="rounded-[3px] border border-accent/35 bg-[#0A0B0E] px-3 py-2">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-soft">
-          Podsumowanie działania
-        </p>
-        <div
-          data-testid="sandbox-script-summary"
-          className="mt-1 space-y-0.5 text-xs leading-relaxed text-[#F2F2F5]/95"
-        >
-          {summaryLines.map((line, index) => (
-            <p key={index} className="line-clamp-2">
-              {line}
-            </p>
-          ))}
-        </div>
+      <div data-testid="sandbox-script-summary" className="space-y-0.5 leading-relaxed">
+        {summaryLines.map((line, index) => (
+          <p key={index} className="line-clamp-2">
+            {line}
+          </p>
+        ))}
       </div>
 
       {/* Collapsible full code preview */}
-      <div className="overflow-hidden rounded-[3px] border border-accent/40 bg-[#0A0B0E]">
+      <div className="overflow-hidden rounded-lg border border-edge bg-canvas">
         <button
           type="button"
           data-testid="sandbox-code-toggle"
           aria-expanded={codeExpanded}
           aria-controls={previewId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 bg-[#13151B] px-3 py-2 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/90 transition hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-soft"
+          className="flex w-full items-center justify-between gap-2 bg-surface px-3 py-2 text-left text-[11px] font-semibold text-fg/90 transition hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-soft"
         >
           <span className="flex items-center gap-2">
             <span className="font-mono text-accent-soft" aria-hidden="true">
@@ -187,7 +180,7 @@ export function SandboxScriptApproval({
             </span>
             <span>
               Podgląd kodu Python{" "}
-              <span className="tabular-nums text-[#F2F2F5]/55">
+              <span className="tabular-nums text-muted">
                 ({formatPolishLineCount(codeLines.length)})
               </span>
             </span>
@@ -201,7 +194,7 @@ export function SandboxScriptApproval({
           <pre
             id={previewId}
             data-testid="sandbox-code-preview"
-            className="max-h-60 overflow-auto whitespace-normal border-t border-accent/30 bg-[#0A0B0E] p-2.5 font-mono text-[11px] leading-5 text-[#F2F2F5]"
+            className="max-h-60 overflow-auto whitespace-normal border-t border-edge bg-canvas p-2.5 font-mono text-[11px] leading-5 text-fg"
           >
             {codeLines.length > 0 ? (
               <code className="block min-w-max">
@@ -217,23 +210,23 @@ export function SandboxScriptApproval({
                     >
                       {index + 1}
                     </span>
-                    <span className="whitespace-pre text-[#F2F2F5]/95">
+                    <span className="whitespace-pre text-fg/95">
                       {line.length > 0 ? line : " "}
                     </span>
                   </span>
                 ))}
               </code>
             ) : (
-              <span className="text-[#F2F2F5]/50">(Brak kodu skryptu do podglądu)</span>
+              <span className="text-muted">(Brak kodu skryptu do podglądu)</span>
             )}
           </pre>
         )}
       </div>
 
       {/* Target directory / resources & safety metadata */}
-      <dl className="space-y-1 text-[11px] text-[#F2F2F5]/80">
+      <dl className="space-y-1 text-[11px] text-fg/80">
         <div>
-          <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+          <dt className="inline text-[11px] text-muted">
             Katalog roboczy / zasoby:{" "}
           </dt>
           <dd
@@ -245,22 +238,22 @@ export function SandboxScriptApproval({
         </div>
         {workingSubdir && !resourcesDisplay.includes(workingSubdir) && (
           <div>
-            <dt className="inline font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/55">
+            <dt className="inline text-[11px] text-muted">
               Podkatalog:{" "}
             </dt>
-            <dd className="inline break-all font-mono text-[#F2F2F5]/90">{workingSubdir}</dd>
+            <dd className="inline break-all font-mono text-fg/90">{workingSubdir}</dd>
           </div>
         )}
-        <div className="flex flex-wrap gap-4 pt-0.5 text-[#F2F2F5]/65">
+        <div className="flex flex-wrap gap-4 pt-0.5 text-muted">
           <span>
             Odwracalność:{" "}
-            <strong className="text-[#F2F2F5]">
+            <strong className="text-fg">
               {approval.reversible ? "Odwracalne" : "Nieodwracalne"}
             </strong>
           </span>
           <span>
             Dane zewnętrzne:{" "}
-            <strong className="text-[#F2F2F5]">
+            <strong className="text-fg">
               {approval.sends_data_externally ? "Wysyła poza komputer" : "Wyłącznie lokalnie"}
             </strong>
           </span>
@@ -268,13 +261,13 @@ export function SandboxScriptApproval({
       </dl>
 
       {/* Approve / Deny actions */}
-      <div className="flex flex-wrap gap-2 border-t border-white/10 pt-2.5">
+      <div className="flex flex-wrap gap-2 border-t border-edge pt-2.5">
         <button
           type="button"
           data-testid="approve-button"
           disabled={decidingApproval}
           onClick={() => onApprove(approval.id)}
-          className="aether-cut-sm bg-accent px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
+          className={PRIMARY_BUTTON}
         >
           {decidingApproval ? "Przetwarzanie..." : "Zatwierdź"}
         </button>
@@ -283,7 +276,7 @@ export function SandboxScriptApproval({
           data-testid="deny-button"
           disabled={decidingApproval}
           onClick={() => onDeny(approval.id)}
-          className="aether-cut-sm border border-[#E05A6D]/55 bg-[#0A0B0E] px-3.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-50"
+          className={SECONDARY_BUTTON}
         >
           Odrzuć
         </button>

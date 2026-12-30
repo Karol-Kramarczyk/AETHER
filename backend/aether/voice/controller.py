@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import queue
 import math
 import struct
@@ -36,6 +37,8 @@ from aether.voice.standby import WAKE_PROMPT, HeardPhrase, StandbyListener
 from aether.voice.stt import FasterWhisperSTTEngine, STTEngine, STTUnavailableError
 from aether.voice.tts import DEFAULT_VOICE_ID, SPEECH_CANCEL, TTSEngine
 from aether.voice.wake_word import OpenWakeWordAdapter, WakeWordDetector
+
+_logger = logging.getLogger("aether.voice.controller")
 
 SETTING_VOICE_ENABLED = "voice.enabled"
 SETTING_DEFAULT_VOICE_ID = "voice.default_voice_id"
@@ -532,6 +535,11 @@ class VoiceEngine:
                     self._last_error = str(exc)
         self._sync_wake_monitor()
 
+    def uses_voice(self, voice_id: str) -> bool:
+        """True when replies are read by this voice."""
+        settings = self._load_settings()
+        return settings.voice_enabled and settings.default_voice_id == voice_id
+
     @property
     def tts_engine(self) -> TTSEngine:
         return self._tts_engine
@@ -1025,11 +1033,13 @@ class VoiceEngine:
                             getattr(self._audio_output, "last_error", None)
                             or "Odtwarzanie mowy nie powiodło się."
                         )
+                        _logger.warning("%s", self._last_error)
                     return spoken, False, not spoken
                 spoken = True
         except Exception as exc:
             with self._lock:
                 self._last_error = str(exc)
+            _logger.warning("Synteza mowy (%s): %s: %s", speech.voice_id, type(exc).__name__, exc)
             raise
         finally:
             cancel_event.set()  # stops the synthesis thread and ignores text that arrives later

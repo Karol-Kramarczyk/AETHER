@@ -103,13 +103,13 @@ export function StandbyCard({
         </button>
       </Row>
       {lastPhrase && (
-        <p data-testid="standby-last-phrase" className="text-[#F2F2F5]/70">
+        <p data-testid="standby-last-phrase" className="text-fg/70">
           Ostatnio rozpoznane: „{lastPhrase}” {lastMatched ? "— wybudza" : "— nie wybudza"}
         </p>
       )}
-      {test && <p className={test.matched ? "text-[#7FDAB3]" : "text-[#F2C97D]"}>{test.message}</p>}
+      {test && <p className={test.matched ? "text-ok-text" : "text-warn-text"}>{test.message}</p>}
       {(error ?? standby.reason) && (
-        <p role={error ? "alert" : undefined} className="text-[#F2C97D]">
+        <p role={error ? "alert" : undefined} className="text-warn-text">
           {error ?? standby.reason}
         </p>
       )}

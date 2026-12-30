@@ -15,7 +15,7 @@ import { DayBars } from "./charts";
 import { CommandPalette } from "./CommandPalette";
 import { DocumentPanel, type DocumentPanelProps } from "./DocumentPanel";
 import { NotificationsPanel } from "./NotificationsPanel";
-import { OrbWidgetPanel, OrbWidgetPill } from "./OrbWidget";
+import { NowPlayingPill, OrbWidgetPanel } from "./OrbWidget";
 import { PluginSettingsCard } from "./PluginSettingsCard";
 import { BackupCard } from "./settings/BackupCard";
 import { ContextRulesCard } from "./settings/ContextRulesCard";
@@ -191,19 +191,24 @@ describe("status widget", () => {
   const data: OrbWidgetData = {
     cpu_percent: 12.4, ram_percent: 48, media: { available: true, title: "Utwór", artist: "Zespół", playing: true }, dnd: DND_OFF,
   };
-  const reminder = () => {
-    const now = Date.now() / 1000;
-    return { id: "r", kind: "timer" as const, text: "Herbata", created_at: now, due_at: now + 90.5, status: "active", late: false };
-  };
-
-  it("stays one line until it is opened", async () => {
+  it("shows a pill only while something plays, and opens the details from it", async () => {
     const onOpen = vi.fn();
-    render(<OrbWidgetPill transport={asTransport({ getOrbWidget: vi.fn().mockResolvedValue(data) })} reminders={[reminder()]} onOpen={onOpen} />);
-    const pill = screen.getByTestId("orb-widget-pill");
-    await waitFor(() => expect(pill).toHaveTextContent("CPU 12% · RAM 48%"));
-    expect(pill).toHaveTextContent(/1:3\d|1:2\d/);
-    fireEvent.click(pill);
-    expect(onOpen).toHaveBeenCalled();
+    const controlMedia = vi.fn().mockResolvedValue({ ok: true });
+    const silent = { ...data, media: { ...data.media, playing: false } };
+    const getOrbWidget = vi.fn().mockResolvedValue(silent);
+    const quiet = render(<NowPlayingPill transport={asTransport({ getOrbWidget, controlMedia })} onOpen={onOpen} />);
+    await waitFor(() => expect(getOrbWidget).toHaveBeenCalled());
+    expect(quiet.container).toBeEmptyDOMElement();
+    quiet.unmount();
+
+    getOrbWidget.mockResolvedValue(data);
+    render(<NowPlayingPill transport={asTransport({ getOrbWidget, controlMedia })} onOpen={onOpen} />);
+    expect(await screen.findByTestId("now-playing-pill")).toHaveTextContent("Utwór — Zespół");
+    press("Wstrzymaj odtwarzanie");
+    await waitFor(() => expect(controlMedia).toHaveBeenCalledWith("play_pause"));
+    expect(onOpen).not.toHaveBeenCalled();
+    press("Utwór — Zespół");
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it("shows the track, controls it and toggles Do Not Disturb", async () => {
@@ -315,7 +320,7 @@ describe("settings cards", () => {
     expect(onImported).toHaveBeenCalled();
   });
 
-  it("changes the accent, the widget and the clipboard log privacy in the backend", () => {
+  it("changes the theme, the accent, the widget and the clipboard log privacy in the backend", () => {
     const onUpdate = vi.fn();
     render(
       <GeneralTab
@@ -325,12 +330,21 @@ describe("settings cards", () => {
       />
     );
     expect(screen.getByRole("radio", { name: "Deep Violet" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Obsidian Glass" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Obsidian Matte" }));
+    expect(onUpdate).toHaveBeenLastCalledWith({ theme: "obsidian-matte" });
     fireEvent.click(screen.getByRole("radio", { name: "Emerald" }));
     expect(onUpdate).toHaveBeenLastCalledWith({ accent: "emerald" });
     fireEvent.click(screen.getByTestId("clipboard-private-log-toggle"));
     expect(onUpdate).toHaveBeenLastCalledWith({ clipboard_private_log: true });
     fireEvent.click(screen.getByTestId("orb-widget-toggle"));
     expect(onUpdate).toHaveBeenLastCalledWith({ orb_widget_enabled: true });
+    expect(screen.getByTestId("orb-eyes-toggle")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("orb-eyes-toggle"));
+    expect(onUpdate).toHaveBeenLastCalledWith({ orb_eyes_enabled: false });
+    expect(screen.getByRole("radio", { name: "Prawa (domyślna)" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Lewa" }));
+    expect(onUpdate).toHaveBeenLastCalledWith({ orb_panel_side: "left" });
   });
 
   it("finds the three older plugins under their categories", () => {

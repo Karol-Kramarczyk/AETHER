@@ -91,7 +91,7 @@ export function VoiceTab({
             value={settings.default_voice_id}
             disabled={locked}
             onChange={(e) => void onUpdate?.({ default_voice_id: e.target.value })}
-            className={`${FIELD} max-w-[360px]`}
+            className={`${FIELD} max-w-[min(360px,45cqw)]`}
           >
             {voiceStatus.voices.map((voice) => (
               <option key={voice.id} value={voice.id}>
@@ -100,7 +100,7 @@ export function VoiceTab({
             ))}
           </select>
         </Row>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-5 @lg:grid-cols-2">
           <SliderField
             id="voice-rate-slider"
             label="Szybkość mówienia"
@@ -151,12 +151,12 @@ export function VoiceTab({
           {speaking && <span className="text-accent-text">Mówię…</span>}
         </div>
         {feedback && (
-          <p data-testid="voice-feedback-banner" className="text-[#F2F2F5]/70">
+          <p data-testid="voice-feedback-banner" className="text-fg/70">
             {feedback}
           </p>
         )}
         {voiceStatus.last_error && (
-          <p data-testid="voice-last-error" className="text-[#F4A6B0]">
+          <p data-testid="voice-last-error" className="text-danger-text">
             {voiceStatus.last_error}
           </p>
         )}
@@ -166,7 +166,7 @@ export function VoiceTab({
         title="Efekt głosu"
         description="Zmienia brzmienie każdego głosu na tym komputerze, bez wysyłania dźwięku. Nie dotyczy zapasowego głosu przeglądarki."
       >
-        <div role="radiogroup" aria-label="Efekt głosu" className="grid gap-2 sm:grid-cols-2">
+        <div role="radiogroup" aria-label="Efekt głosu" className="grid gap-2 @lg:grid-cols-2">
           {VOICE_EFFECTS.map((item) => (
             <button
               key={item.id}
@@ -179,23 +179,25 @@ export function VoiceTab({
               className={`rounded-lg border p-3 text-left transition disabled:opacity-60 ${
                 effect === item.id
                   ? "border-accent bg-accent/15"
-                  : "border-white/10 bg-white/4 hover:border-white/25"
+                  : "border-edge bg-tint/4 hover:border-edge-strong"
               }`}
             >
               <span className="font-medium">{item.label}</span>
-              <span className="mt-0.5 block leading-relaxed text-[#F2F2F5]/55">{item.description}</span>
+              <span className="mt-0.5 block leading-relaxed text-muted">{item.description}</span>
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          data-testid="voice-effect-test-btn"
-          disabled={updating || !onTestSpeak}
-          onClick={() => void onTestSpeak?.()}
-          className={SECONDARY_BUTTON}
-        >
-          Przetestuj efekt
-        </button>
+        <div>
+          <button
+            type="button"
+            data-testid="voice-effect-test-btn"
+            disabled={updating || !onTestSpeak}
+            onClick={() => void onTestSpeak?.()}
+            className={SECONDARY_BUTTON}
+          >
+            Przetestuj efekt
+          </button>
+        </div>
       </Card>
 
       {transport && onVoiceStatus && (
@@ -260,7 +262,7 @@ export function VoiceTab({
           label="Push-to-Talk"
           description="Włącza i wyłącza sesję, gdy okno AETHER jest aktywne. Mów, a krótka pauza wyśle polecenie."
         >
-          <kbd data-testid="voice-shortcut-display" className="rounded bg-white/8 px-2 py-1 font-mono">
+          <kbd data-testid="voice-shortcut-display" className="rounded bg-tint/8 px-2 py-1 font-mono">
             {settings.push_to_talk_shortcut}
           </kbd>
         </Row>
@@ -271,7 +273,7 @@ export function VoiceTab({
         description="Domyślnie wyłączone. Po włączeniu mikrofon jest stale otwarty, ale dźwięk analizuje tylko procesor tego komputera."
       >
         {voiceStatus.wake_monitor_reason && (
-          <p data-testid="wake-monitor-reason" className="text-[#F2C97D]">
+          <p data-testid="wake-monitor-reason" className="text-warn-text">
             {voiceStatus.wake_monitor_reason}
           </p>
         )}
@@ -292,7 +294,7 @@ export function VoiceTab({
           testId="voice-double-clap-toggle"
           onChange={(next) => void onUpdate?.({ double_clap_enabled: next })}
         />
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-5 @lg:grid-cols-2">
           <SliderField
             id="voice-wake-sens"
             label="Czułość słowa wybudzającego"
@@ -321,7 +323,7 @@ export function VoiceTab({
       </Card>
 
       <Card title="Wykryte urządzenia i silniki">
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 @lg:grid-cols-2">
           <StatusTile
             testId="voice-diag-audio-output"
             label="Głośnik"

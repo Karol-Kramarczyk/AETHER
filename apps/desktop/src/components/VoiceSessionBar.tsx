@@ -40,26 +40,26 @@ export function VoiceSessionBar({
       aria-label="Aktywna sesja głosowa"
       data-testid="voice-session-bar"
       data-voice-state={voiceStatus.state}
-      className="aether-tile-enter aether-tactical-panel aether-chamfer-sm w-full max-w-xl border border-accent/65 bg-[#13151B] px-4 py-3 text-xs"
+      className="aether-tile-enter aether-card w-full max-w-xl border border-accent/65 bg-surface px-4 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             aria-hidden="true"
-            className={`h-2.5 w-2.5 shrink-0 rotate-45 ${
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
               voiceStatus.speaking
-                ? "bg-accent-pale shadow-[0_0_12px_var(--color-accent-soft)]"
-                : "bg-accent-soft shadow-[0_0_12px_var(--color-accent)]"
+                ? "bg-accent-pale"
+                : "bg-accent-soft"
             }`}
           />
           <div className="min-w-0">
             <p
               data-testid="voice-session-state-label"
-              className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#F2F2F5]"
+              className="text-xs font-semibold text-fg"
             >
               {stateLabel}
             </p>
-            <p className="text-[11px] text-[#F2F2F5]/55">
+            <p className="text-[11px] text-muted">
               {voiceStatus.conversation_mode
                 ? "Po odpowiedzi AETHER kontynuuje nasłuchiwanie do zakończenia sesji."
                 : "Jednorazowa sesja głosowa (Push-to-Talk)."}
@@ -73,7 +73,7 @@ export function VoiceSessionBar({
             data-testid="voice-interrupt-btn"
             disabled={busy}
             onClick={onInterrupt}
-            className="aether-cut-sm border border-[#E5A93C]/50 bg-[#E5A93C]/12 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2C97D] transition hover:bg-[#E5A93C]/22 disabled:opacity-50"
+            className="rounded-lg border border-warn/50 bg-warn/12 px-3 py-1.5 text-[11px] font-semibold text-warn-text transition hover:bg-warn/22 disabled:opacity-50"
           >
             Przerwij odpowiedź
           </button>
@@ -82,7 +82,7 @@ export function VoiceSessionBar({
             data-testid="voice-stop-session-btn"
             disabled={busy}
             onClick={onStopSession}
-            className="aether-cut-sm border border-[#E05A6D]/55 bg-[#E05A6D]/15 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F4A6B0] transition hover:bg-[#E05A6D]/25 disabled:opacity-50"
+            className="rounded-lg border border-danger/55 bg-danger/15 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:opacity-50"
           >
             Zakończ sesję
           </button>
@@ -92,7 +92,7 @@ export function VoiceSessionBar({
       {noHardwareFallback && (
         <p
           data-testid="voice-fallback-notice"
-          className="mt-2.5 rounded-[3px] border border-[#E5A93C]/35 bg-[#0A0B0E] px-3 py-1.5 text-[11px] text-[#F2C97D]"
+          className="mt-2.5 rounded-lg border border-warn/35 bg-canvas px-3 py-1.5 text-[11px] text-warn-text"
         >
           Brak lokalnego mikrofonu / silnika STT w tym środowisku — sesja działa w trybie
           tekstowo-głosowym (wpisz polecenie poniżej, a odpowiedź zostanie obsłużona w sesji).
@@ -102,9 +102,9 @@ export function VoiceSessionBar({
       {voiceStatus.last_transcript && (
         <p
           data-testid="voice-last-transcript"
-          className="mt-2 truncate rounded-[3px] border border-white/10 bg-[#0A0B0E] px-3 py-1.5 text-[11px] text-[#F2F2F5]/75"
+          className="mt-2 truncate rounded-lg border border-edge bg-canvas px-3 py-1.5 text-[11px] text-fg/75"
         >
-          <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/50">
+          <span className="text-[11px] text-muted">
             Ostatnia wypowiedź:{" "}
           </span>
           <span className="text-accent-text">„{voiceStatus.last_transcript}”</span>

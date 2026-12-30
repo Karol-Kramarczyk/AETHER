@@ -278,3 +278,105 @@ def test_api_reports_the_server_and_refuses_foreign_addresses(tmp_path: Path) ->
         assert chosen.json()["settings"]["default_voice_id"] == VOICE
         voice = next(v for v in chosen.json()["voices"] if v["id"] == VOICE)
         assert voice["online"] is False
+
+
+def _until(done: Any) -> None:
+    deadline = time.monotonic() + 3
+    while not done() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert done()
+
+
+def test_warm_up_loads_the_model_once_and_the_first_sentence_waits_for_it(rig: Rig) -> None:
+    release = threading.Event()
+
+    def slow(_request: httpx.Request) -> httpx.Response:
+        release.wait(5)
+        return httpx.Response(200, content=WAV)
+
+    rig.answer = slow
+    rig.health["model_loaded"] = False
+    assert rig.xtts.warm_up()
+    _until(lambda: len(rig.texts()) == 1)
+    assert not rig.xtts.warm_up()
+    results: list[TTSResult] = []
+    speaking = threading.Thread(target=lambda: results.append(rig.speak("Prawdziwe zdanie.")))
+    speaking.start()
+    _until(lambda: len(rig.xtts._turns) == 2)
+    release.set()
+    speaking.join(5)
+    assert results[0].engine == "xtts_local"
+    assert rig.texts() == ["Dzień dobry.", "Prawdziwe zdanie."]
+    assert not rig.xtts.warm_up()  # already loaded
+
+
+def test_a_failed_warm_up_is_not_repeated_at_every_check(rig: Rig) -> None:
+    rig.answer = lambda _request: httpx.Response(500, json={"detail": "RuntimeError: x"})
+    rig.health["model_loaded"] = False
+    assert rig.xtts.warm_up()
+    _until(lambda: len(rig.texts()) == 1 and not rig.xtts._turns)
+    assert not rig.xtts.warm_up()
+
+
+def test_a_server_busy_with_our_sentence_is_not_reported_as_off(rig: Rig) -> None:
+    rig.speak("Zdanie.")
+    rig.xtts.status()
+
+    def late(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("x", request=request)
+
+    rig.xtts._client = httpx.Client(transport=httpx.MockTransport(late))
+    with rig.xtts._my_turn():
+        busy = rig.xtts.status()
+    assert (busy["online"], busy["model_loaded"], busy["device"]) == (True, True, "cuda")
+    assert rig.xtts.status()["online"] is False
+
+
+def test_reason_of_a_server_error_is_logged_and_lack_of_memory_is_named(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged: list[str] = []
+    monkeypatch.setattr(xtts_local._logger, "warning", lambda text, *args: logged.append(text % args))
+    rig.answer = lambda _request: httpx.Response(500, json={"detail": "OutOfMemoryError: CUDA out of memory."})
+    assert rig.speak("Zdanie.").engine == "windows-sapi"
+    assert "brakuje pamięci karty" in rig.told[0]
+    assert "HTTP 500" in logged[0] and "OutOfMemoryError" in logged[0] and "Zdanie" not in logged[0]
+
+
+@pytest.mark.parametrize(("voice", "expected"), [(VOICE, ["Dzień dobry."]), ("pl-PL-aether-calm", [])])
+def test_only_the_chosen_clone_is_warmed_up_by_a_status_check(tmp_path: Path, voice: str, expected: list[str]) -> None:
+    token, texts = "aether_xtts_test_token_0123456789", []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200, json=HEALTH | {"model_loaded": False})
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, content=WAV)
+
+    app = create_app(
+        load_settings(data_dir=tmp_path / "data", session_token=token), tts_transport=httpx.MockTransport(handle)
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        client.post("/api/v1/voice/settings", json={"default_voice_id": voice}, headers=headers)
+        assert client.get("/api/v1/voice/tts/xtts", headers=headers).json()["online"]
+        if expected:
+            _until(lambda: bool(texts))
+        time.sleep(0.05)
+    assert texts == expected
+
+
+def test_quiet_windows_speech_is_raised_without_clipping() -> None:
+    np = pytest.importorskip("numpy")
+    from aether.voice.tts import level_speech
+
+    wave = np.sin(np.arange(22050) / 8)
+    quiet = (wave * 1500).astype("<i2").tobytes()
+    raised = np.frombuffer(level_speech(quiet), "<i2")
+    assert 4300 < raised.max() <= 4500  # at most three times
+    loud = (wave * 30000).astype("<i2").tobytes()
+    assert level_speech(loud) == loud
+    spiky = wave * 1500
+    spiky[100] = 20000
+    assert np.abs(np.frombuffer(level_speech(spiky.astype("<i2").tobytes()), "<i2").astype(int)).max() <= 29500
+    assert level_speech(b"") == b"" and level_speech(bytes(200)) == bytes(200)

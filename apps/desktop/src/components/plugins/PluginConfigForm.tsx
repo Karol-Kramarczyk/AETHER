@@ -86,7 +86,7 @@ export function PluginConfigForm({
   return (
     <form
       data-testid={`plugin-config-${pluginId}`}
-      className="space-y-3 rounded-lg bg-white/4 p-3"
+      className="space-y-3 rounded-lg bg-tint/4 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         void save();

@@ -32,6 +32,7 @@ media = [
   "pytesseract>=0.3.13",
   "mediapipe>=1.5,<2.0",  # brings its own OpenCV build
   "markitdown[pdf,docx]>=0.1.10",
+  "fpdf2>=2.8,<3",  # study cards in PDF; without it a printable HTML page is saved
   "mss>=10",
   "psutil>=6",
   "pillow>=11",

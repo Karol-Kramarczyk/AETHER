@@ -11,10 +11,11 @@ const KINDS: Array<{ id: NotificationKind | "all"; label: string }> = [
   { id: "security", label: "Bezpieczeństwo" },
   { id: "voice", label: "Głos" },
   { id: "focus", label: "Skupienie" },
+  { id: "routine", label: "Rutyny" },
 ];
 
 const POLL_MS = 5000;
-const LINK = "text-[11px] text-[#F2F2F5]/60 hover:text-white disabled:opacity-40";
+const LINK = "text-[11px] text-muted hover:text-fg disabled:opacity-40";
 
 /** Local notifications and Do Not Disturb. Nothing here leaves the computer. */
 export function NotificationsPanel({
@@ -75,12 +76,12 @@ export function NotificationsPanel({
         testId="dnd-toggle"
         onChange={(next) => void setDnd(next)}
       />
-      <div className="flex items-center gap-3 border-t border-white/8 pt-3">
+      <div className="flex items-center gap-3 border-t border-edge pt-3">
         <select
           aria-label="Rodzaj powiadomień"
           value={filter}
           onChange={(e) => setFilter(e.target.value as NotificationKind | "all")}
-          className="mr-auto rounded-md border border-white/12 bg-[#0B0C10] px-2 py-1 text-[11px]"
+          className="mr-auto rounded-md border border-edge bg-canvas px-2 py-1 text-[11px]"
         >
           {KINDS.map((kind) => (
             <option key={kind.id} value={kind.id}>
@@ -96,25 +97,25 @@ export function NotificationsPanel({
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}
-      {data && items.length === 0 && <p className="text-[#F2F2F5]/60">Brak powiadomień.</p>}
+      {data && items.length === 0 && <p className="text-muted">Brak powiadomień.</p>}
       <ul className="max-h-72 space-y-1 overflow-y-auto">
         {items.map((item) => (
           <li
             key={item.id}
             data-testid="notification"
             data-read={item.read}
-            className={`flex gap-2.5 rounded-lg px-2.5 py-2 ${item.read ? "text-[#F2F2F5]/60" : "bg-white/5"}`}
+            className={`flex gap-2.5 rounded-lg px-2.5 py-2 ${item.read ? "text-muted" : "bg-tint/5"}`}
           >
             <span
               aria-hidden="true"
-              className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${item.read ? "bg-white/20" : "bg-accent-soft"}`}
+              className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${item.read ? "bg-tint/20" : "bg-accent-soft"}`}
             />
             <span className="min-w-0 flex-1 break-words select-text">{item.text}</span>
-            <time className="shrink-0 text-[11px] text-[#F2F2F5]/45 tabular-nums">
+            <time className="shrink-0 text-[11px] text-muted tabular-nums">
               {new Date(item.created_at * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}
             </time>
           </li>

@@ -398,7 +398,7 @@ describe("PlaybookSettingsCard", () => {
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-memory"));
     const card = await screen.findByTestId("playbooks-settings-card");
 

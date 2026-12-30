@@ -51,8 +51,8 @@ function Heatmap({ habit, overview, onToggle }: { habit: Habit; overview: Overvi
           height={CELL}
           rx="3"
           data-done={done.has(day)}
-          fill={done.has(day) ? "var(--color-accent)" : "rgba(255,255,255,0.08)"}
-          stroke={day === overview.today ? "rgba(255,255,255,0.6)" : "none"}
+          fill={done.has(day) ? "var(--color-accent)" : "var(--surface-elevated)"}
+          stroke={day === overview.today ? "var(--text)" : "none"}
           className="cursor-pointer"
           onClick={() => onToggle(day, !done.has(day))}
         >
@@ -113,7 +113,7 @@ export function HabitsPanel(props: PluginPanelProps) {
       </form>
       {error && <Notice>{error}</Notice>}
       {hidden && (
-        <p role="status" className="flex items-center gap-2 text-[#F2F2F5]/70">
+        <p role="status" className="flex items-center gap-2 text-fg/70">
           Ukryto „{hidden.name}”.
           <button
             type="button"
@@ -124,14 +124,14 @@ export function HabitsPanel(props: PluginPanelProps) {
           </button>
         </p>
       )}
-      {overview?.habits.length === 0 && <p className="text-[#F2F2F5]/60">Dodaj pierwszy nawyk, a potem odhaczaj go codziennie.</p>}
+      {overview?.habits.length === 0 && <p className="text-muted">Dodaj pierwszy nawyk, a potem odhaczaj go codziennie.</p>}
       <ul className="space-y-3">
         {overview?.habits.map((habit) => (
-          <li key={habit.id} data-testid="habit-row" className="space-y-3 rounded-lg bg-white/4 p-3">
+          <li key={habit.id} data-testid="habit-row" className="space-y-3 rounded-lg bg-tint/4 p-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{habit.name}</span>
-                <span className="block text-[11px] text-[#F2F2F5]/55 tabular-nums">
+                <span className="block text-[11px] text-muted tabular-nums">
                   passa {plural(habit.current_streak)} · najdłuższa {plural(habit.longest_streak)} · razem {habit.total}
                 </span>
               </span>
@@ -140,7 +140,7 @@ export function HabitsPanel(props: PluginPanelProps) {
                 aria-label={`Ukryj nawyk: ${habit.name}`}
                 disabled={busy}
                 onClick={() => void change("archive", { habit_id: habit.id }).then((done) => done && setHidden(habit))}
-                className="text-[11px] text-[#F2F2F5]/50 hover:text-white"
+                className="text-[11px] text-muted hover:text-fg"
               >
                 Ukryj
               </button>

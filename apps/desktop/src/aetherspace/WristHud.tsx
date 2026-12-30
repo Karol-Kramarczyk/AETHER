@@ -25,20 +25,20 @@ export function WristHud({ ref, context, onStopCamera }: WristHudProps) {
       aria-label="Wrist HUD"
       data-ar-ui=""
       data-testid="ar-wrist-hud"
-      className="aether-ar-glass invisible absolute top-0 left-0 flex items-center gap-1.5 rounded-2xl border border-white/12 p-1.5 whitespace-nowrap"
+      className="aether-ar-glass invisible absolute top-0 left-0 flex items-center gap-1.5 rounded-2xl border border-edge p-1.5 whitespace-nowrap"
     >
       <p className="px-2.5 leading-tight">
         <time className="block text-lg tabular-nums">
           {now.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}
         </time>
-        <span className="block max-w-24 truncate text-[11px] text-white/65">{context.statusLabel}</span>
+        <span className="block max-w-24 truncate text-[11px] text-muted">{context.statusLabel}</span>
       </p>
       <button
         type="button"
         data-ar-magnet=""
         disabled={!context.microphoneOn}
         onClick={context.onMuteMicrophone}
-        className={`${BUTTON} bg-white/8 hover:bg-white/15`}
+        className={`${BUTTON} bg-tint/8 hover:bg-tint/15`}
       >
         <MicOffIcon /> {context.microphoneOn ? "Wycisz" : "Wyciszony"}
       </button>
@@ -47,7 +47,7 @@ export function WristHud({ ref, context, onStopCamera }: WristHudProps) {
         data-ar-magnet=""
         title="Wyłącz kamerę"
         onClick={onStopCamera}
-        className={`${BUTTON} bg-[#E05A6D]/25 text-[#F9C3CA] hover:bg-[#E05A6D]/40`}
+        className={`${BUTTON} bg-danger/25 text-danger-text hover:bg-danger/40`}
       >
         <StopIcon /> Stop
       </button>

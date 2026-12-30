@@ -13,7 +13,7 @@ export interface NoteItem {
 }
 
 const SEARCH_DELAY_MS = 200;
-const ACTION = "rounded-md px-2 py-1 text-[11px] text-[#F2F2F5]/65 hover:bg-white/8 hover:text-white disabled:opacity-40";
+const ACTION = "rounded-md px-2 py-1 text-[11px] text-muted hover:bg-tint/8 hover:text-fg disabled:opacity-40";
 
 export function NotesPanel({ initialQuery = "", ...props }: PluginPanelProps & { initialQuery?: string }) {
   const { run, busy, error } = usePluginTool(props);
@@ -132,10 +132,10 @@ export function NotesPanel({ initialQuery = "", ...props }: PluginPanelProps & {
           Eksport .md
         </button>
       </div>
-      {notes?.length === 0 && <p className="text-[#F2F2F5]/60">{trash ? "Kosz jest pusty." : "Brak notatek."}</p>}
+      {notes?.length === 0 && <p className="text-muted">{trash ? "Kosz jest pusty." : "Brak notatek."}</p>}
       <ul className="space-y-2">
         {notes?.map((note) => (
-          <li key={note.id} data-testid="note-row" className="rounded-lg bg-white/4 p-3">
+          <li key={note.id} data-testid="note-row" className="rounded-lg bg-tint/4 p-3">
             <p className="max-h-40 overflow-y-auto leading-relaxed break-words whitespace-pre-wrap select-text">
               {note.content}
             </p>
@@ -145,7 +145,7 @@ export function NotesPanel({ initialQuery = "", ...props }: PluginPanelProps & {
                   #{item}
                 </button>
               ))}
-              <span className="mr-auto text-[11px] text-[#F2F2F5]/45 tabular-nums">
+              <span className="mr-auto text-[11px] text-muted tabular-nums">
                 {note.updated.replace("T", " ")}
                 {note.pinned && " · przypięta"}
               </span>

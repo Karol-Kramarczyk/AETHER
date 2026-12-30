@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
+import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import { suggestSlash } from "../services/slashCommands";
 import { fold } from "../services/text";
 import type {
@@ -19,6 +20,8 @@ import { PluginPanel } from "./plugins/PluginPanel";
 import { SETTINGS_TABS, type SettingsTabId } from "./settings/SettingsSidebar";
 import { SECONDARY_BUTTON } from "./settings/ui";
 
+const RoutinesPanel = lazy(async () => ({ default: (await import("./RoutinesPanel")).RoutinesPanel }));
+
 const SEARCH_DELAY_MS = 200;
 const MIN_SEARCH_CHARS = 2;
 const PER_GROUP = 6;
@@ -34,6 +37,7 @@ const SEARCH_GROUPS: Record<SearchKind, string> = {
 export type PaletteView =
   | { kind: "search" }
   | { kind: "clipboard" }
+  | { kind: "routines"; id?: string }
   | { kind: "plugin"; id: string; tool?: string; query?: string };
 
 interface PaletteItem {
@@ -63,6 +67,7 @@ export interface CommandPaletteProps {
   onTask: (task: TaskRecord) => void;
   /** Ordinary text or a "/" command. */
   onSubmitCommand: (command: string) => void;
+  onSpeak?: (text: string) => void;
 }
 
 interface Found {
@@ -84,6 +89,7 @@ export function CommandPalette({
   onCaptureRegion,
   onTask,
   onSubmitCommand,
+  onSpeak,
 }: CommandPaletteProps) {
   const [view, setView] = useState<PaletteView>(initialView);
   const [query, setQuery] = useState("");
@@ -187,13 +193,17 @@ export function CommandPalette({
 
   const fixedItems: PaletteItem[] = [
     { id: "space", group: "Przejdź do", label: "AetherSpace", keywords: "ar przestrzen kamera", run: () => onNavigate("aetherspace") },
-    { id: "assistant", group: "Przejdź do", label: "Asystent", keywords: "assistant glowny panel", run: () => onNavigate("assistant") },
+    { id: "assistant", group: "Przejdź do", label: "Czat", keywords: "asystent assistant glowny panel", run: () => onNavigate("assistant") },
+    { id: "plugins", group: "Przejdź do", label: "Wtyczki", keywords: "plugins rozszerzenia", run: () => onNavigate("plugins") },
     { id: "activity", group: "Przejdź do", label: "Historia zadań", keywords: "activity aktywnosc zdarzenia bezpieczenstwa", run: () => onNavigate("activity") },
     ...(transport.listConversations
       ? [{ id: "history", group: "Przejdź do", label: "Historia rozmów", keywords: "rozmowy czat", run: onOpenHistory }]
       : []),
     { id: "new", group: "Akcje", label: "Nowa rozmowa", keywords: "new czat wyczysc", run: onNewConversation },
     { id: "brief", group: "Akcje", label: "Szybki raport", hint: "/brief", keywords: "raport dnia sesji", run: () => onSubmitCommand("/brief") },
+    ...(transport.getRoutines
+      ? [{ id: "routines", group: "Akcje", label: "Rutyny", hint: "/routine", keywords: "harmonogram brief poranek wieczor powitanie", keepOpen: true, run: () => setView({ kind: "routines" }) }]
+      : []),
     ...(transport.copyRegionText
       ? [{ id: "ocr", group: "Akcje", label: "Kopiuj tekst z ekranu", hint: "/ocr", keywords: "ocr tesseract obszar", run: () => onSubmitCommand("/ocr") }]
       : []),
@@ -236,7 +246,7 @@ export function CommandPalette({
     ...SETTINGS_TABS.map((tab) => ({
       id: `settings-${tab.id}`,
       group: "Ustawienia",
-      label: `Settings → ${tab.label}`,
+      label: `Ustawienia → ${tab.label}`,
       keywords: `ustawienia ${tab.description}`,
       run: () => onOpenSettings(tab.id),
     })),
@@ -322,21 +332,7 @@ export function CommandPalette({
     setQuery("");
   }, []);
 
-  // On the window, so that it works also when a click left nothing focused inside the overlay.
-  useEffect(() => {
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) {
-        e.preventDefault();
-        if (view.kind === "search") {
-          onClose();
-        } else {
-          back();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [back, onClose, view.kind]);
+  useEscapeLayer(true, ESC.palette, view.kind === "search" ? onClose : back);
 
   const onInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -356,7 +352,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[10vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/70 px-4 pt-[10vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -368,7 +364,7 @@ export function CommandPalette({
         aria-modal="true"
         aria-label="Paleta poleceń"
         data-testid="command-palette"
-        className="aether-settings flex max-h-[76vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0C0D12] text-xs text-[#F2F2F5] shadow-2xl"
+        className="aether-settings aether-float aether-tile-enter flex max-h-[76vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl text-xs text-fg"
       >
         {view.kind === "search" ? (
           <>
@@ -385,13 +381,13 @@ export function CommandPalette({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={onInputKeyDown}
-              className="w-full border-b border-white/8 bg-transparent px-5 py-4 text-sm placeholder:text-[#F2F2F5]/40 focus:outline-none"
+              className="w-full border-b border-edge bg-transparent px-5 py-4 text-sm placeholder:text-muted focus:outline-none"
             />
             <ul ref={listRef} id="palette-list" role="listbox" aria-label="Wyniki" className="min-h-0 overflow-y-auto p-2">
               {items.map((item, position) => (
                 <li key={item.id} role="presentation">
                   {item.group !== items[position - 1]?.group && (
-                    <p className="px-3 pt-2.5 pb-1 text-[11px] text-[#F2F2F5]/45">{item.group}</p>
+                    <p className="px-3 pt-2.5 pb-1 text-[11px] text-muted">{item.group}</p>
                   )}
                   <button
                     type="button"
@@ -406,7 +402,7 @@ export function CommandPalette({
                     }`}
                   >
                     <span className="min-w-0 truncate">{item.label}</span>
-                    {item.hint && <span className="max-w-[45%] shrink-0 truncate text-[#F2F2F5]/45">{item.hint}</span>}
+                    {item.hint && <span className="max-w-[45%] shrink-0 truncate text-muted">{item.hint}</span>}
                   </button>
                 </li>
               ))}
@@ -417,6 +413,11 @@ export function CommandPalette({
             <button type="button" onClick={back} className={SECONDARY_BUTTON}>
               ← Wróć do wyszukiwania
             </button>
+            {view.kind === "routines" && (
+              <Suspense fallback={<p role="status">Wczytuję…</p>}>
+                <RoutinesPanel transport={transport} openId={view.id} onSpeak={onSpeak} />
+              </Suspense>
+            )}
             {view.kind === "clipboard" && (
               <ClipboardHistoryList
                 transport={transport}
@@ -458,7 +459,7 @@ export function CommandPalette({
                     }}
                     className={SECONDARY_BUTTON}
                   >
-                    Otwórz Settings → Wtyczki
+                    Otwórz Wtyczki
                   </button>
                 </div>
               ))}
@@ -467,7 +468,7 @@ export function CommandPalette({
         {(error || (busy && view.kind === "search")) && (
           <p
             role={error ? "alert" : "status"}
-            className={`border-t border-white/8 px-5 py-2.5 ${error ? "text-[#F4A6B0]" : "text-[#F2F2F5]/55"}`}
+            className={`border-t border-edge px-5 py-2.5 ${error ? "text-danger-text" : "text-muted"}`}
           >
             {error ?? "Trwa poprzednie polecenie. Kolejne uruchomisz, gdy się skończy."}
           </p>

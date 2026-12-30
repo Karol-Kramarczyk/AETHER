@@ -142,24 +142,24 @@ export function ModelWindow({ store }: ArWindowProps) {
           className="min-h-0 w-full flex-1 cursor-grab touch-none active:cursor-grabbing"
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/20 text-center text-white/60">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-edge text-center text-muted">
           {unsupported ? (
             <p role="alert">Ta karta graficzna lub przeglądarka nie obsługuje podglądu 3D.</p>
           ) : (
             <>
               <p>Upuść tu plik .stl lub .obj</p>
-              <p className="text-xs text-white/45">Plik zostaje na tym komputerze.</p>
+              <p className="text-xs text-muted">Plik zostaje na tym komputerze.</p>
             </>
           )}
         </div>
       )}
       {message && (
-        <p role="alert" className="text-[#F2C97D]">
+        <p role="alert" className="text-warn-text">
           {message}
         </p>
       )}
       {model && !unsupported && (
-        <p className="truncate text-xs text-white/60" title={model.name}>
+        <p className="truncate text-xs text-muted" title={model.name}>
           {model.name} · {model.mesh.triangles.toLocaleString("pl-PL")} trójkątów
         </p>
       )}

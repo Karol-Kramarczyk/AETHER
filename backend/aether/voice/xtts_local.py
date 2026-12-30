@@ -7,6 +7,7 @@ followed. The server computes one request at a time, so sentences wait here for 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -17,11 +18,14 @@ from typing import Any, Literal, get_args
 
 import httpx
 
+from aether.config.logging_setup import redact_text
 from aether.database.sqlite_store import SQLiteStore
 from aether.voice.cloud_tts import CloudTTSError
 from aether.voice.models import VoiceProfile
 from aether.voice.neural_tts import decode_to_pcm16
 from aether.voice.tts import SPEECH_CANCEL, SpeechCancelled
+
+_logger = logging.getLogger("aether.voice.xtts_local")
 
 Language = Literal["pl", "en"]
 
@@ -39,6 +43,7 @@ ANSWER_SECONDS = 30.0
 LOADING_SECONDS = 60.0  # the first sentence also waits for the model, 15-25 s on a 4 GB card
 _STILL_LOADING_SECONDS = 180.0
 _PAUSE_SECONDS = 30.0
+_WARM_UP_AGAIN_SECONDS = 120.0
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
 _MAX_HEALTH_BYTES = 256 * 1024
 _URL = re.compile(r"http://(?:127\.0\.0\.1|localhost)(?::(\d{1,5}))?/?", re.IGNORECASE | re.ASCII)
@@ -94,6 +99,8 @@ class XttsLocalTTS:
         self._warm = False  # the model is known to be loaded
         self._loading_until = 0.0
         self._failure: tuple[float, XttsError] | None = None
+        self._device: str | None = None
+        self._warm_up_after = 0.0
 
     # -- settings ----------------------------------------------------------------------------
 
@@ -126,6 +133,8 @@ class XttsLocalTTS:
         if SETTING_URL in changes:
             self._warm = False
             self._loading_until = 0.0
+            self._warm_up_after = 0.0
+            self._device = None
 
     def voices(self) -> list[VoiceProfile]:
         """Always listed: asking the server here would slow down every status refresh."""
@@ -145,14 +154,22 @@ class XttsLocalTTS:
 
     def status(self) -> dict[str, Any]:
         """Ask the server how it is; a server that is switched off is a normal state, not an error."""
+        # While it loads the model or computes a sentence of ours it may answer late.
+        return self._ask(busy=bool(self._turns))
+
+    def _ask(self, *, busy: bool = False) -> dict[str, Any]:
         found: dict[str, Any] = {}
         try:
             code, body = self._fetch("GET", "/health", seconds=HEALTH_SECONDS, limit=_MAX_HEALTH_BYTES)
             payload = json.loads(body) if code == 200 else None
             found = payload if isinstance(payload, dict) and payload.get("status") == "ok" else {}
+        except httpx.ReadTimeout:
+            if busy:
+                found = {"model_loaded": self._warm, "device": self._device}
         except (httpx.HTTPError, XttsError, ValueError):
             pass
         self._warm = found.get("model_loaded") is True
+        self._device = found["device"] if found.get("device") in ("cuda", "cpu") else None
         listed = found.get("available_voices")
         names = listed if isinstance(listed, list) else []
         voices = [name for name in names if isinstance(name, str) and _VOICE.fullmatch(name)]
@@ -162,9 +179,29 @@ class XttsLocalTTS:
             "voice": self.voice(),
             "voices": voices[:200] or [DEFAULT_VOICE],
             "online": bool(found),
-            "device": found["device"] if found.get("device") in ("cuda", "cpu") else None,
+            "device": self._device,
             "model_loaded": self._warm,
         }
+
+    def warm_up(self) -> bool:
+        """Let a server that is already running load its model now, so the first reply is not preceded by 40 s of silence.
+
+        One short sentence is computed and thrown away. Speech that comes meanwhile waits for its turn as usual.
+        """
+        with self._turn:
+            now = time.monotonic()
+            if self._warm or self._turns or now < max(self._warm_up_after, self._loading_until):
+                return False
+            self._warm_up_after = now + _WARM_UP_AGAIN_SECONDS
+
+        def load() -> None:
+            try:
+                self.synthesize("Dzień dobry.", self.voice_id)
+            except Exception as exc:
+                _logger.warning("Nie udało się załadować modelu klona z wyprzedzeniem: %s", exc)
+
+        threading.Thread(target=load, name="aether-xtts-warm-up", daemon=True).start()
+        return True
 
     # -- speech ------------------------------------------------------------------------------
 
@@ -214,7 +251,7 @@ class XttsLocalTTS:
     def _speak(self, text: str) -> bytes:
         if not self._warm:
             # A quick question first, so that only a server that answers gets the long time for loading.
-            state = self.status()
+            state = self._ask()
             if time.monotonic() < self._loading_until and not state["model_loaded"]:
                 # A second request would make the server load the model twice.
                 raise XttsError("Lokalny klon: model jeszcze się ładuje.", pause_seconds=5.0)
@@ -239,6 +276,10 @@ class XttsLocalTTS:
         if code == 404:
             raise XttsError(f"Lokalny klon: serwer nie ma próbki {self.voice()}.", pause_seconds=_PAUSE_SECONDS)
         if code != 200:
+            reason = redact_text(" ".join(body[:400].decode("utf-8", "replace").split()))
+            _logger.warning("Serwer XTTS-v2: HTTP %d %s", code, reason)
+            if "out of memory" in reason.lower():
+                raise XttsError("Lokalny klon: brakuje pamięci karty graficznej.", pause_seconds=_PAUSE_SECONDS)
             raise XttsError(f"Lokalny klon: błąd serwera (HTTP {code}).", pause_seconds=_PAUSE_SECONDS)
         if body[:4] != b"RIFF" or body[8:12] != b"WAVE":
             raise XttsError("Lokalny klon: serwer nie zwrócił dźwięku WAV.", pause_seconds=_PAUSE_SECONDS)

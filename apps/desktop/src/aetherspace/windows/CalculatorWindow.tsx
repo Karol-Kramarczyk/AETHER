@@ -12,7 +12,7 @@ export function CalculatorWindow({ store }: ArWindowProps) {
     <div className="flex h-full flex-col gap-2">
       <ol
         aria-label="Ostatnie wyniki"
-        className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden text-right text-xs leading-5 text-white/50 tabular-nums"
+        className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden text-right text-xs leading-5 text-muted tabular-nums"
       >
         {history.map((line, index) => (
           <li key={`${history.length - index} ${line}`} className="shrink-0 truncate">
@@ -21,14 +21,14 @@ export function CalculatorWindow({ store }: ArWindowProps) {
         ))}
       </ol>
       <div className="text-right">
-        <p className="h-5 text-xs text-white/60 tabular-nums">
+        <p className="h-5 text-xs text-muted tabular-nums">
           {left !== null && operator && `${formatNumber(String(left))} ${operator}`}
         </p>
         <p
           role="status"
           data-testid="ar-calculator-display"
           className={`truncate leading-tight font-light tabular-nums ${
-            error ? "text-lg text-[#F4A6B0]" : shown.length > 10 ? "text-2xl" : "text-4xl"
+            error ? "text-lg text-danger-text" : shown.length > 10 ? "text-2xl" : "text-4xl"
           }`}
         >
           {error ?? shown}
@@ -50,8 +50,8 @@ export function CalculatorWindow({ store }: ArWindowProps) {
                 key === "="
                   ? "bg-accent text-on-accent hover:bg-accent-hover"
                   : isOperator
-                    ? "bg-accent/25 hover:bg-accent/45 aria-pressed:bg-accent/70"
-                    : "bg-white/8 hover:bg-white/15"
+                    ? "bg-accent/25 hover:bg-accent/45 aria-pressed:bg-accent aria-pressed:text-on-accent"
+                    : "bg-tint/8 hover:bg-tint/15"
               }`}
             >
               {key}

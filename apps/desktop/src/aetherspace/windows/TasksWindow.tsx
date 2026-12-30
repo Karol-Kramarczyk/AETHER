@@ -30,7 +30,7 @@ export function TasksWindow({ store }: ArWindowProps) {
         </button>
       </form>
       <ul className="min-h-0 flex-1 space-y-1 overflow-auto [scrollbar-width:thin]">
-        {tasks.length === 0 && <li className="py-3 text-white/50">Lista jest pusta.</li>}
+        {tasks.length === 0 && <li className="py-3 text-muted">Lista jest pusta.</li>}
         {tasks.map((task) => (
           <li key={task.id}>
             <button
@@ -38,17 +38,17 @@ export function TasksWindow({ store }: ArWindowProps) {
               role="checkbox"
               aria-checked={task.done}
               onClick={() => store.toggleTask(task.id)}
-              className="aether-ar-target flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-white/8"
+              className="aether-ar-target flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-tint/8"
             >
               <span
                 aria-hidden="true"
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-base ${
-                  task.done ? "border-accent bg-accent" : "border-white/35"
+                  task.done ? "border-accent bg-accent" : "border-edge-strong"
                 }`}
               >
                 {task.done && "✓"}
               </span>
-              <span className={`min-w-0 break-words ${task.done ? "text-white/45 line-through" : ""}`}>
+              <span className={`min-w-0 break-words ${task.done ? "text-muted line-through" : ""}`}>
                 {task.text}
               </span>
             </button>
@@ -69,7 +69,7 @@ export function TasksWindow({ store }: ArWindowProps) {
         placeholder="Szybka notatka"
         className={`${AR_FIELD} shrink-0 resize-none`}
       />
-      <p className="text-xs text-white/50">Znika po zamknięciu AETHER.</p>
+      <p className="text-xs text-muted">Znika po zamknięciu AETHER.</p>
     </div>
   );
 }

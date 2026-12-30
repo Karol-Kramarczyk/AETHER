@@ -3,24 +3,24 @@ import type { ReactNode } from "react";
 export const PRIMARY_BUTTON =
   "rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-hover disabled:opacity-45";
 export const SECONDARY_BUTTON =
-  "rounded-lg border border-white/12 bg-white/5 px-3.5 py-2 text-xs font-medium text-[#F2F2F5]/90 transition hover:border-white/25 hover:bg-white/10 disabled:opacity-45";
+  "rounded-lg border border-edge bg-tint/5 px-3.5 py-2 text-xs font-medium text-fg/90 transition hover:border-edge-strong hover:bg-tint/10 disabled:opacity-45";
 export const DANGER_BUTTON =
-  "rounded-lg border border-[#E05A6D]/40 bg-[#E05A6D]/10 px-3.5 py-2 text-xs font-medium text-[#F4A6B0] transition hover:bg-[#E05A6D]/20 disabled:opacity-45";
+  "rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs font-medium text-danger-text transition hover:bg-danger/20 disabled:opacity-45";
 export const FIELD =
-  "rounded-lg border border-white/12 bg-[#0B0C10] px-3 py-2 text-xs text-[#F2F2F5] placeholder:text-[#F2F2F5]/35 focus:border-accent focus:outline-none disabled:opacity-50";
+  "rounded-lg border border-edge bg-canvas px-3 py-2 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none focus-visible:outline-none disabled:opacity-50";
 
 export type Health = "ok" | "warn" | "off";
 
 const HEALTH_DOT: Record<Health, string> = {
-  ok: "bg-[#5AC89A]",
-  warn: "bg-[#E5A93C]",
-  off: "bg-white/25",
+  ok: "bg-ok",
+  warn: "bg-warn",
+  off: "bg-tint/25",
 };
 
 const HEALTH_BADGE: Record<Health, string> = {
-  ok: "bg-[#5AC89A]/12 text-[#7FDAB3]",
-  warn: "bg-[#E5A93C]/12 text-[#F2C97D]",
-  off: "bg-white/6 text-[#F2F2F5]/60",
+  ok: "bg-ok/12 text-ok-text",
+  warn: "bg-warn/12 text-warn-text",
+  off: "bg-tint/6 text-muted",
 };
 
 export function StatusDot({ health }: { health: Health }) {
@@ -62,18 +62,18 @@ export function Card({
   return (
     <section
       data-testid={testId}
-      className="rounded-xl border border-white/8 bg-[#111217] p-5 text-xs text-[#F2F2F5]"
+      className="aether-card bg-surface p-6 text-xs text-fg"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">{title}</h2>
           {description && (
-            <p className="mt-1 leading-relaxed text-[#F2F2F5]/60">{description}</p>
+            <p className="mt-1 leading-relaxed text-muted">{description}</p>
           )}
         </div>
         {badge}
       </div>
-      {children && <div className="mt-4 space-y-4">{children}</div>}
+      {children && <div className="mt-5 divide-y divide-edge *:py-4 *:first:pt-0 *:last:pb-0">{children}</div>}
     </section>
   );
 }
@@ -93,11 +93,46 @@ export function Row({
       <div className="min-w-0">
         <p className="font-medium">{label}</p>
         {description && (
-          <p className="mt-0.5 leading-relaxed text-[#F2F2F5]/55">{description}</p>
+          <p className="mt-0.5 leading-relaxed text-muted">{description}</p>
         )}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  );
+}
+
+export function Switch({
+  checked,
+  label,
+  disabled,
+  testId,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  testId?: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      data-testid={testId}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full disabled:opacity-45 ${
+        checked ? "bg-accent" : "bg-tint/15"
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+          checked ? "translate-x-[18px] bg-on-accent" : "translate-x-[3px] bg-fg"
+        }`}
+      />
+    </button>
   );
 }
 
@@ -120,24 +155,7 @@ export function ToggleRow({
 }) {
   return (
     <Row label={label} description={description}>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={ariaLabel ?? label}
-        data-testid={testId}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 items-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-45 ${
-          checked ? "bg-accent" : "bg-white/15"
-        }`}
-      >
-        <span
-          className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-            checked ? "translate-x-6" : "translate-x-1"
-          }`}
-        />
-      </button>
+      <Switch checked={checked} label={ariaLabel ?? label} testId={testId} disabled={disabled} onChange={onChange} />
     </Row>
   );
 }
@@ -175,7 +193,7 @@ export function SliderField({
         <label htmlFor={id} className="font-medium">
           {label}
         </label>
-        <span data-testid={valueTestId} className="tabular-nums text-[#F2F2F5]/60">
+        <span data-testid={valueTestId} className="tabular-nums text-muted">
           {valueLabel}
         </span>
       </div>
@@ -210,13 +228,13 @@ export function StatusTile({
   detail?: string | null;
 }) {
   return (
-    <div data-testid={testId} className="rounded-lg bg-white/4 p-3">
-      <p className="text-[11px] text-[#F2F2F5]/55">{label}</p>
+    <div data-testid={testId} className="rounded-lg bg-tint/4 p-3">
+      <p className="text-[11px] text-muted">{label}</p>
       <p className="mt-1 flex items-center gap-2 font-medium">
         <StatusDot health={ok ? "ok" : "warn"} />
         {status}
       </p>
-      {detail && <p className="mt-1 text-[11px] leading-relaxed text-[#F2F2F5]/50">{detail}</p>}
+      {detail && <p className="mt-1 text-[11px] leading-relaxed text-muted">{detail}</p>}
     </div>
   );
 }
@@ -226,7 +244,7 @@ export function DataList({ items }: { items: Array<[string, ReactNode]> }) {
     <dl className="space-y-2">
       {items.map(([term, value]) => (
         <div key={term} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5">
-          <dt className="text-[#F2F2F5]/55">{term}</dt>
+          <dt className="text-muted">{term}</dt>
           <dd className="min-w-0 text-right break-all tabular-nums">{value}</dd>
         </div>
       ))}

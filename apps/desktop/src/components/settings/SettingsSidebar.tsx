@@ -5,7 +5,7 @@ export const SETTINGS_TABS = [
   {
     id: "general",
     label: "Ogólne i Orb",
-    description: "Autostart, kolor akcentu, pływający Orb, skróty, schowek, kopia danych i awaryjne zatrzymanie.",
+    description: "Autostart, motyw i akcent, pływający Orb, skróty, schowek, kopia danych i awaryjne zatrzymanie.",
   },
   {
     id: "ai",
@@ -51,6 +51,9 @@ export const SETTINGS_TABS = [
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]["id"];
 
+/** Plugins have their own place in the main navigation. */
+const SIDEBAR_TABS = SETTINGS_TABS.filter((tab) => tab.id !== "plugins");
+
 interface SettingsSidebarProps {
   active: SettingsTabId;
   health: Partial<Record<SettingsTabId, Health>>;
@@ -70,8 +73,8 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
       return;
     }
     e.preventDefault();
-    const index = SETTINGS_TABS.findIndex((tab) => tab.id === active);
-    const next = SETTINGS_TABS[(index + step + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+    const index = SIDEBAR_TABS.findIndex((tab) => tab.id === active);
+    const next = SIDEBAR_TABS[(index + step + SIDEBAR_TABS.length) % SIDEBAR_TABS.length];
     onSelect(next.id);
     document.getElementById(`settings-tab-${next.id}`)?.focus();
   };
@@ -79,15 +82,15 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
   return (
     <nav
       aria-label="Kategorie ustawień"
-      className="shrink-0 border-b border-white/8 bg-[#0C0D11] md:w-[232px] md:overflow-y-auto md:border-r md:border-b-0"
+      className="shrink-0 border-b border-edge @2xl:w-[176px] @4xl:w-[220px] @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0"
     >
       <div
         role="tablist"
         aria-label="Ustawienia"
         onKeyDown={handleKeyDown}
-        className="flex gap-1 overflow-x-auto p-2 [scrollbar-width:none] md:flex-col md:overflow-x-visible md:p-3"
+        className="flex flex-wrap gap-1 p-2 @2xl:flex-col @2xl:flex-nowrap @2xl:p-3"
       >
-        {SETTINGS_TABS.map((tab) => {
+        {SIDEBAR_TABS.map((tab) => {
           const selected = tab.id === active;
           const tabHealth = health[tab.id];
           return (
@@ -103,14 +106,14 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
               onClick={() => onSelect(tab.id)}
               className={`relative flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-accent ${
                 selected
-                  ? "bg-white/8 font-medium text-white"
-                  : "text-[#F2F2F5]/65 hover:bg-white/4 hover:text-[#F2F2F5]"
+                  ? "bg-tint/8 font-medium text-fg"
+                  : "text-muted hover:bg-tint/4 hover:text-fg"
               }`}
             >
               {selected && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent md:inset-x-auto md:inset-y-2 md:left-0 md:h-auto md:w-[3px]"
+                  className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent @2xl:inset-x-auto @2xl:inset-y-2 @2xl:left-0 @2xl:h-auto @2xl:w-[3px]"
                 />
               )}
               {tab.label}

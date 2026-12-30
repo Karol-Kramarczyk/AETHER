@@ -257,3 +257,40 @@ def test_history_search_open_export_and_delete(rig: Rig, tmp_path: Path) -> None
     assert [item["id"] for item in call("GET")["conversations"]] == [second]
     call("POST", f"/{first}/open", expected=404)
     call("DELETE", "/nieznana", expected=404)
+
+
+def test_history_pin_and_undo_of_a_deletion(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aether.ai import engine
+
+    base = "/api/v1/ai/conversations"
+
+    def call(method: str, path: str = "", expected: int = 200, **body: Any) -> dict[str, Any]:
+        response = rig.client.request(method, base + path, headers=HEADERS, json=body or None)
+        assert response.status_code == expected, response.text
+        return response.json()
+
+    def order() -> list[tuple[str, bool]]:
+        return [(item["id"], item["pinned"]) for item in call("GET")["conversations"]]
+
+    first = _talk(rig, "Żurek?", "Zakwas.")
+    call("POST")
+    second = _talk(rig, "Pętla?", "for i in range(3): ...")
+    call("PUT", f"/{first}/pin", pinned=True)
+    call("PUT", "/nieznana/pin", expected=404, pinned=True)
+    assert order() == [(first, True), (second, False)]
+
+    before = rig.app.state.store.all_messages(first)
+    call("DELETE", f"/{first}")
+    assert rig.app.state.store.all_messages(first) == []
+    call("POST", f"/{first}/restore")
+    assert order() == [(first, True), (second, False)]
+    assert rig.app.state.store.all_messages(first) == before
+    call("POST", f"/{first}/restore", expected=409)
+
+    # Only the latest deletion, and only for a moment.
+    call("DELETE", f"/{first}")
+    call("DELETE", f"/{second}")
+    call("POST", f"/{first}/restore", expected=409)
+    monkeypatch.setattr(engine, "UNDO_SECONDS", -1)
+    call("POST", f"/{second}/restore", expected=409)
+    assert order() == []

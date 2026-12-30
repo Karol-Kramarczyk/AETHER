@@ -11,9 +11,7 @@ export type OrbState =
   | "completed"
   | "error";
 
-export type AppView = "assistant" | "aetherspace" | "activity" | "settings";
-
-export type HudSlot = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+export type AppView = "assistant" | "plugins" | "aetherspace" | "activity" | "settings";
 
 export type MemoryCategory = "user" | "project" | "system";
 
@@ -400,6 +398,7 @@ export interface ConversationSummary {
   created_at: string;
   updated_at: string;
   message_count: number;
+  pinned?: boolean;
 }
 
 export interface ConversationListResponse {
@@ -433,6 +432,33 @@ export interface RemindersResponse {
   /** Unread entries in the notification center. */
   unread?: number;
   dnd?: DndStatus;
+}
+
+export type RoutineAction = "daily_brief" | "habit_reminder" | "flashcard_nudge" | "system_health";
+export type RoutineSchedule =
+  /** `days`: 0 is Monday; used only by `weekly`. */
+  | { kind: "daily" | "weekly"; time: string; days: number[] }
+  | { kind: "interval"; hours: number };
+
+export interface RoutineInput {
+  name: string;
+  action: RoutineAction;
+  schedule: RoutineSchedule;
+  speak: boolean;
+}
+
+export interface Routine extends RoutineInput {
+  id: string;
+  enabled: boolean;
+  next_run_at: number;
+  last_run_at: number | null;
+  last_result: { ok: boolean; title: string; content: string; spoken: string } | null;
+}
+
+export interface RoutinesResponse {
+  routines: Routine[];
+  greeting: boolean;
+  actions: Array<{ id: RoutineAction; title: string; plugin: string | null; ready: boolean }>;
 }
 
 export interface SystemAlert {
@@ -1000,6 +1026,9 @@ export interface DocumentAnswer {
   truncated: boolean;
 }
 
+/** Side of the main window where the Orb has its column. */
+export type OrbPanelSide = "right" | "left";
+
 export interface DesktopSettings {
   autostart_enabled: boolean;
   clipboard_quick_actions_enabled: boolean;
@@ -1007,13 +1036,19 @@ export interface DesktopSettings {
   floating_orb_always_on_top: boolean;
   minimize_to_tray: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  theme?: ThemeId;
   accent?: AccentId;
   orb_widget_enabled?: boolean;
+  orb_eyes_enabled?: boolean;
+  orb_panel_side?: OrbPanelSide;
   /** Approvals of clipboard actions are logged without any part of the text. */
   clipboard_private_log?: boolean;
 }
 
-export type AccentId = "violet" | "ice" | "emerald" | "graphite";
+export type ThemeId = "obsidian-glass" | "obsidian-matte";
+
+/** "theme" keeps the accent that belongs to the theme. */
+export type AccentId = "theme" | "violet" | "ice" | "emerald" | "graphite";
 
 export interface DesktopSettingsUpdatePayload {
   autostart_enabled?: boolean;
@@ -1022,8 +1057,11 @@ export interface DesktopSettingsUpdatePayload {
   floating_orb_always_on_top?: boolean;
   minimize_to_tray?: boolean;
   command_bar_shortcut?: CommandBarShortcut;
+  theme?: ThemeId;
   accent?: AccentId;
   orb_widget_enabled?: boolean;
+  orb_eyes_enabled?: boolean;
+  orb_panel_side?: OrbPanelSide;
   clipboard_private_log?: boolean;
 }
 
@@ -1158,7 +1196,7 @@ export interface DndStatus {
   rule: string | null;
 }
 
-export type NotificationKind = "system" | "timer" | "voice" | "security" | "focus";
+export type NotificationKind = "system" | "timer" | "voice" | "security" | "focus" | "routine";
 
 export interface NotificationItem {
   id: number | string;

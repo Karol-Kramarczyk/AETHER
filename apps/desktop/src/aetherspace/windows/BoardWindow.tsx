@@ -48,7 +48,7 @@ const StrokePath = memo(function StrokePath({ stroke }: { stroke: Stroke }) {
 /** A thin line with a soft glow; every piece fades on its own, so the trail melts from its tail. */
 function LaserTrail({ points, now }: { points: LaserPoint[]; now: number }) {
   return (
-    <g data-testid="ar-board-laser" stroke="#7B3FE4" strokeLinecap="round">
+    <g data-testid="ar-board-laser" stroke="var(--color-accent)" strokeLinecap="round">
       {points.map((point, index) => {
         const from = point.start || index === 0 ? point : points[index - 1];
         const line = {
@@ -85,7 +85,7 @@ function ToolButton(props: {
       disabled={props.disabled}
       onClick={props.onClick}
       className={`aether-ar-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-35 ${
-        props.pressed ? "bg-[#7B3FE4]/60 text-white" : "bg-white/8 text-white/80 hover:bg-white/15"
+        props.pressed ? "bg-accent text-on-accent" : "bg-tint/8 text-fg/80 hover:bg-tint/15"
       }`}
     >
       {props.children}
@@ -203,7 +203,7 @@ export function BoardWindow({ store, context }: ArWindowProps) {
         source: "aetherspace_note",
         confirmed: false,
       });
-      setFeedback("Zapisano w Settings → Pamięć i Playbooki.");
+      setFeedback("Zapisano w Ustawienia → Pamięć i Playbooki.");
     } catch (err) {
       setFeedback(err instanceof ApiClientError ? err.message : "Nie udało się zapisać notatki.");
     } finally {
@@ -249,7 +249,7 @@ export function BoardWindow({ store, context }: ArWindowProps) {
               aria-pressed={ink === value}
               onClick={() => store.setInk(value)}
               className={`aether-ar-target h-10 w-10 shrink-0 rounded-full border-2 p-1.5 ${
-                ink === value ? "border-white" : "border-transparent"
+                ink === value ? "border-fg" : "border-transparent"
               }`}
             >
               <span className="block h-full w-full rounded-full" style={{ background: value }} />
@@ -264,7 +264,7 @@ export function BoardWindow({ store, context }: ArWindowProps) {
               pressed={brush === width}
               onClick={() => store.setBrush(width)}
             >
-              <span className="rounded-full bg-white" style={{ width: width + 1, height: width + 1 }} />
+              <span className="rounded-full bg-fg" style={{ width: width + 1, height: width + 1 }} />
             </ToolButton>
           ))}
         </span>
@@ -285,10 +285,10 @@ export function BoardWindow({ store, context }: ArWindowProps) {
           }
           stop(e);
         }}
-        className="relative min-h-0 flex-1 cursor-crosshair touch-none overflow-hidden rounded-xl border border-dashed border-white/20"
+        className="relative min-h-0 flex-1 cursor-crosshair touch-none overflow-hidden rounded-xl border border-dashed border-edge"
       >
         {strokes.length === 0 && !laserOn && (
-          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-white/60">
+          <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-muted">
             Złącz kciuk z palcem wskazującym i rysuj
           </p>
         )}
@@ -325,7 +325,7 @@ export function BoardWindow({ store, context }: ArWindowProps) {
         </button>
       </div>
       {feedback && (
-        <p role="status" className="text-xs text-white/70">
+        <p role="status" className="text-xs text-fg/70">
           {feedback}
         </p>
       )}

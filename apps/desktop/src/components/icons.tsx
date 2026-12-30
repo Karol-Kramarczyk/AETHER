@@ -23,6 +23,84 @@ export const SpeakerIcon = () => (
   </Icon>
 );
 
+export const MicIcon = () => (
+  <Icon>
+    <path d="M10 2.8A2.7 2.7 0 0 0 7.3 5.5V9.5a2.7 2.7 0 0 0 5.4 0v-4A2.7 2.7 0 0 0 10 2.8ZM4.8 9.3a5.2 5.2 0 0 0 10.4 0M10 14.5v2.7" />
+  </Icon>
+);
+
+export const ScanTextIcon = () => (
+  <Icon>
+    <path d="M3.5 6.5v-3h3M13.5 3.5h3v3M16.5 13.5v3h-3M6.5 16.5h-3v-3M6.5 7.5h7M10 7.5v5.5" />
+  </Icon>
+);
+
+export const CommandIcon = () => (
+  <Icon>
+    <path d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM13 13l3.5 3.5" />
+  </Icon>
+);
+
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M10 4.5v11M4.5 10h11" />
+  </Icon>
+);
+
+export const SendIcon = () => (
+  <Icon>
+    <path d="M10 16V4.5M5 9.2l5-5 5 5" />
+  </Icon>
+);
+
+export const PlugIcon = () => (
+  <Icon>
+    <path d="M7 2.5v4M13 2.5v4M5 6.5h10V10a5 5 0 0 1-10 0V6.5ZM10 15v3" />
+  </Icon>
+);
+
+export const OrbIcon = () => (
+  <Icon>
+    <path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM7.8 8.5v2.5M12.2 8.5v2.5" />
+  </Icon>
+);
+
+export const GearIcon = () => (
+  <Icon>
+    <path d="M10 7.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2ZM8.6 2.8h2.8l.4 2 1.6.9 1.9-.6 1.4 2.4-1.5 1.4v2.2l1.5 1.4-1.4 2.4-1.9-.6-1.6.9-.4 2H8.6l-.4-2-1.6-.9-1.9.6-1.4-2.4 1.5-1.4V8.9L3.3 7.5l1.4-2.4 1.9.6 1.6-.9.4-2Z" />
+  </Icon>
+);
+
+export const EyeIcon = () => (
+  <Icon>
+    <path d="M2.5 10S5.2 5 10 5s7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5ZM10 7.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z" />
+  </Icon>
+);
+
+export const HideIcon = () => (
+  <Icon>
+    <path d="M2.5 10S5.2 5 10 5c1 0 2 .2 2.8.6M15.4 7.3A13 13 0 0 1 17.5 10s-2.7 5-7.5 5c-1 0-2-.2-2.8-.6M4.6 12.7A13 13 0 0 1 2.5 10M4 16 16 4" />
+  </Icon>
+);
+
+export const PinIcon = ({ filled }: { filled: boolean }) => (
+  <Icon>
+    <path d="M7 3.5h6l-.8 5 2.3 2.5h-9l2.3-2.5L7 3.5ZM10 11v5.5" fill={filled ? "currentColor" : "none"} />
+  </Icon>
+);
+
+export const MoonIcon = () => (
+  <Icon>
+    <path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z" />
+  </Icon>
+);
+
+export const PopOutIcon = () => (
+  <Icon>
+    <path d="M8 4H5a1.5 1.5 0 0 0-1.5 1.5V15A1.5 1.5 0 0 0 5 16.5h9.5A1.5 1.5 0 0 0 16 15v-3M11.5 3.5h5v5M16.5 3.5 9.5 10.5" />
+  </Icon>
+);
+
 export const MutedIcon = () => (
   <Icon>
     <path d="M3 8v4h3l4 3.5v-11L6 8H3ZM13.5 8l4 4M17.5 8l-4 4" />

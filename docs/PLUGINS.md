@@ -112,7 +112,7 @@ Wbudowane wtyczki, które korzystają z systemu, bazy lub sieci, używają usłu
 
 ## 5. Katalog wbudowanych wtyczek
 
-Wszystkie 24 są domyślnie wyłączone. Po włączeniu działają w *Settings → Wtyczki*, w `Ctrl+K`, przez `/plugin <id>` i w rozmowie. Foldery, pliki i adresy podaje się w ustawieniach wtyczki; model AI nie może ich zmienić.
+Wszystkie 27 są domyślnie wyłączone. Po włączeniu działają w *Settings → Wtyczki*, w `Ctrl+K`, przez `/plugin <id>` i w rozmowie. Foldery, pliki i adresy podaje się w ustawieniach wtyczki; model AI nie może ich zmienić.
 
 | ID | Kategoria | Co robi | Ryzyko |
 |---|---|---|---|
@@ -140,5 +140,8 @@ Wszystkie 24 są domyślnie wyłączone. Po włączeniu działają w *Settings �
 | `regex-log-tailer` | Deweloperskie | Koniec pliku logu z filtrem, regex i licznikiem błędów | R0, tylko odczyt |
 | `cron-date-lab` | Deweloperskie | Różnice dat, dni robocze, strefy, cron i odliczanie | R0 |
 | `markdown-studio` | Produktywność | Edytor Markdown z podglądem, spisem treści i eksportem | R0, zapis R1 |
+| `duplicate-finder` | Produktywność | Identyczne pliki w folderze; kopie trafiają do kwarantanny, nigdy nie są usuwane | R0, przeniesienie i cofnięcie R2 |
+| `git-scribe` | Deweloperskie | Opis przygotowanych zmian i propozycje commitów (Ollama lub reguły), bez commit i push | R0, Gemini R2 |
+| `study-pdf` | Produktywność | Karta powtórek: tekst lub Markdown na jednej stronie A4 w PDF | R0, zapis i otwarcie R1 |
 
 Trzy starsze przykłady też mają kategorie: `pomodoro-timer` i `workspace-notes` są w *Produktywności*, a `text-utils` w *Deweloperskich*.

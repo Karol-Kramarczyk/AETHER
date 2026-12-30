@@ -73,6 +73,11 @@ Model AI nie może samodzielnie obniżać poziomu ryzyka, przekazywać flag omij
 - **Prywatny dziennik zgód schowka:** po włączeniu w *Settings → Ogólne i Orb* dziennik R2 zawiera tylko nazwę akcji i liczbę znaków. Zgoda nadal jest wymagana.
 - **Własne pliki (`/ask-docs`, SQLite FTS5):** indeksowane są tylko wskazane foldery (najwyżej 10; pliki do 1 MB). Foldery systemowe, `AppData`, `.ssh`, `.env`, klucze i pliki o nazwach sugerujących sekrety są zablokowane. Wiersz wyglądający na sekret nie trafia ani do indeksu, ani do wyniku. Fragmenty wychodzą do Gemini po zgodzie R2 i są dokładnie tymi, które pokazano. Indeks pozostaje w lokalnej bazie i zawiera tekst plików bez szyfrowania.
 - **Obrazy i kod (przeciągnij i upuść):** pozostają w RAM. OCR działa lokalnie, a wysłanie obrazu lub zamaskowanego kodu do Gemini wymaga zgody R2. Na obrazie sekretów nie da się zamaskować.
+- **Upuszczanie plików na okno:** samo upuszczenie niczego nie wysyła; zgoda na chmurę jest domyślnie odznaczona.
+- **Cofanie usuniętej rozmowy:** ostatnia usunięta rozmowa pozostaje do 60 s w pamięci RAM backendu, potem nie da się jej przywrócić.
+- **Rutyny:** wykonują tylko cztery stałe akcje R0/R1; model AI nie może zaplanować dowolnego polecenia.
+- **`duplicate-finder`:** niczego nie usuwa ani nie nadpisuje. Przeniesienie do kwarantanny i cofnięcie wymagają zgody R2, a co najmniej jeden plik z każdej grupy zostaje na miejscu.
+- **`git-scribe`:** uruchamia tylko stałe polecenia odczytu Git. Wiersze wyglądające na sekrety są zastępowane przed opisem, a wysłanie zmian do Gemini wymaga zgody R2.
 - **`/ocr`:** ta sama blokada R4 co wycinek ekranu, lokalny Tesseract i schowek. Nie używa Gemini i nie zapisuje obrazu.
 - **`/voice-note`:** mikrofon włącza się tylko po komendzie lub kliknięciu, najdłużej na 60 s. `Esc` i *Stop* kończą nagranie, a Kill-Switch je odrzuca. Dźwięk jest tylko w RAM, a tekst znika po 10 minutach, jeśli nie zostanie zapisany.
 - **Powiadomienia:** tekst jest maskowany i pozostaje w lokalnej bazie. „Nie przeszkadzać” wycisza dymki i mowę, ale nie zgody ani blokady.

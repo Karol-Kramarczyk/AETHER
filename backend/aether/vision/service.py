@@ -150,7 +150,7 @@ class VisionService:
         if not self._ai_engine.is_api_key_configured():
             raise VisionPolicyError(
                 "Wysyłka danych Vision do Gemini API jest zablokowana: skonfiguruj najpierw "
-                "klucz API w Settings → AI / Gemini."
+                "klucz API w Ustawienia → AI / Gemini."
             )
 
     def _save_screenshot_if_requested(

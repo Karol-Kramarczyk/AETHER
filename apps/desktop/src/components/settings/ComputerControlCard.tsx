@@ -57,7 +57,7 @@ export function ComputerControlCard({ transport }: { transport: AetherTransport 
       description="Mysz, pisanie, skróty i zmiany plików wymagają zgody R2 lub sesji zaufanej. Menedżery haseł, bank, logowanie, UAC, terminale i okna administratora są zablokowane. Zatrzymasz działanie przez Ctrl+Alt+F9 albo przesunięcie myszy w róg ekranu."
     >
       {settings && !settings.available && (
-        <p className="text-[#F2C97D]">Obsługa komputera działa tylko w Windows.</p>
+        <p className="text-warn-text">Obsługa komputera działa tylko w Windows.</p>
       )}
       <ToggleRow
         label="Tylko podgląd planu (Dry Run)"
@@ -77,7 +77,7 @@ export function ComputerControlCard({ transport }: { transport: AetherTransport 
         <label htmlFor="computer-files-root" className="font-medium">
           Katalog do operacji na plikach
         </label>
-        <p className="text-[#F2F2F5]/55">
+        <p className="text-muted">
           Kopiowanie, przenoszenie i zmiana nazw działają tylko w tym katalogu. Puste pole wyłącza je.
         </p>
         <div className="flex gap-2">
@@ -99,7 +99,7 @@ export function ComputerControlCard({ transport }: { transport: AetherTransport 
         </div>
       </form>
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

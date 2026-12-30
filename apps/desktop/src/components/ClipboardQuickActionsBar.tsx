@@ -27,14 +27,14 @@ export function ClipboardQuickActionsBar({
   return (
     <div
       data-testid="clipboard-quick-actions-bar"
-      className="w-full max-w-xl rounded-xl border border-accent-soft/45 bg-[#191A20]/95 p-3 text-xs text-[#F2F2F5] shadow-[0_14px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className="w-full max-w-xl rounded-xl border border-accent-soft/45 bg-elevated p-3 text-xs text-fg"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-accent-text">
+          <p className="text-[11px] font-semibold text-accent-text">
             Schowek ({charCount} zn.)
           </p>
-          <p className="mt-0.5 truncate text-[11px] text-[#F2F2F5]/65">
+          <p className="mt-0.5 truncate text-[11px] text-muted">
             {preview}
           </p>
         </div>
@@ -43,7 +43,7 @@ export function ClipboardQuickActionsBar({
           data-testid="clipboard-quick-actions-dismiss"
           onClick={onDismiss}
           aria-label="Ukryj pasek schowka"
-          className="rounded px-1.5 py-0.5 text-sm text-[#F2F2F5]/55 hover:text-[#F2F2F5]"
+          className="rounded px-1.5 py-0.5 text-sm text-muted hover:text-fg"
         >
           ×
         </button>
@@ -57,12 +57,12 @@ export function ClipboardQuickActionsBar({
             data-testid={`clipboard-action-${item.id}`}
             disabled={busyAction !== null}
             onClick={() => onRunAction(item.id)}
-            className="aether-cut-sm border border-accent/55 bg-accent/20 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#E1D8FE] transition hover:bg-accent/35 disabled:opacity-45"
+            className="rounded-lg border border-accent/55 bg-accent/20 px-2.5 py-1 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-45"
           >
             {busyAction === item.id ? "Przygotowuję…" : item.label}
           </button>
         ))}
-        <span className="ml-auto text-[10px] text-[#F2F2F5]/45">
+        <span className="ml-auto text-[10px] text-muted">
           Przed wysłaniem do Gemini zapytam o zgodę. Sekrety są maskowane.
         </span>
       </div>
@@ -71,7 +71,7 @@ export function ClipboardQuickActionsBar({
         <p
           data-testid="clipboard-quick-action-error"
           role="alert"
-          className="mt-2 rounded border border-[#E05A6D]/45 bg-[#E05A6D]/12 px-2.5 py-1.5 text-[11px] text-[#F4A6B0]"
+          className="mt-2 rounded border border-danger/45 bg-danger/12 px-2.5 py-1.5 text-[11px] text-danger-text"
         >
           {errorMessage}
         </p>

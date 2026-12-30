@@ -431,9 +431,8 @@ describe("PluginFactoryCard", () => {
 
     render(<App transport={transport} pollIntervalMs={50} />);
 
-    // Switch to Settings view
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
+    // Switch to the plugins view
+    fireEvent.click(await screen.findByRole("button", { name: "Wtyczki" }));
 
     const factoryCard = await screen.findByTestId("plugin-factory-settings-card");
     const installBtn = within(factoryCard).getByTestId(
@@ -493,9 +492,8 @@ describe("PluginFactoryCard", () => {
       expect(screen.queryByTestId("orb-hud-plugin-factory-slot")).not.toBeInTheDocument();
     });
 
-    // In Settings, the rejected candidate shows status "Odrzucony".
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
+    // In the plugins view, the rejected candidate shows status "Odrzucony".
+    fireEvent.click(screen.getByRole("button", { name: "Wtyczki" }));
     const factoryCard = await screen.findByTestId("plugin-factory-settings-card");
     expect(
       within(factoryCard).getByTestId("plugin-candidate-status-cand-csv-01")

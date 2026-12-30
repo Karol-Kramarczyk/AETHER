@@ -67,7 +67,7 @@ function ArgField({
   };
   return (
     <label className="block space-y-1">
-      <span className="text-[#F2F2F5]/65">{label}</span>
+      <span className="text-muted">{label}</span>
       {schema.enum ? (
         <select {...common}>
           {schema.enum.map((option) => (
@@ -139,7 +139,7 @@ export function GenericPanel({ initialTool, ...props }: GenericPanelProps) {
               type="button"
               disabled={busy}
               onClick={() => void run("kill_process", { port: row.port, pid: row.pid })}
-              className="rounded-md bg-[#E05A6D]/15 px-2 py-1 whitespace-nowrap text-[#F4A6B0] hover:bg-[#E05A6D]/25 disabled:opacity-45"
+              className="rounded-md bg-danger/15 px-2 py-1 whitespace-nowrap text-danger-text hover:bg-danger/25 disabled:opacity-45"
             >
               Zakończ (R2)
             </button>
@@ -163,7 +163,7 @@ export function GenericPanel({ initialTool, ...props }: GenericPanelProps) {
                 setResult(null);
               }}
               className={`rounded-lg px-2.5 py-1.5 ${
-                item.name === toolName ? "bg-white/10 text-white" : "text-[#F2F2F5]/60 hover:bg-white/5"
+                item.name === toolName ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
               }`}
             >
               {item.title ?? item.name}

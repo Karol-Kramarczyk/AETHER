@@ -86,13 +86,13 @@ export function MetronomePanel({ plugin, transport }: PluginPanelProps) {
           <span
             key={index}
             className={`rounded-full ${index === 0 && accent ? "h-6 w-6" : "h-4 w-4"} ${
-              beat === index ? (index === 0 && accent ? "bg-white" : "bg-accent") : "bg-white/12"
+              beat === index ? (index === 0 && accent ? "bg-fg" : "bg-accent") : "bg-tint/12"
             }`}
           />
         ))}
       </div>
       <p className="text-center text-3xl font-semibold tabular-nums">
-        {bpm} <span className="text-sm font-normal text-[#F2F2F5]/55">BPM</span>
+        {bpm} <span className="text-sm font-normal text-muted">BPM</span>
       </p>
       <SliderField
         id="metronome-bpm"

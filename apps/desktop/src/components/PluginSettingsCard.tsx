@@ -11,7 +11,7 @@ import {
   type PluginFilter,
 } from "./plugins/pluginInfo";
 import { PluginPanel } from "./plugins/PluginPanel";
-import { Badge, DataList, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, type Health } from "./settings/ui";
+import { DataList, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, Switch } from "./settings/ui";
 
 interface PluginSettingsCardProps {
   pluginsData: PluginListResponse | null;
@@ -39,16 +39,6 @@ const PLUGIN_STATUS_LABEL: Record<PluginStatus, string> = {
   enabled: "Aktywny",
   rejected: "Odrzucony",
   tampered: "Zmodyfikowany / wymaga ponownej akceptacji",
-};
-
-const PLUGIN_STATUS_HEALTH: Record<PluginStatus, Health> = {
-  disabled: "off",
-  validated: "off",
-  tested: "off",
-  accepted: "off",
-  enabled: "ok",
-  rejected: "warn",
-  tampered: "warn",
 };
 
 function canRunIsolatedTests(plugin: PluginRecord): boolean {
@@ -101,6 +91,16 @@ function PluginCard({
   const examples = plugin.tools.flatMap((tool) => tool.examples ?? []);
   const canOpen = plugin.enabled && Boolean(transport?.runPluginTool) && onTaskStarted !== undefined;
 
+  const wide = panelOpen || guideOpen;
+  // Enabling always leads through validation, isolated tests and the summary of what the plugin may do.
+  const guided = Boolean(onPrepare && onAcceptAndEnable);
+  const openGuide = () => {
+    setGuideOpen(true);
+    if (!readyToAccept) {
+      void onPrepare?.(plugin.id);
+    }
+  };
+
   const step = (
     kind: string,
     label: string,
@@ -121,38 +121,52 @@ function PluginCard({
   return (
     <article
       data-testid={`plugin-item-${plugin.id}`}
-      className={`flex flex-col gap-3 rounded-xl border bg-[#111217] p-4 ${
-        plugin.enabled ? "border-accent/45" : "border-white/8"
-      } ${panelOpen || guideOpen ? "sm:col-span-2" : ""}`}
+      className={`aether-card flex flex-col gap-3 bg-surface p-5 ${panelOpen || guideOpen ? "@lg:col-span-2" : ""}`}
     >
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 text-accent-text">
+      <div className="flex items-start gap-3.5">
+        <span className={`mt-0.5 ${plugin.enabled ? "text-accent-text" : "text-muted"}`}>
           <PluginIcon name={plugin.icon} />
         </span>
-        <h3 className="min-w-0 flex-1 text-sm font-semibold">{plugin.name}</h3>
-        <Badge testId={`plugin-status-${plugin.id}`} health={PLUGIN_STATUS_HEALTH[plugin.status]}>
-          {PLUGIN_STATUS_LABEL[plugin.status]}
-        </Badge>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-sm font-medium">{plugin.name}</h3>
+          <p title={plugin.description} className={`mt-0.5 text-muted ${wide ? "leading-relaxed" : "truncate"}`}>
+            {plugin.description}
+          </p>
+        </div>
+        <Switch
+          checked={plugin.enabled}
+          label={`${plugin.name}: ${plugin.enabled ? "wyłącz" : "włącz"}`}
+          testId={`plugin-toggle-${plugin.id}`}
+          disabled={busy || (!plugin.enabled && !canEnable && !guided)}
+          onChange={() => {
+            if (plugin.enabled) {
+              void onDisable(plugin.id);
+            } else if (canEnable) {
+              void onEnable(plugin.id);
+            } else {
+              openGuide();
+            }
+          }}
+        />
       </div>
-      <p className="leading-relaxed text-[#F2F2F5]/65">{plugin.description}</p>
-      <ul aria-label="Uprawnienia" className="flex flex-wrap gap-1.5">
+      <ul aria-label="Uprawnienia i stan" className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[34px] text-[11px]">
         {permissionBadges(plugin).map((badge) => (
-          <li
-            key={badge.label}
-            title={badge.title}
-            className={`rounded-md px-2 py-0.5 text-[11px] ${
-              badge.consent ? "bg-[#E5A93C]/12 text-[#F2C97D]" : "bg-white/6 text-[#F2F2F5]/75"
-            }`}
-          >
+          <li key={badge.label} title={badge.title} className={badge.consent ? "text-warn-text" : "text-muted"}>
             {badge.label}
           </li>
         ))}
+        <li
+          data-testid={`plugin-status-${plugin.id}`}
+          className={`ml-auto ${blocked ? "text-warn-text" : plugin.enabled ? "text-ok-text" : "text-muted"}`}
+        >
+          {PLUGIN_STATUS_LABEL[plugin.status]}
+        </li>
       </ul>
 
       {plugin.status === "tampered" && (
         <p
           data-testid={`plugin-tampered-warning-${plugin.id}`}
-          className="rounded-lg bg-[#E05A6D]/12 px-3 py-2 text-[#F4A6B0]"
+          className="rounded-lg bg-danger/12 px-3 py-2 text-danger-text"
         >
           Wykryto zmianę plików rozszerzenia po akceptacji (niezgodny skrót SHA-256). Wtyczka została
           wyłączona i wymaga ponownej walidacji, testów izolowanych oraz akceptacji.
@@ -160,58 +174,39 @@ function PluginCard({
       )}
       {plugin.last_error && !blocked && <Notice>{plugin.last_error}</Notice>}
 
-      <div className="mt-auto flex flex-wrap items-center gap-2">
+      <div className="mt-auto flex flex-wrap items-center gap-2 empty:hidden">
         {canOpen && (
           <button
             type="button"
             data-testid={`plugin-open-btn-${plugin.id}`}
             aria-expanded={panelOpen}
             onClick={() => setPanelOpen(!panelOpen)}
-            className={PRIMARY_BUTTON}
+            className={SECONDARY_BUTTON}
           >
             {panelOpen ? "Zamknij panel" : "Otwórz"}
           </button>
         )}
-        {!plugin.enabled && !canEnable && onPrepare && onAcceptAndEnable && !guideOpen && (
-          <button
-            type="button"
-            data-testid={`plugin-activate-btn-${plugin.id}`}
-            disabled={busy}
-            onClick={() => {
-              setGuideOpen(true);
-              if (!readyToAccept) {
-                void onPrepare(plugin.id);
-              }
-            }}
-            className={PRIMARY_BUTTON}
-          >
-            Sprawdź i włącz…
-          </button>
-        )}
-        {plugin.enabled
-          ? step("disable", "Wyłącz", onDisable)
-          : (canEnable || !onPrepare) && step("enable", "Włącz", onEnable, !canEnable)}
       </div>
 
       {guideOpen && !plugin.enabled && onAcceptAndEnable && (
         <div
           data-testid={`plugin-guide-${plugin.id}`}
-          className="space-y-3 rounded-lg border border-white/10 bg-white/4 p-3"
+          className="space-y-3 border-t border-edge pt-3"
         >
           {readyToAccept ? (
             <>
               <p className="font-medium">Walidacja i testy w izolacji zaliczone. Po włączeniu ta wtyczka:</p>
-              <ul className="list-disc space-y-1 pl-4 text-[#F2F2F5]/80">
+              <ul className="list-disc space-y-1 pl-4 text-fg/80">
                 {riskSummary(plugin).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>
-              <p className="text-[#F2F2F5]/55">
+              <p className="text-muted">
                 Zgoda dotyczy tylko tej wersji plików. Każda zmiana wyłącza wtyczkę.
               </p>
             </>
           ) : (
-            <p className={busy ? "" : "text-[#F4A6B0]"}>
+            <p className={busy ? "" : "text-danger-text"}>
               {busy
                 ? "Sprawdzam kod i uruchamiam testy w izolacji…"
                 : "Wtyczka nie przeszła sprawdzenia, więc nie można jej włączyć. Powód jest w szczegółach."}
@@ -240,13 +235,13 @@ function PluginCard({
       )}
 
       {panelOpen && canOpen && transport && (
-        <div className="border-t border-white/8 pt-4">
+        <div className="border-t border-edge pt-4">
           <PluginPanel plugin={plugin} transport={transport} onTask={onTaskStarted} />
         </div>
       )}
 
-      <details className="border-t border-white/8 pt-3" open={blocked || undefined}>
-        <summary className="cursor-pointer text-[#F2F2F5]/60 hover:text-white">Szczegóły i cykl życia</summary>
+      <details open={blocked || undefined}>
+        <summary className="cursor-pointer pl-[34px] text-[11px] text-muted hover:text-fg">Szczegóły i cykl życia</summary>
         <div className="mt-3 space-y-3">
           <DataList
             items={[
@@ -262,7 +257,7 @@ function PluginCard({
           />
           <div>
             <p className="font-medium">Akcje</p>
-            <ul className="mt-1 space-y-1 text-[#F2F2F5]/70">
+            <ul className="mt-1 space-y-1 text-fg/70">
               {plugin.tools.map((tool) => (
                 <li key={tool.name}>
                   <code className="text-accent-text">{tool.name}</code>
@@ -272,8 +267,8 @@ function PluginCard({
             </ul>
           </div>
           {examples.length > 0 && (
-            <p className="leading-relaxed text-[#F2F2F5]/70">
-              <span className="font-medium text-[#F2F2F5]">Przykłady poleceń: </span>
+            <p className="leading-relaxed text-fg/70">
+              <span className="font-medium text-fg">Przykłady poleceń: </span>
               {examples.map((example) => `„${example}”`).join(", ")}
             </p>
           )}
@@ -281,7 +276,7 @@ function PluginCard({
             <div
               data-testid={`plugin-validation-report-${plugin.id}`}
               className={`rounded-lg px-3 py-2 ${
-                plugin.validation.passed ? "bg-[#5AC89A]/10 text-[#BFEFD9]" : "bg-[#E05A6D]/10 text-[#F4A6B0]"
+                plugin.validation.passed ? "bg-ok/10 text-ok-text" : "bg-danger/10 text-danger-text"
               }`}
             >
               <p className="font-medium">
@@ -303,7 +298,7 @@ function PluginCard({
             <div
               data-testid={`plugin-test-report-${plugin.id}`}
               className={`rounded-lg px-3 py-2 ${
-                plugin.test_report.passed ? "bg-white/6 text-[#F2F2F5]/85" : "bg-[#E05A6D]/10 text-[#F4A6B0]"
+                plugin.test_report.passed ? "bg-tint/6 text-fg/85" : "bg-danger/10 text-danger-text"
               }`}
             >
               <p className="font-medium tabular-nums">
@@ -323,7 +318,9 @@ function PluginCard({
             {step("validate", "Waliduj", onValidate)}
             {step("test", "Testuj izolowanie", onTest, !canRunIsolatedTests(plugin))}
             {step("accept", "Akceptuj", onAccept, !readyToAccept)}
-            {onPrepare && !plugin.enabled && !canEnable && step("enable", "Włącz", onEnable, true)}
+            {plugin.enabled
+              ? step("disable", "Wyłącz", onDisable)
+              : step("enable", "Włącz", onEnable, !canEnable)}
             {(plugin.accepted || plugin.enabled) && step("revoke", "Cofnij akceptację", onRevoke)}
           </div>
         </div>
@@ -348,7 +345,7 @@ export function PluginSettingsCard({ pluginsData, busy, onRefresh, ...actions }:
   const enabledCount = plugins.filter((plugin) => plugin.enabled).length;
 
   return (
-    <section data-testid="plugins-settings-card" className="space-y-4 text-xs text-[#F2F2F5]">
+    <section data-testid="plugins-settings-card" className="space-y-4 text-xs text-fg">
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
@@ -356,10 +353,10 @@ export function PluginSettingsCard({ pluginsData, busy, onRefresh, ...actions }:
           placeholder="Szukaj wtyczek…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className={`${FIELD} min-w-40 flex-1`}
+          className={`${FIELD} min-w-40 flex-1 rounded-full px-4`}
         />
-        <span className="text-[#F2F2F5]/55 tabular-nums">
-          Aktywne: {enabledCount} z {plugins.length}
+        <span className="text-muted tabular-nums">
+          {enabledCount} z {plugins.length} włączonych
         </span>
         <button
           type="button"
@@ -371,15 +368,15 @@ export function PluginSettingsCard({ pluginsData, busy, onRefresh, ...actions }:
           {busy ? "Pracuję…" : "Wczytaj ponownie"}
         </button>
       </div>
-      <div role="group" aria-label="Filtr wtyczek" className="flex flex-wrap gap-1">
+      <div role="group" aria-label="Filtr wtyczek" className="flex flex-wrap gap-1.5">
         {PLUGIN_FILTERS.map((item) => (
           <button
             key={item.id}
             type="button"
             aria-pressed={filter === item.id}
             onClick={() => setFilter(item.id)}
-            className={`rounded-lg px-2.5 py-1.5 ${
-              filter === item.id ? "bg-white/10 text-white" : "text-[#F2F2F5]/60 hover:bg-white/5"
+            className={`rounded-full border px-3 py-1 ${
+              filter === item.id ? "border-edge-strong bg-tint/10 text-fg" : "border-edge text-muted hover:text-fg"
             }`}
           >
             {item.label}
@@ -387,17 +384,17 @@ export function PluginSettingsCard({ pluginsData, busy, onRefresh, ...actions }:
         ))}
       </div>
       {shown.length === 0 && (
-        <p className="py-3 text-[#F2F2F5]/60">
+        <p className="py-3 text-muted">
           {plugins.length === 0 ? "Nie wykryto żadnych wtyczek." : "Żadna wtyczka nie pasuje do filtra."}
         </p>
       )}
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 @lg:grid-cols-2">
         {shown.map((plugin) => (
           <PluginCard key={plugin.id} plugin={plugin} busy={busy} {...actions} />
         ))}
       </div>
       {pluginsData?.isolation_notice && (
-        <p data-testid="plugins-isolation-notice" className="leading-relaxed text-[#F2F2F5]/50">
+        <p data-testid="plugins-isolation-notice" className="leading-relaxed text-muted">
           {pluginsData.isolation_notice}
         </p>
       )}

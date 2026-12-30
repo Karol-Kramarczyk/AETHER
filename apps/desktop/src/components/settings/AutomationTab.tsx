@@ -3,6 +3,7 @@ import type { AetherTransport } from "../../services/apiClient";
 import { errorText } from "../../services/errors";
 import type { RemindersResponse, Scene, SceneStep, TaskRecord } from "../../types/system";
 import { RemindersPanel } from "../RemindersPanel";
+import { RoutinesPanel } from "../RoutinesPanel";
 import { ContextRulesCard } from "./ContextRulesCard";
 import { describeStep, kindOf, newStep, STEP_KINDS } from "./sceneSteps";
 import { Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./ui";
@@ -15,6 +16,7 @@ interface AutomationTabProps {
   reminders: RemindersResponse | null;
   onRemoveReminder: (id: string) => void;
   onTaskStarted: (task: TaskRecord) => void;
+  onSpeak?: (text: string) => void;
 }
 
 interface Draft {
@@ -46,7 +48,7 @@ function SceneEditor({
   return (
     <form
       data-testid="scene-editor"
-      className="space-y-3 rounded-lg bg-white/4 p-3"
+      className="space-y-3 rounded-lg bg-tint/4 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         onSave();
@@ -68,7 +70,7 @@ function SceneEditor({
           const label = `Krok ${index + 1}`;
           return (
             <li key={index} className="flex flex-wrap items-center gap-2">
-              <span className="w-5 text-right text-[#F2F2F5]/50 tabular-nums">{index + 1}.</span>
+              <span className="w-5 text-right text-muted tabular-nums">{index + 1}.</span>
               <span className="min-w-36 flex-1">{kind?.label ?? step.tool}</span>
               {kind?.options && (
                 <select
@@ -102,7 +104,7 @@ function SceneEditor({
                 aria-label={`${label}: przesuń wyżej`}
                 disabled={index === 0}
                 onClick={() => move(index)}
-                className="px-1.5 text-[#F2F2F5]/60 hover:text-white disabled:opacity-25"
+                className="px-1.5 text-muted hover:text-fg disabled:opacity-25"
               >
                 ↑
               </button>
@@ -110,7 +112,7 @@ function SceneEditor({
                 type="button"
                 aria-label={`${label}: usuń`}
                 onClick={() => onChange({ ...draft, steps: draft.steps.filter((_, i) => i !== index) })}
-                className="px-1.5 text-[#F2F2F5]/60 hover:text-white"
+                className="px-1.5 text-muted hover:text-fg"
               >
                 ×
               </button>
@@ -154,6 +156,7 @@ export function AutomationTab({
   reminders,
   onRemoveReminder,
   onTaskStarted,
+  onSpeak,
 }: AutomationTabProps) {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -198,12 +201,21 @@ export function AutomationTab({
 
   return (
     <div className="space-y-4">
+      {transport.getRoutines && (
+        <Card
+          testId="routines-card"
+          title="Rutyny"
+          description="AETHER sam przygotuje brief albo o czymś przypomni o wybranej porze. Rutyny tylko czytają dane (R0–R1) i nie przerywają w trybie „Nie przeszkadzać”."
+        >
+          <RoutinesPanel transport={transport} onSpeak={onSpeak} />
+        </Card>
+      )}
       <Card
         testId="scenes-card"
         title="Sceny"
         description="Kilka bezpiecznych kroków pod jednym przyciskiem lub poleceniem, np. „włącz tryb nauki”. Klikanie, pisanie i pliki nie są tu dostępne, bo wymagają osobnej zgody."
       >
-        <ul className="divide-y divide-white/6">
+        <ul className="divide-y divide-edge/60">
           {scenes.map((scene) => (
             <li key={scene.id} data-testid="scene-row" className="py-3">
               {draft?.id === scene.id ? (
@@ -218,7 +230,7 @@ export function AutomationTab({
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-48 flex-1">
                     <p className="font-medium">{scene.name}</p>
-                    <p className="mt-0.5 text-[#F2F2F5]/55">{scene.steps.map(describeStep).join(" → ")}</p>
+                    <p className="mt-0.5 text-muted">{scene.steps.map(describeStep).join(" → ")}</p>
                   </div>
                   <button
                     type="button"
@@ -271,17 +283,19 @@ export function AutomationTab({
             onCancel={() => setDraft(null)}
           />
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setDraft({ name: "", steps: [] })}
-            className={SECONDARY_BUTTON}
-          >
-            Nowa scena
-          </button>
+          <div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setDraft({ name: "", steps: [] })}
+              className={SECONDARY_BUTTON}
+            >
+              Nowa scena
+            </button>
+          </div>
         )}
         {error && (
-          <p role="alert" className="text-[#F4A6B0]">
+          <p role="alert" className="text-danger-text">
             {error}
           </p>
         )}

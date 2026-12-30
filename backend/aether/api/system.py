@@ -37,9 +37,15 @@ SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
 
 SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
 SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
+SETTING_ORB_EYES = "desktop.orb_eyes_enabled"
+SETTING_ORB_SIDE = "desktop.orb_panel_side"
+SETTING_THEME = "desktop.theme"
 SETTING_ACCENT = "desktop.accent"
 
-Accent = Literal["violet", "ice", "emerald", "graphite"]
+Theme = Literal["obsidian-glass", "obsidian-matte"]
+DEFAULT_THEME: Theme = "obsidian-glass"  # also replaces the themes of older versions
+OrbPanelSide = Literal["right", "left"]
+Accent = Literal["theme", "violet", "ice", "emerald", "graphite"]
 CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
 DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
 
@@ -103,7 +109,10 @@ class DesktopSettingsModel(BaseModel):
     clipboard_history_enabled: bool = False
     clipboard_private_log: bool = False
     orb_widget_enabled: bool = False
-    accent: Accent = "violet"
+    orb_eyes_enabled: bool = True
+    orb_panel_side: OrbPanelSide = "right"
+    theme: Theme = DEFAULT_THEME
+    accent: Accent = "theme"
 
 
 class DesktopSettingsUpdateRequest(BaseModel):
@@ -119,6 +128,9 @@ class DesktopSettingsUpdateRequest(BaseModel):
     clipboard_history_enabled: bool | None = None
     clipboard_private_log: bool | None = None
     orb_widget_enabled: bool | None = None
+    orb_eyes_enabled: bool | None = None
+    orb_panel_side: OrbPanelSide | None = None
+    theme: Theme | None = None
     accent: Accent | None = None
 
 
@@ -170,7 +182,11 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
     shortcut = store.get_setting(SETTING_COMMAND_BAR_SHORTCUT, DEFAULT_COMMAND_BAR_SHORTCUT)
     if shortcut not in get_args(CommandBarShortcut):
         shortcut = DEFAULT_COMMAND_BAR_SHORTCUT
-    accent = store.get_setting(SETTING_ACCENT, "violet")
+    theme = store.get_setting(SETTING_THEME)
+    accent = store.get_setting(SETTING_ACCENT, "theme")
+    side = store.get_setting(SETTING_ORB_SIDE, "right")
+    if theme is None and accent == "violet":
+        accent = "theme"  # saved before themes existed, when violet was simply the default look
     return DesktopSettingsModel(
         autostart_enabled=_read_bool_setting(store, SETTING_AUTOSTART, False),
         clipboard_quick_actions_enabled=_read_bool_setting(
@@ -184,7 +200,10 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         clipboard_history_enabled=_read_bool_setting(store, SETTING_CLIPBOARD_HISTORY, False),
         clipboard_private_log=_read_bool_setting(store, SETTING_CLIPBOARD_PRIVATE_LOG, False),
         orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
-        accent=accent if accent in get_args(Accent) else "violet",
+        orb_eyes_enabled=_read_bool_setting(store, SETTING_ORB_EYES, True),
+        orb_panel_side=side if side in get_args(OrbPanelSide) else "right",
+        theme=theme if theme in get_args(Theme) else DEFAULT_THEME,
+        accent=accent if accent in get_args(Accent) else "theme",
     )
 
 
@@ -347,11 +366,19 @@ def update_desktop_settings(
     if payload.command_bar_shortcut is not None:
         store.set_setting(SETTING_COMMAND_BAR_SHORTCUT, payload.command_bar_shortcut)
     for key, value in (
-        (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log), (SETTING_ORB_WIDGET, payload.orb_widget_enabled)
-    ):  # fmt: skip
+        (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log),
+        (SETTING_ORB_WIDGET, payload.orb_widget_enabled),
+        (SETTING_ORB_EYES, payload.orb_eyes_enabled),
+    ):
         if value is not None:
             store.set_setting(key, "true" if value else "false")
+    if payload.orb_panel_side is not None:
+        store.set_setting(SETTING_ORB_SIDE, payload.orb_panel_side)
+    if payload.theme is not None:
+        store.set_setting(SETTING_THEME, payload.theme)
     if payload.accent is not None:
+        if store.get_setting(SETTING_THEME) is None:
+            store.set_setting(SETTING_THEME, load_desktop_settings(store).theme)  # makes this choice explicit
         store.set_setting(SETTING_ACCENT, payload.accent)
     history: ClipboardHistory | None = request.app.state.clipboard_history
     if payload.clipboard_history_enabled is not None and history is not None:
@@ -448,7 +475,7 @@ def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: 
     if not request.app.state.ai_engine.is_api_key_configured():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini.",
+            detail="Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini.",
         )
     plan = plan_clipboard_action(request.app.state, payload.action, raw_text)
     try:

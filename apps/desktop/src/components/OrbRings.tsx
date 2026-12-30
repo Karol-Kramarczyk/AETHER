@@ -1,34 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../services/apiClient";
+import { useReducedMotion, useWindowVisible } from "../services/useDisplay";
+import { publishVoiceLevel } from "../services/voiceLevel";
 import type { ReminderItem } from "../types/system";
 
 const REOPEN_MS = 700;
 /** Longer countdowns would leave an arc that seems frozen. */
-const MAX_ARC_SECONDS = 4 * 3600;
-
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const media = window.matchMedia?.(query);
-    if (!media) {
-      return;
-    }
-    const update = () => setMatches(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, [query]);
-  return matches;
-}
-
-function useWindowVisible(): boolean {
-  const [visible, setVisible] = useState(() => !document.hidden);
-  useEffect(() => {
-    const update = () => setVisible(!document.hidden);
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  return visible;
-}
+export const MAX_ARC_SECONDS = 4 * 3600;
 
 /** Remaining part (0–1) of the nearest countdown, or `null` when nothing is running. */
 export function countdownShare(active: ReminderItem[], now: number): number | null {
@@ -51,12 +29,12 @@ export function OrbRings({
   transport: AetherTransport;
   audioActive: boolean;
   reminders: ReminderItem[];
-  /** Diameter of the sphere in pixels. */
-  size: number;
+  /** Diameter of the sphere: pixels or a CSS length. */
+  size: number | string;
 }) {
   const ringRef = useRef<HTMLSpanElement | null>(null);
   const visible = useWindowVisible();
-  const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotion = useReducedMotion();
   const showLevel = audioActive && visible;
   const follow = showLevel && !reducedMotion && Boolean(transport.streamVoiceLevel);
 
@@ -67,11 +45,11 @@ export function OrbRings({
     const controller = new AbortController();
     let retry: number | undefined;
     const paint = (level: number) => {
+      publishVoiceLevel(level);
       const ring = ringRef.current;
       if (ring) {
         ring.style.transform = `scale(${(1.03 + level * 0.22).toFixed(3)})`;
         ring.style.opacity = (0.3 + level * 0.7).toFixed(2);
-        ring.style.boxShadow = `0 0 ${Math.round(6 + level * 26)}px color-mix(in srgb, var(--color-accent) ${Math.round(25 + level * 65)}%, transparent)`;
       }
     };
     const open = async () => {
@@ -115,8 +93,8 @@ export function OrbRings({
           ref={ringRef}
           data-testid="orb-audio-ring"
           data-live={follow}
-          className="absolute inset-0 rounded-full border border-accent-soft transition-[transform,opacity,box-shadow] duration-75 ease-linear"
-          style={{ transform: "scale(1.06)", opacity: 0.55, boxShadow: "0 0 12px color-mix(in srgb, var(--color-accent) 50%, transparent)" }}
+          className="absolute inset-0 rounded-full border-2 border-accent-soft transition-[transform,opacity] duration-75 ease-linear"
+          style={{ transform: "scale(1.06)", opacity: 0.55 }}
         />
       )}
       {share !== null && (
@@ -132,11 +110,10 @@ export function OrbRings({
             r="50"
             fill="none"
             stroke="var(--color-accent)"
-            strokeWidth="1.8"
+            strokeWidth="1.3"
             strokeLinecap="round"
             pathLength={1}
             strokeDasharray={`${share} 1`}
-            className="motion-safe:transition-[stroke-dasharray] motion-safe:duration-1000 motion-safe:ease-linear"
           />
         </svg>
       )}

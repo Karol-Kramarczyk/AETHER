@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
+import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import type { VoiceNote } from "../types/system";
 import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./settings/ui";
 
@@ -66,21 +67,8 @@ export function VoiceNotePanel({
     onRecording(recording);
     return () => onRecording(false);
   }, [onRecording, recording]);
-  useEffect(() => {
-    if (!recording) {
-      return;
-    }
-    // Before every other Esc handler: the first press only ends the recording.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        stop();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [recording, stop]);
+  // Before every other layer: the first press only ends the recording.
+  useEscapeLayer(recording, ESC.recording, stop);
 
   const close = () => {
     void transport.discardVoiceNote?.().catch(() => undefined);
@@ -92,7 +80,7 @@ export function VoiceNotePanel({
       const saved = await transport.runPluginTool!("notes-quickpad", "save", { content: text.trim(), tags: "głos" });
       setMessage("result" in saved ? String(saved.result.summary ?? "Zapisano notatkę.") : "Zapisano notatkę.");
     } catch (err) {
-      setError(errorText(err, "Nie udało się zapisać. Włącz wtyczkę Notatki w Settings → Wtyczki."));
+      setError(errorText(err, "Nie udało się zapisać. Włącz wtyczkę Notatki w zakładce Wtyczki."));
     }
   };
   const clean = text.trim().replace(/\s+/g, " ");
@@ -101,11 +89,11 @@ export function VoiceNotePanel({
     <section
       aria-label="Notatka głosowa"
       data-testid="voice-note-panel"
-      className="w-full space-y-3 rounded-xl border border-white/10 bg-[#111217] p-3 text-xs"
+      className="w-full space-y-3 rounded-xl border border-edge bg-surface p-3 text-xs"
     >
       {recording && (
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#E05A6D] motion-safe:animate-pulse" />
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-danger motion-safe:animate-pulse" />
           <span role="status" className="mr-auto tabular-nums">
             Nagrywam {Math.floor(note!.seconds)} / {Math.round(note!.max_seconds)} s
           </span>
@@ -155,21 +143,21 @@ export function VoiceNotePanel({
         </>
       )}
       {(error ?? (state === "error" ? note!.error : null)) && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error ?? note!.error}
         </p>
       )}
       {message && (
-        <p role="status" className="text-[#7FDAB3]">
+        <p role="status" className="text-ok-text">
           {message}
         </p>
       )}
       {!recording && state !== "transcribing" && (note || error) && (
-        <div className="flex gap-3 text-[#F2F2F5]/60">
-          <button type="button" onClick={start} className="hover:text-white">
+        <div className="flex gap-3 text-muted">
+          <button type="button" onClick={start} className="hover:text-fg">
             Nagraj ponownie
           </button>
-          <button type="button" onClick={close} className="hover:text-white">
+          <button type="button" onClick={close} className="hover:text-fg">
             Zamknij
           </button>
         </div>

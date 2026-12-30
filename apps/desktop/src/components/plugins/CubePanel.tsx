@@ -168,12 +168,12 @@ export function CubePanel(props: PluginPanelProps) {
         <p
           data-testid="cube-time"
           className={`text-5xl font-semibold tabular-nums ${
-            phase === "ready" ? "text-[#7FDAB3]" : phase === "holding" ? "text-[#F2C97D]" : ""
+            phase === "ready" ? "text-ok-text" : phase === "holding" ? "text-warn-text" : ""
           }`}
         >
           {phase === "holding" || phase === "ready" ? "0.00" : shown}
         </p>
-        <p className="mt-2 text-[#F2F2F5]/55">
+        <p className="mt-2 text-muted">
           {phase === "running"
             ? "Dowolny klawisz zatrzymuje stoper"
             : phase === "ready"
@@ -210,15 +210,15 @@ export function CubePanel(props: PluginPanelProps) {
             ["Ao12", session?.ao12],
           ] as const
         ).map(([label, value]) => (
-          <div key={label} className="rounded-lg bg-white/4 p-2">
-            <dt className="text-[11px] text-[#F2F2F5]/55">{label}</dt>
+          <div key={label} className="rounded-lg bg-tint/4 p-2">
+            <dt className="text-[11px] text-muted">{label}</dt>
             <dd className="mt-0.5 font-medium tabular-nums">{value ?? "–"}</dd>
           </div>
         ))}
       </dl>
       {session && session.count > 0 && (
         <div className="space-y-2">
-          <p className="leading-relaxed text-[#F2F2F5]/70 tabular-nums">
+          <p className="leading-relaxed text-fg/70 tabular-nums">
             {session.solves.map((solve) => solve.time + (solve.penalty === "+2" ? "+" : "")).join("  ·  ")}
           </p>
           <div className="flex gap-2">

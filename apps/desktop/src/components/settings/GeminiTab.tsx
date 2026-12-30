@@ -116,7 +116,7 @@ export function GeminiTab({
               {updating ? "Zapisywanie..." : "Zapisz klucz"}
             </button>
           </div>
-          <p className="text-[#F2F2F5]/50">
+          <p className="text-muted">
             Klucz nigdy nie jest zapisywany w przeglądarce, SQLite ani logach.
           </p>
         </form>
@@ -145,7 +145,7 @@ export function GeminiTab({
           <p
             data-testid="gemini-test-result"
             className={`rounded-lg px-3 py-2 ${
-              testResult.ok ? "bg-[#5AC89A]/10 text-[#BFEFD9]" : "bg-[#E05A6D]/10 text-[#F4A6B0]"
+              testResult.ok ? "bg-ok/10 text-ok-text" : "bg-danger/10 text-danger-text"
             }`}
           >
             {testResult.message}
@@ -199,7 +199,7 @@ export function GeminiTab({
           description="Liczone od uruchomienia AETHER. Zapisywane są tylko liczby, bez treści rozmów."
           testId="gemini-usage-card"
         >
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
             {(
               [
                 ["Zapytania", usage.requests, "usage-requests"],
@@ -209,7 +209,7 @@ export function GeminiTab({
               ] as const
             ).map(([label, value, testId]) => (
               <div key={testId}>
-                <dt className="text-[#F2F2F5]/55">{label}</dt>
+                <dt className="text-muted">{label}</dt>
                 <dd data-testid={testId} className="mt-0.5 text-lg font-semibold tabular-nums">
                   {formatNumber(value)}
                 </dd>
@@ -217,7 +217,7 @@ export function GeminiTab({
             ))}
           </dl>
           {usage.failed_requests > 0 && (
-            <p className="text-[#F2C97D]">
+            <p className="text-warn-text">
               Nieudane zapytania (np. limit lub przeciążenie): {formatNumber(usage.failed_requests)}
             </p>
           )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
 import type { DndStatus, MediaAction, OrbWidgetData, ReminderItem } from "../types/system";
@@ -26,8 +26,8 @@ function useWidget(transport: AetherTransport, pollMs: number) {
   return { data, load };
 }
 
-/** Text of the nearest countdown, refreshed every second. */
-function useNearest(active: ReminderItem[]): { text: string; left: string } | null {
+/** The nearest countdown and its remaining time, refreshed every second. */
+export function useNearest(active: ReminderItem[]): { item: ReminderItem; left: string } | null {
   const [now, setNow] = useState(() => Date.now() / 1000);
   const next = [...active].sort((a, b) => a.due_at - b.due_at)[0];
   useEffect(() => {
@@ -38,33 +38,72 @@ function useNearest(active: ReminderItem[]): { text: string; left: string } | nu
     const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => window.clearInterval(timer);
   }, [next]);
-  return next ? { text: next.text, left: remainingLabel(next.due_at - now) } : null;
+  return next ? { item: next, left: remainingLabel(next.due_at - now) } : null;
 }
 
 const percent = (value: number | null | undefined) => (value === null || value === undefined ? "–" : `${Math.round(value)}%`);
 
-/** Collapsed form: one line under the sphere. */
-export function OrbWidgetPill({
-  transport,
-  reminders,
+/** One slim line under the sphere: what is heard now and a button that silences it. */
+export function PlayingPill({
+  text,
+  buttonLabel,
+  icon,
+  onButton,
   onOpen,
+  className = "",
+}: {
+  text: string;
+  buttonLabel: string;
+  icon: ReactNode;
+  onButton: () => void;
+  onOpen?: () => void;
+  className?: string;
+}) {
+  return (
+    <div
+      data-testid="now-playing-pill"
+      className={`aether-float pointer-events-auto flex h-7 items-center gap-0.5 rounded-full pr-3 pl-1 text-[11px] whitespace-nowrap text-fg/85 ${className}`}
+    >
+      <button type="button" aria-label={buttonLabel} title={buttonLabel} onClick={onButton} className="rounded-full p-1 text-muted hover:text-fg">
+        {icon}
+      </button>
+      {onOpen ? (
+        <button type="button" title={text} onClick={onOpen} className="min-w-0 truncate hover:text-fg">
+          {text}
+        </button>
+      ) : (
+        <span title={text} className="min-w-0 truncate">
+          {text}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The track of another program, shown only while it plays. */
+export function NowPlayingPill({
+  transport,
+  onOpen,
+  className,
 }: {
   transport: AetherTransport;
-  reminders: ReminderItem[];
-  onOpen: () => void;
+  onOpen?: () => void;
+  className?: string;
 }) {
-  const { data } = useWidget(transport, PILL_POLL_MS);
-  const nearest = useNearest(reminders);
+  const { data, load } = useWidget(transport, PILL_POLL_MS);
+  const track = [data?.media.title, data?.media.artist].filter(Boolean).join(" — ");
+  if (!data?.media.playing || !track) {
+    return null;
+  }
   return (
-    <button
-      type="button"
-      data-testid="orb-widget-pill"
-      aria-label="Rozwiń widżet statusu"
-      onClick={onOpen}
-      className="pointer-events-auto absolute bottom-1 left-1/2 max-w-[172px] -translate-x-1/2 truncate rounded-full border border-white/12 bg-[#0C0D12]/90 px-2.5 py-0.5 text-[10px] whitespace-nowrap text-[#F2F2F5]/80 tabular-nums hover:text-white"
-    >
-      {nearest ? `${nearest.left} · ` : ""}CPU {percent(data?.cpu_percent)} · RAM {percent(data?.ram_percent)}
-    </button>
+    <PlayingPill
+      text={track}
+      buttonLabel="Wstrzymaj odtwarzanie"
+      icon={<PlayPauseIcon playing />}
+      onButton={() => void transport.controlMedia?.("play_pause").then(load, () => undefined)}
+      onOpen={onOpen}
+      className={className}
+    />
   );
 }
 
@@ -94,7 +133,7 @@ export function OrbWidgetPanel({
   };
   const media = (action: MediaAction) => void act(() => transport.controlMedia!(action));
   const track = [data?.media.title, data?.media.artist].filter(Boolean).join(" — ");
-  const button = "rounded-lg p-2 hover:bg-white/10";
+  const button = "rounded-lg p-2 hover:bg-tint/10";
   return (
     <div data-testid="orb-widget-panel" className="space-y-3 text-xs">
       <dl className="grid grid-cols-2 gap-2">
@@ -104,17 +143,17 @@ export function OrbWidgetPanel({
             ["RAM", data?.ram_percent],
           ] as const
         ).map(([label, value]) => (
-          <div key={label} className="rounded-lg bg-white/5 px-3 py-2">
-            <dt className="text-[11px] text-[#F2F2F5]/55">{label}</dt>
+          <div key={label} className="rounded-lg bg-tint/5 px-3 py-2">
+            <dt className="text-[11px] text-muted">{label}</dt>
             <dd className="font-medium tabular-nums">{percent(value)}</dd>
           </div>
         ))}
       </dl>
       <p className="flex justify-between gap-3">
-        <span className="min-w-0 truncate">{nearest ? nearest.text : "Brak timera i skupienia"}</span>
+        <span className="min-w-0 truncate">{nearest ? nearest.item.text : "Brak timera i skupienia"}</span>
         {nearest && <span className="shrink-0 font-medium tabular-nums">{nearest.left}</span>}
       </p>
-      <div className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1">
+      <div className="flex items-center gap-1 rounded-lg bg-tint/5 px-2 py-1">
         <span data-testid="now-playing" title={track} className="min-w-0 flex-1 truncate px-1">
           {track || (data?.media.available ? "Nic nie gra" : "Klawisze multimediów")}
         </span>
@@ -133,18 +172,18 @@ export function OrbWidgetPanel({
           type="button"
           aria-pressed={Boolean(data?.dnd.manual)}
           onClick={() => void act(async () => onDnd(await transport.setDnd!(!data?.dnd.manual)))}
-          className={`rounded-lg px-2.5 py-1.5 ${data?.dnd.active ? "bg-accent/30 text-white" : "bg-white/6 text-[#F2F2F5]/80"}`}
+          className={`rounded-lg px-2.5 py-1.5 ${data?.dnd.active ? "bg-accent/30 text-fg" : "bg-tint/6 text-fg/80"}`}
         >
           Nie przeszkadzać: {data?.dnd.active ? "wł." : "wył."}
         </button>
         {onHide && (
-          <button type="button" onClick={onHide} className="text-[11px] text-[#F2F2F5]/55 hover:text-white">
+          <button type="button" onClick={onHide} className="text-[11px] text-muted hover:text-fg">
             Wyłącz widżet
           </button>
         )}
       </div>
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

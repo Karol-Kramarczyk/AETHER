@@ -24,6 +24,9 @@ const PANELS: Record<string, React.LazyExoticComponent<React.ComponentType<Panel
   "habit-streak": lazy(async () => ({ default: (await import("./HabitsPanel")).HabitsPanel })),
   "regex-log-tailer": lazy(async () => ({ default: (await import("./LogPanel")).LogPanel })),
   "cron-date-lab": lazy(async () => ({ default: (await import("./DatesPanel")).DatesPanel })),
+  "duplicate-finder": lazy(async () => ({ default: (await import("./DuplicatesPanel")).DuplicatesPanel })),
+  "git-scribe": lazy(async () => ({ default: (await import("./ScribePanel")).ScribePanel })),
+  "study-pdf": lazy(async () => ({ default: (await import("./StudyPdfPanel")).StudyPdfPanel })),
   "markdown-studio": lazy(async () => ({ default: (await import("./MarkdownPanel")).MarkdownPanel })),
 };
 
@@ -44,7 +47,7 @@ export function PluginPanel({ tool, query, onClose, ...props }: Props) {
     <section
       aria-label={plugin.name}
       data-testid={`plugin-panel-${plugin.id}`}
-      className="space-y-4 text-xs text-[#F2F2F5]"
+      className="space-y-4 text-xs text-fg"
     >
       <header className="flex items-center gap-2">
         <span className="text-accent-text">

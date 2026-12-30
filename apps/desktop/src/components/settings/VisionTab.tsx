@@ -116,20 +116,24 @@ function SteeringCard({
         onChange={(next) => void onToggle?.(next)}
       />
       {problem && (
-        <p role="alert" className="rounded-lg bg-[#E5A93C]/12 px-3 py-2 text-[#F2C97D]">
-          {problem}
-        </p>
+        <div>
+          <p role="alert" className="rounded-lg bg-warn/12 px-3 py-2 text-warn-text">
+            {problem}
+          </p>
+        </div>
       )}
       {steering?.notice && (
-        <p role="status" className="rounded-lg bg-white/6 px-3 py-2">
-          {steering.notice}
-        </p>
+        <div>
+          <p role="status" className="rounded-lg bg-tint/6 px-3 py-2">
+            {steering.notice}
+          </p>
+        </div>
       )}
       {steering?.running && (
-        <p data-testid="hand-steering-last-gesture" className="text-[#F2F2F5]/70">
+        <p data-testid="hand-steering-last-gesture" className="text-fg/70">
           Ostatni gest:{" "}
           {last ? `${labelOf(GESTURES, last.gesture)} → ${labelOf(ACTIONS, last.action)}` : "jeszcze żaden"}
-          {last?.blocked_reason && <span className="text-[#F2C97D]"> · {last.blocked_reason}</span>}
+          {last?.blocked_reason && <span className="text-warn-text"> · {last.blocked_reason}</span>}
         </p>
       )}
       {slider("sensitivity", "Czułość", 10, 100)}
@@ -145,13 +149,13 @@ function SteeringCard({
       />
       <table className="w-full text-left" data-testid="steering-bindings">
         <caption className="sr-only">Akcje przypisane do gestów</caption>
-        <thead className="text-[11px] text-[#F2F2F5]/50">
+        <thead className="text-[11px] text-muted">
           <tr>
             <th className="pb-2 font-normal">Gest</th>
             <th className="pb-2 font-normal">Akcja</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-white/6">
+        <tbody className="divide-y divide-edge/60">
           {GESTURES.map(({ id, label }) => (
             <tr key={id}>
               <th scope="row" className="py-2 pr-3 font-medium">
@@ -223,7 +227,7 @@ export function VisionTab({
         )}
         {visionStatus ? (
           <>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2 @lg:grid-cols-2">
               <StatusTile
                 testId="vision-diag-capture"
                 label={`Zrzut ekranu (${visionStatus.capture_engine})`}
@@ -259,7 +263,7 @@ export function VisionTab({
             </div>
           </>
         ) : (
-          <p className="text-[#F2C97D]">Backend nie zwrócił stanu modułu wzroku.</p>
+          <p className="text-warn-text">Backend nie zwrócił stanu modułu wzroku.</p>
         )}
       </Card>
 
@@ -269,9 +273,11 @@ export function VisionTab({
         description="Podgląd z kamery z pływającymi oknami, które chwytasz dłonią lub myszą. Gesty działają tylko na tej scenie. Obraz nie opuszcza komputera i nie jest zapisywany."
       >
         {space?.availability_reason && (
-          <p role="alert" className="rounded-lg bg-[#E5A93C]/12 px-3 py-2 text-[#F2C97D]">
-            {space.availability_reason}
-          </p>
+          <div>
+            <p role="alert" className="rounded-lg bg-warn/12 px-3 py-2 text-warn-text">
+              {space.availability_reason}
+            </p>
+          </div>
         )}
         <Row label="Scena AR" description="Kamerę włączasz osobnym przyciskiem na scenie. Wyjście ze sceny ją wyłącza.">
           <button

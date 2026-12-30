@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from aether.ai.engine import AIConfigError, AIEngine, TaskKind
 from aether.ai.prompts.system import ResponseStyle
@@ -147,6 +147,27 @@ def delete_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai
     if not engine.delete_conversation(conversation_id):
         raise _NOT_FOUND
     return {"deleted": True}
+
+
+@router.post("/conversations/{conversation_id}/restore")
+def restore_conversation(conversation_id: str, engine: AIEngine = Depends(_get_ai_engine)) -> dict[str, Any]:
+    """Undo a deletion made a moment ago."""
+    if not engine.restore_conversation(conversation_id):
+        raise HTTPException(status_code=409, detail="Tej rozmowy nie da się już przywrócić.")
+    return {"restored": True}
+
+
+class PinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pinned: bool
+
+
+@router.put("/conversations/{conversation_id}/pin")
+def pin_conversation(conversation_id: str, payload: PinRequest, request: Request) -> dict[str, Any]:
+    if not request.app.state.store.pin_conversation(conversation_id, payload.pinned):
+        raise _NOT_FOUND
+    return {"pinned": payload.pinned}
 
 
 @router.post("/conversations/{conversation_id}/export", response_model=ExportedConversation)

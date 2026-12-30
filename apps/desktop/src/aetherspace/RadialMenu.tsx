@@ -64,7 +64,7 @@ function Ring({ items, radii }: { items: Item[]; radii: readonly [number, number
         disabled={item.disabled}
         onClick={item.onSelect}
         style={{ clipPath: `path("${segmentPath(radii, middle - step / 2, middle + step / 2)}")` }}
-        className="aether-ar-segment absolute inset-0 text-[11px] text-white transition-colors disabled:text-white/35"
+        className="aether-ar-segment absolute inset-0 text-[11px] text-fg transition-colors disabled:text-muted"
       >
         <span
           data-ar-magnet-core=""
@@ -170,7 +170,7 @@ export function RadialMenu({ at, store, registry, skeleton, cameraOn, onStopCame
       }}
       className="aether-ar-radial absolute rounded-full"
     >
-      <div aria-hidden="true" className="aether-ar-glass absolute inset-0 rounded-full border border-white/12" />
+      <div aria-hidden="true" className="aether-ar-glass absolute inset-0 rounded-full border border-edge" />
       <Ring items={inner} radii={RINGS.inner} />
       <Ring items={outer} radii={RINGS.outer} />
       <button
@@ -179,7 +179,7 @@ export function RadialMenu({ at, store, registry, skeleton, cameraOn, onStopCame
         aria-label="Zamknij menu"
         onClick={onClose}
         style={{ width: 2 * RINGS.hole, height: 2 * RINGS.hole }}
-        className="aether-ar-target absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-white/15 hover:text-white"
+        className="aether-ar-target absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-canvas/50 text-fg/80 hover:bg-tint/15 hover:text-fg"
       >
         <CloseIcon />
       </button>

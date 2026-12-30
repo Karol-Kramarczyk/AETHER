@@ -20,7 +20,7 @@ function Text({ parts }: { parts: Inline[] }): ReactNode {
         return <Fragment key={index}>{part.text}</Fragment>;
       case "code":
         return (
-          <code key={index} className="rounded bg-white/10 px-1 font-mono text-[11px]">
+          <code key={index} className="rounded bg-tint/10 px-1 font-mono text-[11px]">
             {part.text}
           </code>
         );
@@ -51,7 +51,7 @@ function Text({ parts }: { parts: Inline[] }): ReactNode {
         );
       case "image":
         return (
-          <span key={index} className="text-[#F2F2F5]/55">
+          <span key={index} className="text-muted">
             [obraz: {part.alt || "bez opisu"}]
           </span>
         );
@@ -78,13 +78,13 @@ export function MarkdownView({ blocks }: { blocks: Block[] }): ReactNode {
         );
       case "code":
         return (
-          <pre key={index} className="overflow-x-auto rounded-lg bg-black/40 p-2.5 font-mono text-[11px]">
+          <pre key={index} className="overflow-x-auto rounded-lg bg-canvas/40 p-2.5 font-mono text-[11px]">
             {block.text}
           </pre>
         );
       case "quote":
         return (
-          <blockquote key={index} className="space-y-2 border-l-2 border-accent-soft pl-3 text-[#F2F2F5]/75">
+          <blockquote key={index} className="space-y-2 border-accent-soft pl-3 text-fg/75">
             <MarkdownView blocks={block.children} />
           </blockquote>
         );
@@ -113,7 +113,7 @@ export function MarkdownView({ blocks }: { blocks: Block[] }): ReactNode {
               <thead>
                 <tr>
                   {block.head.map((cell, at) => (
-                    <th key={at} className="border-b border-white/20 px-2 py-1">
+                    <th key={at} className="border-b border-edge px-2 py-1">
                       <Text parts={cell} />
                     </th>
                   ))}
@@ -123,7 +123,7 @@ export function MarkdownView({ blocks }: { blocks: Block[] }): ReactNode {
                 {block.rows.map((row, line) => (
                   <tr key={line}>
                     {row.map((cell, at) => (
-                      <td key={at} className="border-b border-white/8 px-2 py-1">
+                      <td key={at} className="border-b border-edge px-2 py-1">
                         <Text parts={cell} />
                       </td>
                     ))}
@@ -134,7 +134,7 @@ export function MarkdownView({ blocks }: { blocks: Block[] }): ReactNode {
           </div>
         );
       case "rule":
-        return <hr key={index} className="border-white/15" />;
+        return <hr key={index} className="border-edge" />;
     }
   });
 }
@@ -272,7 +272,7 @@ export function MarkdownPanel(props: PluginPanelProps) {
         onChange={(e) => setDraft({ ...draft, title: e.target.value })}
         className={`${FIELD} w-full`}
       />
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3 @2xl:grid-cols-2">
         <textarea
           aria-label="Treść Markdown"
           spellCheck={false}
@@ -292,24 +292,24 @@ export function MarkdownPanel(props: PluginPanelProps) {
           ref={previewRef}
           data-testid="markdown-preview"
           aria-label="Podgląd"
-          className="h-96 space-y-2.5 overflow-y-auto rounded-lg border border-white/8 bg-white/3 p-3 break-words select-text"
+          className="h-96 space-y-2.5 overflow-y-auto rounded-lg border border-edge bg-tint/3 p-3 break-words select-text"
         >
           <MarkdownView blocks={shown} />
         </div>
       </div>
-      <p className="text-[#F2F2F5]/55 tabular-nums">
+      <p className="text-muted tabular-nums">
         {stats.words} słów · {stats.characters} znaków · {stats.minutes} min czytania{changed && draft.content && " · niezapisane"}
       </p>
       {headings.length > 1 && (
         <nav aria-label="Spis treści" className="space-y-0.5">
-          <p className="text-[#F2F2F5]/55">Spis treści</p>
+          <p className="text-muted">Spis treści</p>
           {headings.map((heading) => (
             <button
               key={heading.id}
               type="button"
               style={{ paddingLeft: `${(heading.level - 1) * 12}px` }}
               onClick={() => previewRef.current?.querySelector(`#${CSS.escape(heading.id)}`)?.scrollIntoView({ block: "start" })}
-              className="block text-left text-[#F2F2F5]/80 hover:text-white"
+              className="block text-left text-fg/80 hover:text-fg"
             >
               {heading.text}
             </button>

@@ -2,7 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import type { ArContext } from "./aetherspace/registry";
 import type { ArStore } from "./aetherspace/store";
 import { ActivityView } from "./components/ActivityView";
-import { AetherOrb } from "./components/AetherOrb";
+import type { QuickAction } from "./components/ActionRow";
+import { AppHeader } from "./components/AppHeader";
 import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { ClipboardHistoryList } from "./components/ClipboardHistoryList";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
@@ -11,25 +12,33 @@ import { CommandPalette, type PaletteView } from "./components/CommandPalette";
 import { ConversationHistory } from "./components/ConversationHistory";
 import { DocumentPanel } from "./components/DocumentPanel";
 import { FloatingGlassOrb, type OrbPanel } from "./components/FloatingGlassOrb";
-import { StopIcon } from "./components/icons";
+import { FileDropZone } from "./components/FileDropZone";
+import { HistoryView, type HistorySection } from "./components/HistoryView";
+import { CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, StopIcon } from "./components/icons";
+import { NavRail, type RailStatus } from "./components/NavRail";
+import { OrbDock } from "./components/OrbDock";
+import { PillStack, type PillItem } from "./components/MicroPill";
 import { NotificationBell } from "./components/NotificationBell";
 import { NotificationsPanel } from "./components/NotificationsPanel";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { OrbRings } from "./components/OrbRings";
-import { OrbWidgetPanel, OrbWidgetPill } from "./components/OrbWidget";
+import { NowPlayingPill, OrbWidgetPanel, PlayingPill } from "./components/OrbWidget";
 import { PluginFactoryCard } from "./components/PluginFactoryCard";
 import { RegionPanel } from "./components/RegionPanel";
-import { DueReminders, RemindersPanel, SystemAlerts } from "./components/RemindersPanel";
+import { noticePills, RemindersPanel } from "./components/RemindersPanel";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
+import { KnowledgeCard } from "./components/settings/KnowledgeCard";
 import type { SettingsTabId } from "./components/settings/SettingsSidebar";
 import { SmartChips } from "./components/SmartChips";
 import { TaskTile } from "./components/TaskTile";
+import { UndoPill } from "./components/UndoPill";
 import { VisionObservationCard } from "./components/VisionObservationCard";
 import { VoiceNotePanel } from "./components/VoiceNotePanel";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
-import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64 } from "./services/documentFile";
-import { findByName, parseSlash, VOICE_EFFECTS, type SlashAction } from "./services/slashCommands";
+import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64, type DropIntent } from "./services/documentFile";
+import { createDraft } from "./services/draft";
+import { findByName, parseSlash, VOICE_EFFECTS, type OrbFeeling, type SlashAction } from "./services/slashCommands";
 import {
   hideNativeToTray,
   isTauriRuntime,
@@ -40,6 +49,8 @@ import {
   setNativeOrbWindowMode,
   yieldFocusForVision,
 } from "./services/tauriBridge";
+import { ESC, useEscapeLayer } from "./services/useEscapeLayer";
+import { useElapsed, useMedia } from "./services/useDisplay";
 import { useReminders } from "./services/useReminders";
 import type {
   AetherSpaceSettings,
@@ -83,6 +94,7 @@ import type {
   VisionStatusResponse,
   VoiceSettingsUpdatePayload,
   VoiceStatusResponse,
+  XttsStatus,
 } from "./types/system";
 
 interface BrowserSpeechRecognitionResult {
@@ -178,6 +190,7 @@ interface DocumentSession {
   key: string;
   filename: string;
   document: ExtractedDocument | null;
+  intent?: DropIntent | null;
   busy: "reading" | "asking" | null;
   answer: string | null;
   error: string | null;
@@ -186,15 +199,18 @@ interface DocumentSession {
 const MAX_SPOKEN_CHARS = 4000;
 const VOICE_POLL_MS = 800;
 
-function hasDraggedFiles(e: DragEvent): boolean {
-  return Array.from(e.dataTransfer?.types ?? []).includes("Files");
-}
-
 // The camera space and Settings are large and rarely needed at start.
 const AetherSpace = lazy(() => import("./aetherspace/LazyAetherSpace"));
 const SettingsView = lazy(async () => ({ default: (await import("./components/SettingsView")).SettingsView }));
+const HelpSheet = lazy(() => import("./components/HelpSheet"));
 const STEERING_POLL_MS = 500;
 const NO_REMINDERS: ReminderItem[] = [];
+const NO_NOTICES: PillItem[] = [];
+
+function greeting(): string {
+  const hour = new Date().getHours();
+  return hour >= 18 || hour < 5 ? "Dobry wieczór" : "Dzień dobry";
+}
 
 interface AppProps {
   transport?: AetherTransport;
@@ -298,6 +314,19 @@ function getOrbLabel(
   }
 }
 
+/** Below this width the Orb waits behind a button, so the workspace never gets a horizontal scrollbar. */
+const NARROW = "(max-width: 899px)";
+const XTTS_CHECK_MS = 15_000;
+const XTTS_LOADING_CHECK_MS = 2000;
+const PROMPT_HISTORY = 50;
+/** A longer answer to a command from the Orb opens the conversation instead of a pill. */
+const SHORT_REPLY_CHARS = 140;
+const REPLY_PILL_MS = 12_000;
+const FEELING_MS = 6000;
+const BOOP_MS = 700;
+
+const isShortReply = (text: string) => text.trim().length <= SHORT_REPLY_CHARS && !text.includes("```");
+
 export default function App({ transport = httpTransport, pollIntervalMs = 250 }: AppProps) {
   const [view, setView] = useState<AppView>("assistant");
   const viewRef = useRef(view);
@@ -312,6 +341,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const documentInputRef = useRef<HTMLInputElement | null>(null);
   const documentSeqRef = useRef<number>(0);
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
+  const narrow = useMedia(NARROW);
+  const [orbDrawerOpen, setOrbDrawerOpen] = useState(false);
+  const [xtts, setXtts] = useState<XttsStatus | null>(null);
   const [orbState, setOrbState] = useState<OrbState>("thinking");
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
@@ -335,8 +367,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [streamModel, setStreamModel] = useState<string | null>(null);
   const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [chatDismissed, setChatDismissed] = useState<boolean>(false);
-  const [chatSessionKey, setChatSessionKey] = useState<string | null>(null);
-  const chatSessionSeqRef = useRef<number>(0);
   const streamAbortRef = useRef<AbortController | null>(null);
 
   const [activityTasks, setActivityTasks] = useState<TaskRecord[]>([]);
@@ -402,13 +432,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [pluginFactoryError, setPluginFactoryError] = useState<string | null>(null);
   const [pluginFactoryFeedback, setPluginFactoryFeedback] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [palette, setPalette] = useState<PaletteView | null>(null);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
   const [orbPanelRequest, setOrbPanelRequest] = useState<{ panel: OrbPanel; seq: number } | null>(null);
   const [screenRegion, setScreenRegion] = useState<ScreenRegion | null>(null);
   const [voiceNoteKey, setVoiceNoteKey] = useState<string | null>(null);
   const [noteRecording, setNoteRecording] = useState<boolean>(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [feeling, setFeeling] = useState<OrbFeeling | null>(null);
+  const feelingTimerRef = useRef(0);
+  const [historySection, setHistorySection] = useState<HistorySection>("conversations");
+  const [drafts] = useState(() => ({ composer: createDraft(), quick: createDraft() }));
+  const composerRef = useRef<HTMLInputElement | null>(null);
+  const [composerFocus, setComposerFocus] = useState(0);
+  // A command given at the Orb: a short result stays there as a pill, a longer one opens the conversation.
+  const [quickReply, setQuickReply] = useState<{ id: string; text: string; failed?: boolean } | null>(null);
+  const quickTaskRef = useRef<{ before: string | null } | null>(null);
   const [searchFiles, setSearchFiles] = useState<boolean>(false);
   const [unread, setUnread] = useState<number>(0);
   const [dnd, setDndStatus] = useState<DndStatus | null>(null);
@@ -477,7 +516,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       try {
         await speakText(text);
       } catch {
-        // The written reply stays visible; the engine error is shown in Settings → Głos i Audio.
+        // The written reply stays visible; the engine error is shown in Ustawienia → Głos i Audio.
       }
     },
     [speakText, wantsSpokenReply]
@@ -514,6 +553,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return safeOptional(transport.getPluginCandidates());
     }, [safeOptional, transport]);
 
+  const startedRef = useRef(false);
   const refreshCore = useCallback(async () => {
     setOrbState("thinking");
     setConnectionError(null);
@@ -558,11 +598,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       } else if (conv.messages.length > 0 && !latestTask) {
         setAssistantPanelMode("chat");
         setChatDismissed(false);
-        setChatSessionKey((prev) => prev ?? `chat-${conv.conversation.id || "restored"}`);
         setOrbState("idle");
       } else {
+        if (!startedRef.current) {
+          setAssistantPanelMode("chat"); // a task from an earlier session stays behind its button
+        }
         setOrbState("idle");
       }
+      startedRef.current = true;
     } catch (err) {
       const msg =
         err instanceof ApiClientError
@@ -758,7 +801,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   useEffect(() => {
     if (view === "activity") {
       void loadActivity(activityFilter);
-    } else if (view === "settings") {
+    } else if (view === "settings" || view === "plugins") {
       void loadSettings();
       if (typeof transport.getDesktopSettings === "function") {
         void safeOptional(transport.getDesktopSettings()).then((ds) => {
@@ -825,10 +868,28 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     };
   }, [backendOnline, desktopSettings, safeOptional, transport, windowMode]);
 
-  const accent = desktopSettings?.accent ?? "violet";
+  const theme = desktopSettings?.theme ?? "obsidian-glass";
+  const accent = desktopSettings?.accent ?? "theme";
   useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.accent = accent;
-  }, [accent]);
+  }, [theme, accent]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => {
+      root.dataset.motion = document.hidden ? "hidden" : document.hasFocus() ? "active" : "background";
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     document.documentElement.classList.toggle("aether-floating", windowMode === "floating");
@@ -1198,6 +1259,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const isGeminiKeyConfigured = Boolean(aiStatus?.api_key_configured);
   const isGeminiReady = Boolean(aiStatus?.ready && aiStatus?.api_key_configured);
 
+  const showFeeling = (next: OrbFeeling | null) => {
+    window.clearTimeout(feelingTimerRef.current);
+    setFeeling(next);
+    if (next) {
+      feelingTimerRef.current = window.setTimeout(() => setFeeling(null), next === "boop" ? BOOP_MS : FEELING_MS);
+    }
+  };
+  const handleBoop = () => showFeeling("boop");
+
   /** Everything except commands that simply stand for an ordinary sentence. */
   const runSlashAction = async (action: Exclude<SlashAction, { type: "command" }>) => {
     switch (action.type) {
@@ -1214,12 +1284,35 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       case "space":
         await openAetherSpace();
         return;
+      case "help":
+        if (windowModeRef.current === "floating") {
+          setOrbPanelRequest((prev) => ({ panel: "help", seq: (prev?.seq ?? 0) + 1 }));
+        } else {
+          setHelpOpen(true);
+        }
+        return;
+      case "mood":
+        showFeeling(action.mood === "idle" ? null : action.mood);
+        return;
       case "ocr":
         await handleReadScreenText();
         return;
       case "voice-note":
         await handleVoiceNote();
         return;
+      case "routine": {
+        const { routines } = (await transport.getRoutines?.()) ?? { routines: [] };
+        const match = action.name ? findByName(routines, action.name) : undefined;
+        if (action.name && !match) {
+          setCommandError(`Nie ma rutyny „${action.name}”. Dostępne: ${routines.map((item) => item.name).join(", ") || "brak"}.`);
+          return;
+        }
+        if (match) {
+          await transport.routineAction!(match.id, "run-now");
+        }
+        await openPalette({ kind: "routines", id: match?.id });
+        return;
+      }
       case "ask-docs":
         await handleAskFiles(action.question);
         return;
@@ -1278,13 +1371,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  /** `direct` continues the conversation without looking for a command in the text. */
-  const handleSubmitCommand = async (typed: string, fromVoice = false, direct = false) => {
+  /** `direct` continues the conversation without looking for a command in the text. Returns a finished reply. */
+  const handleSubmitCommand = async (typed: string, fromVoice = false, direct = false): Promise<string | void> => {
+    setQuickReply(null);
+    quickTaskRef.current = null;
     let command = typed;
     setCommandError(null);
     setCommandNotice(null);
     lastCommandSpokenRef.current = fromVoice;
-    setCommandHistory((prev) => [typed, ...prev.filter((item) => item !== typed)].slice(0, 15));
+    setCommandHistory((prev) => [typed, ...prev.filter((item) => item !== typed)].slice(0, PROMPT_HISTORY));
 
     const slash = fromVoice || direct ? null : parseSlash(typed);
     if (slash?.type === "command") {
@@ -1373,13 +1468,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setStreamWarning(null);
     setChatDismissed(false);
     setAssistantPanelMode("chat");
-    setChatSessionKey((prev) => {
-      if (prev && assistantPanelMode === "chat" && !chatDismissed) {
-        return prev;
-      }
-      chatSessionSeqRef.current += 1;
-      return `chat-session-${chatSessionSeqRef.current}`;
-    });
     setOrbState("executing");
 
     const controller = new AbortController();
@@ -1437,6 +1525,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         await speakReplyIfWanted(completedReplyText);
       }
       setOrbState(hadStreamError ? "error" : "idle");
+      return completedReplyText;
     } catch (err) {
       if (provisionalUserMsgId) {
         const rollbackId = provisionalUserMsgId;
@@ -1577,7 +1666,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setStreamModel(null);
     setStreamWarning(null);
     setChatDismissed(false);
-    setChatSessionKey(null);
   };
 
   const handleClearConversation = async () => {
@@ -1603,13 +1691,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  const handleOpenDocument = async (file: File) => {
+  const handleOpenDocument = async (file: File, intent: DropIntent | null = null) => {
     closeDocument();
     const seq = documentSeqRef.current;
     const session: DocumentSession = {
       key: `document-${seq}`,
       filename: file.name,
       document: null,
+      intent,
       busy: null,
       answer: null,
       error: documentFileError(file),
@@ -1672,45 +1761,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }
     }
   };
-
-  const openDocumentRef = useRef(handleOpenDocument);
-  openDocumentRef.current = handleOpenDocument;
-  useEffect(() => {
-    const onDragOver = (e: DragEvent) => {
-      if (hasDraggedFiles(e)) {
-        e.preventDefault();
-        if (e.dataTransfer) {
-          e.dataTransfer.dropEffect = "copy";
-        }
-        setDropActive(true);
-      }
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (!e.relatedTarget) {
-        setDropActive(false);
-      }
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasDraggedFiles(e)) {
-        return;
-      }
-      // Without this WebView2 would navigate to the dropped file.
-      e.preventDefault();
-      setDropActive(false);
-      const file = e.dataTransfer?.files[0];
-      if (file) {
-        void openDocumentRef.current(file);
-      }
-    };
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-    return () => {
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
-  }, []);
 
   const handleResumeRecoveredTask = async (taskId: string) => {
     setHandlingRecovery(true);
@@ -2082,22 +2132,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     browserSpeaking || Boolean(voiceStatus?.speaking || voiceStatus?.state === "speaking");
 
   // Esc silences speech first; only the next Esc closes panels.
-  useEffect(() => {
-    if (!speaking && !spokenStream) {
-      return;
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (viewRef.current !== "aetherspace") {
-          e.stopImmediatePropagation(); // in AetherSpace the same key also has to stop the camera
-        }
-        void handleInterruptVoice();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [handleInterruptVoice, speaking, spokenStream]);
+  useEscapeLayer(speaking || spokenStream, ESC.speech, () => {
+    void handleInterruptVoice();
+    return viewRef.current === "aetherspace"; // there the same key also has to stop the camera
+  });
 
   // The microphone, wake word and playback live in the backend; follow them only while in use.
   const updatingVoiceRef = useRef(updatingVoice);
@@ -2199,9 +2237,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setCommandError(null);
     setMessages(opened.messages);
     resetChatView();
-    setChatSessionKey(`chat-${opened.conversation.id}`);
     setAssistantPanelMode("chat");
-    setHistoryOpen(false);
+    setView("assistant");
   };
 
   const handleUpdateVoiceSettings = useCallback(
@@ -2627,9 +2664,57 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     streamingAI,
     voiceStatus
   );
+  const voiceInUse = voiceStatus?.voices.find((voice) => voice.id === voiceStatus.settings.default_voice_id);
+  const xttsChosen = voiceInUse?.engine === "xtts_local";
+  const xttsLoading = xtts?.online === true && !xtts.model_loaded;
+  // The voice is always on the list, so only the server itself can tell whether it really speaks.
+  useEffect(() => setXtts(null), [backendOnline, transport, xttsChosen]);
+  useEffect(() => {
+    if (!backendOnline || !xttsChosen || !transport.getXtts) {
+      return;
+    }
+    let current = true;
+    const check = () => {
+      if (document.hidden) {
+        return;
+      }
+      void safeOptional(transport.getXtts!()).then((next) => {
+        if (current) {
+          setXtts(next ?? null);
+        }
+      });
+    };
+    check();
+    const timer = window.setInterval(check, xttsLoading ? XTTS_LOADING_CHECK_MS : XTTS_CHECK_MS);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [backendOnline, safeOptional, transport, xttsChosen, xttsLoading]);
+
   const hasChatContent = messages.length > 0 || streamingAI;
   const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
   const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+  // The newest message, or the consent waiting for a decision, is what the user wants to see.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const followedCount = messages.length + (currentTask ? 1 : 0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (assistantPanelMode === "task") {
+      el?.scrollTo?.({ top: 0 });
+      el?.querySelector('[data-testid="approval-prompt"]')?.scrollIntoView?.({ block: "nearest" });
+    } else {
+      el?.scrollTo?.({ top: el.scrollHeight });
+    }
+  }, [assistantPanelMode, currentTask?.id, currentTask?.status, followedCount, view]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [streamingText]);
   const floatingOrbState: OrbState =
     submitting && effectiveOrbState === "idle" ? "thinking" : effectiveOrbState;
   const lastMessage = messages[messages.length - 1];
@@ -2644,14 +2729,87 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const handleOpenChatHud = () => {
     setChatDismissed(false);
     setAssistantPanelMode("chat");
-    setChatSessionKey((prev) => {
-      if (prev) {
-        return prev;
-      }
-      chatSessionSeqRef.current += 1;
-      return `chat-session-${chatSessionSeqRef.current}`;
-    });
   };
+
+  useEffect(() => {
+    if (composerFocus > 0 && view === "assistant") {
+      composerRef.current?.focus();
+    }
+  }, [composerFocus, view, windowMode]);
+  /** The conversation in the full window, with the caret in its command field. */
+  const openChat = async () => {
+    if (messages.length > 0 && !isTaskActive(currentTask)) {
+      handleOpenChatHud();
+    }
+    await openFullView("assistant");
+    setComposerFocus((prev) => prev + 1);
+  };
+  const handleEditMessage = (text: string) => {
+    drafts.composer.set(text);
+    setComposerFocus((prev) => prev + 1);
+  };
+
+  const chatInSight = windowMode === "full" && view === "assistant";
+  const chatInSightRef = useRef(chatInSight);
+  chatInSightRef.current = chatInSight;
+  const handleQuickCommand = async (command: string) => {
+    const before = currentTask?.id ?? null;
+    const running = handleSubmitCommand(command);
+    quickTaskRef.current = { before };
+    const reply = await running;
+    if (!reply || chatInSightRef.current) {
+      return;
+    }
+    if (isShortReply(reply)) {
+      setQuickReply({ id: `reply:${Date.now()}`, text: reply.trim() });
+    } else {
+      setChatDismissed(false);
+      setAssistantPanelMode("chat");
+      await openFullView("assistant");
+    }
+  };
+  // The same for a tool started from the Orb. Consent never opens anything by itself: a pill leads to it.
+  useEffect(() => {
+    const quick = quickTaskRef.current;
+    if (!quick || !currentTask || currentTask.id === quick.before || !["completed", "failed"].includes(currentTask.status)) {
+      return;
+    }
+    quickTaskRef.current = null;
+    if (chatInSightRef.current) {
+      return;
+    }
+    const { summary, content } = currentTask.result ?? {};
+    const text = currentTask.error ?? (typeof summary === "string" ? summary : currentTask.title);
+    const short = isShortReply(text) && !(typeof content === "string" && content.length > SHORT_REPLY_CHARS);
+    if (!short) {
+      setAssistantPanelMode("task");
+      void openFullViewRef.current("assistant");
+    } else if (windowModeRef.current === "full") {
+      setQuickReply({ id: `reply:${currentTask.id}`, text, failed: currentTask.status === "failed" });
+    } // the detached Orb announces every finished task by itself
+  }, [currentTask]);
+
+  const waiting = submitting || (streamingAI && !streamingText);
+  const voiceLoading = speaking && xttsChosen && xtts?.online === true && !xtts.model_loaded;
+  const waitedSeconds = useElapsed(waiting || voiceLoading);
+  const waitPill: PillItem[] =
+    waitedSeconds === null
+      ? []
+      : [{ id: "wait", tone: "busy", text: waiting ? "AETHER myśli" : "Ładuję głos XTTS", detail: `${waitedSeconds} s` }];
+  const quickPills: PillItem[] = [
+    ...waitPill,
+    ...(quickReply && !chatInSight
+      ? [
+          {
+            id: quickReply.id,
+            tone: quickReply.failed ? ("danger" as const) : ("ok" as const),
+            text: quickReply.text,
+            whole: true,
+            ttl: REPLY_PILL_MS,
+          },
+        ]
+      : []),
+  ];
 
   // Sent through the normal router, so the vision tool asks for R2 consent like any other command.
   const handleDescribeScreen = async () => {
@@ -2697,9 +2855,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }
     } catch (err) {
       setCommandError(err instanceof ApiClientError ? err.message : "Nie udało się odczytać tekstu z ekranu.");
-    }
-    if (windowModeRef.current === "floating") {
-      setOrbPanelRequest((prev) => ({ panel: "bar", seq: (prev?.seq ?? 0) + 1 }));
     }
   };
 
@@ -2748,17 +2903,21 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       onClose={() => setVoiceNoteKey(null)}
     />
   );
-  const chatReply = !streamingAI && lastMessage?.role === "assistant" ? lastMessage : null;
-  const smartChips = chatReply && (
+  const replyActions = (reply: ConversationMessage, question: string | null, latest: boolean) => (
     <SmartChips
-      key={chatReply.id}
-      reply={chatReply.content}
-      question={messages[messages.length - 2]?.role === "user" ? messages[messages.length - 2].content : null}
+      reply={reply.content}
+      question={question}
+      latest={latest}
       transport={transport}
       busy={commandBusy}
       onAsk={(prompt) => void handleSubmitCommand(prompt, false, true)}
       onSpeak={voiceDisabled ? undefined : handleSpeak}
     />
+  );
+  const chatReply = !streamingAI && lastMessage?.role === "assistant" ? lastMessage : null;
+  const previous = messages[messages.length - 2];
+  const smartChips = chatReply && (
+    <div key={chatReply.id}>{replyActions(chatReply, previous?.role === "user" ? previous.content : null, true)}</div>
   );
 
   const handleClearClipboardHistory = async () => {
@@ -2772,7 +2931,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
-  const orbRings = (size: number) => (
+  const orbRings = (size: number | string) => (
     <OrbRings
       transport={transport}
       audioActive={backendOnline && (speaking || voiceSessionActive)}
@@ -2780,18 +2939,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       size={size}
     />
   );
-  // Do Not Disturb hides the bubbles; they come back when it ends and are listed under the bell.
-  const notices =
-    !dnd?.active && (dueReminders.length > 0 || systemAlerts.length > 0) ? (
-      <div className="space-y-1.5">
-        {dueReminders.length > 0 && (
-          <DueReminders due={dueReminders} onDismiss={(id) => void removeReminder(id)} />
-        )}
-        {systemAlerts.length > 0 && (
-          <SystemAlerts alerts={systemAlerts} onDismiss={(id) => void dismissAlert(id)} />
-        )}
-      </div>
-    ) : null;
+  // Do Not Disturb hides the news; it comes back when it ends and is listed under the bell.
+  const notices = dnd?.active
+    ? NO_NOTICES
+    : noticePills(
+        dueReminders,
+        systemAlerts,
+        (id) => void removeReminder(id),
+        (id) => void dismissAlert(id),
+        (id) => void openPalette({ kind: "routines", id })
+      );
 
   const handleApproveFromOrb = async (approvalId: string) => {
     if (
@@ -2804,14 +2961,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     await handleDecideApproval(approvalId, true);
   };
 
-  const openAetherSpace = async () => {
+  const openFullView = async (next: AppView) => {
     if (windowModeRef.current === "floating") {
       await handleToggleWindowMode("full");
     }
-    setView("aetherspace");
+    setView(next);
   };
 
+  const openFullViewRef = useRef(openFullView);
+  openFullViewRef.current = openFullView;
+
+  const openAetherSpace = () => openFullView("aetherspace");
+
   const openSettingsTab = (tab: SettingsTabId) => {
+    if (tab === "plugins") {
+      setView("plugins");
+      return;
+    }
     setSettingsTab(tab);
     setView("settings");
   };
@@ -2838,6 +3004,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const documentPanel = documentSession && (
     <DocumentPanel
       key={documentSession.key}
+      intent={documentSession.intent}
       filename={documentSession.filename}
       document={documentSession.document}
       busy={documentSession.busy}
@@ -2887,12 +3054,53 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     onCloseDocument: closeDocument,
   };
 
+  useEffect(() => {
+    if (backendOnline) {
+      void (transport.greet && safeOptional(transport.greet()));
+    }
+  }, [backendOnline, safeOptional, transport]);
+
+  // The number next to "Wtyczki" is needed before anyone opens the list.
+  const pluginsKnown = pluginsData !== null;
+  useEffect(() => {
+    if (backendOnline && !pluginsKnown) {
+      void safeOptional(transport.listPlugins()).then((plugins) => {
+        if (plugins) {
+          setPluginsData((prev) => prev ?? plugins);
+        }
+      });
+    }
+  }, [backendOnline, pluginsKnown, safeOptional, transport]);
+
   const widgetOn = Boolean(desktopSettings?.orb_widget_enabled && transport.getOrbWidget);
+
+  const eyesEnabled = desktopSettings?.orb_eyes_enabled ?? true;
+
+  const stopOutput = speaking
+    ? () => void handleInterruptVoice()
+    : streamingAI
+      ? () => streamAbortRef.current?.abort()
+      : undefined;
+  const dropZone = transport.extractDocument && (
+    <FileDropZone
+      direct={windowMode === "floating"}
+      onActive={setDropActive}
+      onFile={(file, intent) => {
+        if (intent === "index") {
+          setHistorySection("files");
+          setView("activity");
+        } else {
+          void handleOpenDocument(file, intent);
+        }
+      }}
+    />
+  );
 
   if (windowMode === "floating") {
     return (
-      <main className="flex min-h-screen items-center justify-center text-[#F2F2F5]">
+      <main className="flex min-h-screen items-center justify-center text-fg">
         {documentInput}
+        {dropZone}
         <FloatingGlassOrb
           state={floatingOrbState}
           label={floatingOrbState === "thinking" && submitting ? "Analizuję polecenie…" : orbLabel}
@@ -2904,7 +3112,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           errorMessage={commandError ?? connectionError}
           noticeMessage={commandNotice}
           transport={transport}
-          rings={orbRings(98)}
+          commandHistory={commandHistory}
+          draft={drafts.quick}
+          onStop={stopOutput}
+          waiting={waiting}
+          feeling={feeling}
+          onBoop={handleBoop}
+          onOpenPlugins={() => void openFullView("plugins")}
+          helpPanel={
+            <Suspense fallback={<p role="status">Wczytuję…</p>}>
+              <HelpSheet />
+            </Suspense>
+          }
+          rings={orbRings}
+          dnd={Boolean(dnd?.active)}
+          eyesEnabled={eyesEnabled}
+          onOpenSettings={() => void openFullView("settings")}
           panelRequest={orbPanelRequest}
           onCaptureRegion={captureRegion}
           onReadScreenText={readScreenText}
@@ -2923,7 +3146,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           renderWidgetPill={
             widgetOn
               ? (open) => (
-                  <OrbWidgetPill transport={transport} reminders={reminders?.active ?? NO_REMINDERS} onOpen={open} />
+                  <NowPlayingPill
+                    transport={transport}
+                    onOpen={open}
+                    className="absolute bottom-0.5 left-1/2 max-w-[168px] -translate-x-1/2"
+                  />
                 )
               : null
           }
@@ -2966,8 +3193,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             ) : null
           }
           timerCount={reminders?.active.length ?? 0}
-          noticePanel={notices}
-          noticeKey={(notices && [...dueReminders, ...systemAlerts].map((item) => item.id).join()) || null}
+          notices={[...quickPills, ...notices]}
           standby={voiceStatus?.standby?.enabled ?? null}
           onToggleStandby={transport.setStandby ? () => void handleToggleStandby() : undefined}
           documentPanel={
@@ -2988,12 +3214,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               ? () => void handleUpdateVoiceSettings({ auto_speak_replies: !autoSpeak })
               : undefined
           }
-          onStopSpeaking={() => void handleInterruptVoice()}
           onSpeak={voiceDisabled ? undefined : handleSpeak}
           onNewConversation={() => void handleNewConversation()}
           onAttachFile={attachFile}
-          onSubmitCommand={(command) => handleSubmitCommand(command)}
-          onExpandFullPanel={() => void handleToggleWindowMode("full")}
+          onSubmitCommand={(command) => void handleQuickCommand(command)}
+          onExpandFullPanel={() => void openChat()}
           onOpenAetherSpace={() => void openAetherSpace()}
           onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
           onToggleListening={handleToggleVoiceSession}
@@ -3007,107 +3232,181 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     );
   }
 
-  return (
-    <div
-      className={`flex flex-col bg-[#0A0B0E] text-[#F2F2F5] ${
-        view === "settings" || view === "aetherspace" ? "h-screen overflow-hidden" : "aether-backdrop min-h-screen"
-      }`}
-    >
-      {documentInput}
-      {dropActive && (
-        <div
-          data-testid="document-drop-overlay"
-          className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-2xl border border-dashed border-accent-soft bg-black/70 text-sm"
-        >
-          Upuść plik, aby zapytać o jego treść
-        </div>
-      )}
-      <header className="border-b border-white/10 bg-[#0A0B0E]/95 px-4 py-3 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`h-2 w-2 rotate-45 ${
-                backendOnline
-                  ? "bg-accent-soft shadow-[0_0_8px_var(--color-accent)]"
-                  : "bg-[#E05A6D] shadow-[0_0_8px_#E05A6D]"
-              }`}
-            />
-            <span className="font-mono text-xs font-bold tracking-[0.26em] text-[#F2F2F5]/90">
-              AETHER
-            </span>
-            {backendOnline && aiStatus && (
-              <button
-                type="button"
-                data-testid="gemini-hud-indicator"
-                onClick={() => openSettingsTab("ai")}
-                title="Ustawienia Gemini API — narzędzia i uprawnienia R0–R4 działają lokalnie"
-                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] transition ${
-                  isGeminiReady
-                    ? "border-[#5AC89A]/45 bg-[#5AC89A]/12 text-[#BFEFD9] hover:border-[#5AC89A]/75"
-                    : "border-[#E5A93C]/50 bg-[#E5A93C]/12 text-[#F2C97D] hover:border-[#E5A93C]/80"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rotate-45 ${
-                    isGeminiReady ? "bg-[#5AC89A]" : "bg-[#E5A93C]"
-                  }`}
-                />
-                {isGeminiReady
-                  ? `Gemini · ${aiStatus.selected_model}`
-                  : "Gemini · Brak klucza"}
-              </button>
-            )}
-            <span
-              data-testid="local-security-hud-badge"
-              className="hidden items-center gap-1 rounded-[2px] border border-accent/40 bg-accent/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-accent-text sm:inline-flex"
-            >
-              R0–R4 · Lokalnie
-            </span>
-            <button
-              type="button"
-              data-testid="enter-floating-orb-btn"
-              onClick={() => void handleToggleWindowMode("floating")}
-              title="Przełącz w tryb pływającej kropli szkła (Floating Orb)"
-              className="hidden items-center gap-1 rounded-[2px] border border-white/15 bg-[#13151B] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2F2F5]/75 transition hover:border-accent-soft/70 hover:text-[#F2F2F5] sm:inline-flex"
-            >
-              Floating Orb
-            </button>
-          </div>
+  const hasContent = showTaskInHud || showChatInHud;
+  const openTask = () => {
+    setAssistantPanelMode("task");
+    setView("assistant");
+  };
+  const taskOnScreen = view === "assistant" && showTaskInHud;
+  const ownNews: PillItem[] = [
+    ...quickPills,
+    // In the conversation these two are shown above the command field.
+    ...(commandError && !chatInSight
+      ? [{ id: `error:${commandError}`, tone: "danger" as const, urgent: true, text: commandError, whole: true, ttl: REPLY_PILL_MS }]
+      : []),
+    ...(commandNotice && !commandError && !chatInSight
+      ? [{ id: `notice:${commandNotice}`, tone: "ok" as const, text: commandNotice, whole: true, ttl: REPLY_PILL_MS }]
+      : []),
+  ];
+  const mainPills: PillItem[] = [
+    ...ownNews,
+    ...(currentTask && isTaskActive(currentTask)
+      ? [
+          {
+            id: `task:${currentTask.pending_approval?.id ?? currentTask.id}`,
+            tone: currentTask.pending_approval ? ("warn" as const) : ("busy" as const),
+            text: currentTask.pending_approval ? `Zgoda: ${currentTask.title}` : currentTask.title,
+            detail: currentTask.pending_approval
+              ? undefined
+              : `${currentTask.progress.completed_steps}/${currentTask.progress.total_steps}`,
+            actions: taskOnScreen ? [] : [{ label: "Otwórz", run: openTask }],
+          },
+          ...notices,
+        ]
+      : notices),
+  ];
+  // Without the remarks in brackets, e.g. "Marek (Neural — naturalny)".
+  const voiceName = voiceInUse?.name.split(" (")[0] ?? "głos domyślny";
+  const railStatus: RailStatus = !backendOnline
+    ? { label: "Offline", tone: "danger", title: "Brak połączenia z lokalnym backendem" }
+    : !xttsChosen
+      ? { label: "Gotowy", tone: "ok", title: `Backend działa · głos: ${voiceName}` }
+      : !xtts
+        ? { label: "Gotowy", tone: "info", title: "Sprawdzam serwer Twojego klona głosu" }
+        : !xtts.online
+          ? {
+              label: "Zastępczy",
+              tone: "warn",
+              title: "Serwer XTTS-v2 jest wyłączony, więc czyta zapasowy głos lokalny. Uruchom start_voice_server.ps1",
+            }
+          : !xtts.model_loaded
+            ? { label: "XTTS ładuje się", tone: "info", title: "Serwer klona ładuje model, zwykle do minuty" }
+            : {
+                label: xtts.device ? `XTTS ${xtts.device.toUpperCase()}` : "XTTS",
+                tone: "ok",
+                title: `Mówi Twój lokalny klon głosu (XTTS-v2${xtts.device ? `, ${xtts.device.toUpperCase()}` : ""})`,
+              };
 
-          <nav aria-label="Główna nawigacja" className="flex items-center gap-1.5">
-            {(
-              [
-                { id: "assistant", label: "Assistant" },
-                { id: "aetherspace", label: "AetherSpace" },
-                { id: "activity", label: "Activity" },
-                { id: "settings", label: "Settings" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setView(tab.id)}
-                aria-current={view === tab.id ? "page" : undefined}
-                className={`aether-cut-sm px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition ${
-                  view === tab.id
-                    ? "border border-accent-soft/70 bg-accent/25 text-[#F2F2F5] shadow-[0_0_18px_-6px_color-mix(in_srgb,_var(--color-accent)_85%,_transparent)]"
-                    : "border border-transparent text-[#F2F2F5]/60 hover:border-white/15 hover:bg-[#13151B] hover:text-[#F2F2F5]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-            {transport.getNotifications && backendOnline && (
-              <NotificationBell transport={transport} unread={unread} dnd={dnd} onChange={handleNotifications} />
-            )}
-          </nav>
-        </div>
-      </header>
+  // AetherSpace needs the whole window for the camera.
+  const dockAllowed = view !== "aetherspace";
+  const docked = dockAllowed && !narrow;
+  const drawerOpen = dockAllowed && narrow && orbDrawerOpen;
+  const side = desktopSettings?.orb_panel_side ?? "right";
+  const fromDock = (run: () => void) => () => {
+    setOrbDrawerOpen(false);
+    run();
+  };
+  // Without the Orb the news needs room of its own, so what is already on screen is left out.
+  const sparePills = taskOnScreen ? [...ownNews, ...notices] : mainPills;
+  const orbActions: QuickAction[] = [
+    {
+      label: "Notatka głosowa",
+      icon: <MicIcon />,
+      run: fromDock(() => void handleVoiceNote()),
+      hidden: !transport.startVoiceNote,
+      disabled: voiceDisabled || voiceBusy,
+    },
+    {
+      label: "Tekst z ekranu",
+      icon: <ScanTextIcon />,
+      run: fromDock(() => void handleReadScreenText()),
+      hidden: !transport.copyRegionText,
+      disabled: !backendOnline,
+    },
+    { label: "Szukaj (Ctrl+K)", icon: <CommandIcon />, run: fromDock(() => void openPalette({ kind: "search" })) },
+    { label: "Wtyczki", icon: <PlugIcon />, run: fromDock(() => setView("plugins")) },
+    { label: "Ustawienia", icon: <GearIcon />, run: fromDock(() => setView("settings")) },
+  ];
+  const orbDock = (docked || drawerOpen) && (
+    <OrbDock
+      side={side}
+      state={submitting && effectiveOrbState === "idle" ? "thinking" : effectiveOrbState}
+      label={orbLabel}
+      rings={orbRings}
+      eyes={eyesEnabled ? { asleep: Boolean(dnd?.active || voiceStatus?.standby?.enabled), feeling } : null}
+      pills={mainPills}
+      timers={reminders?.active}
+      onCancelTimer={(id) => void removeReminder(id)}
+      playing={
+        speaking ? (
+          <PlayingPill
+            text={!xttsChosen ? `Czyta: ${voiceName}` : xtts?.online === false ? "Czyta głos zastępczy" : `XTTS-v2 — ${voiceName}`}
+            buttonLabel="Przerwij mowę"
+            icon={<StopIcon />}
+            onButton={() => void handleInterruptVoice()}
+            className="max-w-[230px]"
+          />
+        ) : (
+          widgetOn && <NowPlayingPill transport={transport} className="max-w-[230px]" />
+        )
+      }
+      bar={{
+        draft: drafts.quick,
+        history: commandHistory,
+        actions: orbActions,
+        disabled: !backendOnline || commandBusy,
+        waiting,
+        onStop: stopOutput,
+        transport,
+        onSubmit: (command) => void handleQuickCommand(command),
+      }}
+      onOpenChat={fromDock(() => void openChat())}
+      onBoop={handleBoop}
+      onClose={drawerOpen ? () => setOrbDrawerOpen(false) : undefined}
+    />
+  );
+
+  return (
+    <div className="aether-backdrop relative flex h-screen overflow-hidden text-fg">
+      {documentInput}
+      {dropZone}
+      <UndoPill />
+      {helpOpen && (
+        <Suspense fallback={null}>
+          <HelpSheet onClose={() => setHelpOpen(false)} />
+        </Suspense>
+      )}
+      <NavRail view={view} plugins={pluginsData?.plugins ?? null} status={railStatus} onNavigate={(next) => setView(next)} />
+
+      <div className={`relative flex min-w-0 flex-1 flex-col ${side === "left" ? "order-last" : ""}`}>
+      <AppHeader
+        view={view}
+        dnd={dnd}
+        eyesEnabled={eyesEnabled}
+        orbOpen={drawerOpen}
+        onNavigate={(next) => setView(next)}
+        onOpenPalette={() => void openPalette({ kind: "search" })}
+        onFloatingOrb={() => void handleToggleWindowMode("floating")}
+        onToggleEyes={
+          desktopSettings
+            ? () => void handleUpdateDesktopSettings({ orb_eyes_enabled: !eyesEnabled })
+            : undefined
+        }
+        onToggleDnd={
+          transport.setDnd && backendOnline
+            ? () =>
+                void safeOptional(transport.setDnd!(!dnd?.manual)).then((next) => {
+                  if (next) {
+                    setDndStatus(next);
+                  }
+                })
+            : undefined
+        }
+        onNewChat={view === "assistant" && showChatInHud ? () => void handleNewConversation() : undefined}
+        onHideChat={view === "assistant" && showChatInHud ? () => setChatDismissed(true) : undefined}
+        onToggleOrb={dockAllowed && narrow ? () => setOrbDrawerOpen((prev) => !prev) : undefined}
+        bell={
+          transport.getNotifications &&
+          backendOnline && (
+            <NotificationBell transport={transport} unread={unread} dnd={dnd} onChange={handleNotifications} />
+          )
+        }
+      />
 
       {permissionsStatus?.trusted_session && (
         <div
           data-testid="trusted-session-banner"
-          className="border-b border-[#5AC89A]/35 bg-[#5AC89A]/10 px-4 py-2 text-xs text-[#BFEFD9]"
+          className="border-b border-ok/35 bg-ok/10 px-4 py-2 text-xs text-ok-text"
         >
           <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[11px] tabular-nums">
@@ -3118,7 +3417,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               type="button"
               disabled={updatingPermissions}
               onClick={() => void handleRevokeTrustedSession()}
-              className="aether-cut-sm border border-[#5AC89A]/50 bg-[#0A0B0E] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-[#E05A6D]/70"
+              className="rounded-lg border border-ok/50 bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg hover:border-danger/70"
             >
               Zakończ sesję zaufaną
             </button>
@@ -3126,7 +3425,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         </div>
       )}
 
-      {notices && <div className="mx-auto w-full max-w-4xl px-4 pt-3">{notices}</div>}
+      {!orbDock && sparePills.length > 0 && (
+        <div className="relative z-20 flex shrink-0 justify-end px-4 pt-3">
+          <PillStack items={sparePills} />
+        </div>
+      )}
 
       {palette && (
         <CommandPalette
@@ -3137,15 +3440,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           onNavigate={(next) => (next === "aetherspace" ? void openAetherSpace() : setView(next))}
           onOpenSettings={openSettingsTab}
           onOpenHistory={() => {
-            setView("assistant");
-            setHistoryOpen(true);
+            setView("activity");
           }}
           onNewConversation={() => {
             setView("assistant");
             void handleNewConversation();
           }}
           onOpenConversation={(opened) => {
-            setView("assistant");
             handleOpenConversation(opened);
           }}
           onSearchMemory={(query) => {
@@ -3165,19 +3466,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             }
             setView("assistant");
           }}
+          onSpeak={handleSpeak}
         />
       )}
 
-      <main
-        className={
-          view === "settings" || view === "aetherspace"
-            ? "flex min-h-0 flex-1"
-            : "flex flex-1 flex-col items-center justify-center px-4 py-8"
-        }
-      >
+      <main className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<p role="status">Wczytuję…</p>}>
         {view === "assistant" && (
-          <div className="flex w-full max-w-6xl flex-col items-center gap-6">
+          <>
+          <div ref={scrollRef} data-testid="chat-scroll" className="aether-fade-y min-h-0 flex-1 overflow-y-auto px-4">
+          <div className={`mx-auto flex w-full max-w-[clamp(42rem,72%,64rem)] flex-col items-center gap-6 py-6 ${hasContent ? "" : "min-h-full justify-center"}`}>
             {sessionRecovery?.recoverable_task && (
               <SessionRecoveryCard
                 task={sessionRecovery.recoverable_task}
@@ -3189,12 +3487,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             <OrbHudStage
-              orb={
-                <AetherOrb
-                  state={effectiveOrbState}
-                  label={orbLabel}
-                  rings={orbRings(150)}
-                />
+              greeting={
+                <div className="space-y-1.5 text-center">
+                  <h1 className="text-xl font-semibold tracking-tight">{greeting()}</h1>
+                  <p className="text-sm text-muted">W czym mogę dziś pomóc?</p>
+                </div>
               }
               pluginFactoryTile={
                 pendingPluginCandidates.length > 0 ? (
@@ -3211,7 +3508,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                   />
                 ) : null
               }
-              taskId={showTaskInHud && currentTask ? currentTask.id : null}
               taskTile={
                 showTaskInHud && currentTask ? (
                   <TaskTile
@@ -3229,7 +3525,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                   />
                 ) : null
               }
-              chatKey={showChatInHud ? chatSessionKey : null}
               chatTile={
                 showChatInHud ? (
                   <AssistantResponseCard
@@ -3239,13 +3534,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     aiStatus={aiStatus}
                     activeModel={streamModel}
                     streamWarning={streamWarning}
-                    onClear={() => void handleNewConversation()}
-                    onSpeak={voiceDisabled ? undefined : handleSpeak}
-                    onStopStream={() => {
-                      streamAbortRef.current?.abort();
-                    }}
-                    onDismiss={() => setChatDismissed(true)}
-                    chips={smartChips}
+                    renderActions={replyActions}
+                    onEdit={handleEditMessage}
                   />
                 ) : null
               }
@@ -3254,13 +3544,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             {connectionError && (
               <div
                 role="alert"
-                className="aether-tactical-panel aether-chamfer-sm flex w-full max-w-xl items-center justify-between gap-3 border border-[#E05A6D]/50 bg-[#13151B] px-4 py-3 text-xs text-[#F4A6B0]"
+                className="flex w-full items-center justify-between gap-3 rounded-xl bg-danger/10 px-4 py-3 text-xs text-danger-text"
               >
                 <span>{connectionError}</span>
                 <button
                   type="button"
                   onClick={() => void refreshCore()}
-                  className="aether-cut-sm shrink-0 border border-white/15 bg-[#0A0B0E] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5] hover:border-accent-soft/70"
+                  className="rounded-lg shrink-0 border border-edge bg-canvas px-3 py-1 text-[11px] font-semibold text-fg hover:border-accent-soft/70"
                 >
                   Połącz ponownie
                 </button>
@@ -3277,51 +3567,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               />
             )}
 
-            <CommandInput
-              onSubmit={(command) => handleSubmitCommand(command)}
-              onAttachFile={attachFile}
-              searchFiles={searchFiles}
-              onToggleSearchFiles={transport.askKnowledge ? () => setSearchFiles((prev) => !prev) : undefined}
-              disabled={
-                !backendOnline ||
-                isTaskActive(currentTask) ||
-                currentTask?.status === "paused" ||
-                streamingAI
-              }
-              submitting={submitting}
-              commandHistory={commandHistory}
-              errorMessage={commandError}
-              noticeMessage={commandNotice}
-              transport={transport}
-              geminiReady={isGeminiReady}
-              geminiModel={aiStatus?.selected_model ?? aiStatus?.configured_model ?? null}
-              voiceSessionActive={voiceSessionActive}
-              voiceBusy={voiceBusy}
-              voiceDisabled={voiceDisabled}
-              voiceShortcut={voiceStatus?.settings.push_to_talk_shortcut ?? "Ctrl+Shift+Space"}
-              onToggleVoiceSession={handleToggleVoiceSession}
-              visionBusy={visionBusy}
-              visionDisabled={!backendOnline}
-              onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
-            />
+            {voiceNotePanel && <div className="w-full">{voiceNotePanel}</div>}
 
-            {speaking && !voiceSessionActive && (
-              <button
-                type="button"
-                data-testid="stop-speaking-btn"
-                title="Przerwij czytanie (Esc)"
-                onClick={() => void handleInterruptVoice()}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#13151B] px-3 py-1.5 text-xs hover:border-white/30"
-              >
-                <StopIcon /> Przerwij czytanie
-              </button>
-            )}
+            {regionPanel && <div className="w-full">{regionPanel}</div>}
 
-            {voiceNotePanel && <div className="w-full max-w-xl">{voiceNotePanel}</div>}
-
-            {regionPanel && <div className="w-full max-w-xl">{regionPanel}</div>}
-
-            {documentPanel && <div className="w-full max-w-xl">{documentPanel}</div>}
+            {documentPanel && <div className="w-full">{documentPanel}</div>}
 
             {clipboardOffer && (
               <ClipboardQuickActionsBar
@@ -3344,34 +3594,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             )}
 
             {(reminders?.active.length ?? 0) > 0 && (
-              <div className="w-full max-w-xl rounded-xl border border-white/10 bg-[#111217] p-4">
+              <div className="aether-card w-full bg-surface p-4">
                 <RemindersPanel reminders={reminders} onRemove={(id) => void removeReminder(id)} />
               </div>
-            )}
-
-            {historyOpen ? (
-              <ConversationHistory
-                transport={transport}
-                busy={streamingAI || submitting}
-                onOpened={handleOpenConversation}
-                onCurrentDeleted={() => {
-                  setMessages([]);
-                  resetChatView();
-                }}
-                onClose={() => setHistoryOpen(false)}
-              />
-            ) : (
-              backendOnline &&
-              transport.listConversations && (
-                <button
-                  type="button"
-                  data-testid="open-history-btn"
-                  onClick={() => setHistoryOpen(true)}
-                  className="text-xs text-[#F2F2F5]/55 transition hover:text-white"
-                >
-                  Historia rozmów
-                </button>
-              )
             )}
 
             {((messages.length > 0 && !showChatInHud) ||
@@ -3382,7 +3607,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-chat-btn"
                     onClick={handleOpenChatHud}
-                    className="aether-cut-sm border border-accent/55 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] tabular-nums text-accent-text transition hover:border-accent-soft hover:text-[#F2F2F5]"
+                    className="rounded-full border border-edge px-3 py-1 text-muted hover:border-edge-strong hover:text-fg"
                   >
                     Pokaż rozmowę ({messages.length})
                   </button>
@@ -3392,7 +3617,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-task-btn"
                     onClick={() => setAssistantPanelMode("task")}
-                    className="aether-cut-sm border border-white/15 bg-[#13151B] px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F2F2F5]/80 transition hover:border-accent-soft/70 hover:text-[#F2F2F5]"
+                    className="rounded-full border border-edge px-3 py-1 text-muted hover:border-edge-strong hover:text-fg"
                   >
                     Pokaż ostatnie zadanie
                   </button>
@@ -3400,12 +3625,61 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               </div>
             )}
 
-            {backendOnline && aiStatus && !isGeminiReady && (
-              <p className="w-full max-w-xl px-1 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-[#F2C97D]/75">
-                Gemini API: {aiStatus.status_message}
-              </p>
-            )}
           </div>
+          </div>
+          <div className="shrink-0 px-4 pt-2 pb-3">
+          <div className="mx-auto flex w-full max-w-[clamp(42rem,72%,64rem)] flex-col items-center gap-2">
+            {speaking && !voiceSessionActive && (
+              <button
+                type="button"
+                data-testid="stop-speaking-btn"
+                title="Przerwij czytanie (Esc)"
+                onClick={() => void handleInterruptVoice()}
+                className="flex items-center gap-1.5 rounded-full border border-edge bg-menu px-3 py-1.5 text-xs hover:border-edge-strong"
+              >
+                <StopIcon /> Przerwij czytanie
+              </button>
+            )}
+
+            <CommandInput
+              onSubmit={async (command) => void (await handleSubmitCommand(command))}
+              onAttachFile={attachFile}
+              searchFiles={searchFiles}
+              onToggleSearchFiles={transport.askKnowledge ? () => setSearchFiles((prev) => !prev) : undefined}
+              disabled={
+                !backendOnline ||
+                isTaskActive(currentTask) ||
+                currentTask?.status === "paused" ||
+                streamingAI
+              }
+              submitting={submitting}
+              onStop={streamingAI ? () => streamAbortRef.current?.abort() : undefined}
+              waiting={waiting}
+              draft={drafts.composer}
+              inputRef={composerRef}
+              showStarters={!hasContent}
+              canAskDocs={Boolean(transport.askKnowledge)}
+              onReadScreenText={readScreenText}
+              onVoiceNote={transport.startVoiceNote ? () => void handleVoiceNote() : undefined}
+              onOpenAISettings={() => openSettingsTab("ai")}
+              commandHistory={commandHistory}
+              errorMessage={commandError}
+              noticeMessage={commandNotice}
+              transport={transport}
+              geminiReady={isGeminiReady}
+              geminiModel={aiStatus?.selected_model ?? aiStatus?.configured_model ?? null}
+              voiceSessionActive={voiceSessionActive}
+              voiceBusy={voiceBusy}
+              voiceDisabled={voiceDisabled}
+              voiceShortcut={voiceStatus?.settings.push_to_talk_shortcut ?? "Ctrl+Shift+Space"}
+              onToggleVoiceSession={handleToggleVoiceSession}
+              visionBusy={visionBusy}
+              visionDisabled={!backendOnline}
+              onAnalyzeScreen={() => void handleAnalyzeVision({ mode: "general" })}
+            />
+          </div>
+          </div>
+          </>
         )}
 
         {view === "aetherspace" && (
@@ -3418,18 +3692,38 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         )}
 
         {view === "activity" && (
-          <ActivityView
-            tasks={activityTasks}
-            securityEvents={securityEvents}
-            loading={activityLoading}
-            errorMessage={activityError}
-            activeFilter={activityFilter}
-            onFilterChange={setActivityFilter}
-            onRefresh={() => void loadActivity(activityFilter)}
+          <HistoryView
+            initial={historySection}
+            conversations={
+              transport.listConversations && (
+                <ConversationHistory
+                  transport={transport}
+                  busy={streamingAI || submitting}
+                  onOpened={handleOpenConversation}
+                  onCurrentDeleted={() => {
+                    setMessages([]);
+                    resetChatView();
+                  }}
+                  onCurrentRestored={(restored) => setMessages(restored.messages)}
+                />
+              )
+            }
+            files={transport.getKnowledge && <KnowledgeCard transport={transport} />}
+            activity={
+                <ActivityView
+                  tasks={activityTasks}
+                  securityEvents={securityEvents}
+                  loading={activityLoading}
+                  errorMessage={activityError}
+                  activeFilter={activityFilter}
+                  onFilterChange={setActivityFilter}
+                  onRefresh={() => void loadActivity(activityFilter)}
+                />
+            }
           />
         )}
 
-        {view === "settings" && (
+        {(view === "settings" || view === "plugins") && (
           <SettingsView
             transport={transport}
             reminders={reminders}
@@ -3450,7 +3744,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onPreparePlugin={handlePreparePlugin}
             onAcceptAndEnablePlugin={handleAcceptAndEnablePlugin}
             onVoicesChanged={refreshVoice}
-            activeTab={settingsTab}
+            activeTab={view === "plugins" ? "plugins" : settingsTab}
             onSelectTab={setSettingsTab}
             aiUsage={aiUsage}
             speaking={speaking}
@@ -3504,6 +3798,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onOpenAetherSpace={() => void openAetherSpace()}
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
+            onSpeak={handleSpeak}
             onInterruptVoice={handleInterruptVoice}
             onRefreshPlugins={handleRefreshPlugins}
             onValidatePlugin={handleValidatePlugin}
@@ -3531,6 +3826,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         )}
         </Suspense>
       </main>
+      </div>
+      {orbDock}
     </div>
   );
 }

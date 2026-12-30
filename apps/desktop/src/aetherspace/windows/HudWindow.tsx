@@ -17,23 +17,23 @@ export function HudWindow({ context }: ArWindowProps) {
 
   return (
     <div className="flex h-full flex-col gap-3 text-[13px]">
-      <p data-testid="ar-hud-status" className="flex items-center gap-2 text-white/75">
+      <p data-testid="ar-hud-status" className="flex items-center gap-2 text-fg/75">
         <span
           aria-hidden="true"
           className={`h-2 w-2 shrink-0 rounded-full ${
-            context.backendOnline ? "bg-accent" : "bg-[#E05A6D]"
+            context.backendOnline ? "bg-accent" : "bg-danger"
           }`}
         />
         {context.statusLabel}
       </p>
 
       {context.awaitingApproval && (
-        <p role="status" className="rounded-xl bg-[#E5A93C]/15 px-3.5 py-2.5 text-[#F2C97D]">
+        <p role="status" className="rounded-xl bg-warn/15 px-3.5 py-2.5 text-warn-text">
           Zadanie czeka na zgodę. Otwórz Assistant i zdecyduj myszą — gest nie może zatwierdzać.
         </p>
       )}
       {context.errorMessage && (
-        <p role="alert" className="rounded-xl bg-[#E05A6D]/15 px-3.5 py-2.5 text-[#F4A6B0]">
+        <p role="alert" className="rounded-xl bg-danger/15 px-3.5 py-2.5 text-danger-text">
           {context.errorMessage}
         </p>
       )}
@@ -43,7 +43,7 @@ export function HudWindow({ context }: ArWindowProps) {
         className="min-h-0 flex-1 overflow-auto text-[15px] leading-relaxed whitespace-pre-wrap"
       >
         {context.lastReply ?? (
-          <span className="text-white/50">Tu pojawi się ostatnia odpowiedź.</span>
+          <span className="text-muted">Tu pojawi się ostatnia odpowiedź.</span>
         )}
       </div>
 

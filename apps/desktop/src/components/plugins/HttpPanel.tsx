@@ -95,21 +95,21 @@ export function HttpPanel(props: PluginPanelProps) {
       {response && (
         <div data-testid="http-response" className="space-y-3">
           <p className="font-medium tabular-nums">
-            <span className={response.status < 400 ? "text-[#7FDAB3]" : "text-[#F4A6B0]"}>
+            <span className={response.status < 400 ? "text-ok-text" : "text-danger-text"}>
               {response.status} {response.reason}
             </span>
-            <span className="font-normal text-[#F2F2F5]/60">
+            <span className="font-normal text-muted">
               {" "}
               · {response.ms} ms · {response.size.toLocaleString("pl-PL")} B
               {response.content_type && ` · ${response.content_type}`}
             </span>
           </p>
           <details>
-            <summary className="cursor-pointer text-[#F2F2F5]/70">Nagłówki ({response.headers.length})</summary>
+            <summary className="cursor-pointer text-fg/70">Nagłówki ({response.headers.length})</summary>
             <dl className="mt-1.5 space-y-0.5 font-mono text-[11px] select-text">
               {response.headers.map((header, index) => (
                 <div key={index} className="break-all">
-                  <dt className="inline text-[#F2F2F5]/55">{header.name}: </dt>
+                  <dt className="inline text-muted">{header.name}: </dt>
                   <dd className="inline">{header.value}</dd>
                 </div>
               ))}
@@ -117,18 +117,18 @@ export function HttpPanel(props: PluginPanelProps) {
           </details>
           {response.body && (
             <>
-              <pre className="max-h-80 overflow-auto rounded-lg bg-[#0B0C10] p-3 font-mono text-[11px] break-all whitespace-pre-wrap select-text">
+              <pre className="max-h-80 overflow-auto rounded-lg bg-canvas p-3 font-mono text-[11px] break-all whitespace-pre-wrap select-text">
                 {response.body}
               </pre>
               <div className="flex items-center gap-3">
                 <CopyButton key={response.body} text={response.body} />
-                {response.truncated && <span className="text-[#F2C97D]">Pokazano początek odpowiedzi.</span>}
+                {response.truncated && <span className="text-warn-text">Pokazano początek odpowiedzi.</span>}
               </div>
             </>
           )}
         </div>
       )}
-      <p className="text-[11px] text-[#F2F2F5]/50">Wynik GET, HEAD i OPTIONS nie jest zapisywany. Odpowiedź na żądanie po zgodzie R2 zostaje w lokalnej historii zadań, z zamaskowanymi sekretami.</p>
+      <p className="text-[11px] text-muted">Wynik GET, HEAD i OPTIONS nie jest zapisywany. Odpowiedź na żądanie po zgodzie R2 zostaje w lokalnej historii zadań, z zamaskowanymi sekretami.</p>
     </div>
   );
 }

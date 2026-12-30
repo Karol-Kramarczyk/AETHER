@@ -3,14 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClientError, type AetherTransport } from "../services/apiClient";
 import type { Scene, TaskRecord, TTSOverview, VoiceStatusResponse, XttsStatus } from "../types/system";
 import { ConversationHistory } from "./ConversationHistory";
+import { UndoPill } from "./UndoPill";
 import { FloatingGlassOrb } from "./FloatingGlassOrb";
-import { DueReminders, remainingLabel, RemindersPanel } from "./RemindersPanel";
+import { noticePills, remainingLabel, RemindersPanel } from "./RemindersPanel";
 import { AutomationTab } from "./settings/AutomationTab";
 import { ComputerControlCard } from "./settings/ComputerControlCard";
 import { PermissionsTab } from "./settings/PermissionsTab";
 import { StandbyCard } from "./settings/StandbyCard";
 import { TtsEnginesCard } from "./settings/TtsEnginesCard";
 import { XttsCard } from "./settings/XttsCard";
+import { PillList } from "./MicroPill";
 import { TaskTile } from "./TaskTile";
 
 const asTransport = (methods: Partial<AetherTransport>) => methods as AetherTransport;
@@ -332,16 +334,16 @@ describe("reminders", () => {
       <RemindersPanel reminders={{ now: 0, active: [{ ...item, due_at }], due: [] }} onRemove={onRemove} />
     );
     expect(screen.getByText(/^01:(30|29)$/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Anuluj: Czas minął" }));
-    rerender(<DueReminders due={[{ ...item, due_at: 0, late: true }]} onDismiss={onRemove} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Koniec czasu (termin minął o");
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj: Timer" }));
+    rerender(<PillList items={noticePills([{ ...item, due_at: 0, late: true }], [], onRemove, vi.fn(), vi.fn())} />);
+    expect(screen.getByTestId("micro-pill-list")).toHaveTextContent("Koniec czasu: Czas minął (termin minął o");
     fireEvent.click(screen.getByRole("button", { name: "Potwierdź: Czas minął" }));
     expect(onRemove).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("ConversationHistory", () => {
-  it("searches, exports and deletes only after a second click", async () => {
+  it("searches, exports, pins and deletes at once with a few seconds to undo", async () => {
     const list = {
       current_id: "c1",
       conversations: [{ id: "c1", title: "Fizyka", created_at: "", updated_at: "2026-12-29T10:00:00Z", message_count: 4 }],
@@ -350,26 +352,38 @@ describe("ConversationHistory", () => {
       listConversations: vi.fn().mockResolvedValue(list),
       exportConversation: vi.fn().mockResolvedValue({ path: "D:/rozmowy/fizyka.md", filename: "fizyka.md" }),
       deleteConversation: vi.fn().mockResolvedValue({ deleted: true }),
+      restoreConversation: vi.fn().mockResolvedValue({ restored: true }),
+      openConversation: vi.fn().mockResolvedValue({ messages: [] }),
+      pinConversation: vi.fn().mockResolvedValue({ pinned: true }),
     };
     const onCurrentDeleted = vi.fn();
+    const onCurrentRestored = vi.fn();
     render(
-      <ConversationHistory
-        transport={asTransport(methods)}
-        busy={false}
-        onOpened={vi.fn()}
-        onCurrentDeleted={onCurrentDeleted}
-        onClose={vi.fn()}
-      />
+      <>
+        <ConversationHistory
+          transport={asTransport(methods)}
+          busy={false}
+          onOpened={vi.fn()}
+          onCurrentDeleted={onCurrentDeleted}
+          onCurrentRestored={onCurrentRestored}
+        />
+        <UndoPill />
+      </>
     );
     fireEvent.click(await screen.findByRole("button", { name: "Eksportuj jako .md: Fizyka" }));
     expect(await screen.findByText("Zapisano: D:/rozmowy/fizyka.md")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "newton" } });
     await waitFor(() => expect(methods.listConversations).toHaveBeenLastCalledWith("newton"));
+    fireEvent.click(screen.getByRole("button", { name: "Przypnij: Fizyka" }));
+    expect(methods.pinConversation).toHaveBeenCalledWith("c1", true);
     fireEvent.click(screen.getByRole("button", { name: "Usuń: Fizyka" }));
-    expect(methods.deleteConversation).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Potwierdź usunięcie: Fizyka" }));
     await waitFor(() => expect(onCurrentDeleted).toHaveBeenCalled());
     expect(methods.deleteConversation).toHaveBeenCalledWith("c1");
+    expect(screen.getByTestId("undo-pill")).toHaveTextContent("Usunięto rozmowę: Fizyka");
+    fireEvent.click(screen.getByRole("button", { name: "Cofnij" }));
+    await waitFor(() => expect(onCurrentRestored).toHaveBeenCalled());
+    expect(methods.restoreConversation).toHaveBeenCalledWith("c1");
+    await waitFor(() => expect(screen.queryByTestId("undo-pill")).not.toBeInTheDocument());
   });
 });
 
@@ -404,11 +418,12 @@ describe("Orb and TaskTile", () => {
     expect(onToggleStandby).toHaveBeenCalledTimes(1);
   });
 
-  it("opens by itself when a reminder fires", () => {
+  it("shows one micro-pill when a reminder fires, without opening a panel", () => {
     const { rerender } = render(<FloatingGlassOrb {...orbProps} />);
     expect(screen.queryByTestId("floating-orb-popover")).not.toBeInTheDocument();
-    rerender(<FloatingGlassOrb {...orbProps} noticePanel={<p>Koniec czasu</p>} noticeKey="r1" />);
-    expect(screen.getByTestId("floating-orb-popover")).toHaveTextContent("Koniec czasu");
+    rerender(<FloatingGlassOrb {...orbProps} notices={[{ id: "r1", tone: "info", text: "Koniec czasu" }]} />);
+    expect(screen.getByTestId("micro-pill")).toHaveTextContent("Koniec czasu");
+    expect(screen.queryByTestId("floating-orb-popover")).not.toBeInTheDocument();
   });
 
   it("lists what a Dry Run would have done", () => {

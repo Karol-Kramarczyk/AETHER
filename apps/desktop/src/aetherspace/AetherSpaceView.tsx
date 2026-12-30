@@ -35,7 +35,6 @@ const HAND_BONES: Array<[number, number]> = [
 const MAX_CURSORS = 2;
 const EDGE = 12;
 /** Circumference of the loading ring (radius 32). */
-const RING = 2 * Math.PI * 32;
 
 type CameraState = "off" | "starting" | "on";
 
@@ -100,7 +99,7 @@ function ToolbarButton({
       disabled={disabled}
       onClick={onClick}
       className={`aether-ar-target flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium whitespace-nowrap transition disabled:opacity-40 ${
-        pressed ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"
+        pressed ? "bg-tint/15 text-fg" : "text-fg/70 hover:bg-tint/10 hover:text-fg"
       }`}
     >
       {children}
@@ -471,7 +470,7 @@ export function AetherSpaceView({
       onPointerCancel={hold.end}
       onContextMenu={onSceneMenu}
       onClick={onSceneClick}
-      className="aether-space @container relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-[#07080A] text-white select-none"
+      className="aether-space @container relative isolate min-h-0 min-w-0 flex-1 overflow-hidden bg-canvas text-fg select-none"
     >
       <img
         ref={pictureRef}
@@ -485,7 +484,7 @@ export function AetherSpaceView({
         aria-hidden="true"
         data-testid="aetherspace-dimmer"
         style={{ opacity: options.dimmer / 100 }}
-        className="pointer-events-none absolute inset-0 bg-black"
+        className="pointer-events-none absolute inset-0 bg-canvas"
       />
       <canvas
         ref={skeletonRef}
@@ -498,7 +497,7 @@ export function AetherSpaceView({
           <p className="text-lg font-medium">
             {camera === "starting" ? "Włączam kamerę…" : "Kamera jest wyłączona"}
           </p>
-          <p className="max-w-md text-[13px] leading-relaxed text-white/60">
+          <p className="max-w-md text-[13px] leading-relaxed text-muted">
             Obraz jest analizowany tylko na tym komputerze i nigdzie nie jest zapisywany. Okna
             możesz też obsługiwać myszą, bez kamery.
           </p>
@@ -555,7 +554,7 @@ export function AetherSpaceView({
                 data-ar-magnet=""
                 aria-label={`Przywróć okno ${title}`}
                 onClick={() => store.open(id)}
-                className="aether-ar-target aether-ar-glass flex h-11 items-center gap-2 rounded-full border border-white/12 px-3.5 text-xs text-white/85 hover:text-white"
+                className="aether-ar-target aether-ar-glass flex h-11 items-center gap-2 rounded-full border border-edge px-3.5 text-xs text-fg/85 hover:text-fg"
               >
                 <Icon /> {label}
               </button>
@@ -569,7 +568,7 @@ export function AetherSpaceView({
           role="toolbar"
           aria-label="Sterowanie AetherSpace"
           data-ar-ui=""
-          className="aether-ar-glass flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-white/12 p-1 [scrollbar-width:none]"
+          className="aether-ar-glass flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-edge p-1 [scrollbar-width:none]"
         >
           <ToolbarButton
             pressed={cameraOn}
@@ -605,7 +604,7 @@ export function AetherSpaceView({
               void stopCamera();
               onTriggerKillSwitch();
             }}
-            className="aether-ar-target flex h-10 items-center gap-2 rounded-xl bg-[#E05A6D]/20 px-3.5 text-xs font-semibold text-[#F9C3CA] transition hover:bg-[#E05A6D]/35"
+            className="aether-ar-target flex h-10 items-center gap-2 rounded-xl bg-danger/20 px-3.5 text-xs font-semibold text-danger-text transition hover:bg-danger/35"
           >
             <StopIcon /> STOP
           </button>
@@ -632,8 +631,8 @@ export function AetherSpaceView({
             onClick={() => setMessage(null)}
             className={`aether-ar-glass max-w-xl rounded-xl border px-4 py-2.5 text-[13px] ${
               message.kind === "error"
-                ? "border-[#E05A6D]/40 text-[#F9C3CA]"
-                : "border-white/12 text-white/85"
+                ? "border-danger/40 text-danger-text"
+                : "border-edge text-fg/85"
             }`}
           >
             {message.text}
@@ -650,7 +649,7 @@ export function AetherSpaceView({
           aria-label="Okna AR"
           data-ar-ui=""
           data-testid="aetherspace-dock"
-          className="aether-ar-glass flex max-w-full min-w-0 items-center gap-2.5 rounded-2xl border border-white/12 p-1.5"
+          className="aether-ar-glass flex max-w-full min-w-0 items-center gap-2.5 rounded-2xl border border-edge p-1.5"
         >
           {dockOpen &&
             registry.list().map(({ id, label, title, icon: Icon }) => {
@@ -664,8 +663,8 @@ export function AetherSpaceView({
                   data-ar-magnet=""
                   data-testid={`ar-dock-${id}`}
                   onClick={() => store.toggle(id)}
-                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-white/15 hover:text-white data-hand-hover:bg-accent/60 data-hand-hover:text-white ${
-                    open ? "bg-accent/35 text-white" : "text-white/75"
+                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-tint/15 hover:text-fg data-hand-hover:bg-accent/60 data-hand-hover:text-fg ${
+                    open ? "bg-accent/35 text-fg" : "text-fg/75"
                   }`}
                 >
                   <span className="scale-125">
@@ -674,7 +673,7 @@ export function AetherSpaceView({
                   <span className="max-w-full truncate px-0.5">{label}</span>
                   <span
                     aria-hidden="true"
-                    className="aether-ar-glass pointer-events-none absolute -top-11 rounded-lg px-3 py-1.5 text-xs whitespace-nowrap text-white opacity-0 transition-opacity group-hover:opacity-100 group-data-hand-hover:opacity-100"
+                    className="aether-ar-glass pointer-events-none absolute -top-11 rounded-lg px-3 py-1.5 text-xs whitespace-nowrap text-fg opacity-0 transition-opacity group-hover:opacity-100 group-data-hand-hover:opacity-100"
                   >
                     {`${open ? "Zamknij" : waiting ? "Przywróć" : "Otwórz"}: ${title}`}
                   </span>
@@ -686,7 +685,7 @@ export function AetherSpaceView({
             aria-expanded={dockOpen}
             data-ar-magnet=""
             onClick={() => store.setDockOpen(!dockOpen)}
-            className={`aether-ar-target min-w-13 shrink-0 rounded-xl px-4 text-xs text-white/70 transition hover:bg-white/10 hover:text-white ${
+            className={`aether-ar-target min-w-13 shrink-0 rounded-xl px-4 text-xs text-fg/70 transition hover:bg-tint/10 hover:text-fg ${
               dockOpen ? "h-16" : "h-13"
             }`}
           >
@@ -724,16 +723,14 @@ export function AetherSpaceView({
           data-testid="ar-hold-ring"
           viewBox="-36 -36 72 72"
           style={{ left: hold.holdAt.x - 36, top: hold.holdAt.y - 36 }}
-          className="pointer-events-none absolute h-[72px] w-[72px] -rotate-90"
+          className="pointer-events-none absolute h-[72px] w-[72px]"
         >
+          <circle r="33" fill="none" stroke="var(--color-accent)" strokeWidth="3" />
           <circle
-            r="32"
-            fill="none"
-            stroke="var(--color-accent)"
-            strokeWidth="5"
-            strokeLinecap="round"
-            strokeDasharray={RING}
-            style={{ animation: `aether-hold-ring ${HOLD_MS}ms linear both` }}
+            r="30"
+            fill="var(--color-accent)"
+            fillOpacity="0.55"
+            style={{ animation: `aether-hold-fill ${HOLD_MS}ms linear both` }}
           />
         </svg>
       )}

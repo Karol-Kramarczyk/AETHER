@@ -15,10 +15,10 @@ interface Tail {
 }
 
 const LEVEL_COLOR: Record<string, string> = {
-  DEBUG: "text-[#F2F2F5]/45",
-  INFO: "text-[#9CC4EC]",
-  WARN: "text-[#F2C97D]",
-  ERROR: "text-[#F4A6B0]",
+  DEBUG: "text-muted",
+  INFO: "text-info-text",
+  WARN: "text-warn-text",
+  ERROR: "text-danger-text",
 };
 const FOLLOW_MS = 3000;
 const TYPING_MS = 250;
@@ -115,24 +115,24 @@ export function LogPanel(props: PluginPanelProps) {
       {error && <Notice>{error}</Notice>}
       {tail && (
         <>
-          <p className="text-[#F2F2F5]/65 tabular-nums">
-            <span className="text-[#F4A6B0]">Błędy: {tail.errors_in_window ?? 0}</span> ·{" "}
-            <span className="text-[#F2C97D]">ostrzeżenia: {tail.warnings_in_window ?? 0}</span>{" "}
+          <p className="text-muted tabular-nums">
+            <span className="text-danger-text">Błędy: {tail.errors_in_window ?? 0}</span> ·{" "}
+            <span className="text-warn-text">ostrzeżenia: {tail.warnings_in_window ?? 0}</span>{" "}
             {tail.window_from_dates ? "w ostatniej godzinie" : "w odczytanej części"} · pasuje {tail.matched} z {tail.read} wierszy
           </p>
           <ol
             data-testid="log-lines"
-            className="max-h-96 overflow-auto rounded-lg bg-[#0B0C10] p-3 font-mono text-[11px] leading-relaxed select-text"
+            className="max-h-96 overflow-auto rounded-lg bg-canvas p-3 font-mono text-[11px] leading-relaxed select-text"
           >
             {tail.lines.map((line, index) => (
-              <li key={index} className={`break-all whitespace-pre-wrap ${LEVEL_COLOR[line.level] ?? "text-[#F2F2F5]/75"}`}>
+              <li key={index} className={`break-all whitespace-pre-wrap ${LEVEL_COLOR[line.level] ?? "text-fg/75"}`}>
                 {line.text}
               </li>
             ))}
           </ol>
         </>
       )}
-      <p className="text-[11px] text-[#F2F2F5]/50">Hasła, klucze i tokeny w logu są zamaskowane.</p>
+      <p className="text-[11px] text-muted">Hasła, klucze i tokeny w logu są zamaskowane.</p>
     </div>
   );
 }

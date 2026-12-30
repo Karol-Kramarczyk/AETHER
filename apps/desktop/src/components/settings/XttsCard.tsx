@@ -72,10 +72,10 @@ export function XttsCard({ transport, onVoiceStatus }: XttsCardProps) {
     onVoiceStatus(status);
     setMessage(
       !online
-        ? "Serwer jest wyłączony, więc zdanie czyta zapasowy głos lokalny."
+        ? "Serwer jest wyłączony, więc zdanie czyta zapasowy głos lokalny. Klona włączysz skryptem start_voice_server.ps1."
         : model_loaded
           ? "Zdanie wysłane do lokalnego klona. Odezwie się po kilku sekundach."
-          : "Serwer najpierw załaduje model, zwykle do pół minuty. Jeśli nie zdąży w minutę, zdanie przeczyta zapasowy głos lokalny."
+          : "Serwer najpierw załaduje model, zwykle do pół minuty. Jeśli nie zdąży w minutę, zdanie przeczyta zapasowy głos lokalny. Wtedy zajrzyj do okna serwera: Coqui może tam czekać na zgodę na licencję."
     );
   };
 
@@ -92,9 +92,13 @@ export function XttsCard({ transport, onVoiceStatus }: XttsCardProps) {
             ? "sprawdzam…"
             : !clone.online
               ? "wyłączony"
-              : ["online", clone.device, clone.model_loaded ? "model gotowy" : "model niezaładowany"]
-                  .filter(Boolean)
-                  .join(" · ")}
+              : (
+                  <span className="tabular-nums">
+                    {["online", clone.device, clone.model_loaded ? "model gotowy" : "model niezaładowany"]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                )}
         </Badge>
       }
     >
@@ -154,11 +158,13 @@ export function XttsCard({ transport, onVoiceStatus }: XttsCardProps) {
           ))}
         </select>
       </Row>
-      <button type="button" disabled={disabled} onClick={() => void run(speak)} className={PRIMARY_BUTTON}>
-        Powiedz testowe zdanie
-      </button>
-      {message && <p role="status" className="text-[#F2F2F5]/70">{message}</p>}
-      {error && <p role="alert" className="text-[#F4A6B0]">{error}</p>}
+      <div>
+        <button type="button" disabled={disabled} onClick={() => void run(speak)} className={PRIMARY_BUTTON}>
+          Powiedz testowe zdanie
+        </button>
+      </div>
+      {message && <p role="status" className="text-fg/70">{message}</p>}
+      {error && <p role="alert" className="text-danger-text">{error}</p>}
     </Card>
   );
 }

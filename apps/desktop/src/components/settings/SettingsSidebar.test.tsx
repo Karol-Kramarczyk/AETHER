@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SETTINGS_TABS, SettingsSidebar } from "./SettingsSidebar";
 
 describe("SettingsSidebar", () => {
-  it("shows all nine categories, marks the active one and reports module health", () => {
+  it("shows all eight categories, marks the active one and reports module health", () => {
     render(
       <SettingsSidebar active="voice" health={{ ai: "warn", voice: "ok" }} onSelect={vi.fn()} />
     );
@@ -16,7 +16,6 @@ describe("SettingsSidebar", () => {
       "Automatyzacje",
       "Pamięć i Playbooki",
       "Uprawnienia",
-      "Wtyczki",
       "Diagnostyka",
     ]);
     expect(tabs.filter((tab) => tab.getAttribute("aria-selected") === "true")).toEqual([
@@ -29,11 +28,11 @@ describe("SettingsSidebar", () => {
   it("selects by click and by arrow keys, wrapping around the ends", () => {
     const onSelect = vi.fn();
     render(<SettingsSidebar active="general" health={{}} onSelect={onSelect} />);
-    fireEvent.click(screen.getByTestId("settings-tab-plugins"));
+    fireEvent.click(screen.getByTestId("settings-tab-permissions"));
     fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowDown" });
     fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowUp" });
     expect(onSelect.mock.calls.map(([tab]) => tab)).toEqual([
-      "plugins",
+      "permissions",
       "ai",
       SETTINGS_TABS[SETTINGS_TABS.length - 1].id,
     ]);

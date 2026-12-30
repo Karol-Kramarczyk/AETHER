@@ -31,10 +31,14 @@ VERSION = 1
 _BOOL = frozenset({"true", "false"})
 _SETTINGS: dict[str, Callable[[str], bool]] = {
     "ai.response_style": lambda v: v in {"short", "normal", "detailed"},
-    "desktop.accent": lambda v: v in {"violet", "ice", "emerald", "graphite"},
+    # The last two come from older versions and load as the default theme.
+    "desktop.theme": lambda v: v in {"obsidian-glass", "obsidian-matte", "jarvis-slate", "blueprint-midnight"},
+    "desktop.accent": lambda v: v in {"theme", "violet", "ice", "emerald", "graphite"},
     "desktop.floating_orb_always_on_top": _BOOL.__contains__,
     "desktop.minimize_to_tray": _BOOL.__contains__,
     "desktop.orb_widget_enabled": _BOOL.__contains__,
+    "desktop.orb_eyes_enabled": _BOOL.__contains__,
+    "desktop.orb_panel_side": lambda v: v in {"right", "left"},
     "desktop.command_bar_shortcut": lambda v: v in {"Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"},
     "voice.speech_rate": lambda v: _number(v, 0.5, 2.0),
     "voice.volume": lambda v: _number(v, 0.0, 1.0),

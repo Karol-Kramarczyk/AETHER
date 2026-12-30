@@ -359,11 +359,12 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
       expect(screen.queryByTestId("voice-session-bar")).not.toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId("composer-menu-btn"));
     fireEvent.click(screen.getByTestId("vision-analyze-btn"));
     await screen.findByTestId("vision-observation-card");
 
     // Go to Settings: save a dummy API key and validate a plugin.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-ai"));
     const keyInput = (await screen.findByTestId("gemini-api-key-input")) as HTMLInputElement;
     const dummySecret = "unit-test-ephemeral-secret-999";
@@ -375,7 +376,7 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
     });
 
     expect(keyInput.value).toBe("");
-    fireEvent.click(await screen.findByTestId("settings-tab-plugins"));
+    fireEvent.click(screen.getByRole("button", { name: "Wtyczki" }));
     fireEvent.click(await screen.findByTestId("plugin-validate-btn-text-utils"));
     await waitFor(() => {
       expect(transport.validatePlugin).toHaveBeenCalledWith("text-utils");
@@ -411,7 +412,7 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
     });
 
     // Settings also loads cleanly without crashing or showing a fatal diagnostics error.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-diagnostics"));
     const diagCard = await screen.findByTestId("diagnostics-card");
     expect(diagCard).toBeInTheDocument();
@@ -426,7 +427,7 @@ describe("AETHER 1.0 Frontend Security, Resilience, and Diagnostics Audit", () =
       expect(screen.getByTestId("orb-status-label")).toHaveTextContent("Gotowy");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ustawienia" }));
     fireEvent.click(await screen.findByTestId("settings-tab-diagnostics"));
     const diagCard = await screen.findByTestId("diagnostics-card");
 

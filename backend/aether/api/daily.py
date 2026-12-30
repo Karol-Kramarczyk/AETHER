@@ -29,6 +29,7 @@ def list_reminders(request: Request, service: ReminderService = Depends(_reminde
     """Running timers, fired ones that still wait to be dismissed and warnings from the system monitor."""
     context = request.app.state.window_context
     alerts = request.app.state.host_services.monitor.alerts() + context.alerts()
+    alerts += request.app.state.routines.alerts()
     return {
         "now": time.time(), "active": service.active(), "due": service.due(), "alerts": alerts,
         "unread": request.app.state.notifications.unread(), "dnd": context.dnd(),
@@ -41,6 +42,7 @@ def dismiss_alert(
 ) -> dict[str, Any]:
     request.app.state.host_services.monitor.dismiss(alert_id)
     request.app.state.window_context.dismiss(alert_id)
+    request.app.state.routines.dismiss(alert_id)
     return list_reminders(request, service)
 
 

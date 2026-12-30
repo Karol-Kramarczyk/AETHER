@@ -93,7 +93,7 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
     >
       {tts && (
         <>
-          <ul className="divide-y divide-white/6">
+          <ul className="divide-y divide-edge/60">
             {tts.engines.map((engine) => (
               <li
                 key={engine.id}
@@ -105,13 +105,13 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
                     <StatusDot health={engine.ready ? "ok" : "off"} />
                     {engine.name}
                   </p>
-                  <p className="mt-0.5 text-[#F2F2F5]/55">{engine.detail}</p>
+                  <p className="mt-0.5 text-muted">{engine.detail}</p>
                 </div>
                 <span
                   className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] ${
                     engine.privacy === "offline"
-                      ? "bg-[#5AC89A]/12 text-[#7FDAB3]"
-                      : "bg-[#E5A93C]/12 text-[#F2C97D]"
+                      ? "bg-ok/12 text-ok-text"
+                      : "bg-warn/12 text-warn-text"
                   }`}
                 >
                   {engine.privacy === "offline" ? "100% offline" : "Wysyła czytany tekst do chmury"}
@@ -170,7 +170,7 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
             }}
           >
             <p className="font-medium">ElevenLabs (opcjonalnie)</p>
-            <p className="text-[#F2F2F5]/55">
+            <p className="text-muted">
               Klucz trafia do magazynu sekretów w backendzie i nie jest już pokazywany.
             </p>
             <div className="flex flex-wrap gap-2">
@@ -226,7 +226,7 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
                   description={voice.error ?? (voice.installed ? "Pobrany, działa bez internetu." : null)}
                 >
                   {voice.installed ? (
-                    <span className="text-[#7FDAB3]">Gotowy</span>
+                    <span className="text-ok-text">Gotowy</span>
                   ) : (
                     <button
                       type="button"
@@ -243,14 +243,14 @@ export function TtsEnginesCard({ transport, onVoicesChanged }: TtsEnginesCardPro
                 </Row>
               ))
             ) : (
-              <p className="text-[#F2F2F5]/55">Pakiet piper-tts nie jest zainstalowany w backend\.venv.</p>
+              <p className="text-muted">Pakiet piper-tts nie jest zainstalowany w backend\.venv.</p>
             )}
           </div>
         </>
       )}
-      {message && <p className="text-[#7FDAB3]">{message}</p>}
+      {message && <p className="text-ok-text">{message}</p>}
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}

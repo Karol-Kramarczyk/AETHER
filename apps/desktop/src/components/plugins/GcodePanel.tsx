@@ -47,10 +47,11 @@ function LayerView({ layer, area }: { layer: Layer | null; area: Inspection["are
       return;
     }
     const scale = canvas.width / area.x;
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--color-accent-soft").trim() || "#9275e8";
-    context.fillStyle = "#0B0C10";
+    const colors = getComputedStyle(document.documentElement);
+    const accent = colors.getPropertyValue("--accent-soft").trim();
+    context.fillStyle = colors.getPropertyValue("--bg").trim();
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.strokeStyle = "rgba(255,255,255,0.18)";
+    context.strokeStyle = colors.getPropertyValue("--border-strong").trim();
     context.setLineDash([4, 4]);
     const margin = area.clip_margin * scale;
     context.strokeRect(margin, margin, canvas.width - 2 * margin, canvas.height - 2 * margin);
@@ -72,7 +73,7 @@ function LayerView({ layer, area }: { layer: Layer | null; area: Inspection["are
       aria-label={layer ? `Warstwa ${layer.number}, Z ${layer.z} mm, odcinków ${layer.total}` : "Podgląd warstwy"}
       width={640}
       height={Math.max(1, Math.round((640 * area.y) / area.x))}
-      className="w-full max-w-md rounded-lg border border-white/10"
+      className="w-full max-w-md rounded-lg border border-edge"
     />
   );
 }
@@ -135,13 +136,13 @@ export function GcodePanel(props: PluginPanelProps) {
       {details && (
         <>
           {details.warnings.length > 0 ? (
-            <ul role="alert" className="space-y-1 rounded-lg bg-[#E5A93C]/12 px-3 py-2 text-[#F2C97D]">
+            <ul role="alert" className="space-y-1 rounded-lg bg-warn/12 px-3 py-2 text-warn-text">
               {details.warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
           ) : (
-            <p className="text-[#7FDAB3]">Mieści się w obszarze roboczym, z marginesem na klipsy.</p>
+            <p className="text-ok-text">Mieści się w obszarze roboczym, z marginesem na klipsy.</p>
           )}
           <DataList
             items={[
@@ -178,7 +179,7 @@ export function GcodePanel(props: PluginPanelProps) {
                   onChange={(e) => setNumber(Number(e.target.value))}
                   className="min-w-0 flex-1 accent-accent"
                 />
-                <span className="w-20 shrink-0 text-right text-[#F2F2F5]/60 tabular-nums">{layer ? `Z ${layer.z} mm` : ""}</span>
+                <span className="w-20 shrink-0 text-right text-muted tabular-nums">{layer ? `Z ${layer.z} mm` : ""}</span>
               </label>
             </>
           )}

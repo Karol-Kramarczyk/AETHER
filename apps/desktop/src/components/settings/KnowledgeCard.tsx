@@ -64,11 +64,11 @@ export function KnowledgeCard({ transport }: { transport: AetherTransport }) {
       }
     >
       {paths.length > 0 && (
-        <ul className="divide-y divide-white/6">
+        <ul className="divide-y divide-edge/60">
           {status!.folders.map((item) => (
             <li key={item.path} className="flex items-center gap-3 py-2">
               <span className="min-w-0 flex-1 break-all">{item.path}</span>
-              <span className={`shrink-0 tabular-nums ${item.available ? "text-[#F2F2F5]/55" : "text-[#F2C97D]"}`}>
+              <span className={`shrink-0 tabular-nums ${item.available ? "text-muted" : "text-warn-text"}`}>
                 {item.available ? `pliki: ${item.files}` : "niedostępny"}
               </span>
               <button
@@ -76,7 +76,7 @@ export function KnowledgeCard({ transport }: { transport: AetherTransport }) {
                 aria-label={`Usuń folder: ${item.path}`}
                 disabled={busy}
                 onClick={() => void run(() => transport.setKnowledgeFolders!(paths.filter((path) => path !== item.path)))}
-                className="text-[#F2F2F5]/60 hover:text-white"
+                className="text-muted hover:text-fg"
               >
                 Usuń
               </button>
@@ -112,11 +112,11 @@ export function KnowledgeCard({ transport }: { transport: AetherTransport }) {
         </button>
       </form>
       {(error ?? status?.error) && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error ?? status?.error}
         </p>
       )}
-      <p className="text-[#F2F2F5]/50">
+      <p className="text-muted">
         Foldery systemowe, .ssh, pliki .env i klucze są pomijane, a wiersze wyglądające na sekrety nie trafiają do indeksu.{" "}
         {status?.notes ? "Notatki z wtyczki Notatki też są przeszukiwane." : "Włącz wtyczkę Notatki, aby przeszukiwać też notatki."}
       </p>

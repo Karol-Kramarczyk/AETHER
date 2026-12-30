@@ -28,7 +28,7 @@ export function UsageCard({ transport }: { transport: AetherTransport }) {
       description="Liczone lokalnie: tylko liczby i nazwy, bez treści pytań."
     >
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}
@@ -42,7 +42,7 @@ export function UsageCard({ transport }: { transport: AetherTransport }) {
             {stats.top.length > 0 ? (
               <RankBars items={stats.top.map((item) => ({ name: item.title ?? item.name, value: item.uses }))} />
             ) : (
-              <p className="text-[#F2F2F5]/60">Lista pojawi się po użyciu pierwszych wtyczek i narzędzi.</p>
+              <p className="text-muted">Lista pojawi się po użyciu pierwszych wtyczek i narzędzi.</p>
             )}
           </div>
         </>

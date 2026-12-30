@@ -501,8 +501,8 @@ def test_statistics_keep_numbers_and_names_only(home: Home) -> None:
 
 def test_accent_widget_and_private_clipboard_log(home: Home) -> None:
     settings = home.call("GET", "/system/desktop-settings")
-    assert (settings["accent"], settings["orb_widget_enabled"], settings["clipboard_private_log"]) == ("violet", False, False)
-    for accent in ("ice", "emerald", "graphite", "violet"):
+    assert (settings["accent"], settings["orb_widget_enabled"], settings["clipboard_private_log"]) == ("theme", False, False)
+    for accent in ("ice", "emerald", "graphite", "violet", "theme"):
         assert home.call("POST", "/system/desktop-settings", accent=accent)["accent"] == accent
     home.call("POST", "/system/desktop-settings", 422, accent="tecza")
 
@@ -513,12 +513,43 @@ def test_accent_widget_and_private_clipboard_log(home: Home) -> None:
     assert "Poufna treść".encode() not in home.database()
 
 
+def test_theme_is_saved_and_the_old_default_accent_follows_it(home: Home) -> None:
+    store = home.app.state.store
+    store.set_setting("desktop.accent", "violet")  # from a version without themes
+    settings = home.call("GET", "/system/desktop-settings")
+    assert (settings["theme"], settings["accent"]) == ("obsidian-glass", "theme")
+    assert home.call("POST", "/system/desktop-settings", accent="violet")["accent"] == "violet"
+    settings = home.call("POST", "/system/desktop-settings", theme="obsidian-matte")
+    assert (settings["theme"], settings["accent"]) == ("obsidian-matte", "violet")
+    home.call("POST", "/system/desktop-settings", 422, theme="tecza")
+    for stored in ("jarvis-slate", "blueprint-midnight", "zepsuty"):  # older themes and a damaged value
+        store.set_setting("desktop.theme", stored)
+        assert home.call("GET", "/system/desktop-settings")["theme"] == "obsidian-glass"
+    home.call("POST", "/system/desktop-settings", 422, theme="jarvis-slate")
+
+
+def test_orb_eyes_are_on_by_default_and_can_be_switched_off(home: Home) -> None:
+    assert home.call("GET", "/system/desktop-settings")["orb_eyes_enabled"] is True
+    assert home.call("POST", "/system/desktop-settings", orb_eyes_enabled=False)["orb_eyes_enabled"] is False
+    assert home.call("GET", "/system/desktop-settings")["orb_eyes_enabled"] is False
+    assert home.call("POST", "/system/desktop-settings", theme="obsidian-matte")["orb_eyes_enabled"] is False
+
+
+def test_orb_panel_side_is_right_by_default_and_is_remembered(home: Home) -> None:
+    assert home.call("GET", "/system/desktop-settings")["orb_panel_side"] == "right"
+    assert home.call("POST", "/system/desktop-settings", orb_panel_side="left")["orb_panel_side"] == "left"
+    assert home.call("POST", "/system/desktop-settings", accent="ice")["orb_panel_side"] == "left"
+    home.call("POST", "/system/desktop-settings", 422, orb_panel_side="top")
+    home.app.state.store.set_setting("desktop.orb_panel_side", "zepsuty")
+    assert home.call("GET", "/system/desktop-settings")["orb_panel_side"] == "right"
+
+
 def test_older_plugins_have_categories_without_touching_their_files(home: Home) -> None:
     listed = {item["id"]: item for item in home.call("GET", "/plugins")["plugins"]}
     assert {name: listed[name]["category"] for name in ("pomodoro-timer", "text-utils", "workspace-notes")} == {
         "pomodoro-timer": "productivity", "text-utils": "dev", "workspace-notes": "productivity"
     }  # fmt: skip
-    assert all(item["category"] for item in listed.values()) and len(listed) == 27
+    assert all(item["category"] for item in listed.values()) and len(listed) == 30
     assert not any(item["enabled"] for item in listed.values())
 
 
@@ -532,7 +563,7 @@ def test_backup_has_no_secrets_and_restores_everything(home: Home, tmp_path: Pat
     host.markdown.save("Plan", "# Plan")
     state.playbook_service.save_playbook(trigger_pattern="zrób porządek", steps=["otwórz folder"], avoid_errors="")
     home.call("PUT", "/context-rules", rules=[{"process": "code.exe", "dnd": True}])
-    home.call("POST", "/system/desktop-settings", accent="emerald")
+    home.call("POST", "/system/desktop-settings", accent="emerald", theme="obsidian-matte")
     with state.store.transaction() as conn:  # got in some other way
         conn.execute("INSERT INTO plugin_notes (content, created_at, updated_at) VALUES (?, 1, 1)", (f"klucz {SECRET}",))
     exported = home.call("POST", "/backup/export")
@@ -541,13 +572,13 @@ def test_backup_has_no_secrets_and_restores_everything(home: Home, tmp_path: Pat
     assert path.is_relative_to(tmp_path / "ws") and exported["counts"]["notes"] == 1
     for secret in (SECRET, "AIza", TOKEN):
         assert secret not in text
-    assert set(json.loads(text)["settings"]) == {"desktop.accent"}
+    assert set(json.loads(text)["settings"]) == {"desktop.accent", "desktop.theme"}
 
     with state.store.transaction() as conn:
         for table in ("plugin_notes", "plugin_notes_fts", "flashcards", "habits", "habit_days", "markdown_docs", "playbooks"):
             conn.execute(f"DELETE FROM {table};")
     home.call("PUT", "/context-rules", rules=[])
-    home.call("POST", "/system/desktop-settings", accent="violet")
+    home.call("POST", "/system/desktop-settings", accent="violet", theme="obsidian-glass")
     assert home.call("POST", "/backup/preview", content=text)["counts"]["flashcards"] == 1
     added = home.call("POST", "/backup/import", content=text)["added"]
     assert {name: added[name] for name in ("notes", "flashcards", "habits", "documents", "playbooks", "context_rules")} == {
@@ -555,16 +586,21 @@ def test_backup_has_no_secrets_and_restores_everything(home: Home, tmp_path: Pat
     }  # fmt: skip
     assert host.notes.search("filament")["notes"][0]["tags"] == ["dom"]
     assert host.habits.overview()["habits"][0]["current_streak"] == 1
-    assert home.call("GET", "/system/desktop-settings")["accent"] == "emerald"
+    settings = home.call("GET", "/system/desktop-settings")
+    assert (settings["accent"], settings["theme"]) == ("emerald", "obsidian-matte")
     again = home.call("POST", "/backup/import", content=text)["added"]
     assert sum(count for name, count in again.items() if name != "settings") == 0, "a second import adds nothing"
 
 
 def test_backup_import_cannot_widen_permissions(home: Home) -> None:
     good = {"format": "aether-backup", "version": 1}
+    older = {"settings": {"desktop.theme": "blueprint-midnight", "desktop.orb_eyes_enabled": "false", "desktop.orb_panel_side": "left"}}
+    home.call("POST", "/backup/import", content=json.dumps(good | older))
+    settings = home.call("GET", "/system/desktop-settings")
+    assert (settings["theme"], settings["orb_eyes_enabled"], settings["orb_panel_side"]) == ("obsidian-glass", False, "left")
     for change in (
         {"version": 2}, {"format": "inny"}, {"klucze": []}, {"settings": {"permissions.r1_auto_allow": "true"}},
-        {"settings": {"desktop.autostart_enabled": "true"}}, {"settings": {"desktop.accent": "red;}"}}, {"notes": [{"content": 5}]},
+        {"settings": {"desktop.autostart_enabled": "true"}}, {"settings": {"desktop.accent": "red;}"}}, {"settings": {"desktop.theme": "x"}}, {"settings": {"desktop.orb_panel_side": "top"}}, {"notes": [{"content": 5}]},
     ):  # fmt: skip
         home.call("POST", "/backup/import", 422, content=json.dumps(good | change))
     home.call("POST", "/backup/import", 422, content="to nie json")

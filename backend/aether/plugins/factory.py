@@ -410,7 +410,7 @@ class DefaultPluginCodeGenerator:
             raise PluginFactoryError("Silnik AI nie jest dostępny do wygenerowania kodu pluginu.")
         if not self._ai_engine.is_api_key_configured():
             raise PluginFactoryError(
-                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Settings → AI / Gemini."
+                "Klucz API Google Gemini nie jest skonfigurowany. Dodaj go w Ustawienia → AI / Gemini."
             )
 
         extra_secrets = self._extra_secrets_provider()

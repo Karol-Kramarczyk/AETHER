@@ -4,6 +4,15 @@ const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 export const DOCUMENT_EXTENSIONS = [...TEXT_EXTENSIONS, ...CODE_EXTENSIONS, ...IMAGE_EXTENSIONS];
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
+export type FileKind = "image" | "code" | "document";
+/** What to do with a dropped file; `index` leads to the folders searched by /ask-docs. */
+export type DropIntent = "ocr" | "summarize" | "find_bugs" | "explain" | "question" | "index";
+
+export function fileKind(name: string): FileKind {
+  const has = (list: string[]) => list.some((ext) => name.toLowerCase().endsWith(ext));
+  return has(IMAGE_EXTENSIONS) ? "image" : has(CODE_EXTENSIONS) ? "code" : "document";
+}
+
 /** Quick client-side check; the backend validates again, including blocked secret files. */
 export function documentFileError(file: File): string | null {
   const name = file.name.toLowerCase();

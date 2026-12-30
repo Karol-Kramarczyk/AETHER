@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError, type AetherTransport } from "../../services/apiClient";
 import type { PluginRecord, TaskRecord } from "../../types/system";
+import { UndoPill } from "../UndoPill";
 import { countdowns } from "./DatesPanel";
 import { PluginPanel } from "./PluginPanel";
 import { codeSvg } from "./QrPanel";
@@ -67,6 +68,96 @@ describe("net-pulse", () => {
     // The failed measurement breaks the line instead of drawing zero.
     const line = screen.getByRole("img", { name: /dns\.google: 2 pomiarów/ }).querySelector("path")!;
     expect(line.getAttribute("d")!.match(/M/g)).toHaveLength(2);
+  });
+});
+
+describe("duplicate-finder", () => {
+  const file = (id: number, name: string) => ({ id, name, folder: ".", modified: "2026-01-02T10:00" });
+
+  it("never lets a whole group be picked and asks for consent", async () => {
+    const { run, onTask } = show("duplicate-finder", {
+      scan: (args: Record<string, unknown>) =>
+        args.folder
+          ? {
+              folders: ["C:\\Zdjęcia"], scan: "s1", found: 1, complete: true, summary: "Grup identycznych: 1",
+              groups: [{ size: 2_097_152, files: [file(1, "a.jpg"), file(2, "b.jpg"), file(3, "c.jpg")] }],
+            }
+          : { folders: ["C:\\Zdjęcia"], scan: null, summary: "" },
+      quarantine: TASK,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Szukaj duplikatów" }));
+    await screen.findByText("Grup identycznych: 1");
+    const boxes = screen.getAllByRole("checkbox");
+    boxes.forEach((box) => fireEvent.click(box));
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, false]);
+    press("Zaznacz nowsze kopie");
+    press("Przenieś 2 (4,0 MB) do kwarantanny (zgoda R2)");
+    await waitFor(() => expect(onTask).toHaveBeenCalledWith(TASK));
+    expect(run).toHaveBeenLastCalledWith("duplicate-finder", "quarantine", { ref: "s1", picked: "2,3" });
+  });
+});
+
+describe("git-scribe", () => {
+  it("describes locally and copies a ready command", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { run, onTask } = show("git-scribe", {
+      status: {
+        repositories: ["C:\\repo"], branch: "main", status: ["M  a.py"], summary: "Przygotowane pliki: 2",
+        staged: [{ name: "a.py", added: 3, removed: 1, private: false }, { name: ".env", added: 1, removed: 0, private: true }],
+      },
+      describe: {
+        job: "j1", description: "Zmieniono plik.", source: null, left_out: 1,
+        proposals: [{ message: "fix: a", command: 'git commit -m "fix: a"' }],
+      },
+      result: {
+        ready: true, description: "Zmieniono a.", source: "qwen", left_out: 1,
+        proposals: [{ message: "fix: a", command: 'git commit -m "fix: a"' }],
+      },
+      describe_cloud: TASK,
+    });
+    expect(await screen.findByText("pominięty: może zawierać sekrety")).toBeInTheDocument();
+    press("Opisz zmiany");
+    expect(await screen.findByText(/propozycje z nazw plików/)).toHaveTextContent("Pominięte pliki z sekretami: 1");
+    expect(await screen.findByText("Zmieniono a.", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/lokalny model qwen/)).toBeInTheDocument();
+    press("Kopiuj: fix: a");
+    expect(await screen.findByText("Skopiowano")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith('git commit -m "fix: a"');
+    expect(onTask).not.toHaveBeenCalled();
+    press("Przez Gemini (zgoda R2)");
+    await waitFor(() => expect(onTask).toHaveBeenCalledWith(TASK));
+    expect(run).toHaveBeenLastCalledWith("git-scribe", "describe_cloud", { repository: "C:\\repo" });
+  });
+});
+
+describe("study-pdf", () => {
+  const answers = {
+    sources: { sources: [{ id: "doc:1", name: "Wzory", kind: "Studio Markdown" }], format: "pdf", folder: "C:\\karty" },
+    load: { title: "Wzory", text: "# Wzory", cut: false },
+    preview: { image: "data:image/png;base64,AA==", summary: "ok" },
+    save: { ref: "r1", path: "C:\\karty\\Wzory.pdf", summary: "ok" },
+  };
+
+  it("loads a document, previews, saves and opens the card", async () => {
+    const { run } = show("study-pdf", answers);
+    await screen.findByRole("option", { name: /Wzory/ });
+    type("Wczytaj dokument", "doc:1");
+    await waitFor(() => expect(screen.getByLabelText("Tekst lub Markdown")).toHaveValue("# Wzory"));
+    press("Podgląd");
+    expect(await screen.findByRole("img", { name: "Podgląd strony A4" })).toBeInTheDocument();
+    press("Zapisz PDF");
+    expect(await screen.findByText("C:\\karty\\Wzory.pdf")).toBeInTheDocument();
+    press("Otwórz folder");
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith("study-pdf", "open", { ref: "r1", folder: true }));
+    type("Tekst lub Markdown", "inny");
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("says plainly when only a printable page can be made", async () => {
+    show("study-pdf", { ...answers, sources: { ...answers.sources, format: "html" } });
+    expect(await screen.findByText(/strona HTML do druku/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zapisz HTML do druku" })).toBeInTheDocument();
   });
 });
 
@@ -309,6 +400,7 @@ describe("flashcard-deck", () => {
     expect(run).toHaveBeenCalledWith("flashcard-deck", "import_cards", { text: "a;b\nc;d", format: "csv", deck: "Angielski" });
 
     type("Szukaj fiszek", "dog");
+    render(<UndoPill />);
     fireEvent.click(await screen.findByRole("button", { name: "Usuń fiszkę: dog" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cofnij" }));
     await waitFor(() =>
@@ -377,7 +469,7 @@ describe("regex-log-tailer", () => {
         matched: 1, read: 40, errors_in_window: 1, warnings_in_window: 0, window_from_dates: true, summary: "",
       },
     });
-    expect(await screen.findByText("2026 ERROR padło")).toHaveClass("text-[#F4A6B0]");
+    expect(await screen.findByText("2026 ERROR padło")).toHaveClass("text-danger-text");
     expect(screen.getByText(/w ostatniej godzinie · pasuje 1 z 40/)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("regex"));
     type("Filtr", "pad.o$");

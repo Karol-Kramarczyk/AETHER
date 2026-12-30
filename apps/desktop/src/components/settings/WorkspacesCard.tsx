@@ -48,12 +48,12 @@ export function WorkspacesCard({
       title="Układy okien"
       description="Zapisuje, które dozwolone programy są teraz otwarte i gdzie stoją. Przywracanie uruchamia brakujące i ustawia okna; niczego nie zamyka i nie rusza okien wrażliwych (R4)."
     >
-      <ul className="divide-y divide-white/6">
+      <ul className="divide-y divide-edge/60">
         {workspaces.map((item) => (
           <li key={item.id} data-testid="workspace-row" className="flex flex-wrap items-center gap-2 py-3">
             <div className="min-w-48 flex-1">
               <p className="font-medium">{item.name}</p>
-              <p className="mt-0.5 text-[#F2F2F5]/55">
+              <p className="mt-0.5 text-muted">
                 {[
                   item.programs.join(", ") || "bez okien",
                   item.volume !== null && `głośność ${item.volume}%`,
@@ -140,7 +140,7 @@ export function WorkspacesCard({
             Zapisz obecny układ
           </button>
         </div>
-        <div className="flex flex-wrap gap-4 text-[#F2F2F5]/75">
+        <div className="flex flex-wrap gap-4 text-fg/75">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={volume} onChange={(e) => setVolume(e.target.checked)} className="accent-accent" />
             Zapamiętaj głośność
@@ -157,7 +157,7 @@ export function WorkspacesCard({
         </div>
       </form>
       {error && (
-        <p role="alert" className="text-[#F4A6B0]">
+        <p role="alert" className="text-danger-text">
           {error}
         </p>
       )}
