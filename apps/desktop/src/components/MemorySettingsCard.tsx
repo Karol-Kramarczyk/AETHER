@@ -124,7 +124,7 @@ export function MemorySettingsCard({
           data-testid="refresh-memory-btn"
           disabled={busy}
           onClick={() => void onRefreshProbes()}
-          className="rounded-lg border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
+          className="rounded-lg border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition lit-accent/19 disabled:opacity-50"
         >
           Odśwież system i projekt
         </button>
@@ -148,7 +148,7 @@ export function MemorySettingsCard({
               className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
                 activeTab === tab.id
                   ? "bg-accent text-on-accent"
-                  : "border border-edge bg-canvas text-fg/75 hover:border-accent-soft/60"
+                  : "border border-edge bg-canvas text-fg/75 lit-ring-accent-soft/60"
               }`}
             >
               {tab.label}
@@ -162,7 +162,7 @@ export function MemorySettingsCard({
             data-testid="clear-memory-category-btn"
             disabled={busy}
             onClick={() => void onClearCategory(activeTab)}
-            className="rounded-lg border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text hover:bg-danger/25 disabled:opacity-50"
+            className="rounded-lg border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text lit-danger/15 disabled:opacity-50"
           >
             Wyczyść kategorię: {CATEGORY_LABELS[activeTab]}
           </button>
@@ -181,7 +181,7 @@ export function MemorySettingsCard({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg border border-edge bg-canvas px-3 py-1.5 text-[11px] font-semibold text-fg/85 hover:border-accent-soft/70 disabled:opacity-50"
+          className="rounded-lg border border-edge bg-canvas px-3 py-1.5 text-[11px] font-semibold text-fg/85 lit-ring-accent-soft/70 disabled:opacity-50"
         >
           Szukaj
         </button>
@@ -220,7 +220,7 @@ export function MemorySettingsCard({
             <button
               type="submit"
               disabled={busy || !newKey.trim() || !newTitle.trim() || !newContent.trim()}
-              className="rounded-lg shrink-0 bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:opacity-40"
+              className="rounded-lg shrink-0 bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition lit-accent-soft disabled:opacity-40"
             >
               Dodaj
             </button>

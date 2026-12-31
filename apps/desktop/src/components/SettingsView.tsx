@@ -342,7 +342,7 @@ export function SettingsView({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {tab.id !== "plugins" && (
-        <div className="relative z-10 flex shrink-0 items-center gap-3 px-5 pt-4 pb-3 @3xl:px-8">
+        <div className="aether-panel-enter relative z-10 flex shrink-0 items-center gap-3 px-5 pt-4 pb-3 @3xl:px-8">
           <input
             type="search"
             aria-label="Szukaj w ustawieniach"
@@ -366,7 +366,7 @@ export function SettingsView({
           {query.trim() && (
             <div
               data-testid="settings-results"
-              className="absolute top-full left-5 mt-1.5 max-h-80 w-[min(24rem,calc(100%-2.5rem))] overflow-y-auto rounded-xl border border-edge-strong bg-menu p-1.5 text-xs @3xl:left-8"
+              className="aether-tile-enter absolute top-full left-5 mt-1.5 max-h-80 w-[min(24rem,calc(100%-2.5rem))] overflow-y-auto rounded-xl border border-edge-strong bg-menu p-1.5 text-xs @3xl:left-8"
             >
               {found.length === 0 && <p className="px-3 py-2 text-muted">Nie ma takiej opcji.</p>}
               {found.map((entry) => (
@@ -374,7 +374,7 @@ export function SettingsView({
                   key={`${entry.tab}:${entry.label}`}
                   type="button"
                   onClick={() => openEntry(entry)}
-                  className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-tint/8"
+                  className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left lit-tint/8"
                 >
                   <span>{entry.label}</span>
                   <span className="shrink-0 text-[11px] text-muted">
@@ -399,7 +399,7 @@ export function SettingsView({
           ? {}
           : { role: "tabpanel", "aria-labelledby": `settings-tab-${tab.id}` })}
         data-testid="settings-panel"
-        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-6 @3xl:px-8"
+        className="aether-panel-enter relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-6 @3xl:px-8"
       >
         <div className={`@container w-full space-y-4 ${tab.id === "plugins" ? "mx-auto max-w-5xl" : "max-w-3xl"}`}>
           <header className="flex flex-wrap items-start justify-between gap-3 pb-1">

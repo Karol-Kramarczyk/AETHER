@@ -28,7 +28,7 @@ import type { QuickAction } from "./ActionRow";
 import { ConsentRows } from "./ConsentRows";
 import { MicMutedMark, MicrophoneButton } from "./MicrophoneButton";
 import { MicroPill, PillList, useCurrentPills, type PillItem } from "./MicroPill";
-import { ERROR_MS } from "./OrbEyes";
+import { useOrbVisual, type OrbVisualState } from "./orbVisual";
 import { QuickCommandBar } from "./QuickCommandBar";
 import { useOrbitalBar, type OrbitalRequest } from "./orbital/useOrbitalBar";
 
@@ -64,7 +64,7 @@ export interface FloatingGlassOrbProps {
   helpPanel?: ReactNode;
   /** Completes names in "/" commands. */
   transport?: AetherTransport;
-  /** Audio and timer rings drawn around the sphere. */
+  /** Audio and timer rings drawn around the Orb, for its size. */
   rings?: (size: number) => ReactNode;
   /** Increment to toggle the command bar (global shortcut). */
   commandBarSignal?: number;
@@ -113,8 +113,14 @@ export interface FloatingGlassOrbProps {
   timerCount?: number;
   /** Fired reminders and warnings, most important first. */
   notices?: PillItem[];
-  /** Do Not Disturb: the eyes rest. */
-  dnd?: boolean;
+  /** Do Not Disturb or time to work: the Orb keeps out of the way. */
+  focus?: boolean;
+  /** What the media pill plays. */
+  music?: boolean;
+  /** Night or a long break from the computer. */
+  sleepy?: boolean;
+  /** No connection with the backend. */
+  offline?: boolean;
   eyesEnabled?: boolean;
   onOpenSettings?: () => void;
   /** "Hej AETHER" standby; `null` when the backend does not report it. */
@@ -143,7 +149,7 @@ export interface FloatingGlassOrbProps {
   onDeny?: (approvalId: string) => void;
 }
 
-/** Small round buttons at the lower edge of the sphere. */
+/** Small round buttons at the lower edge of the Orb. */
 const ORB_BUTTON =
   "pointer-events-auto absolute bottom-[33px] flex h-7 w-7 items-center justify-center rounded-full border border-edge bg-solid";
 const DRAG_THRESHOLD_PX = 5;
@@ -155,6 +161,7 @@ const SIDE_OFFSET_PX = 138;
 const SCREEN_CHECK_MS = 5000;
 const RESULT_MS = 10_000;
 const NOTICE_MS = 8000;
+const ERROR_MS = 6000;
 const NO_NOTICES: PillItem[] = [];
 const NO_HISTORY: string[] = [];
 const NO_ORBITAL: OrbitalRequest[] = [];
@@ -177,14 +184,15 @@ export function maxPanelHeight(availableHeight: number): number {
   return Math.max(160, Math.min(328, availableHeight - 468));
 }
 
-const RESTING_STATES = new Set<OrbState>(["sleeping", "idle", "paused", "completed"]);
+/** Looks in which the Orb fades a little into the desktop. */
+const RESTING = new Set<OrbVisualState>(["muted", "focus", "sleep", "idle"]);
 const ACTIVE_TASK_STATUSES = ["pending", "planning", "running", "waiting_for_approval", "paused"];
 const FINISHED_TASK_STATUSES = ["completed", "failed"];
 /** Tools whose full text belongs on the tile, not only the summary. */
 const CONTENT_TOOL = /^(knowledge\.ask|clipboard\.ai_action|system\.brief|plugin\..+)$/;
 
 const MENU_ITEM_CLASS =
-  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-fg/85 transition hover:bg-tint/8 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-fg/85 transition lit-tint/8 hover:text-fg disabled:opacity-40";
 
 export function FloatingGlassOrb({
   state,
@@ -239,7 +247,10 @@ export function FloatingGlassOrb({
   timersPanel = null,
   timerCount = 0,
   notices = NO_NOTICES,
-  dnd = false,
+  focus = false,
+  music = false,
+  sleepy = false,
+  offline = false,
   eyesEnabled = true,
   onOpenSettings,
   standby = null,
@@ -271,6 +282,8 @@ export function FloatingGlassOrb({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [placement, setPlacement] = useState({ opens_left: false, opens_up: false });
   const [screenKey, setScreenKey] = useState(screenSignature);
+  /** The native window is already large enough for what stands beside or under the Orb. */
+  const [roomMade, setRoomMade] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragRef = useRef<{
@@ -286,7 +299,16 @@ export function FloatingGlassOrb({
   const maxPanel = native ? maxPanelHeight(window.screen.availHeight) : 328;
   const palette = STATE_PALETTES[state] ?? STATE_PALETTES.idle;
   const panelOpen = panel !== null;
-  const dimmed = RESTING_STATES.has(state) && !hovered && !panelOpen;
+  const awake = hovered || panelOpen;
+  const look = useOrbVisual({
+    state,
+    errorMessage,
+    muted: Boolean(microphone?.muted),
+    focus,
+    music,
+    sleep: (sleepy || standby === true) && !awake,
+  });
+  const dimmed = RESTING.has(look) && !awake;
   const approval = currentTask?.pending_approval ?? null;
   const isActiveTask = currentTask !== null && ACTIVE_TASK_STATUSES.includes(currentTask.status);
   const taskSummary =
@@ -366,6 +388,7 @@ export function FloatingGlassOrb({
     let cancelled = false;
     if (!panelOpen || !el) {
       if (!sideOpen) {
+        setRoomMade(false);
         void setNativeOrbPanel(0, false);
         return;
       }
@@ -375,7 +398,7 @@ export function FloatingGlassOrb({
           if (next) {
             setPlacement(next);
           }
-          void setNativeOrbPanel(1, false);
+          void setNativeOrbPanel(1, false).then(() => !cancelled && setRoomMade(true));
         }
       });
       return () => {
@@ -391,7 +414,11 @@ export function FloatingGlassOrb({
       }
       lastHeight = height;
       void setNativeOrbPanel(height, focus).then(() => {
-        if (focus && !cancelled) {
+        if (cancelled) {
+          return;
+        }
+        setRoomMade(true);
+        if (focus) {
           inputRef.current?.focus();
         }
       });
@@ -587,6 +614,7 @@ export function FloatingGlassOrb({
       data-testid="floating-glass-orb-container"
       data-orb-state={state}
       data-orb-muted={microphone?.muted ? "true" : undefined}
+      data-room={!native || roomMade}
       style={native ? undefined : { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
       className={`select-none ${native ? "fixed inset-0" : "relative h-[180px] w-[180px]"}`}
       onPointerDown={(e) => {
@@ -606,13 +634,9 @@ export function FloatingGlassOrb({
           className={`absolute transition-transform ${dropActive ? "scale-110" : ""}`}
           style={{ width: SPHERE_PX, height: SPHERE_PX }}
         >
-          <OrbGeometry
-            state={state}
-            muted={Boolean(microphone?.muted)}
-            eyes={eyesEnabled ? { asleep: dnd || standby === true, hovered, feeling } : null}
-          />
+          <OrbGeometry look={look} offline={offline} eyes={eyesEnabled ? { hovered, feeling } : null} />
         </span>
-        {rings?.(Math.round(SPHERE_PX * 0.92))}
+        {rings?.(SPHERE_PX)}
         <button
           type="button"
           data-testid="floating-glass-orb"
@@ -634,7 +658,7 @@ export function FloatingGlassOrb({
             e.preventDefault();
             openPanel("menu");
           }}
-          className="pointer-events-auto relative h-24 w-24 cursor-pointer touch-none rounded-full"
+          className="pointer-events-auto relative h-24 w-24 cursor-pointer touch-none rounded-full [--press:1]"
         >
           <span data-testid="floating-orb-state-code" className="sr-only">
             {label}
@@ -646,7 +670,7 @@ export function FloatingGlassOrb({
             data-testid="floating-orb-clipboard-dot"
             aria-label="Tekst w schowku"
             role="status"
-            className="absolute top-[50px] right-[50px] h-2 w-2 rounded-full border border-canvas bg-fg"
+            className="absolute top-[61px] right-[44px] h-2 w-2 rounded-full border border-canvas bg-fg"
           />
         )}
         {(microphone?.muted || microphoneNotice) && (
@@ -685,7 +709,7 @@ export function FloatingGlassOrb({
       {sideOpen && (
         <div
           data-testid="floating-orb-side"
-          className="pointer-events-none absolute top-0 flex h-[180px] w-[240px] flex-col justify-center gap-1.5"
+          className="pointer-events-none absolute top-0 flex h-[180px] w-[240px] flex-col justify-center gap-1.5 overflow-x-clip"
           style={{
             [horizontal]: SIDE_OFFSET_PX,
             alignItems: placement.opens_left ? "flex-end" : "flex-start",
@@ -725,7 +749,7 @@ export function FloatingGlassOrb({
           ref={panelRef}
           data-testid="floating-orb-popover"
           className={`absolute w-[330px] text-xs text-fg ${
-            panel === "bar" ? "" : "aether-orb-panel space-y-2.5 overflow-y-auto rounded-2xl border border-edge bg-solid p-3"
+            panel === "bar" ? "" : "aether-orb-panel aether-tile-enter space-y-2.5 overflow-y-auto rounded-2xl border border-edge bg-solid p-3"
           }`}
           style={
             {
@@ -1044,7 +1068,7 @@ export function FloatingGlassOrb({
                   {currentTask.error && <p className="text-danger-text">{currentTask.error}</p>}
 
                   {approval && onApprove && onDeny && (
-                    <div className="space-y-2 border-t border-edge pt-2">
+                    <div key={approval.id} className="aether-panel-enter space-y-2 border-t border-edge pt-2">
                       <p className="text-[11px] text-warn-text">Potrzebna zgoda {approval.risk_level}</p>
                       <ConsentRows approval={approval} />
                       <div className="flex gap-1.5">
@@ -1052,7 +1076,7 @@ export function FloatingGlassOrb({
                           type="button"
                           disabled={decidingApproval}
                           onClick={() => onApprove(approval.id)}
-                          className="flex-1 rounded-md bg-tint/12 px-2 py-1 text-[11px] font-medium hover:bg-tint/20 disabled:opacity-40"
+                          className="flex-1 rounded-md bg-tint/12 px-2 py-1 text-[11px] font-medium lit-tint/9 disabled:opacity-40"
                         >
                           Zatwierdź
                         </button>
@@ -1060,7 +1084,7 @@ export function FloatingGlassOrb({
                           type="button"
                           disabled={decidingApproval}
                           onClick={() => onDeny(approval.id)}
-                          className="flex-1 rounded-md bg-danger/20 px-2 py-1 text-[11px] font-medium text-danger-text hover:bg-danger/30 disabled:opacity-40"
+                          className="flex-1 rounded-md bg-danger/20 px-2 py-1 text-[11px] font-medium text-danger-text lit-danger/12 disabled:opacity-40"
                         >
                           Odrzuć
                         </button>

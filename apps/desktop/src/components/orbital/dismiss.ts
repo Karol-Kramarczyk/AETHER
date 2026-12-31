@@ -13,7 +13,8 @@ const TYPED_SAMPLES = 2;
 export const ATTENTION_POLL_MS = 100;
 /** A bar with nothing more to say. */
 export const LINGER_MS = 5000;
-export const SLIDE_MS = 180;
+/** The same as `orbital-in` in the stylesheet: the bar leaves only after it has slid back. */
+export const SLIDE_MS = 200;
 
 export interface AttentionState {
   openedAt: number;

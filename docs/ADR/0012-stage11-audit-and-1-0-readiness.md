@@ -1,24 +1,29 @@
-# ADR-0012: Etap 11 — Audyt bezpieczeństwa, stabilizacja i gotowość AETHER 1.0
+# ADR-0012: Stage 11 — Security audit, stabilization and AETHER 1.0 readiness
 
-**Status:** Zaakceptowany i wdrożony  
-**Data:** 2026-12-06  
-**Zakres:** `backend/aether/api/security.py`, `backend/aether/config/logging_setup.py`, `backend/tests/test_security_audit_1_0.py`, `docs/DEVELOPMENT.md`, `docs/SECURITY.md`, `README.md`
+- **Status:** Accepted and implemented
+- **Date:** 2026-12-06
+- **Scope:** `backend/aether/api/security.py`, `backend/aether/config/logging_setup.py`, `backend/tests/test_security_audit_1_0.py`, `docs/DEVELOPMENT.md`, `docs/SECURITY.md`, `README.md`
 
-## Kontekst
-Etap 11 zamyka cykl wdrożeniowy AETHER 1.0: wymaga pełnego audytu bezpieczeństwa (wszystkie 10 punktów §19.3 `README.md`), weryfikacji izolacji wszystkich nowych endpointów z Faz 1–5, ujednolicenia dokumentacji instalacji/bezpieczeństwa oraz uczciwego zaktualizowania statusu etapów i checklisty AETHER 1.0 w `README.md`.
+Section numbers (§) refer to the project specification, which [README.md](../../README.md) held at the time.
 
-## Wyniki audytu i podjęte działania
-1. **Audyt endpointów API i mechanizmów uruchomieniowych**:
-   - Zweryfikowano, że wszystkie routery (`tasks`, `ai`, `commands`, `permissions`, `plugins`, `memory`, `voice`, `vision`) oraz `/api/v1/status` i `/api/v1/diagnostics` wymagają tokenu sesyjnego (`require_session_token`).
-   - Zweryfikowano brak `shell=True`, `eval()`, `exec()` oraz nasłuchu na `0.0.0.0` w całym kodzie backendu i pluginów.
-   - Wzmocniono `LocalIsolationMiddleware` (`backend/aether/api/security.py`) o odrzucanie żądań z nagłówkiem `Sec-Fetch-Site: cross-site` (HTTP 403) obok walidacji `Host` i `Origin`.
-   - Rozszerzono `backend/aether/config/logging_setup.py` o jawne maskowanie nagłówka `X-AETHER-Token`.
-2. **Zestaw testów audytowych `backend/tests/test_security_audit_1_0.py`**:
-   - Dodano 10 dedykowanych testów odwzorowujących 1:1 wymagania bezpieczeństwa z §19.3 `README.md` (R0–R4, sesja zaufana, blokada shell injection, izolacja pluginów i tamper detection, loopback + auth + Host + CSRF dla 18 nowych endpointów Faz 1–5, anulowanie zadań oraz maskowanie sekretów).
-3. **Dokumentacja i uczciwe raportowanie stanu sprzętowego**:
-   - Utworzono `docs/DEVELOPMENT.md` (instalacja Windows 11 i Linux/CI, konfiguracja Ollama i Gemini, testy, czyszczenie danych i odinstalowanie) oraz `docs/SECURITY.md` (macierz R0–R4, izolacja, prywatność Voice/Vision, jawne ograniczenie izolacji pluginów).
-   - Zaktualizowano `README.md` (nagłówek, §20, §21) z wyraźnym rozróżnieniem między zweryfikowanymi testami automatycznymi w środowisku Linux/cloud (z mockami sprzętu) a elementami wymagającymi końcowej ręcznej weryfikacji na docelowym sprzęcie Windows 11 (GTX 1650 SUPER, mikrofon/głośniki, zrzuty ekranu OS, instalator Windows).
+## Context
 
-## Konsekwencje
-- Brak znanych luk krytycznych w audytowanej architekturze lokalnego backendu i rozszerzeń.
-- Pełna przejrzystość dla użytkownika co do zakresu testów automatycznych oraz pozostałych kroków weryfikacji sprzętowej na Windows 11.
+Stage 11 closes the implementation cycle of AETHER 1.0. It requires a full security audit (all 10 points of §19.3), verification of the isolation of all new endpoints from Phases 1–5, consistent installation and security documentation, and an honest update of the stage statuses and the AETHER 1.0 checklist in `README.md`.
+
+## Audit results and actions taken
+
+1. **Audit of API endpoints and runtime mechanisms**:
+   - Verified that all routers (`tasks`, `ai`, `commands`, `permissions`, `plugins`, `memory`, `voice`, `vision`) as well as `/api/v1/status` and `/api/v1/diagnostics` require the session token (`require_session_token`).
+   - Verified that there is no `shell=True`, `eval()`, `exec()` or listening on `0.0.0.0` anywhere in the code of the backend and the plugins.
+   - Hardened `LocalIsolationMiddleware` (`backend/aether/api/security.py`) to reject requests with the `Sec-Fetch-Site: cross-site` header (HTTP 403), in addition to the validation of `Host` and `Origin`.
+   - Extended `backend/aether/config/logging_setup.py` with explicit masking of the `X-AETHER-Token` header.
+2. **Audit test suite `backend/tests/test_security_audit_1_0.py`**:
+   - Added 10 dedicated tests that map 1:1 to the security requirements of §19.3 (R0–R4, trusted session, shell injection block, plugin isolation and tamper detection, loopback + auth + Host + CSRF for the 18 new endpoints from Phases 1–5, task cancellation and masking of secrets).
+3. **Documentation and honest reporting of the hardware status**:
+   - Created `docs/DEVELOPMENT.md` (installation on Windows 11 and Linux/CI, configuration of Ollama and Gemini, tests, clearing data and uninstalling) and `docs/SECURITY.md` (the R0–R4 matrix, isolation, privacy of Voice/Vision, an explicit limitation of plugin isolation).
+   - Updated `README.md` (header, §20, §21) with a clear distinction between automated tests verified in a Linux/cloud environment (with hardware mocks) and items that need a final manual check on the target Windows 11 hardware (GTX 1650 SUPER, microphone/speakers, OS screenshots, the Windows installer).
+
+## Consequences
+
+- No known critical vulnerabilities in the audited architecture of the local backend and extensions.
+- Full transparency for the user about the scope of the automated tests and the remaining hardware verification steps on Windows 11.

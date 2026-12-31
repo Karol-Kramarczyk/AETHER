@@ -28,7 +28,7 @@ export function SlashSuggestions({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onChoose(item)}
           className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-md px-2.5 py-1.5 ${
-            item === selected ? "bg-accent/30" : "hover:bg-tint/6"
+            item === selected ? "bg-accent/30" : "lit-tint/6"
           }`}
         >
           <span className="shrink-0 font-mono">{item.value}</span>

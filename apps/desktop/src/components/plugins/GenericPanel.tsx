@@ -139,7 +139,7 @@ export function GenericPanel({ initialTool, ...props }: GenericPanelProps) {
               type="button"
               disabled={busy}
               onClick={() => void run("kill_process", { port: row.port, pid: row.pid })}
-              className="rounded-md bg-danger/15 px-2 py-1 whitespace-nowrap text-danger-text hover:bg-danger/25 disabled:opacity-45"
+              className="rounded-md bg-danger/15 px-2 py-1 whitespace-nowrap text-danger-text lit-danger/12 disabled:opacity-45"
             >
               Zakończ (R2)
             </button>
@@ -163,7 +163,7 @@ export function GenericPanel({ initialTool, ...props }: GenericPanelProps) {
                 setResult(null);
               }}
               className={`rounded-lg px-2.5 py-1.5 ${
-                item.name === toolName ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
+                item.name === toolName ? "bg-tint/10 text-fg" : "text-muted lit-tint/5"
               }`}
             >
               {item.title ?? item.name}

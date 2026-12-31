@@ -196,8 +196,12 @@ describe("bars beside the Orb", () => {
       const asked = () => invoke.mock.calls.filter(([command]) => command === "get_orb_attention").length;
       const sizes = () => invoke.mock.calls.filter(([command]) => command === "set_orb_panel").map((call) => (call as unknown[])[1]);
       expect(asked()).toBe(0);
+      const room = () => screen.getByTestId("floating-glass-orb-container").dataset.room;
+      // Until the window has grown, a bar would slide out behind its edge.
+      expect(room()).toBe("false");
       update({ orbital: [volume] });
       await settle(800);
+      expect(room()).toBe("true");
       expect(asked()).toBeGreaterThan(5);
       expect(sizes().at(-1)).toEqual({ panelHeight: 1, focus: false });
       sample = attention({ x: 900, distance: 320 });
@@ -205,6 +209,7 @@ describe("bars beside the Orb", () => {
       await settle(SLIDE_MS);
       expect(bar()).toBeNull();
       expect(sizes().at(-1)).toEqual({ panelHeight: 0, focus: false });
+      expect(room()).toBe("false");
       const before = asked();
       await settle(1000);
       expect(asked()).toBe(before);

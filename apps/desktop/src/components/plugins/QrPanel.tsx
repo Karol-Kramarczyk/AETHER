@@ -131,7 +131,7 @@ export function QrPanel(props: PluginPanelProps) {
               setMessage(null);
             }}
             className={`rounded-lg px-2.5 py-1.5 ${
-              item.id === kind ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
+              item.id === kind ? "bg-tint/10 text-fg" : "text-muted lit-tint/5"
             }`}
           >
             {item.label}

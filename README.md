@@ -1,88 +1,250 @@
-<p align="center">
-  <img src="docs/assets/hero-banner.svg" alt="AETHER 1.0 — Smoked Optical Glass Desktop Operator" width="100%" />
-</p>
+<div align="center">
+
+<a href="https://karol-kramarczyk.github.io/AETHER/"><img src="docs/assets/hero-banner.svg" alt="AETHER 1.0: a local-first operator for Windows 11 with offline voice and R0–R4 safety levels" width="100%" /></a>
+
+<h3>An assistant for Windows 11 that handles small things right away and asks first when it matters.</h3>
+
+<a href="https://karol-kramarczyk.github.io/AETHER/"><img src="https://img.shields.io/badge/Live_Website_%26_Docs-7B3FE4?style=for-the-badge" alt="Live Website &amp; Docs" /></a>
+
+<img src="https://img.shields.io/badge/version-1.0.0-7B3FE4?style=flat-square&labelColor=14131B" alt="Version 1.0.0" />
+<img src="https://img.shields.io/badge/Tauri_2-React_19-7B3FE4?style=flat-square&labelColor=14131B" alt="Tauri 2 and React 19" />
+<img src="https://img.shields.io/badge/languages-EN_%2B_PL-7B3FE4?style=flat-square&labelColor=14131B" alt="Languages: English and Polish" />
+<img src="https://img.shields.io/badge/telemetry-none-7B3FE4?style=flat-square&labelColor=14131B" alt="No telemetry" />
+
+<br />
+
+[Features](#what-aether-does) · [Voice and Orb](#voice-and-orb) · [Architecture](#architecture) · [Try it](#try-it) · [Safety](#safety) · [Quick start](#quick-start) · [Documentation](#documentation)
+
+</div>
+
+## What AETHER does
+
+Say “Hey AETHER” and control Windows 11 without taking your hands off your code. It opens apps, arranges windows, turns Spotify down, frees a busy port and tidies up Downloads.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>A real operator for Windows 11</h3>
+      <p>13 tools that do the job instead of explaining where to click.</p>
+      <ul>
+        <li>Apps by name, windows and saved layouts across monitors</li>
+        <li>Volume for each app and switching the audio output</li>
+        <li>Folder tidy-ups, ZIP, large files and TEMP cleanup</li>
+        <li>Graphics card, network, ports, services and power</li>
+        <li>Scenes with one consent for all their steps, and watchers that keep an eye on resources</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Privacy you can see</h3>
+      <p>The code and you decide what is allowed, not the AI model.</p>
+      <ul>
+        <li>History, notes and settings in a local SQLite database</li>
+        <li>Keys and passwords masked before any text reaches Gemini</li>
+        <li>An action log in <code>/audit</code>, with Undo for folder tidy-ups and window layouts that survives a restart</li>
+        <li>Banks, password managers and Windows processes always blocked</li>
+        <li><code>Ctrl+Alt+F9</code> stops tasks, voice and the camera</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="voice-and-orb"></a>
+      <h3>A voice that stays with you</h3>
+      <p>Speech recognition and the default voice run on your computer, without the internet.</p>
+      <ul>
+        <li>Wake it with “Hey AETHER”, a shortcut or a double clap</li>
+        <li>Two-stage recognition: a tiny model for waking up and a more accurate one for commands, in English and Polish</li>
+        <li>You can interrupt it mid-sentence</li>
+        <li>The Supertonic 3 voice reads numbers and abbreviations as words</li>
+        <li><code>Ctrl+Shift+M</code> mutes the microphone in all of Windows</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>An Orb that stays out of the way</h3>
+      <p>A floating hexagon with 11 looks. One glance tells you if AETHER is listening, thinking or waiting for your consent.</p>
+      <ul>
+        <li>A volume, timer or music bar slides out for a moment and hides when you get back to work</li>
+        <li>In full-screen games and films the Orb goes quiet</li>
+        <li>Status report <code>/briefing</code>, live resources <code>/hud</code> and Pomodoro <code>/timer</code></li>
+        <li>Note Vault <code>/note</code> with full-text search</li>
+        <li>Two themes: Obsidian Glass and the lighter, blur-free Obsidian Matte</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Only the extensions you want</h3>
+      <p>The core stays light, and you pick the rest in the <code>.aext</code> Store.</p>
+      <ul>
+        <li>15 packages for studying, music, coding and tidying up</li>
+        <li>4 Ultra extensions that you unlock with earned XP</li>
+        <li>A SHA-256 check and a permission card before every install</li>
+        <li>Your own plugins with the Plugin SDK</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>It sees the screen when you ask</h3>
+      <p>No recording in the background. Every image or file sent to AI needs your consent.</p>
+      <ul>
+        <li><code>/ocr</code> copies text from a selected area, offline</li>
+        <li><code>/pick</code> reads the color of a pixel and measures distances</li>
+        <li><code>/ask-docs</code> answers from your own files</li>
+        <li>AetherSpace: an AR scene you control by hand, with the video analyzed locally</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+> **What runs locally and what uses the cloud?** Tools, permissions, speech and history stay on your computer, and the most common Windows commands work without AI. Google Gemini handles conversations and complex commands with your own API key, after secrets are masked. If you have Ollama, you can compare an answer with a local model.
+
+## Architecture
 
 <p align="center">
-  <strong>Lekki, natywny operator Windows 11 w estetyce Smoked Optical Glass — z lokalnym wykonaniem, Sklepem rozszerzeń <code>.aext</code> i twardą bramką bezpieczeństwa R0–R4.</strong>
+  <img src="docs/assets/architecture-strip.svg" alt="AETHER 1.0 architecture: the light Core Basic, the .aext extension store and the R0–R4 security gate" width="100%" />
 </p>
 
-<p align="center">
-  <code>Windows 11</code> · <code>Tauri 2</code> · <code>React 19</code> · <code>FastAPI</code> · <code>Python 3.13</code> · <code>SQLite v14</code> · <code>Local-First</code> · <code>R0–R4 Security</code>
-</p>
+| | AETHER Basic Core | Extension Store `.aext` |
+|---|---|---|
+| **What it contains** | Chat, Orb, voice, Windows tools, notes, timers and audit | 15 packages, 4 of them Ultra |
+| **How it runs** | Tauri 2 and React 19, local FastAPI on `127.0.0.1`, SQLite v14 | 12 packages in an isolated `sandbox_html` frame, 3 as panels loaded on demand |
+| **How much it weighs** | Under 500 kB of JS in the main file | 0 kB in the core |
+| **What guards it** | Tool Registry and Permission Manager (`R0–R4`) | SHA-256, a permission card and the same `R0–R4` gate |
 
----
+## Try it
 
-### Dlaczego AETHER 1.0?
+**Say it or type it**
 
-| Filar | Co dostajesz od razu |
+| Command | What happens |
 |---|---|
-| **Smoked Optical Glass & Senny Orb** | Bezramkowy, przeciągalny Floating Orb w System Tray, dwa motywy (*Obsidian Glass* i bezblurowy *Obsidian Matte* dla 4 GB VRAM), senny tryb nocny/bezczynności oraz automatyczne **auto-DND** podczas pełnoekranowych gier i aplikacji. |
-| **AETHER Basic + Extension Store (`.aext`)** | Ultralekki rdzeń (**< 500 kB JS**) z leniwym ładowaniem `/pick` (Color Picker & Linijka), Scratchpadem (`/karteczka`), Skarbcem Notatek (`/note`), Web Audio Ambientem, Personami i XP — rozbudowywany o 15 paczek `.aext`, w tym 4 rozszerzenia **Ultra** odblokowywane za XP (izolowane `sandbox_html` lub panele ładowane na żądanie, weryfikacja SHA-256, instalacja zbiorcza). |
-| **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), **dwustopniowe rozpoznawanie mowy** (szybki profil wybudzania `tiny`/`beam 1` + wielojęzyczny **`faster-whisper small`** do aktywnych komend po polsku i angielsku), przerywanie AETHER-owi w pół zdania, domyślny darmowy głos lokalny **Supertonic 3** (`M1`, bez internetu i limitów; zapasowo Windows SAPI5), opcjonalnie Gemini TTS oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). Wybór mikrofonu z miernikiem poziomu na żywo. |
-| **Polski i angielski** | Język z wyboru w Ustawieniach, z instalatora albo z Windows. Angielski słownik ładuje się tylko wtedy, gdy jest potrzebny. |
-| **Osobowość „Protokół” i 13 narzędzi Windows 11** | Domyślny, formalny styl meldunku (do zmiany w *Ustawienia → AI*). Programy po nazwie, okna i dwa monitory, dźwięk programów, zasilanie, porty, ZIP, porządki w folderze i czyszczenie TEMP — każde polecenie przez bramkę R0–R4. |
-| **Paski Orba, timery, notatki, HUD i audyt** | Przy poleceniach o głośności, timerach czy muzyce obok Orba na chwilę wysuwa się wąski pasek, który znika, gdy zajmiesz się czym innym. Do tego Pomodoro, notatki z wyszukiwaniem pełnotekstowym, stan komputera na żywo i historia działań z **trwałym cofaniem w SQLite** (działa także po restarcie). |
-| **Prywatność Local-First & Bramka R0–R4** | `session_token` wyłącznie w pamięci Rusta, **puste `localStorage`**, obowiązkowe `redact_text` przed wysłaniem tekstu do Gemini, twarda blokada **R4** okien wrażliwych i procesów Windows oraz globalny Kill-Switch **`Ctrl+Alt+F9`**. |
+| *“Open Discord”* | The app from your Start menu opens right away |
+| *“Move the window to the second monitor”* | The active window changes screens |
+| *“Set Spotify volume to 40”* | Only Spotify changes, and a slider appears next to the Orb |
+| *“Organize Downloads”* | You get a plan of the moves and approve it with one click |
+| *“Free port 3000”* | AETHER shows what is blocking the port and asks for your consent |
+| *“Shut down the computer in 30 minutes”* | High risk, so you confirm it separately. *“Cancel shutdown”* takes it back |
 
----
+**Type `/`**
 
-### Szybki start w 3 krokach (Windows 11)
+| Command | What it does |
+|---|---|
+| `/briefing` · `/hud` | A short report on your computer · live CPU, RAM, GPU and ports |
+| `/timer 10m tea` · `/timer pomodoro` | A countdown next to the Orb · 25 minutes of work and a 5-minute break |
+| `/note add <text>` · `/note search <words>` | Saves to the Note Vault · searches it |
+| `/audit` | What the tools did, what was blocked and what you can undo |
+| `/decide React \| Vue \| Svelte` | Pros, cons, risks and a verdict |
+| `/rubberduck <problem>` | Questions that lead you to the solution |
+| `/pick` · `/clip` | Color picker and ruler · clipboard history (once you turn it on) |
+| `/mute` · `/clear` · `/help` | Microphone · clean chat view · cheat sheet with every command |
+
+**Use a shortcut**
+
+| Shortcut | What it does |
+|---|---|
+| Click · double-click the Orb | Command bar · full chat |
+| `Ctrl+K` | Search everywhere |
+| `Ctrl+Shift+Space` | Voice conversation |
+| `Ctrl+Shift+M` | Microphone in Windows and listening in AETHER |
+| `Ctrl+Alt+E` | Quick action on the text in your clipboard (optional, you assign the shortcut in Settings) |
+| `Ctrl+Alt+F9` | Kill-Switch: stops everything at once |
+
+## Safety
+
+The higher the risk, the harder it is to get through. The AI model can suggest an action, but it cannot give itself consent or lower the risk level.
+
+| Level | When | Example | What AETHER does |
+|:---:|---|---|---|
+| **R0** | Only reads | Computer status, list of ports | Runs right away |
+| **R1** | A small change you can reverse | Volume, windows, timer | Runs right away, and you can turn this off |
+| **R2** | Changes files or sends data out | Folder tidy-up, freeing a port, a screenshot for AI | Asks for consent |
+| **R3** | High risk | Shutting down, cleaning TEMP | Always asks for a separate, manual confirmation |
+| **R4** | Forbidden | Bank windows, password managers, Windows system processes | Blocks it. There is no approve button |
+
+For R2 you can start a time-limited trusted session, although some actions will still ask. The session token exists only in Rust memory, `localStorage` stays empty, and the local backend listens only on `127.0.0.1`. [SECURITY.md](docs/SECURITY.md) describes the full model.
+
+## Quick start
+
+You need Windows 11, Python 3.13 (64-bit) and Node.js 22 or newer. Run the commands in the main folder of the project.
 
 ```cmd
-:: 1. Utwórz dedykowane środowisko Python 3.13 i zainstaluj backend
-py -3.13-64 -m venv backend\.venv && backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
+:: 1. Backend
+py -3.13-64 -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
 
-:: 2. Zainstaluj zależności frontendu (PowerShell Restricted -> używaj npm.cmd)
+:: 2. Interface
 npm.cmd --prefix apps\desktop ci
 
-:: 3. Uruchom AETHER (lokalny FastAPI 127.0.0.1:8765 + UI 127.0.0.1:5173)
+:: 3. Start
 scripts\dev.cmd
 ```
 
-> Klucz Google Gemini API dodasz lokalnie w **Ustawienia → AI / Gemini** (zapisywany wyłącznie w lokalnym magazynie sekretów, nigdy w przeglądarce ani w bazie SQLite).
+Open `http://127.0.0.1:5173` and add your Gemini key in **Settings → AI / Gemini**. The key goes to a local secret store, never to the browser or the database. The interface follows the language of Windows, and you can switch between English and Polish in **Settings → General and Orb**.
 
----
+These three steps start the core. Add voice and Windows control with the commands from the first block below.
 
-### Architektura: lekki Core Basic + izolowany Sklep `.aext`
+<details>
+<summary><b>Voice, Windows control and OCR</b></summary>
 
-<p align="center">
-  <img src="docs/assets/architecture-strip.svg" alt="Architektura AETHER 1.0: Core Basic, Extension Store .aext, Security R0-R4" width="100%" />
-</p>
+<br />
 
-| Warstwa | Zawartość | Koszt w bundlu Core / VRAM |
-|---|---|---|
-| **AETHER Basic (Core)** | Czat (Gemini + porównanie z Ollamą), Floating Orb, tryby `/rubberduck`, `/roast-code`, `/decide`, `/persona`, `/pick`, Scratchpad `/karteczka`, Skarbiec `/note`, `/timer`, `/hud`, `/briefing`, `/audit`, Ambient Audio, Rutyny, `Ctrl+K`, uprawnienia R0–R4 | **< 500 kB JS** · **0 MB VRAM** |
-| **Sklep rozszerzeń (`.aext`)** | `dev-monitor` (R3), `offline-inspector`, `regex-cron-lab`, `arcade-timer`, `ear-circle`, `maker-calc`, `blitz-notes`, `reflex-pulse`, `duplicate-finder`, `git-scribe`, `study-pdf` — suma kontrolna **SHA-256**, instalacja pojedyncza lub zbiorcza (*Zaznacz wszystkie*) | **0 kB w Core JS** (osobna ramka lub leniwy chunk) |
+```cmd
+:: Windows, sound, processes and screenshots
+backend\.venv\Scripts\python.exe -m pip install psutil pywin32 pycaw comtypes uiautomation mss pillow
 
----
+:: Microphone, speech recognition, voices, OCR and gestures
+backend\.venv\Scripts\python.exe -m pip install -e "backend[media]"
+backend\.venv\Scripts\python.exe scripts\media_setup.py
 
-### Wypróbuj
+:: Optional: the small, fast model for “Hey AETHER”
+backend\.venv\Scripts\hf.exe download Systran/faster-whisper-tiny
 
-| Wpisz lub zrób | Co się stanie |
-|---|---|
-| Klik / dwuklik na Orbie | Pasek szybkich poleceń / pełny czat |
-| `/timer 10m herbata` · `/timer pomodoro` | Timer z odliczaniem przy Orbie i w górnym pasku · praca 25 min, przerwa 5 min |
-| `/note dodaj <tekst>` · `/note szukaj <słowo>` | Zapis w lokalnym Skarbcu Notatek · wyszukiwanie |
-| `/hud` · `/briefing` · `/audit` | Zasoby na żywo · krótki meldunek · historia narzędzi i cofanie |
-| `/pick` | Kolor piksela (`#HEX`, `RGB`, `HSL`) i pomiar odległości w pikselach |
-| `/decide React \| Vue \| Svelte` | Plusy, minusy, ryzyka i werdykt |
-| `/rubberduck <problem>` | Pytania naprowadzające zamiast gotowej odpowiedzi |
-| *raport systemu* · *odpal discorda* · *uporządkuj pobrane* | Odczyt (R0), uruchomienie (R1), plan przeniesień do zatwierdzenia (R2) |
-| `/mute` · `Ctrl+Shift+M` | Wycisza mikrofon w całym Windows i nasłuch AETHER-a |
-| *tryb gry* · *tryb nocny* · *powrót do normy* | Scena z kilkoma krokami i jedną zgodą na całość |
-| `Ctrl+K` · `/help` | Szukanie wszędzie · ściąga ze skrótami i komendami |
-| `Ctrl+Alt+F9` | Kill-Switch: zatrzymuje zadania, głos i kamerę |
+:: OCR engine
+winget install tesseract-ocr.tesseract
+```
 
-### Uprawnienia w skrócie
+The Supertonic 3 voice (about 400 MB) is one click away in **Settings → Voice and Audio**. Until you download it, the voice built into Windows reads the answers. Listening for “Hey AETHER” is off by default, and you turn it on in the same place. Without the `tiny` model, the main speech model also handles waking up.
 
-| Poziom | Przykład | Zasada |
-|---|---|---|
-| **R0–R1** | Odczyt stanu, timer, głośność | Automatycznie |
-| **R2** | Zapis pliku, blokada komputera, zwolnienie portu | Twoja zgoda |
-| **R3** | Wyłączenie komputera, czyszczenie TEMP | Zawsze osobne, ręczne potwierdzenie |
-| **R4** | Procesy Windows, okna banków i menedżerów haseł | Zawsze zablokowane |
+None of these packages is required to start the app.
 
-### Testy
+</details>
+
+<details>
+<summary><b>Native app and Windows installer</b></summary>
+
+<br />
+
+The floating Orb, the tray icon and the global shortcuts work in the native version. It needs `rustup` (MSVC) and Visual Studio Build Tools with *Desktop development with C++*.
+
+```cmd
+:: Development mode
+npm.cmd --prefix apps\desktop exec -- tauri dev
+
+:: Installer
+npm.cmd --prefix apps\desktop exec -- tauri build
+```
+
+You will find the finished files in `apps\desktop\src-tauri\target\release\bundle`. The installer does not contain the Python backend: the app starts it from the project folder, so do not delete that folder or `backend\.venv`.
+
+</details>
+
+<details>
+<summary><b>Extension catalog <code>.aext</code></b></summary>
+
+<br />
+
+The finished packages are in the `catalog` folder. After you change their sources, build the catalog again:
+
+```cmd
+backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
+```
+
+[EXTENSIONS.md](docs/EXTENSIONS.md) describes the package format, and [PLUGINS.md](docs/PLUGINS.md) shows how to write a plugin.
+
+</details>
+
+<details>
+<summary><b>Tests</b></summary>
+
+<br />
 
 ```cmd
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q
@@ -92,17 +254,23 @@ npm.cmd --prefix apps\desktop run build
 cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 ```
 
-Ostatni pełny przebieg (1.0.0 RC, grudzień 2026): `vitest` **572/572** zaliczonych, główny plik JS **414.02 kB**, `cargo check` **0 błędów i 0 ostrzeżeń**, `pytest` (środowisko Linux CI bez pakietów wyłącznie Windows/Supertonic): **1369 zaliczonych**, 4 pominięte (13 testów specyficznych dla Windows/Supertonic wymaga uruchomienia na Windows 11).
+</details>
 
----
+<br />
 
-<p align="center">
-  <strong>Dokumentacja:</strong>
-  <a href="CHANGELOG.md">Changelog 1.0.0</a> ·
-  <a href="docs/DOCUMENTATION.md">Pełna dokumentacja</a> ·
-  <a href="docs/EXTENSIONS.md">Sklep rozszerzeń (.aext)</a> ·
-  <a href="docs/PLUGINS.md">Plugin SDK</a> ·
-  <a href="docs/SECURITY.md">Bezpieczeństwo R0–R4</a> ·
-  <a href="docs/ARCHITECTURE.md">Architektura</a> ·
-  <a href="docs/DEVELOPMENT.md">Development &amp; Testy</a>
-</p>
+<div align="center">
+
+<a id="documentation"></a>
+<h2>Documentation</h2>
+
+**[Live Website & Docs: karol-kramarczyk.github.io/AETHER](https://karol-kramarczyk.github.io/AETHER/)**
+
+[Full documentation](docs/DOCUMENTATION.md) · [Extensions](docs/EXTENSIONS.md) · [Plugin SDK](docs/PLUGINS.md) · [Security](docs/SECURITY.md)
+
+[Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Changelog](CHANGELOG.md)
+
+AETHER is released under the [MIT License](LICENSE). Models and voices that you download separately keep their own licenses.
+
+<sub>AETHER 1.0 · Windows 11 · No telemetry</sub>
+
+</div>

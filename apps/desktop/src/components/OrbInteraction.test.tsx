@@ -142,6 +142,32 @@ describe("conversation", () => {
     expect(onEdit).toHaveBeenCalledWith("B?");
   });
 
+  it("keeps the bubble of a finished reply, so it comes in only once", () => {
+    const card = (messages: ConversationMessage[], streaming: boolean, streamingText = "") => (
+      <AssistantResponseCard messages={messages} streamingText={streamingText} streaming={streaming} aiStatus={null} />
+    );
+    const question = message("1", "user", "A?");
+    const { rerender } = render(card([question], true));
+    const bubble = screen.getByTestId("ai-streaming-bubble");
+    expect(bubble).toHaveClass("aether-tile-enter");
+    rerender(card([question], true, "Odpo"));
+    expect(screen.getByTestId("ai-streaming-bubble")).toBe(bubble);
+    rerender(card([question, message("2", "assistant", "Odpowiedź")], false));
+    expect(screen.queryByTestId("ai-streaming-bubble")).not.toBeInTheDocument();
+    expect(bubble).toBeInTheDocument();
+    expect(bubble).toHaveTextContent("Odpowiedź");
+  });
+
+  it("does not wait for a reply that is already there", () => {
+    render(
+      <AssistantResponseCard
+        messages={[message("1", "user", "A?"), message("2", "assistant", "Odpowiedź")]}
+        streamingText="" streaming aiStatus={null}
+      />
+    );
+    expect(screen.queryByTestId("ai-streaming-bubble")).not.toBeInTheDocument();
+  });
+
   it("collapses code over 25 lines and copies all of it", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));

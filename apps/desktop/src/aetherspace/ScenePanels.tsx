@@ -68,7 +68,7 @@ export function PresetsPanel({ store, onDone }: { store: ArStore; onDone: () => 
             store.applyPreset(id);
             onDone();
           }}
-          className="aether-ar-target h-11 rounded-xl bg-tint/8 px-4 text-xs font-medium transition hover:bg-tint/15 disabled:opacity-40"
+          className="aether-ar-target h-11 rounded-xl bg-tint/8 px-4 text-xs font-medium transition lit-tint/8 disabled:opacity-40"
         >
           {label}
         </button>
@@ -129,7 +129,7 @@ export function ViewPanel({ store, camera, disabled, onChangeCamera }: ViewPanel
           title={item.title}
           disabled={item.disabled}
           onClick={item.toggle}
-          className="aether-ar-target flex h-11 w-full items-center justify-between rounded-xl px-2 text-left text-xs transition hover:bg-tint/8 disabled:opacity-40"
+          className="aether-ar-target flex h-11 w-full items-center justify-between rounded-xl px-2 text-left text-xs transition lit-tint/8 disabled:opacity-40"
         >
           {item.label}
           <span

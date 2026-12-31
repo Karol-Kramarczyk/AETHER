@@ -124,7 +124,7 @@ export function HudView({ transport, onToggleMicrophone }: { transport: AetherTr
   const series = (key: "cpu" | "ram" | "gpu") => history.map((item) => ({ at: item.at, value: item[key] }));
   const memory = data?.load.ram_used_gb != null && data.load.ram_total_gb != null ? `${data.load.ram_used_gb} / ${data.load.ram_total_gb} GB` : undefined;
   return (
-    <div data-testid="hud-view" className="min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
+    <div data-testid="hud-view" className="aether-panel-enter min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
       <div className="mx-auto w-full max-w-5xl space-y-4">
         {error && (
           <p role="alert" className="rounded-lg bg-danger/12 px-3 py-2 text-danger-text">

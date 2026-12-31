@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>60-sekundowy Blitz z notatek — AETHER</title>
   <style>
-    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(196,181,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #9275e8; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; display: flex; flex-direction: column; gap: 10px; }
     textarea { width: 100%; min-height: 120px; background: var(--elev); border: 1px solid var(--border); color: var(--fg); border-radius: 10px; padding: 9px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
     button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 7px 12px; font-size: 12px; cursor: pointer; }
-    button.primary { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.18); color: #cdeefe; }
+    button.primary { border-color: rgba(146,117,232,0.6); background: rgba(146,117,232,0.18); color: #e0d7fd; }
     button.ok { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.18); color: #86e8c0; }
     button.bad { border-color: rgba(239,68,68,0.55); background: rgba(239,68,68,0.16); color: #fca5a5; }
     .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
     .bar-bg { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
-    .bar-fill { height: 100%; background: #38bdf8; transform-origin: left; transition: transform 120ms linear; }
+    .bar-fill { height: 100%; background: #9275e8; transform-origin: left; transition: transform 120ms linear; }
     .flash { min-height: 110px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; cursor: pointer; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); padding: 14px; }
     .hidden { display: none; }
   </style>
@@ -42,7 +42,7 @@ SHA-256 | Funkcja skrótu weryfikująca integralność paczek .aext</textarea>
     <div class="bar-bg"><div id="r-bar" class="bar-fill" style="transform:scaleX(1)"></div></div>
     <div id="r-card" class="flash" tabindex="0">
       <div id="r-front" style="font-size:16px;font-weight:600"></div>
-      <div id="r-back" style="margin-top:10px;color:#a5e0fc" class="hidden"></div>
+      <div id="r-back" style="margin-top:10px;color:#c4b5fd" class="hidden"></div>
       <div id="r-hint" style="margin-top:8px;font-size:11px;color:var(--muted)">Kliknij kartę lub Spację, aby odsłonić odpowiedź</div>
     </div>
     <div class="row">

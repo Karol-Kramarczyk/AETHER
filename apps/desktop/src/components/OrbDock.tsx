@@ -6,6 +6,7 @@ import { AetherOrb, STATE_PALETTES, type OrbEyesOptions } from "./AetherOrb";
 import { CloseIcon } from "./icons";
 import { PillStack, type PillItem } from "./MicroPill";
 import { MAX_ARC_SECONDS } from "./OrbRings";
+import type { OrbConditions } from "./orbVisual";
 import { useNearest } from "./OrbWidget";
 import { QuickCommandBar, type QuickCommandBarProps } from "./QuickCommandBar";
 import { runningName } from "./RemindersPanel";
@@ -13,7 +14,7 @@ import { runningName } from "./RemindersPanel";
 const NO_TIMERS: ReminderItem[] = [];
 
 /**
- * The Orb's own column beside the workspace. Its news leaves the sphere at the upper outer edge and
+ * The Orb's own column beside the workspace. Its news leaves the Orb upwards, above the sign over its corner, and
  * stays inside the column. In a narrow window the same column slides over the workspace on demand.
  */
 export function OrbDock({
@@ -22,7 +23,9 @@ export function OrbDock({
   label,
   rings,
   eyes,
-  sleepy = false,
+  conditions,
+  errorMessage,
+  offline,
   coinflip = false,
   pills,
   timers = NO_TIMERS,
@@ -39,7 +42,9 @@ export function OrbDock({
   label: string;
   rings: (size: string) => ReactNode;
   eyes: OrbEyesOptions;
-  sleepy?: boolean;
+  conditions?: OrbConditions;
+  errorMessage?: string | null;
+  offline?: boolean;
   coinflip?: boolean;
   pills: PillItem[];
   timers?: ReminderItem[];
@@ -132,16 +137,25 @@ export function OrbDock({
               type="button"
               aria-label="Zamknij panel Orba"
               onClick={onClose}
-              className="absolute top-3 right-3 rounded-full p-1.5 text-muted hover:bg-tint/8 hover:text-fg"
+              className="absolute top-3 right-3 rounded-full p-1.5 text-muted lit-tint/8 hover:text-fg"
             >
               <CloseIcon />
             </button>
           )}
         </div>
 
-        <div className="my-auto flex w-full flex-col items-center gap-5 pt-14 pb-10">
+        <div className="my-auto flex w-full flex-col items-center gap-5 pt-20 pb-10">
           <div className="relative flex w-full justify-center">
-            <AetherOrb state={state} label={label} rings={rings} eyes={eyes} sleepy={sleepy} coinflip={coinflip}>
+            <AetherOrb
+              {...conditions}
+              state={state}
+              label={label}
+              errorMessage={errorMessage}
+              offline={offline}
+              rings={rings}
+              eyes={eyes}
+              coinflip={coinflip}
+            >
               <button
                 ref={orbRef}
                 type="button"
@@ -151,10 +165,10 @@ export function OrbDock({
                 // A keyboard press has no second click to wait for.
                 onClick={(e) => (e.detail === 0 ? toggle() : click(e.shiftKey))}
                 onDoubleClick={(e) => !e.shiftKey && expand()}
-                className="absolute inset-[4%] cursor-pointer rounded-full"
+                className="absolute inset-[4%] cursor-pointer rounded-full [--press:1]"
               />
             </AetherOrb>
-            <div className={`pointer-events-none absolute inset-x-3 bottom-[calc(100%-22px)] z-20 flex ${side === "left" ? "justify-start" : "justify-end"}`}>
+            <div className={`pointer-events-none absolute inset-x-3 bottom-[calc(100%+2px)] z-20 flex ${side === "left" ? "justify-start" : "justify-end"}`}>
               <PillStack items={items} side={side} />
             </div>
           </div>

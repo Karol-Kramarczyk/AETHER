@@ -15,6 +15,7 @@ import {
   SpeakerIcon,
 } from "./icons";
 import { AetherBrandMark } from "./AetherBrandMark";
+import type { OrbVisualState } from "./orbVisual";
 import { useNearest } from "./OrbWidget";
 import { runningName } from "./RemindersPanel";
 
@@ -44,7 +45,7 @@ function TimerPill({ timers, onOpen }: { timers: ReminderItem[]; onOpen: () => v
       data-testid="header-timer-pill"
       aria-label={`${name}: zostało ${nearest.left}`}
       onClick={onOpen}
-      className="flex shrink-0 items-center gap-1.5 rounded-full border border-edge bg-surface px-2.5 py-1 text-[11px] whitespace-nowrap text-muted hover:border-edge-strong hover:text-fg"
+      className="flex shrink-0 items-center gap-1.5 rounded-full border border-edge bg-surface px-2.5 py-1 text-[11px] whitespace-nowrap text-muted lit-tint/4 lit-ring-edge-strong hover:text-fg"
     >
       <span className="hidden max-w-28 truncate lg:inline">{name}</span>
       <span className="font-medium text-fg tabular-nums">{nearest.left}</span>
@@ -59,6 +60,7 @@ export function AppHeader({
   bell,
   dnd,
   eyesEnabled,
+  orbLook,
   orbOpen,
   personaMode,
   xpStats,
@@ -83,6 +85,8 @@ export function AppHeader({
   bell?: ReactNode;
   dnd: DndStatus | null;
   eyesEnabled: boolean;
+  /** Given while the Orb itself is not on screen: the mark by the title takes over its look. */
+  orbLook?: OrbVisualState;
   orbOpen?: boolean;
   personaMode?: PersonaMode;
   xpStats?: XPStats | null;
@@ -121,7 +125,7 @@ export function AppHeader({
       aria-expanded={options.expanded}
       aria-current={options.current ? "page" : undefined}
       onClick={run}
-      className={`aether-tip rounded-full p-2 hover:bg-tint/8 hover:text-fg ${
+      className={`aether-tip rounded-full p-2 lit-tint/8 hover:text-fg ${
         options.pressed || options.current || options.expanded ? "text-accent-text" : "text-muted"
       } ${options.wide ? "hidden sm:block" : ""}`}
     >
@@ -131,7 +135,7 @@ export function AppHeader({
   return (
     <header className="relative z-30 grid h-13 shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b border-edge px-3 sm:px-4">
       <div className="flex items-center gap-2.5">
-        <AetherBrandMark size={22} />
+        <AetherBrandMark size={22} state={orbLook} />
         <p data-testid="workspace-title" className="text-sm font-semibold whitespace-nowrap">
           {TITLES[view]}
         </p>
@@ -163,7 +167,7 @@ export function AppHeader({
           type="button"
           aria-label="Paleta poleceń (Ctrl+K)"
           onClick={onOpenPalette}
-          className="mx-1 flex items-center gap-2 rounded-full border border-edge bg-tint/4 px-3 py-1.5 text-[11px] text-muted hover:border-edge-strong hover:text-fg"
+          className="mx-1 flex items-center gap-2 rounded-full border border-edge bg-tint/4 px-3 py-1.5 text-[11px] text-muted lit-tint/4 lit-ring-edge-strong hover:text-fg"
         >
           <CommandIcon />
           <span className="hidden md:inline">Szukaj</span>

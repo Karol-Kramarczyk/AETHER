@@ -1,27 +1,30 @@
-# ADR-0008: Opcjonalny provider chmurowy Google AI Studio / Gemini API
+# ADR-0008: Optional Google AI Studio / Gemini API cloud provider
 
-**Status:** Zaakceptowany i wdrożony  
-**Data:** 2026-12-06  
-**Zakres:** `backend/aether/config/secrets.py`, `backend/aether/config/logging_setup.py`, `backend/aether/ai/providers/gemini.py`, `backend/aether/ai/engine.py`, `backend/aether/api/ai.py`, `backend/aether/api/server.py`
+- **Status:** Accepted and implemented
+- **Date:** 2026-12-06
+- **Scope:** `backend/aether/config/secrets.py`, `backend/aether/config/logging_setup.py`, `backend/aether/ai/providers/gemini.py`, `backend/aether/ai/engine.py`, `backend/aether/api/ai.py`, `backend/aether/api/server.py`
 
-## Kontekst
-Zgodnie z sekcjami §3.3, §8.8, §10.7 oraz §12.3 `README.md`, AETHER jest asystentem **local-first**, ale dopuszcza opcjonalne podłączenie providera chmurowego przez wspólny interfejs `AIProvider`, gdy użytkownik świadomie go włączy i skonfiguruje własny klucz API (np. Google AI Studio / Gemini).
+## Context
 
-## Decyzje architektoniczne
-1. **Bezpieczne przechowywanie kluczy API poza repozytorium i poza SQLite (`SecretStore`)**:
-   - Moduł `backend/aether/config/secrets.py` korzysta z systemowego magazynu poświadczeń (`keyring`), gdy jest dostępny, albo z bezpiecznego pliku lokalnego w katalogu danych aplikacji (`settings.data_dir / "secrets" / "secrets.json"`) poza repozytorium z uprawnieniami `0o600` (POSIX).
-   - Klucz API nigdy nie trafia do bazy SQLite, logów, odpowiedzi HTTP ani frontendu.
-   - `logging_setup.py` rozszerzono o automatyczną redakcję kluczy Google (`AIza...`), nagłówka `x-goog-api-key` oraz parametrów `?key=`.
-2. **Adapter `GeminiProvider` zgodny z kontraktem `AIProvider`**:
-   - Implementuje `generate()`, `stream()` (SSE `?alt=sse`), `list_models()`, `health_check()`, `capabilities()` oraz `close()` wobec `https://generativelanguage.googleapis.com/v1beta`.
-   - Klucz API jest przekazywany wyłącznie w nagłówku HTTP `x-goog-api-key` (nigdy w URL).
-   - Błędy 401/403 (zły klucz), 429 (limit/quota), 404 (brak modelu), timeout i brak sieci są mapowane na czytelne polskie komunikaty bez wycieku sekretu.
-3. **Domyślne wyłączenie i jawne informowanie o transmisji zewnętrznej**:
-   - Chmura jest **domyślnie wyłączona** (`cloud_enabled=False`, `active_provider="ollama"`). Brak konfiguracji lub błędy chmury nie blokują lokalnej Ollamy ani deterministycznego planera.
-   - W SQLite zapisywane są wyłącznie niesekretne preferencje (`ai.active_provider`, `ai.cloud.gemini.enabled`, `ai.cloud.gemini.model`).
-   - Aktywacja `active_provider="gemini"` wymaga włączenia chmury i zapisanego klucza (w przeciwnym razie `POST /api/v1/ai/cloud/config` zwraca HTTP 400). Usunięcie klucza lub wyłączenie chmury natychmiast wraca do `ollama`.
-   - Odpowiedzi `GET /api/v1/ai/status`, `POST /api/v1/ai/chat` i zdarzenia SSE `POST /api/v1/ai/chat/stream` zwracają jawne pola `provider`, `is_cloud` oraz `cloud_notice`, a routing LLM-first zachowuje pełną walidację Pydantic + `ToolRegistry` + `PermissionManager` (R0–R4).
+According to §3.3, §8.8, §10.7 and §12.3 of the project specification, which [README.md](../../README.md) held at the time, AETHER is a **local-first** assistant, but it allows an optional cloud provider to be connected through the common `AIProvider` interface when the user deliberately turns it on and configures their own API key (for example Google AI Studio / Gemini).
 
-## Konsekwencje
-- Brak nowych wymaganych zależności zewnętrznych (opcjonalny `keyring` wykrywany dynamicznie, komunikacja przez istniejący `httpx`).
-- Pełna wsteczna kompatybilność istniejących endpointów `/api/v1/ai/*`.
+## Architecture decisions
+
+1. **Safe storage of API keys outside the repository and outside SQLite (`SecretStore`)**:
+   - The `backend/aether/config/secrets.py` module uses the system credential store (`keyring`) when it is available, or a secure local file in the app's data folder (`settings.data_dir / "secrets" / "secrets.json"`), outside the repository, with `0o600` permissions (POSIX).
+   - The API key never reaches the SQLite database, logs, HTTP responses or the frontend.
+   - `logging_setup.py` was extended with automatic redaction of Google keys (`AIza...`), the `x-goog-api-key` header and `?key=` parameters.
+2. **`GeminiProvider` adapter that follows the `AIProvider` contract**:
+   - Implements `generate()`, `stream()` (SSE `?alt=sse`), `list_models()`, `health_check()`, `capabilities()` and `close()` against `https://generativelanguage.googleapis.com/v1beta`.
+   - The API key is passed only in the `x-goog-api-key` HTTP header (never in the URL).
+   - Errors 401/403 (wrong key), 429 (limit/quota) and 404 (missing model), a timeout and a missing network connection are mapped to clear messages in Polish that do not leak the secret.
+3. **Off by default, with explicit information about external transmission**:
+   - The cloud is **off by default** (`cloud_enabled=False`, `active_provider="ollama"`). Missing configuration or cloud errors do not block the local Ollama or the deterministic planner.
+   - SQLite stores only non-secret preferences (`ai.active_provider`, `ai.cloud.gemini.enabled`, `ai.cloud.gemini.model`).
+   - Activating `active_provider="gemini"` requires the cloud to be turned on and a saved key (otherwise `POST /api/v1/ai/cloud/config` returns HTTP 400). Deleting the key or turning the cloud off returns to `ollama` at once.
+   - The responses of `GET /api/v1/ai/status` and `POST /api/v1/ai/chat` and the SSE events of `POST /api/v1/ai/chat/stream` return the explicit fields `provider`, `is_cloud` and `cloud_notice`, and LLM-first routing keeps the full Pydantic + `ToolRegistry` + `PermissionManager` (R0–R4) validation.
+
+## Consequences
+
+- No new required external dependencies (the optional `keyring` is detected dynamically, and communication uses the existing `httpx`).
+- Full backward compatibility of the existing `/api/v1/ai/*` endpoints.

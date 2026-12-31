@@ -2,31 +2,34 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useReducedMotion, useWindowVisible } from "../services/useDisplay";
 import { onVoiceLevel } from "../services/voiceLevel";
 import type { OrbFeeling } from "../services/slashCommands";
-import type { OrbState } from "../types/system";
+import { EYE_ARC, EYE_ARC_CLOSED, EYE_CROSS } from "./AetherBrandMark";
+import type { OrbVisualState } from "./orbVisual";
 
-type EyeMood = "calm" | "focus" | "think" | "talk" | "happy" | "rest" | "worried" | "surprised";
+type EyeMood = "calm" | "listen" | "think" | "talk" | "happy" | "rest" | "worried" | "surprised" | "cross";
 
-/** How long an error shows, on the eyes and on its micro-pill. */
-export const ERROR_MS = 6000;
 const JOY_MS = 700;
 const BLINK_MS = 400;
 const GAZE_PX = 5;
 /** The cursor is followed only this close to the Orb. */
 const GAZE_RANGE_PX = 340;
 
-const MOODS: Record<OrbState, EyeMood> = {
-  sleeping: "rest",
-  idle: "calm",
-  listening: "focus",
+const MOODS: Record<OrbVisualState, EyeMood> = {
+  muted: "calm",
+  blocked: "cross",
+  consent: "calm",
+  listening: "listen",
   thinking: "think",
-  planning: "think",
-  executing: "think",
   speaking: "talk",
-  awaiting_approval: "calm",
-  paused: "calm",
-  completed: "calm",
-  error: "worried",
+  success: "happy",
+  focus: "calm",
+  music: "happy",
+  sleep: "rest",
+  idle: "calm",
 };
+/** AETHER has nothing to show here, so the face is free for a feeling. */
+const AT_EASE = new Set<OrbVisualState>(["focus", "music", "sleep", "idle"]);
+/** Closed or drawn as lines: nothing to blink with. */
+const LINES = new Set<EyeMood>(["happy", "rest", "cross"]);
 
 /** What `/mood` or a poke makes of the face while AETHER has nothing else to show. */
 const FEELINGS: Record<OrbFeeling, EyeMood> = {
@@ -39,23 +42,23 @@ const FEELINGS: Record<OrbFeeling, EyeMood> = {
 };
 
 export interface OrbEyesProps {
-  state: OrbState;
-  /** Do Not Disturb or standby: the eyes rest whenever AETHER is not busy. */
-  asleep?: boolean;
+  look: OrbVisualState;
   hovered?: boolean;
   feeling?: OrbFeeling | null;
   /** Increment to blink in answer to a click. */
   pokes?: number;
 }
 
-/** Drawn for the left eye; the right one is its mirror image. */
+/** Distance of each eye from the middle of the face. */
+const EYE_X = 30;
+/** Drawn around the centre of the left eye; the right one is its mirror image. */
 const LEFT = {
-  open: <rect x="-27.5" y="-17" width="17" height="34" rx="8.5" />,
-  talk: <path d="M-26 5V-4a7 7 0 0 1 14 0V5Q-19 -1 -26 5Z" strokeWidth="5" strokeLinejoin="round" />,
-  worried: <rect x="-27" y="-13" width="16" height="27" rx="8" transform="rotate(15 -19 0)" />,
+  open: <rect x="-8.5" y="-18" width="17" height="36" rx="8.5" />,
+  talk: <path d="M-7 5V-4a7 7 0 0 1 14 0V5Q0 -1 -7 5Z" strokeWidth="5" strokeLinejoin="round" />,
+  worried: <rect x="-8" y="-13" width="16" height="27" rx="8" transform="rotate(15)" />,
 };
 
-export function OrbEyes({ state, asleep = false, hovered = false, feeling = null, pokes = 0 }: OrbEyesProps) {
+export function OrbEyes({ look, hovered = false, feeling = null, pokes = 0 }: OrbEyesProps) {
   const id = useId().replace(/\W/g, "");
   const visible = useWindowVisible();
   const lively = !useReducedMotion() && visible;
@@ -63,16 +66,12 @@ export function OrbEyes({ state, asleep = false, hovered = false, feeling = null
   const lidRef = useRef<HTMLSpanElement | null>(null);
   const voiceRef = useRef<HTMLSpanElement | null>(null);
   const [joy, setJoy] = useState(false);
-  const [calmedDown, setCalmedDown] = useState(false);
 
-  const base = MOODS[state];
-  const resting = asleep && base === "calm";
   const mood: EyeMood =
-    feeling && base === "calm" ? FEELINGS[feeling] : joy && lively ? "happy" : resting ? "rest" : base === "worried" && calmedDown ? "calm" : base;
+    feeling && AT_EASE.has(look) ? FEELINGS[feeling] : joy && lively && look === "idle" ? "happy" : MOODS[look];
 
-  const finished = state === "completed";
   useEffect(() => {
-    if (!hovered && !finished) {
+    if (!hovered) {
       return;
     }
     setJoy(true);
@@ -81,18 +80,10 @@ export function OrbEyes({ state, asleep = false, hovered = false, feeling = null
       window.clearTimeout(timer);
       setJoy(false);
     };
-  }, [finished, hovered]);
+  }, [hovered]);
 
-  useEffect(() => {
-    setCalmedDown(false);
-    if (state !== "error") {
-      return;
-    }
-    const timer = window.setTimeout(() => setCalmedDown(true), ERROR_MS);
-    return () => window.clearTimeout(timer);
-  }, [state]);
-
-  const blinks = lively && mood !== "rest" && mood !== "happy";
+  // In time of focus the Orb does not draw attention with anything.
+  const blinks = lively && look !== "focus" && !LINES.has(mood);
   useEffect(() => {
     if (!blinks) {
       return;
@@ -130,8 +121,8 @@ export function OrbEyes({ state, asleep = false, hovered = false, feeling = null
     return () => window.clearTimeout(timer);
   }, [lively, pokes]);
 
-  // The gaze eases towards the cursor and the loop ends as soon as it gets there.
-  const follows = lively && mood !== "rest";
+  // The gaze eases towards the cursor and the loop ends as soon as it gets there. A thinking Orb looks away.
+  const follows = lively && look !== "focus" && mood !== "think" && mood !== "rest" && mood !== "cross";
   useEffect(() => {
     if (!follows) {
       return;
@@ -208,15 +199,14 @@ export function OrbEyes({ state, asleep = false, hovered = false, feeling = null
 
   const pair = (shape: ReactNode) => (
     <>
-      <g>{shape}</g>
-      <g transform="scale(-1 1)">{shape}</g>
+      <g transform={`translate(${-EYE_X} 0)`}>{shape}</g>
+      <g transform={`matrix(-1 0 0 1 ${EYE_X} 0)`}>{shape}</g>
     </>
   );
-  const glow = <ellipse cx="-19" rx="22" ry="30" fill={`url(#${id}glow)`} />;
 
   return (
     <span className="orb-eyes" data-testid="orb-eyes" data-mood={mood}>
-      <span ref={gazeRef}>
+      <span ref={gazeRef} className="eye-gaze" data-follows={follows || undefined}>
         <span className="eye-mood">
           <span ref={lidRef} className="eye-lid">
             <span ref={voiceRef}>
@@ -232,21 +222,22 @@ export function OrbEyes({ state, asleep = false, hovered = false, feeling = null
                     <stop offset="1" stopColor="var(--eye-shade)" />
                   </linearGradient>
                 </defs>
-                {pair(glow)}
+                {pair(<ellipse className="eye-glow" rx="22" ry="31" fill={`url(#${id}glow)`} />)}
                 <g fill={`url(#${id}pearl)`}>
                   <g className="eye-shape eye-open">
                     {pair(LEFT.open)}
                     <g className="eye-glint" fill="white">
-                      <circle cx="-21.5" cy="-9.5" r="2.6" />
-                      <circle cx="16.5" cy="-9.5" r="2.6" />
+                      <circle cx={-EYE_X - 2.5} cy="-10.5" r="2.6" />
+                      <circle cx={EYE_X - 2.5} cy="-10.5" r="2.6" />
                     </g>
                   </g>
                   <g className="eye-shape eye-talk" stroke={`url(#${id}pearl)`}>{pair(LEFT.talk)}</g>
                   <g className="eye-shape eye-worried">{pair(LEFT.worried)}</g>
                 </g>
-                <g stroke="var(--eye-pearl)" strokeWidth="6.5" strokeLinecap="round">
-                  <g className="eye-shape eye-happy">{pair(<path d="M-28.5 6Q-19 -15 -9.5 6" />)}</g>
-                  <g className="eye-shape eye-rest">{pair(<path d="M-28.5 -2Q-19 10 -9.5 -2" />)}</g>
+                <g stroke="var(--eye-pearl)" strokeWidth="5.6" strokeLinecap="round">
+                  <g className="eye-shape eye-happy">{pair(<path d={EYE_ARC} />)}</g>
+                  <g className="eye-shape eye-rest">{pair(<path d={EYE_ARC_CLOSED} />)}</g>
+                  <g className="eye-shape eye-cross">{pair(<path d={EYE_CROSS} />)}</g>
                 </g>
               </svg>
             </span>

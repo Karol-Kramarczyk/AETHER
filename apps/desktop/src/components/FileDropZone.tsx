@@ -121,13 +121,13 @@ export function FileDropZone({
   return (
     <div
       data-testid="file-drop-zone"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/70 p-4"
+      className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={(e) => e.target === e.currentTarget && close()}
     >
       <div
         role="dialog"
         aria-label="Upuszczony plik"
-        className="aether-float aether-tile-enter w-full max-w-md space-y-4 rounded-2xl p-6 text-center text-xs text-fg"
+        className="aether-float aether-panel-enter w-full max-w-md space-y-4 rounded-2xl p-6 text-center text-xs text-fg"
       >
         <div>
           <p className="truncate text-sm font-semibold" title={file?.name}>
@@ -155,7 +155,7 @@ export function FileDropZone({
                     onFile(file, action.intent);
                   }
                 }}
-                className="rounded-lg border border-edge-strong bg-tint/6 px-3.5 py-2 font-medium hover:bg-tint/14"
+                className="rounded-lg border border-edge-strong bg-tint/6 px-3.5 py-2 font-medium lit-tint/9"
               >
                 {action.label}
               </button>

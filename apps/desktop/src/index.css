@@ -37,6 +37,7 @@
   --radius-2xl: 20px;
   --default-transition-duration: 180ms;
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
 }
 
@@ -51,19 +52,19 @@
   --surface: var(--glass-bg);
   --surface-elevated: var(--glass-bg-elevated);
   --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(186, 230, 253, 0.22);
+  --border-strong: rgba(196, 181, 253, 0.24);
   --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --text: #f0f6fc;
   --text-muted: #8fa3b8;
   --text-subtle: #8395ad;
   --tint: #dbeafe;
-  --accent: #38bdf8;
+  --accent: #9275e8;
   --accent-secondary: #7b3fe4;
-  --accent-hover: #67cdfa;
-  --accent-soft: #6accf9;
-  --accent-text: #a5e0fc;
-  --accent-pale: #cdeefe;
-  --on-accent: #04121c;
+  --accent-hover: #a991f0;
+  --accent-soft: #ad95f3;
+  --accent-text: #c4b5fd;
+  --accent-pale: #e0d7fd;
+  --on-accent: #0a0614;
   --danger: #ef4444;
   --danger-text: #fca5a5;
   --ok: #10b981;
@@ -139,6 +140,66 @@ body {
     outline: 1.5px solid var(--accent);
     outline-offset: 2px;
   }
+
+  /* Every button gives way a little when pressed; a wide row less, so that its ends do not jump. */
+  :where(button) {
+    transition:
+      opacity 180ms var(--ease-soft),
+      scale 180ms var(--ease-soft);
+  }
+
+  :where(button.w-full) {
+    --press: 0.985;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :where(button:not(:disabled)):active {
+      scale: var(--press, 0.97);
+    }
+  }
+}
+
+/*
+ * The highlight under the pointer. A colour that fades would repaint the element in every frame, so the lit colour is a
+ * still layer between the background and the text, and only its opacity changes: `lit-tint/8` fills, `lit-ring-edge` outlines.
+ */
+@layer components {
+  :is([class^="lit-"], [class*=" lit-"]) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  :is([class^="lit-"], [class*=" lit-"])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease-soft);
+  }
+
+  @media (hover: hover) {
+    :is([class^="lit-"], [class*=" lit-"]):hover:not(:disabled)::before {
+      opacity: 1;
+    }
+  }
+}
+
+@utility lit-* {
+  &::before {
+    background-color: --value(--color-*);
+    background-color: color-mix(in srgb, --value(--color-*) calc(--modifier(integer) * 1%), transparent);
+  }
+}
+
+@utility lit-ring-* {
+  &::before {
+    inset: -1px;
+    border: 1px solid --value(--color-*);
+    border-color: color-mix(in srgb, --value(--color-*) calc(--modifier(integer) * 1%), transparent);
+  }
 }
 
 /* Only transform and opacity may animate: anything else repaints while XTTS needs the same GPU. */
@@ -170,10 +231,10 @@ html.aether-floating #root {
   display: none;
 }
 
-/* Near-black with a trace of cyan and violet in two corners. */
+/* Near-black with a trace of lavender and violet in two corners. */
 .aether-backdrop {
   background:
-    radial-gradient(70% 60% at 0% 0%, rgba(56, 189, 248, 0.05), transparent),
+    radial-gradient(70% 60% at 0% 0%, rgba(146, 117, 232, 0.05), transparent),
     radial-gradient(70% 60% at 100% 100%, rgba(123, 63, 228, 0.05), transparent),
     var(--bg);
 }
@@ -209,17 +270,46 @@ html.aether-floating .aether-float {
   }
 }
 
+/* A message or a card comes up from below. */
 .aether-tile-enter {
-  animation: tile-slide-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tile-slide-in 200ms var(--ease-soft);
 }
 
-/* Capsule and micro-pill slide out from the edge of the Orb. */
+/* A view, a dialog or a question about consent settles in its place. */
+.aether-panel-enter {
+  animation: panel-settle 200ms var(--ease-soft);
+}
+
+@keyframes panel-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* The dark sheet under a dialog, apart from it, so the glass of the dialog never fades with it. */
+.aether-scrim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+  animation: scrim-in 180ms ease-out;
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The drawer of the Orb and micro-pills slide out from an edge. */
 .aether-slide-right {
-  animation: slide-from-left 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slide-from-left 200ms var(--ease-soft);
 }
 
 .aether-slide-left {
-  animation: slide-from-right 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slide-from-right 200ms var(--ease-soft);
 }
 
 @keyframes slide-from-left {
@@ -266,6 +356,10 @@ html.aether-floating .aether-float {
   opacity: 1;
 }
 
+.aether-tip:is(:hover, :focus-visible) {
+  z-index: 60;
+}
+
 .aether-tip-up::after {
   top: auto;
   bottom: calc(100% + 6px);
@@ -288,9 +382,10 @@ html.aether-floating .aether-float {
 }
 
 /*
- * Orb: a smoked glass sphere drawn in still layers, from the back: glow, glass, colour in the depth,
- * gyroscope rings (thinking) or a halo (listening, speaking), eyes, reflections and the front rim.
- * Only transform and opacity move; an idle Orb is completely still except for its eyes.
+ * Orb: an obsidian hexagon drawn in still layers, from the back: light, halo (listening) or wave (speaking), body, eyes,
+ * rim and the comet of a thinking Orb. `data-orb-visual-state` names one of the looks of `orbVisual.ts`. Colours never
+ * animate: each has a layer of its own and only opacity changes. Transform and opacity move on the compositor; the
+ * comet alone repaints its own small layer. An idle Orb is still except for its eyes, and in time of focus these too.
  */
 .aether-orb {
   position: relative;
@@ -298,9 +393,11 @@ html.aether-floating .aether-float {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transition: rotate 600ms var(--ease-soft);
 }
 
-.aether-orb > * {
+.orb-figure,
+.orb-figure > * {
   position: absolute;
   inset: 0;
 }
@@ -314,53 +411,37 @@ html.aether-floating .aether-float {
   fill: none;
 }
 
-.orb-aura {
-  inset: -14% !important;
-  background: radial-gradient(
-    circle closest-side,
-    transparent 56%,
-    color-mix(in srgb, var(--orb) 28%, transparent) 72%,
-    color-mix(in srgb, var(--orb) 8%, transparent) 86%,
-    transparent 100%
-  );
-  opacity: 0.45;
-  transition: opacity 240ms ease, transform 240ms ease;
-}
-
-.orb-gyro {
+.orb-tone {
   opacity: 0;
+  transition: opacity 240ms ease;
 }
 
-.orb-gyro svg {
-  stroke: var(--orb);
+.orb-tone[data-on] {
+  opacity: 1;
 }
 
-.orb-hex-halo {
-  inset: -4% !important;
+/* As large as its own drawing: 280 units, where the hexagon has 208. */
+.orb-figure > .orb-aura {
+  inset: -17.3%;
+  opacity: 0.8;
+  transition:
+    opacity 240ms ease,
+    transform 240ms ease;
+}
+
+.orb-figure > .orb-hex-halo {
+  inset: -4%;
   opacity: 0;
   transition: opacity 220ms ease;
 }
 
-.orb-hex-wave {
-  inset: -5% !important;
+.orb-figure > .orb-hex-wave {
+  inset: -5%;
   opacity: 0;
   transition: opacity 220ms ease;
 }
 
-.aether-orb[data-orb-motion="working"] .orb-gyro {
-  opacity: 0.82;
-}
-
-.aether-orb[data-orb-motion="working"] .orb-gyro svg {
-  animation: orb-orbit 3.6s linear infinite;
-}
-
-.aether-orb[data-orb-motion="working"] .orb-gyro:nth-of-type(5) svg {
-  animation-duration: 5.2s;
-  animation-direction: reverse;
-}
-
-.aether-orb[data-orb-visual-state="listening"] > :is(.orb-hex-halo, .orb-aura) {
+.aether-orb[data-orb-visual-state="listening"] :is(.orb-hex-halo, .orb-aura) {
   opacity: 1;
 }
 
@@ -368,7 +449,7 @@ html.aether-floating .aether-float {
   animation: orb-halo 2.2s ease-in-out infinite;
 }
 
-.aether-orb[data-orb-visual-state="speaking"] > :is(.orb-hex-wave, .orb-aura) {
+.aether-orb[data-orb-visual-state="speaking"] :is(.orb-hex-wave, .orb-aura) {
   opacity: 1;
 }
 
@@ -376,36 +457,26 @@ html.aether-floating .aether-float {
   animation: orb-wave-pulse 1.35s ease-in-out infinite;
 }
 
-.aether-orb[data-orb-muted="true"] .orb-aura {
-  opacity: 0;
-}
-
 .aether-orb[data-orb-muted="true"] .orb-eyes {
   opacity: 0.36;
 }
 
 /* Real loudness of the speech or the microphone, see OrbRings. Without it the halo/wave breathes by itself. */
-[data-orb-light="live"] .aether-orb[data-orb-visual-state="listening"] > .orb-hex-halo {
+[data-orb-light="live"] .aether-orb[data-orb-visual-state="listening"] .orb-hex-halo {
   animation: none;
   transform: scale(calc(0.98 + var(--orb-audio-level, 0) * 0.08));
   opacity: calc(0.55 + var(--orb-audio-level, 0) * 0.45);
 }
 
-[data-orb-light="live"] .aether-orb[data-orb-visual-state="speaking"] > .orb-hex-wave {
+[data-orb-light="live"] .aether-orb[data-orb-visual-state="speaking"] .orb-hex-wave {
   animation: none;
   transform: scale(calc(0.97 + var(--orb-audio-level, 0) * 0.1));
   opacity: calc(0.55 + var(--orb-audio-level, 0) * 0.45);
 }
 
-[data-orb-light="live"] :is([data-orb-visual-state="listening"], [data-orb-visual-state="speaking"]) > .orb-aura {
+[data-orb-light="live"] :is([data-orb-visual-state="listening"], [data-orb-visual-state="speaking"]) .orb-aura {
   transform: scale(calc(0.96 + var(--orb-audio-level, 0) * 0.1));
   opacity: calc(0.42 + var(--orb-audio-level, 0) * 0.55);
-}
-
-@keyframes orb-orbit {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @keyframes orb-halo {
@@ -427,6 +498,203 @@ html.aether-floating .aether-float {
   }
 }
 
+/* Thinking: a comet runs along the rim. Paused, it stays where it was; without motion it rests on the upper right edge. */
+.orb-comet {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+/* Every stroke ends where its pattern does, so one offset fits them all. */
+.orb-comet path {
+  stroke-dasharray: 0 calc(100px - var(--tail)) var(--tail) 0;
+  stroke-dashoffset: -17px;
+  animation: orb-comet 2.2s linear infinite paused;
+}
+
+.aether-orb[data-orb-visual-state="thinking"] .orb-comet {
+  opacity: 1;
+  will-change: opacity;
+}
+
+.aether-orb[data-orb-visual-state="thinking"] .orb-comet path {
+  animation-play-state: running;
+}
+
+@keyframes orb-comet {
+  from {
+    stroke-dashoffset: -17px;
+  }
+  to {
+    stroke-dashoffset: -117px;
+  }
+}
+
+/* The same in the small mark beside a reply that is not there yet. */
+.brand-comet {
+  animation: brand-comet 2.2s linear infinite;
+}
+
+@keyframes brand-comet {
+  from {
+    stroke-dashoffset: -10px;
+  }
+  to {
+    stroke-dashoffset: -110px;
+  }
+}
+
+/* Music: one sway to both sides takes two beats and a nod takes one, so each bar begins and ends upright. */
+.orb-figure[data-swaying] {
+  animation:
+    orb-sway 1.15s infinite,
+    orb-nod 0.575s ease-in-out infinite;
+}
+
+@keyframes orb-sway {
+  0% {
+    rotate: 0deg;
+    animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1);
+  }
+  25% {
+    rotate: 2.5deg;
+    animation-timing-function: ease-in-out;
+  }
+  75% {
+    rotate: -2.5deg;
+    animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715);
+  }
+  100% {
+    rotate: 0deg;
+  }
+}
+
+@keyframes orb-nod {
+  50% {
+    translate: 0 1.4%;
+  }
+}
+
+/* Consent: the rim and its light wait together, slowly. */
+.aether-orb[data-orb-visual-state="consent"] :is(.orb-rim, .orb-aura) {
+  animation: orb-wait 2.6s ease-in-out infinite;
+}
+
+.aether-orb[data-orb-visual-state="consent"] .orb-aura {
+  opacity: 1;
+}
+
+@keyframes orb-wait {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* A refusal or an error: one short shake of the head. */
+.aether-orb[data-orb-visual-state="blocked"] {
+  animation: orb-shake 0.35s ease-in-out;
+}
+
+@keyframes orb-shake {
+  18% {
+    translate: -3px 0;
+  }
+  42% {
+    translate: 3px 0;
+  }
+  64% {
+    translate: -2px 0;
+  }
+  84% {
+    translate: 1px 0;
+  }
+}
+
+/* Done: a flash of the rim and a small lift that settles before the look is over. */
+.aether-orb[data-orb-visual-state="success"] {
+  animation: orb-lift 1.2s var(--ease-soft);
+}
+
+.aether-orb[data-orb-visual-state="success"] .orb-aura {
+  opacity: 1;
+}
+
+@keyframes orb-lift {
+  28%,
+  52% {
+    scale: 1.03;
+  }
+}
+
+/* Asleep: tilted, with a light that breathes. It lasts for hours, so it moves in some twelve small steps a second. */
+.aether-orb[data-orb-visual-state="sleep"] {
+  rotate: 2.5deg;
+}
+
+.aether-orb[data-orb-visual-state="sleep"] .orb-aura {
+  opacity: 0.35;
+  transition-duration: 600ms;
+  animation: orb-breathe 4.5s steps(7) 0.6s infinite;
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  12.5%,
+  87.5% {
+    opacity: 0.44;
+  }
+  25%,
+  75% {
+    opacity: 0.66;
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.88;
+  }
+  50% {
+    opacity: 0.97;
+  }
+}
+
+/* The one sign over the upper right edge: a note, a shield or a crescent. It does not move with the head. */
+.orb-badge {
+  position: absolute;
+  width: 25%;
+  height: 25%;
+  margin: -12.5% 0 0 -12.5%;
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 200ms ease,
+    scale 240ms var(--ease-soft);
+}
+
+.orb-badge[data-on] {
+  opacity: 1;
+  scale: 1;
+}
+
+.orb-badge[data-badge="music"] {
+  animation: orb-note 2.3s ease-in-out infinite paused;
+}
+
+.orb-badge[data-badge="music"][data-on] {
+  animation-play-state: running;
+}
+
+@keyframes orb-note {
+  50% {
+    translate: 0 -8%;
+  }
+}
+
+/* A countdown stays readable, but quiet, beside an Orb that keeps out of the way. */
+[data-orb-light]:has([data-orb-visual-state="focus"]) .orb-timer-arc {
+  opacity: 0.4;
+}
+
 /*
  * Eyes, inside the obsidian hexagon: under the rim, above the dark core. Each wrapper owns one movement:
  * gaze (follows the cursor), mood, lid (blink) and voice. The glow is a still gradient, not a filter.
@@ -438,10 +706,40 @@ html.aether-floating .aether-float {
   transition: opacity 200ms ease;
 }
 
+/* These looks mean the same in every skin. */
+.aether-orb[data-orb-visual-state="blocked"] .orb-eyes {
+  --eye-pearl: #dd5f58;
+  --eye-shade: #d24f4a;
+  --eye-glow: #e0443e;
+}
+
+.aether-orb[data-orb-visual-state="success"] .orb-eyes {
+  --eye-pearl: #57d9ae;
+  --eye-shade: #45cf9d;
+  --eye-glow: #34d399;
+}
+
+.aether-orb[data-orb-visual-state="focus"] .orb-eyes {
+  --eye-pearl: #7d77a1;
+  --eye-shade: #6c6a96;
+  --eye-glow: #4a4870;
+}
+
+.aether-orb[data-orb-visual-state="sleep"] .orb-eyes {
+  --eye-pearl: #726c91;
+  --eye-shade: #6e6890;
+}
+
 /*
  * Skins from Orb Forge: the same layers in other colours. Warnings, errors and other states keep their meaning,
  * because only the accent of the sphere changes.
  */
+[data-orb-skin="obsidian-eclipse"] {
+  --rim-1: #fbe3b0;
+  --rim-2: #f5d08a;
+  --rim-3: #b98d45;
+}
+
 [data-orb-skin="obsidian-eclipse"] .aether-orb {
   --accent: #f5d08a;
   --accent-secondary: #6b4a1f;
@@ -456,6 +754,12 @@ html.aether-floating .aether-float {
   --eye-pearl: #fff8e8;
   --eye-shade: #f0d9a4;
   --eye-glow: #f5c25b;
+}
+
+[data-orb-skin="cryo-prism"] {
+  --rim-1: #c9f8ff;
+  --rim-2: #7ef0ff;
+  --rim-3: #4f7cff;
 }
 
 [data-orb-skin="cryo-prism"] .aether-orb {
@@ -474,6 +778,12 @@ html.aether-floating .aether-float {
   --eye-glow: #5be7fb;
 }
 
+[data-orb-skin="solar-ember"] {
+  --rim-1: #ffc08a;
+  --rim-2: #ff8a3d;
+  --rim-3: #c2262e;
+}
+
 [data-orb-skin="solar-ember"] .aether-orb {
   --accent: #ff8a3d;
   --accent-secondary: #c2262e;
@@ -488,6 +798,12 @@ html.aether-floating .aether-float {
   --eye-pearl: #fff4e6;
   --eye-shade: #ffd0a1;
   --eye-glow: #ff7a2b;
+}
+
+[data-orb-skin="ghost-violet"] {
+  --rim-1: #e2d4ff;
+  --rim-2: #b79cff;
+  --rim-3: #e86bd0;
 }
 
 [data-orb-skin="ghost-violet"] .aether-orb {
@@ -508,7 +824,7 @@ html.aether-floating .aether-float {
 
 /* Eye styles from Orb Forge; the other expressions stay as they are. */
 [data-orb-eyes="round"] .eye-open rect {
-  x: -32px;
+  x: -13px;
   y: -13px;
   width: 26px;
   height: 26px;
@@ -516,7 +832,7 @@ html.aether-floating .aether-float {
 }
 
 [data-orb-eyes="narrow"] .eye-open rect {
-  x: -24.5px;
+  x: -5.5px;
   y: -18px;
   width: 11px;
   height: 36px;
@@ -524,7 +840,7 @@ html.aether-floating .aether-float {
 }
 
 [data-orb-eyes="soft"] .eye-open rect {
-  x: -31px;
+  x: -12px;
   y: -8px;
   width: 24px;
   height: 16px;
@@ -558,13 +874,14 @@ html.aether-floating .aether-float {
   border-color: rgba(227, 192, 122, 0.85);
 }
 
-.orb-eyes[data-mood="think"] {
-  --eye-glow: #a78bfa;
-}
-
 .orb-eyes span {
   position: absolute;
   inset: 0;
+}
+
+/* While the gaze follows the cursor every frame is set by hand; it only returns by itself. */
+.eye-gaze:not([data-follows]) {
+  transition: transform 0.22s var(--ease-soft);
 }
 
 .eye-mood {
@@ -578,13 +895,19 @@ html.aether-floating .aether-float {
   transition: opacity 0.14s;
 }
 
+.eye-glow {
+  transition: opacity 0.14s;
+}
+
 [data-mood="calm"] .eye-open,
-[data-mood="focus"] .eye-open,
+[data-mood="listen"] .eye-open,
 [data-mood="think"] .eye-open,
+[data-mood="surprised"] .eye-open,
 [data-mood="talk"] .eye-talk,
 [data-mood="happy"] .eye-happy,
 [data-mood="rest"] .eye-rest,
-[data-mood="worried"] .eye-worried {
+[data-mood="worried"] .eye-worried,
+[data-mood="cross"] .eye-cross {
   opacity: 1;
 }
 
@@ -592,22 +915,26 @@ html.aether-floating .aether-float {
   opacity: 0;
 }
 
-[data-mood="focus"] .eye-glint {
+[data-mood="listen"] .eye-glint {
   opacity: 1;
 }
 
-[data-mood="focus"] .eye-mood {
-  transform: scale(1.1);
+[data-mood="listen"] .eye-mood {
+  transform: scale(1.06);
 }
 
+/* A glance up and to the side: 2.5 and -1.5 px at the size of the floating Orb, one eye a little higher. */
 [data-mood="think"] .eye-mood {
-  transform: translateY(-5%) scale(0.8, 0.7);
-  opacity: 0.72;
+  transform: translate(2.2%, -1.3%) skewY(-3.2deg);
 }
 
 [data-mood="rest"] .eye-mood {
   transform: translateY(2%);
-  opacity: 0.7;
+}
+
+/* Only open eyes shine. */
+:is([data-mood="happy"], [data-mood="rest"], [data-mood="cross"]) .eye-glow {
+  opacity: 0;
 }
 
 .eye-lid[data-blink] {
@@ -625,15 +952,11 @@ html.aether-floating .aether-float {
   }
 }
 
-[data-mood="surprised"] .eye-open {
-  opacity: 1;
-}
-
 [data-mood="surprised"] .eye-mood {
   transform: scale(1.3, 1.12);
 }
 
-/* A poke: the sphere gives way for a moment. */
+/* A poke: the Orb gives way for a moment. */
 .orb-boop {
   animation: orb-boop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -737,13 +1060,6 @@ html.aether-floating .aether-float {
   mask: radial-gradient(circle, #000 9px, transparent 10px 13px, #000 14px);
 }
 
-/* Sleepy Orb (idle/night): gentle dimming using strictly opacity & transform. */
-.aether-orb[data-orb-sleepy="true"] {
-  opacity: 0.72;
-  transform: scale(0.985);
-  transition: opacity 0.6s ease, transform 0.6s ease;
-}
-
 /* Short coin-flip feedback for /decide tie-breaker (transform & opacity only). */
 .orb-coinflip {
   animation: orb-coin-flip 0.55s cubic-bezier(0.22, 1, 0.36, 1);
@@ -775,10 +1091,57 @@ html.aether-floating .aether-float {
 
 /* Bars that slide out beside the floating hexagonal Orb: matte, thin-edged, never blurred. */
 .aether-orbital-bar {
+  --away: -56px;
+  --past: 4px;
   padding: 2px 8px;
   border: 1px solid rgba(157, 123, 255, 0.42);
   border-radius: 12px;
   background: linear-gradient(120deg, rgba(123, 63, 228, 0.16), transparent 55%), #14131b;
+  animation: orbital-out 240ms;
+}
+
+.aether-orbital-bar[data-side="left"] {
+  --away: 56px;
+  --past: -4px;
+}
+
+.aether-orbital-bar[data-closing="true"] {
+  opacity: 0;
+  animation: orbital-in 200ms;
+}
+
+/* Out of the flat edge of the hexagon a little too far and back, like on a spring. */
+@keyframes orbital-out {
+  from {
+    opacity: 0;
+    transform: translateX(var(--away));
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  66% {
+    opacity: 1;
+    transform: translateX(var(--past));
+    animation-timing-function: ease-in-out;
+  }
+}
+
+@keyframes orbital-in {
+  from {
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  26% {
+    opacity: 1;
+    transform: translateX(var(--past));
+    animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0);
+  }
+  to {
+    transform: translateX(var(--away));
+  }
+}
+
+/* The window of the Orb grows a moment later than its content appears; until then nothing starts to move. */
+[data-room="false"] :is(.aether-orbital-bar, .aether-slide-left, .aether-slide-right, .aether-tile-enter, .aether-panel-enter) {
+  animation-play-state: paused;
 }
 
 .aether-orbital-bar[data-side="right"] {

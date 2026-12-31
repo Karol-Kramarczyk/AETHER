@@ -84,7 +84,7 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
   return (
     <nav
       aria-label="Kategorie ustawień"
-      className="shrink-0 border-b border-edge @2xl:w-[176px] @4xl:w-[220px] @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0"
+      className="aether-panel-enter shrink-0 border-b border-edge @2xl:w-[176px] @4xl:w-[220px] @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0"
     >
       <div className="hidden items-center gap-2 border-b border-edge px-3 py-2.5 @2xl:flex">
         <AetherBrandMark size={20} />
@@ -112,18 +112,16 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
               tabIndex={selected ? 0 : -1}
               data-testid={`settings-tab-${tab.id}`}
               onClick={() => onSelect(tab.id)}
-              className={`relative flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-accent ${
-                selected
-                  ? "bg-tint/8 font-medium text-fg"
-                  : "text-muted hover:bg-tint/4 hover:text-fg"
+              className={`relative isolate flex shrink-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-accent ${
+                selected ? "font-medium text-fg" : "lit-tint/4 text-muted hover:text-fg"
               }`}
             >
-              {selected && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent @2xl:inset-x-auto @2xl:inset-y-2 @2xl:left-0 @2xl:h-auto @2xl:w-[3px]"
-                />
-              )}
+              <span
+                aria-hidden="true"
+                className={`absolute inset-0 -z-10 rounded-lg bg-tint/8 transition-opacity ${selected ? "" : "opacity-0"}`}
+              >
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent @2xl:inset-x-auto @2xl:inset-y-2 @2xl:left-0 @2xl:h-auto @2xl:w-[3px]" />
+              </span>
               {tab.label}
               {tabHealth && (
                 <span title={HEALTH_TEXT[tabHealth]} data-health={tabHealth}>

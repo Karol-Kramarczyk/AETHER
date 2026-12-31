@@ -70,9 +70,9 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
   const [copied, setCopied] = useState<string | null>(null);
   const [sourceLabel, setSourceLabel] = useState<string>("Plansza podglądu (kliknij punkt A i B)");
   const [sample, setSample] = useState<ColorSample>({
-    hex: "#38BDF8",
-    rgb: "rgb(56, 189, 248)",
-    hsl: "hsl(199, 93%, 60%)",
+    hex: "#9275E8",
+    rgb: "rgb(146, 117, 232)",
+    hsl: "hsl(255, 71%, 68%)",
     x: 0,
     y: 0,
   });
@@ -98,13 +98,13 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
         canvas.height = 170;
         const grad = ctx.createLinearGradient(0, 0, 420, 170);
         grad.addColorStop(0, "#04070D");
-        grad.addColorStop(0.35, "#1E3A5F");
-        grad.addColorStop(0.68, "#38BDF8");
+        grad.addColorStop(0.35, "#2E2459");
+        grad.addColorStop(0.68, "#9275E8");
         grad.addColorStop(1, "#7B3FE4");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 420, 170);
         // Calibration swatches for quick testing in headless/web mode
-        const swatches = ["#04070D", "#38BDF8", "#7B3FE4", "#10B981", "#F59E0B", "#EF4444"];
+        const swatches = ["#04070D", "#9275E8", "#7B3FE4", "#10B981", "#F59E0B", "#EF4444"];
         swatches.forEach((col, i) => {
           ctx.fillStyle = col;
           ctx.fillRect(16 + i * 64, 118, 52, 34);
@@ -119,7 +119,7 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
         ctx.stroke();
       }
       if (a && b) {
-        ctx.strokeStyle = "#38BDF8";
+        ctx.strokeStyle = "#E0D7FD";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -293,7 +293,7 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
                 type="button"
                 data-testid={val.startsWith("#") ? "pick-copy-hex" : undefined}
                 onClick={() => void copyValue(val)}
-                className="rounded-lg border border-edge bg-elevated px-2.5 py-1 font-mono text-[11px] hover:border-accent/60"
+                className="rounded-lg border border-edge bg-elevated px-2.5 py-1 font-mono text-[11px] lit-ring-accent/60"
               >
                 {copied === val ? "Skopiowano!" : val}
               </button>

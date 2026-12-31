@@ -9,7 +9,7 @@ const AI_ACTIONS: Array<[ClipboardActionType, string]> = [
   ["translate", "Przetłumacz"],
   ["explain", "Wyjaśnij"],
 ];
-const SMALL_BUTTON = "rounded-md bg-tint/8 px-2 py-1 text-[11px] hover:bg-tint/16 disabled:opacity-40";
+const SMALL_BUTTON = "rounded-md bg-tint/8 px-2 py-1 text-[11px] lit-tint/9 disabled:opacity-40";
 
 /** Recently copied texts. A click copies one back; AI actions ask for R2 consent as usual. */
 export function ClipboardHistoryList({

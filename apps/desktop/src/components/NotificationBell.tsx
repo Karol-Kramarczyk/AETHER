@@ -40,7 +40,7 @@ export function NotificationBell({
         aria-label={`Powiadomienia, nieprzeczytane: ${unread}${dnd?.active ? ", nie przeszkadzać włączone" : ""}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`relative rounded-full p-2 hover:bg-tint/8 hover:text-fg ${dnd?.active ? "text-accent-text" : "text-muted"}`}
+        className={`relative rounded-full p-2 lit-tint/8 hover:text-fg ${dnd?.active ? "text-accent-text" : "text-muted"}`}
       >
         <BellIcon />
         {unread > 0 && (
@@ -48,7 +48,7 @@ export function NotificationBell({
         )}
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-40 mt-2 w-80 max-w-[calc(100vw-16px)] rounded-xl border border-edge-strong bg-menu p-4">
+        <div className="aether-tile-enter absolute top-full right-0 z-40 mt-2 w-80 max-w-[calc(100vw-16px)] rounded-xl border border-edge-strong bg-menu p-4">
           <NotificationsPanel transport={transport} onChange={onChange} />
         </div>
       )}

@@ -74,7 +74,7 @@ export function VoiceSessionBar({
             data-testid="voice-interrupt-btn"
             disabled={busy}
             onClick={onInterrupt}
-            className="rounded-lg border border-warn/50 bg-warn/12 px-3 py-1.5 text-[11px] font-semibold text-warn-text transition hover:bg-warn/22 disabled:opacity-50"
+            className="rounded-lg border border-warn/50 bg-warn/12 px-3 py-1.5 text-[11px] font-semibold text-warn-text transition lit-warn/11 disabled:opacity-50"
           >
             Przerwij odpowiedź
           </button>
@@ -83,7 +83,7 @@ export function VoiceSessionBar({
             data-testid="voice-stop-session-btn"
             disabled={busy}
             onClick={onStopSession}
-            className="rounded-lg border border-danger/55 bg-danger/15 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:opacity-50"
+            className="rounded-lg border border-danger/55 bg-danger/15 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition lit-danger/12 disabled:opacity-50"
           >
             Zakończ sesję
           </button>

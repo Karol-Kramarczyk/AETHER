@@ -34,7 +34,7 @@ export function ThemePicker({
           disabled={disabled}
           onClick={() => onChange(theme.id)}
           className={`flex flex-col rounded-lg border p-3 text-left disabled:opacity-45 ${
-            theme.id === value ? "border-accent bg-accent/10" : "border-edge hover:border-edge-strong"
+            theme.id === value ? "border-accent bg-accent/10" : "border-edge lit-ring-edge-strong"
           }`}
         >
           {/* The preview reads the tokens of its own theme. */}
@@ -72,7 +72,7 @@ export function AccentPicker({
           disabled={disabled}
           onClick={() => onChange(accent.id)}
           className={`flex items-center gap-2 rounded-lg border px-3 py-2 disabled:opacity-45 ${
-            accent.id === value ? "border-edge-strong bg-tint/8" : "border-edge hover:border-edge-strong"
+            accent.id === value ? "border-edge-strong bg-tint/8" : "border-edge lit-ring-edge-strong"
           }`}
         >
           <span

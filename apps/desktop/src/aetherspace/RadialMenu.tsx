@@ -179,7 +179,7 @@ export function RadialMenu({ at, store, registry, skeleton, cameraOn, onStopCame
         aria-label="Zamknij menu"
         onClick={onClose}
         style={{ width: 2 * RINGS.hole, height: 2 * RINGS.hole }}
-        className="aether-ar-target absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-canvas/50 text-fg/80 hover:bg-tint/15 hover:text-fg"
+        className="aether-ar-target absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-canvas/50 text-fg/80 lit-tint/15 hover:text-fg"
       >
         <CloseIcon />
       </button>

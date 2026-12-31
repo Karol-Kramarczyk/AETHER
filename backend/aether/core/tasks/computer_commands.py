@@ -1,4 +1,4 @@
-"""Deterministic Polish phrases for Computer Control (no AI needed)."""
+"""Deterministic Polish and English phrases for Computer Control (no AI needed)."""
 
 from __future__ import annotations
 
@@ -64,7 +64,17 @@ _WINDOW = re.compile(
     r" okno(?P<window>(?: \w+){0,5})$"
 )
 _SWITCH = re.compile(r"^przelacz(?: sie)? (?:na|do) (?P<window>\w+(?: \w+){0,4})$")
-_VOLUME = re.compile(r"^(?:ustaw )?glosnosc(?: na)? (?P<level>\d{1,3})(?: procent)?$")
+# The main volume in English. "The", "my" and "my computer's" never name a program: see `pc_commands` for those.
+_SOUND = (
+    r"(?:(?:the|my) )?(?:(?:main|master|system|windows|computer|pc)(?: s)? )?(?:volume|sound|audio)"
+    r"(?: (?:of|on|for) (?:(?:the|my) )?(?:system|computer|pc))?"
+)
+_VOLUME = re.compile(
+    r"^(?:ustaw )?glosnosc(?: na)? (?P<pl>\d{1,3})(?: procent)?$|"
+    rf"^(?:(?:set|change|put) )?{_SOUND}(?: to| at)? (?P<en>\d{{1,3}})(?: percent)?$|"
+    # Without "to" these would mean a change by so much, which is left to the AI.
+    rf"^(?:turn|bring|raise|increase|lower|reduce|decrease)(?: up| down)? {_SOUND}(?: up| down)? to (?P<to>\d{{1,3}})(?: percent)?$"
+)
 _MEDIA = {
     "play_pause": ("pauza", "zatrzymaj muzyke", "wstrzymaj muzyke", "wznow muzyke", "pusc muzyke", "wlacz muzyke",
                    "odtwarzaj muzyke", "zapauzuj muzyke"),
@@ -74,6 +84,16 @@ _MEDIA = {
     "volume_down": ("ciszej", "scisz", "przycisz", "zrob ciszej"),
 }  # fmt: skip
 _MEDIA_BY_PHRASE = {phrase: action for action, phrases in _MEDIA.items() for phrase in phrases}
+_SPEAKERS = rf"(?:{_SOUND}|(?:(?:the|my) )?(?:system|computer|pc|speakers?))"
+_ENGLISH_SOUND = tuple(
+    (action, re.compile(f"^(?:{phrases})$"))
+    for action, phrases in (
+        ("volume_up", rf"(?:turn|bring) up {_SOUND}|(?:(?:turn|bring) )?{_SOUND} up|(?:raise|increase) {_SOUND}"),
+        ("volume_down", rf"(?:turn|bring) down {_SOUND}|(?:(?:turn|bring) )?{_SOUND} down|(?:lower|reduce|decrease) {_SOUND}"),
+        ("mute", rf"mute {_SPEAKERS}|turn off {_SOUND}|(?:turn )?{_SOUND} off"),
+        ("unmute", rf"unmute {_SPEAKERS}|turn on {_SOUND}|(?:turn )?{_SOUND}(?: back)? on"),
+    )
+)
 
 
 def fold(text: str) -> str:
@@ -174,11 +194,14 @@ def plan_computer_command(raw: str) -> TaskPlan | None:
         return single_step_plan(f"Kliknięcie w punkcie ({x}, {y})", "computer.mouse", {"action": action, "x": x, "y": y})
 
     text = fold(raw)
-    if action := _MEDIA_BY_PHRASE.get(text):
+    action = _MEDIA_BY_PHRASE.get(text) or next((name for name, phrases in _ENGLISH_SOUND if phrases.match(text)), None)
+    if action in {"mute", "unmute"}:
+        title = "Wyciszenie dźwięku" if action == "mute" else "Włączenie dźwięku"
+        return single_step_plan(title, "windows.audio", {"action": action})
+    if action:
         times = 5 if action.startswith("volume") else 1
         return single_step_plan(raw.capitalize(), "computer.media", {"action": action, "times": times})
-    if (match := _VOLUME.match(text)) and int(match["level"]) <= 100:
-        level = int(match["level"])
+    if (match := _VOLUME.match(text)) and (level := int(match["pl"] or match["en"] or match["to"])) <= 100:
         return single_step_plan(f"Głośność {level}%", "windows.audio", {"action": "set", "volume": level})
     if text in {"pokaz pulpit", "zminimalizuj wszystko"}:
         return single_step_plan("Pokazanie pulpitu", "computer.hotkey", {"keys": "win+d"})

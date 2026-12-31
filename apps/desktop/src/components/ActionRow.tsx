@@ -22,7 +22,7 @@ export function ActionRow({ actions }: { actions: QuickAction[] }) {
             data-tip={action.label}
             disabled={action.disabled}
             onClick={action.run}
-            className="aether-tip aether-tip-up flex h-[34px] w-[34px] items-center justify-center rounded-full text-fg/80 hover:bg-tint/12 hover:text-fg disabled:opacity-35"
+            className="aether-tip aether-tip-up flex h-[34px] w-[34px] items-center justify-center rounded-full text-fg/80 lit-tint/12 hover:text-fg disabled:opacity-35"
           >
             {action.icon}
           </button>

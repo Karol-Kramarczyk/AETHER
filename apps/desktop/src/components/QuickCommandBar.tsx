@@ -101,7 +101,7 @@ export function QuickCommandBar({
             aria-label="Zatrzymaj"
             title="Zatrzymaj (Esc)"
             onClick={onStop}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/15 hover:bg-tint/25 ${waiting ? "aether-wait" : ""}`}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/15 lit-tint/12 ${waiting ? "aether-wait" : ""}`}
           >
             <StopIcon />
           </button>
@@ -111,7 +111,7 @@ export function QuickCommandBar({
             aria-label="Wyślij"
             title="Wyślij (Enter)"
             disabled={disabled || !value.trim()}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/10 text-accent-text hover:bg-tint/20 disabled:text-muted ${waiting ? "aether-wait" : ""}`}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/10 text-accent-text lit-tint/11 disabled:text-muted ${waiting ? "aether-wait" : ""}`}
           >
             <SendIcon />
           </button>

@@ -19,7 +19,7 @@ export function remainingLabel(seconds: number): string {
 }
 
 const REMOVE_CLASS =
-  "shrink-0 rounded-md bg-tint/8 px-2 py-1 text-[11px] transition hover:bg-tint/16";
+  "shrink-0 rounded-md bg-tint/8 px-2 py-1 text-[11px] transition lit-tint/9";
 
 /** A timer without a name carries the words said when it ends, which would be untrue while it runs. */
 export const runningName = (item: ReminderItem) => (item.text === "Czas minął" ? "Timer" : item.text);

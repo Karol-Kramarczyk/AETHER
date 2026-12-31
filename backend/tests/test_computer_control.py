@@ -258,7 +258,34 @@ def test_polish_phrases(command: str, tool: str, args: dict[str, Any]) -> None:
     assert (plan.steps[0].tool_name, plan.steps[0].tool_args) == (tool, args)
 
 
-@pytest.mark.parametrize("command", ["otwórz raport.pdf", "napisz wiersz o jesieni", "co to jest okno", "ustaw głośność na 900"])
+@pytest.mark.parametrize(
+    ("commands", "tool", "args"),
+    [
+        ("Set the volume to 40 percent|Set volume to 40%|Change the volume to 40|Volume 40|Turn the volume to 40 percent|"
+         "Turn the volume down to 40|Raise the volume to 40|Set the system volume to 40|Set my computer's volume to 40|"
+         "Set the volume of the computer to 40", "windows.audio", {"action": "set", "volume": 40}),
+        ("Mute the volume|Mute the sound|mute my computer|Turn off the sound|turn the volume off", "windows.audio", {"action": "mute"}),
+        ("Unmute the volume|unmute sound|Turn the sound back on", "windows.audio", {"action": "unmute"}),
+        ("Turn the volume up|Turn up the volume|volume up|Increase the volume", "computer.media", {"action": "volume_up", "times": 5}),
+        ("Turn the volume down|Lower the volume|bring down the volume", "computer.media", {"action": "volume_down", "times": 5}),
+    ],
+)  # fmt: skip
+def test_the_main_volume_in_english(commands: str, tool: str, args: dict[str, Any]) -> None:
+    for command in commands.split("|"):
+        plan = plan_computer_command(command)
+        assert plan is not None, command
+        assert (plan.steps[0].tool_name, plan.steps[0].tool_args) == (tool, args), command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "otwórz raport.pdf", "napisz wiersz o jesieni", "co to jest okno", "ustaw głośność na 900", "set the volume to 900",
+        # A change by so much is not a level, and these are about a program, the microphone or nothing in particular.
+        "increase the volume by 10 percent", "turn the volume up 10", "set the Spotify volume to 40", "mute Spotify",
+        "mute the microphone", "mute", "set the volume",
+    ],
+)  # fmt: skip
 def test_other_phrases_are_left_alone(command: str) -> None:
     assert plan_computer_command(command) is None
 

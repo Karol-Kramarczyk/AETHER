@@ -99,7 +99,7 @@ function ToolbarButton({
       disabled={disabled}
       onClick={onClick}
       className={`aether-ar-target flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-medium whitespace-nowrap transition disabled:opacity-40 ${
-        pressed ? "bg-tint/15 text-fg" : "text-fg/70 hover:bg-tint/10 hover:text-fg"
+        pressed ? "bg-tint/15 text-fg" : "text-fg/70 lit-tint/10 hover:text-fg"
       }`}
     >
       {children}
@@ -507,7 +507,7 @@ export function AetherSpaceView({
               data-testid="aetherspace-start-btn"
               disabled={!context.backendOnline || !transport.startAetherSpace}
               onClick={() => void startCamera()}
-              className="flex h-12 items-center gap-2.5 rounded-xl bg-accent text-on-accent px-6 text-sm font-medium transition hover:bg-accent-hover disabled:opacity-40"
+              className="flex h-12 items-center gap-2.5 rounded-xl bg-accent text-on-accent px-6 text-sm font-medium transition lit-accent-hover disabled:opacity-40"
             >
               <CameraIcon /> Włącz kamerę
             </button>
@@ -604,7 +604,7 @@ export function AetherSpaceView({
               void stopCamera();
               onTriggerKillSwitch();
             }}
-            className="aether-ar-target flex h-10 items-center gap-2 rounded-xl bg-danger/20 px-3.5 text-xs font-semibold text-danger-text transition hover:bg-danger/35"
+            className="aether-ar-target flex h-10 items-center gap-2 rounded-xl bg-danger/20 px-3.5 text-xs font-semibold text-danger-text transition lit-danger/19"
           >
             <StopIcon /> STOP
           </button>
@@ -663,7 +663,7 @@ export function AetherSpaceView({
                   data-ar-magnet=""
                   data-testid={`ar-dock-${id}`}
                   onClick={() => store.toggle(id)}
-                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition hover:bg-tint/15 hover:text-fg data-hand-hover:bg-accent/60 data-hand-hover:text-fg ${
+                  className={`aether-ar-target group relative flex h-16 w-[76px] min-w-13 flex-col items-center justify-center gap-1.5 rounded-xl text-[11px] transition lit-tint/15 hover:text-fg data-hand-hover:bg-accent/60 data-hand-hover:text-fg ${
                     open ? "bg-accent/35 text-fg" : "text-fg/75"
                   }`}
                 >
@@ -685,7 +685,7 @@ export function AetherSpaceView({
             aria-expanded={dockOpen}
             data-ar-magnet=""
             onClick={() => store.setDockOpen(!dockOpen)}
-            className={`aether-ar-target min-w-13 shrink-0 rounded-xl px-4 text-xs text-fg/70 transition hover:bg-tint/10 hover:text-fg ${
+            className={`aether-ar-target min-w-13 shrink-0 rounded-xl px-4 text-xs text-fg/70 transition lit-tint/10 hover:text-fg ${
               dockOpen ? "h-16" : "h-13"
             }`}
           >

@@ -186,7 +186,7 @@ export function CommandInput({
           setMenuOpen(false);
           run();
         }}
-        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-tint/8 disabled:opacity-40"
+        className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left lit-tint/8 disabled:opacity-40"
       >
         <span className="text-muted">{icon}</span>
         <span className="flex-1">{label}</span>
@@ -204,7 +204,7 @@ export function CommandInput({
               type="button"
               disabled={disabled || submitting}
               onClick={() => fill(suggestion)}
-              className={`rounded-full border border-edge bg-tint/4 px-3 py-1.5 text-[11px] whitespace-nowrap text-fg/75 hover:border-edge-strong hover:text-fg disabled:opacity-40 ${
+              className={`rounded-full border border-edge bg-tint/4 px-3 py-1.5 text-[11px] whitespace-nowrap text-fg/75 lit-tint/4 lit-ring-edge-strong hover:text-fg disabled:opacity-40 ${
                 ["", "", "hidden @md:block", "hidden @min-[600px]:block"][index]
               }`}
             >
@@ -243,7 +243,7 @@ export function CommandInput({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((prev) => !prev)}
-            className={`${ROUND} relative text-muted hover:bg-tint/8 hover:text-fg`}
+            className={`${ROUND} relative text-muted lit-tint/8 hover:text-fg`}
           >
             <span className={`transition-transform ${menuOpen ? "rotate-45" : ""}`}>
               <PlusIcon />
@@ -270,14 +270,14 @@ export function CommandInput({
                   data-testid="search-files-toggle"
                   title="Pytania trafiają do Twoich folderów i notatek; fragmenty wychodzą do Gemini dopiero po zgodzie R2"
                   onClick={onToggleSearchFiles}
-                  className="mt-1 flex w-full items-center justify-between gap-3 rounded-lg border-t border-edge px-3 py-2.5 text-left hover:bg-tint/8"
+                  className="mt-1 flex w-full items-center justify-between gap-3 rounded-lg border-t border-edge px-3 py-2.5 text-left lit-tint/8"
                 >
                   Szukaj w moich plikach
                   <span
                     aria-hidden="true"
-                    className={`flex h-4 w-7 items-center rounded-full px-0.5 ${searchFiles ? "justify-end bg-accent" : "bg-tint/15"}`}
+                    className={`flex h-4 w-7 items-center rounded-full px-0.5 ${searchFiles ? "bg-accent" : "bg-tint/15"}`}
                   >
-                    <span className={`h-3 w-3 rounded-full ${searchFiles ? "bg-on-accent" : "bg-fg"}`} />
+                    <span className={`h-3 w-3 rounded-full transition-transform ${searchFiles ? "translate-x-3 bg-on-accent" : "bg-fg"}`} />
                   </span>
                 </button>
               )}
@@ -332,7 +332,7 @@ export function CommandInput({
             disabled={voiceDisabled || voiceBusy}
             onClick={onToggleVoiceSession}
             className={`${ROUND} ${
-              voiceSessionActive ? "bg-accent/25 text-accent-pale" : "text-muted hover:bg-tint/8 hover:text-fg"
+              voiceSessionActive ? "bg-accent/25 text-accent-pale" : "text-muted lit-tint/8 hover:text-fg"
             }`}
           >
             <WaveIcon />
@@ -344,7 +344,7 @@ export function CommandInput({
             aria-label="Zatrzymaj"
             title="Zatrzymaj odpowiedź"
             onClick={onStop}
-            className={`${ROUND} bg-tint/15 text-fg hover:bg-tint/25 ${waiting ? "aether-wait" : ""}`}
+            className={`${ROUND} bg-tint/15 text-fg lit-tint/12 ${waiting ? "aether-wait" : ""}`}
           >
             <StopIcon />
           </button>
@@ -354,7 +354,7 @@ export function CommandInput({
             aria-label={submitting ? "Wysyłanie…" : "Wyślij"}
             title="Wyślij (Enter)"
             disabled={!canSubmit}
-            className={`${ROUND} bg-accent text-on-accent hover:bg-accent-hover disabled:bg-tint/10 disabled:text-muted disabled:opacity-100 ${waiting ? "aether-wait" : ""}`}
+            className={`${ROUND} bg-accent text-on-accent lit-accent-hover disabled:bg-tint/10 disabled:text-muted disabled:opacity-100 ${waiting ? "aether-wait" : ""}`}
           >
             <SendIcon />
           </button>

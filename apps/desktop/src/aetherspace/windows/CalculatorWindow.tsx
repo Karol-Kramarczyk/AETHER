@@ -48,10 +48,10 @@ export function CalculatorWindow({ store }: ArWindowProps) {
                 key === "0" ? "col-span-2" : ""
               } ${
                 key === "="
-                  ? "bg-accent text-on-accent hover:bg-accent-hover"
+                  ? "bg-accent text-on-accent lit-accent-hover"
                   : isOperator
-                    ? "bg-accent/25 hover:bg-accent/45 aria-pressed:bg-accent aria-pressed:text-on-accent"
-                    : "bg-tint/8 hover:bg-tint/15"
+                    ? "bg-accent/25 lit-accent/27 aria-pressed:bg-accent aria-pressed:text-on-accent"
+                    : "bg-tint/8 lit-tint/8"
               }`}
             >
               {key}

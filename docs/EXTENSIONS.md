@@ -1,82 +1,92 @@
-# AETHER — Architektura Basic (Core) + Extension Store (`EXTENSIONS.md`)
+# AETHER extensions and the Extension Store
 
-AETHER 1.0 działa w architekturze dwuwarstwowej:
+> **How `.aext` packages are built, checked, installed and isolated.** A small core starts fast, and everything else is added only when you want it.
 
-1. **AETHER Basic (Core):** lekki rdzeń desktopowy (UI 3-strefowe, Floating Orb, Czat, Gemini / Ollama, głos Gemini TTS + Windows SAPI5, uprawnienia R0–R4, Historia, Rutyny/Brief, Ustawienia, Menedżer i Sklep rozszerzeń). Rdzeń **nie wymaga** ciężkich bibliotek (`torch`, `XTTS-v2`, `mediapipe`, `opencv-python`, `fpdf2`, `pytesseract`).
-2. **Extension Store (Sklep rozszerzeń):** oddzielne, instalowalne paczki rozszerzeń z własnym manifestem, weryfikacją sumy kontrolnej **SHA-256**, deklaracją uprawnień, opcjonalnymi zależnościami Pythona w izolowanym folderze oraz bezpiecznym UI (`declarative`, `sandbox_html`, `builtin_lazy`).
+**On this page:**
+[1. Package format](#1-package-format) ·
+[2. Catalog and sources](#2-catalog-and-sources) ·
+[3. Installation and isolation](#3-installation-and-isolation) ·
+[4. Bridge for `sandbox_html` pages](#4-bridge-for-sandbox_html-pages) ·
+[5. What ships with 1.0.0](#5-what-ships-with-100)
 
-> **Zgodność wsteczna:** format rozszerzeń jest w pełni kompatybilny z istniejącymi wtyczkami w `plugins/` oraz zamkniętym katalogiem usług hosta w `backend/aether/plugins/host_api.py`.
+AETHER has two layers:
+
+1. **AETHER core:** the desktop interface with three areas, the floating Orb, chat with Gemini (and an optional comparison with a local Ollama model), voice (Supertonic 3 by default, with Windows SAPI5 as a fallback), R0–R4 permissions, History, routines and the daily brief, Settings, the plugin manager and the Store. The core **does not need** heavy libraries such as `torch`, `XTTS-v2`, `mediapipe`, `opencv-python`, `fpdf2` or `pytesseract`.
+2. **Extension Store:** separate, installable packages. Each one has its own manifest, a **SHA-256** checksum, a list of permissions, optional Python dependencies in an isolated folder and a safe type of interface (`declarative`, `sandbox_html` or `builtin_lazy`).
+
+> **Compatibility:** the format works together with the plugins in `plugins/` and the closed list of host services in `backend/aether/plugins/host_api.py`. To write a plugin, start with [PLUGINS.md](PLUGINS.md).
 
 ---
 
-## 1. Format paczki rozszerzenia (`.aext` / `.zip`)
+## 1. Package format
 
-Paczka rozszerzenia to standardowe archiwum ZIP (zalecane rozszerzenie `.aext` lub `.zip`) bez dowiązań symbolicznych (symlinków) i bez ścieżek uciekających poza katalog główny archiwum.
+A package is an ordinary ZIP archive (`.aext` is recommended, `.zip` also works) without symbolic links and without paths that leave the archive.
 
 ```text
 my-extension-1.0.0.aext (ZIP)
-├── manifest.json       # Wymagany: metadane, uprawnienia, zależności, tryb UI
-├── plugin.py           # Opcjonalny (gdy entry_backend != null): logika narzędzi (python -I)
+├── manifest.json       # Required: metadata, permissions, dependencies, UI mode
+├── plugin.py           # Optional (when entry_backend is set): tools run with python -I
 └── ui/
-    └── index.html      # Opcjonalny (gdy ui_mode == "sandbox_html"): izolowane UI
+    └── index.html      # Optional (when ui_mode is "sandbox_html"): isolated interface
 ```
 
-### 1.1. Schemat `manifest.json` (wersja `2.0`, wstecznie zgodna z `1.0`)
+### `manifest.json` (schema `2.0`, also accepts `1.0`)
 
-| Pole | Typ | Wymagane | Opis |
+| Field | Type | Required | Description |
 |---|---|---|---|
-| `schema_version` | `"2.0"` \| `"1.0"` | nie (domyślnie `"2.0"`) | Wersja schematu manifestu. |
-| `id` | `string` (`^[a-z0-9][a-z0-9-]{1,48}$`) | tak | Unikalny identyfikator rozszerzenia. |
-| `name` | `string` | tak | Czytelna nazwa wyświetlana w Sklepie i Menedżerze. |
-| `version` | `string` (SemVer) | tak | Wersja paczki, np. `"1.0.0"`. |
-| `category` | `"productivity"` \| `"dev"` \| `"hobby"` \| `"ai_media"` \| `"system"` | tak | Kategoria w Sklepie. |
-| `description` | `string` | tak | Krótki opis funkcji dla użytkownika. |
-| `min_aether_version` | `string` | nie (domyślnie `"1.0.0"`) | Minimalna wymagana wersja rdzenia AETHER. |
-| `max_risk` | `"R0"` \| `"R1"` \| `"R2"` \| `"R3"` \| `"R4"` | tak | Maksymalny poziom ryzyka narzędzi paczki (`R4` jest zawsze blokowane). |
-| `permissions` | `string[]` | tak | Lista deklarowanych uprawnień: `fs_read`, `fs_write`, `network`, `subprocess`, `os_control`, `gpu_optional`. |
-| `host_services` | `string[]` | nie | Opcjonalna lista usług hosta z `backend/aether/plugins/host_api.py` (wyłącznie dla paczek zweryfikowanych). |
-| `python_deps` | `string[]` | nie | Lista pakietów PyPI instalowanych wyłącznie do izolowanego `site-packages` rozszerzenia (nigdy do `backend\.venv` Core). |
-| `python_deps_size_mb` | `number` | nie | Szacowany rozmiar zależności Pythona na dysku (MB), pokazywany w karcie uprawnień przed instalacją. |
-| `ui_mode` | `"declarative"` \| `"sandbox_html"` \| `"builtin_lazy"` | tak | Sposób renderowania interfejsu rozszerzenia. |
-| `entry_backend` | `string \| null` | nie | Względna ścieżka pliku Pythona w paczce (np. `"plugin.py"`). |
-| `entry_ui` | `string \| null` | nie | Względna ścieżka pliku HTML dla `sandbox_html` (np. `"ui/index.html"`). |
-| `heavy` | `boolean` | nie | Czy rozszerzenie wymaga ciężkich zależności lub zasobów. |
-| `heavy_label` | `string \| null` | nie | Krótka etykieta na karcie Sklepu, np. `"Wymaga mediapipe"` lub `"Wymaga fpdf2"`. |
-| `sha256` | `string` (64 hex) | w katalogu | Suma kontrolna SHA-256 całego pliku `.aext`/`.zip`. |
-| `size_bytes` | `integer` | w katalogu | Rozmiar archiwum w bajtach. |
-| `name_en`, `description_en`, `heavy_label_en` | `string \| null` | nie | Teksty pokazywane w Sklepie po angielsku. |
-| `xp_cost` | `integer` | nie | Cena odblokowania w XP. Dla pakietów Ultra obowiązuje cena zapisana w backendzie. |
-| `host_services` | `string[]` | nie | Usługi hosta, o które może prosić ramka (patrz `host_action`). |
-| `tools` | `object[]` | nie | Opcjonalna deklaracja narzędzi zgodna z `PluginToolManifest` (v1.0). |
+| `schema_version` | `"2.0"` \| `"1.0"` | no (`"2.0"` by default) | Version of the manifest schema. |
+| `id` | `string` (`^[a-z0-9][a-z0-9-]{1,48}$`) | yes | Unique identifier of the extension. |
+| `name` | `string` | yes | Name shown in the Store and the plugin manager. |
+| `version` | `string` (SemVer) | yes | Version of the package, for example `"1.0.0"`. |
+| `category` | `"productivity"` \| `"dev"` \| `"hobby"` \| `"ai_media"` \| `"system"` | yes | Category in the Store. |
+| `description` | `string` | yes | Short description for the user. |
+| `name_en`, `description_en`, `heavy_label_en` | `string \| null` | no | Texts shown when the app is in English. |
+| `min_aether_version` | `string` | no (`"1.0.0"` by default) | Lowest version of the AETHER core that is needed. |
+| `max_risk` | `"R0"` \| `"R1"` \| `"R2"` \| `"R3"` \| `"R4"` | no (`"R0"` by default) | Highest risk level of the tools in the package. `R4` is always blocked. |
+| `permissions` | `string[]` | no (empty by default) | Declared permissions: `fs_read`, `fs_write`, `network`, `subprocess`, `os_control`, `gpu_optional`. |
+| `host_services` | `string[]` | no | Host services the package may ask for. For a `sandbox_html` page these are the actions of the [bridge](#4-bridge-for-sandbox_html-pages). For packages with a built-in panel they come from `backend/aether/plugins/host_api.py`. |
+| `python_deps` | `string[]` | no | PyPI packages installed only in the extension's own `site-packages`, never in `backend\.venv`. |
+| `python_deps_size_mb` | `number` | no | Estimated size of the Python dependencies in MB, shown on the permission card. |
+| `ui_mode` | `"declarative"` \| `"sandbox_html"` \| `"builtin_lazy"` | no (`"declarative"` by default) | How the interface is displayed. |
+| `entry_backend` | `string \| null` | no | Path of the Python file in the package, for example `"plugin.py"`. |
+| `entry_ui` | `string \| null` | no | Path of the HTML file for `sandbox_html`, for example `"ui/index.html"`. |
+| `heavy`, `heavy_label` | `boolean`, `string \| null` | no | Marks a package with heavy dependencies and gives the short label on its card, for example `"Needs mediapipe"`. |
+| `xp_cost` | `integer` | no | Price of the unlock in XP. For Ultra packages the price saved in the backend applies. |
+| `sha256`, `size_bytes` | `string` (64 hex), `integer` | in the catalog | Checksum and size of the whole archive. |
+| `tools` | `object[]` | no | Declaration of tools that follows `PluginToolManifest` (v1.0). |
+
+A manifest with a field that is not on this list is rejected.
 
 ---
 
-## 2. Katalog rozszerzeń (`catalog/catalog.json`) i źródła
+## 2. Catalog and sources
 
-Katalog indeksowy zawiera listę dostępnych paczek oraz modułów opcjonalnych:
+The catalog, `catalog/catalog.json`, lists the installable packages and the optional modules that are built into AETHER:
 
 ```json
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-30T00:00:00Z",
+  "generated_at": "2026-12-30T00:00:00+00:00",
   "extensions": [
     {
-      "id": "duplicate-finder",
-      "name": "Wyszukiwarka duplikatów",
+      "id": "my-extension",
+      "name": "My extension",
+      "name_en": "My extension",
       "version": "1.0.0",
       "category": "productivity",
-      "description": "...",
+      "description": "A short description for the Store.",
+      "description_en": "A short description for the Store.",
       "min_aether_version": "1.0.0",
-      "max_risk": "R2",
-      "permissions": ["fs_read", "fs_write"],
+      "max_risk": "R0",
+      "permissions": [],
       "python_deps": [],
       "python_deps_size_mb": 0,
-      "ui_mode": "builtin_lazy",
-      "entry_backend": "plugin.py",
-      "entry_ui": null,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
       "heavy": false,
       "heavy_label": null,
-      "package_file": "packages/duplicate-finder-1.0.0.aext",
+      "package_file": "packages/my-extension-1.0.0.aext",
       "sha256": "<64-hex>",
       "size_bytes": 4096,
       "installable": true
@@ -85,59 +95,103 @@ Katalog indeksowy zawiera listę dostępnych paczek oraz modułów opcjonalnych:
 }
 ```
 
-### Źródła katalogu (offline-first)
-- **Źródło lokalne (domyślne, zawsze aktywne):** katalog `catalog/catalog.json` w repozytorium oraz lokalna pamięć podręczna `%LOCALAPPDATA%\AETHER\store_cache` (na Linuksie `~/.local/share/AETHER/store_cache`). Działa w 100% offline.
-- **Opcjonalne źródła zdalne HTTPS:** użytkownik może dodać własny adres HTTPS do indeksu `catalog.json` (np. w GitHub Releases).
-  - Akceptowane są **wyłącznie** adresy `https://` (zewnętrzne `http://`, `file://`, adresy lokalne/prywatne SSRF są odrzucane).
-  - **Brak automatycznych połączeń w tle** — zdalne indeksy są odpytywane wyłącznie po jawnym kliknięciu przycisku **„Sprawdź aktualizacje”**.
+- **Local source (default, always on):** `catalog/catalog.json` in the repository and a local cache in `%LOCALAPPDATA%\AETHER\store_cache` (on Linux `~/.local/share/AETHER/store_cache`). It works without the internet.
+- **Optional HTTPS sources:** you can add the full address of your own `catalog.json`.
+  - **Only** `https://` addresses are accepted. `http://`, `file://`, and local or private addresses are rejected (SSRF protection).
+  - **There are no automatic connections in the background.** Remote catalogs are read only when you click **Check for updates**.
 
 ---
 
-## 3. Bezpieczeństwo instalacji, izolacja i bramki R0–R4
+## 3. Installation and isolation
 
-1. **Weryfikacja integralności przed rozpakowaniem:** instalator oblicza SHA-256 archiwum `.aext`/`.zip` i porównuje z wpisem w `catalog.json`. Niezgodność powoduje natychmiastowe odrzucenie paczki.
-2. **Ochrona archiwum:**
-   - Blokada **zip-slip** (odrzucane są ścieżki z `..`, ścieżki bezwzględne `/`, `\` oraz litery dysków `C:`).
-   - Odrzucanie **dowiązań symbolicznych (symlinków)** wykrywanych przez bity uprawnień POSIX w nagłówku ZIP.
-   - Twardy limit rozmiaru po rozpakowaniu (domyślnie **50 MB**) i maksymalnej liczby plików (500).
-3. **Lokalizacja instalacji i atomowość:**
-   - Rozszerzenia trafiają wyłącznie do `%LOCALAPPDATA%\AETHER\extensions\<id>\<version>\` (na Linuksie `~/.local/share/AETHER/extensions/<id>/<version>/`).
-   - Aktualizacja rozpakowuje nową wersję do katalogu tymczasowego, weryfikuje manifest i dopiero potem atomowo podmienia wpis w SQLite. W razie błędu następuje rollback do poprzedniej wersji.
-4. **Izolacja zależności Pythona (`python_deps`):**
-   - Pakiety z `python_deps` **nigdy** nie trafiają do `backend\.venv` rdzenia.
-   - Instalowane są do izolowanego podkatalogu `<install_path>/site-packages` (przez `pip install --target`), przekazywanego do podprocesu `python -I`.
-   - Brak internetu lub odmowa zgody R3 przerywa instalację i usuwa katalog tymczasowy bez śmieci.
-5. **Bramka uprawnień R0–R4:**
-   - Paczka `R0–R1` bez `python_deps`, `subprocess`, `fs_write` ani `os_control` wymaga jawnej zgody **R2** (modalna karta uprawnień).
-   - Paczka z `python_deps`, `subprocess`, `fs_write`, `os_control` albo `max_risk` w `R2–R3` wymaga jawnej zgody **R3**.
-   - Paczka z `max_risk: "R4"` lub `admin: true` jest bezwarunkowo blokowana (**R4**).
-6. **Zero dostępu do sekretów:**
-   - Backend rozszerzeń uruchamiany jest przez izolowany runner (`python -I`, okrojone zmienne środowiskowe bez `AETHER_SESSION_TOKEN`, `GEMINI_API_KEY` i innych sekretów, twardy timeout).
-   - UI w trybie `sandbox_html` działa w `<iframe sandbox="allow-scripts">` bez `allow-same-origin` i komunikuje się wyłącznie przez wąski mostek `postMessage` z allowlistą typów wiadomości:
-     - `aether:ext:ready` — gotowość widoku w ramce,
-     - `aether:ext:ping` — test łączności,
-     - `aether:ext:notify` — bezpieczne powiadomienie tekstowe w UI hosta,
-     - `aether:ext:run_tool` — żądanie uruchomienia zadeklarowanego narzędzia (wykonywane przez backend z uprawnieniami R0–R4).
-     - `aether:host:init` — od hosta do ramki: język (`pl`/`en`), motyw, zapisany stan i wygląd Orba,
-     - akcje hosta z zamkniętej listy (`metrics` R0, `orb_style` R0, `knowledge_graph` R2, `run_steps` R2–R3), tylko dla paczek, które zadeklarowały je w `host_services`. Od R2 zgodę pokazuje okno AETHER, nie ramka; ryzyko ustala backend, a R4 jest zablokowane.
-     - W zbudowanej aplikacji ramka ładuje się spod `http://aether-ext.localhost/<id>` z własną polityką CSP (bez sieci).
-     - `session_token` ani obiekt `window.parent` nigdy nie są udostępniane ramce.
+1. **Checksum before unpacking.** The installer calculates the SHA-256 of the archive and compares it with `catalog.json`. A package that does not match is rejected.
+2. **Archive protection**
+   - **Zip-slip:** paths with `..`, absolute paths (`/`, `\`) and drive letters (`C:`) are rejected.
+   - **Symbolic links** are detected from the POSIX permission bits in the ZIP header and rejected.
+   - The limits are **50 MB** after unpacking and 500 files.
+3. **Atomic installation**
+   - Extensions go only to `%LOCALAPPDATA%\AETHER\extensions\<id>\<version>\` (on Linux `~/.local/share/AETHER/extensions/<id>/<version>/`).
+   - A new version is unpacked to a temporary folder and its manifest is checked. Only then does it replace the entry in SQLite. After an error AETHER goes back to the previous version.
+4. **Isolated Python dependencies (`python_deps`)**
+   - They **never** reach the core environment, `backend\.venv`.
+   - They are installed in `<install_path>/site-packages` (`pip install --target`), which only the extension's `python -I` subprocess can use.
+   - Without an internet connection or R3 consent the installation stops, and the temporary folder is removed.
+5. **Consent before installation.** A permission card always appears first:
+
+   | Package | Consent |
+   |---|---|
+   | `max_risk` of R0 or R1, without `python_deps`, `subprocess`, `fs_write` and `os_control` | **R2** |
+   | `python_deps`, `subprocess`, `fs_write`, `os_control`, or `max_risk` of R2 or R3 | **R3** |
+   | `max_risk` of R4 | **Always blocked** |
+
+   When you choose many packages, you see one combined card with the highest level among them. They are installed one after another, and an error in one does not stop the rest.
+6. **No access to secrets.** The Python part of an extension runs in an isolated process (`python -I`) with a reduced environment, without `AETHER_SESSION_TOKEN`, `GEMINI_API_KEY` and other secrets, and with a hard timeout. A tool of level R2 or R3 needs your consent each time, whatever consent you gave during installation.
 
 ---
 
-## 4. Plan migracji modułów (Etap 1 vs Etap 2)
+## 4. Bridge for `sandbox_html` pages
 
-### Etap 1 (zrealizowany — dowód pełnego cyklu)
-- **Spakowane jako realne paczki `.aext` w `catalog/packages/` (z prawdziwym SHA-256):**
-  1. `duplicate-finder` — lekka paczka `R0/R2`, `builtin_lazy`.
-  2. `git-scribe` — lekka paczka `R0/R2`, `builtin_lazy`.
-  3. `study-pdf` — paczka z `python_deps: ["fpdf2>=2.8,<3"]` (weryfikuje zgodę **R3** i izolowany `site-packages`).
-  4. `reflex-pulse` — mini-rozszerzenie **`sandbox_html`** („Test refleksu”) demonstrujące zewnętrzne szklane UI bez przebudowy Reacta.
-- **Karta mostka głosowego:** `xtts-local-bridge` — lekka karta konfiguracji/statusu połączenia do zewnętrznego serwera użytkownika w `%USERPROFILE%\aether-voice-clone\` (zero `torch` w Core).
-- **Pozostałe moduły opcjonalne:** oznaczone w `catalog/catalog.json` jako moduły ładowane leniwie (`builtin_lazy`, wyłączone ze startu Basic).
+The page runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origin`. In the built app it loads from `http://aether-ext.localhost/<id>` with its own CSP that allows inline code only and **no network**. The page never receives the `session_token` and cannot read the AETHER window. It can only send `postMessage` messages from this list:
 
-### Etap 2 (plan migracji pozostałych 17 modułów do paczek `.aext`)
-1. **Produktywność (lekki zestaw R0–R2):** `notes-quickpad`, `markdown-studio`, `flashcard-deck`, `habit-streak`, `focus-tracker`, `file-organizer`, `qr-barcode-lab` — wydzielenie backendów hosta do paczek `.aext` z zachowaniem migracji tabel SQLite.
-2. **Deweloperskie i Sieć (R0–R2):** `sqlite-inspector`, `http-scratchpad`, `regex-log-tailer`, `cron-date-lab`, `net-pulse`, `git-pulse`, `dev-ports`, `text-dev-toolkit`, `unit-color-calc`, `weather-openmeteo`, `rss-digest`, `system-sentinel`.
-3. **Hobby & Studio (R0–R1):** `gcode-inspector`, `music-chord-lab`, `metronome-studio`, `speed-scramble`, `klipper-monitor`.
-4. **Ciężkie / AI i AR (`heavy: true`):** `aether-space` (`python_deps`: `mediapipe`, `opencv-python`) oraz opcjonalny pakiet OCR (`pytesseract`) — przeniesienie do osobnych paczek z instalacją izolowanych zależności Pythona i opcjonalnym chunkiem UI.
+| Message from the page | What it does |
+|---|---|
+| `aether:ext:ready` | Says that the page is ready. AETHER answers with `aether:host:init` |
+| `aether:ext:ping` | Tests the connection (`aether:host:pong`) |
+| `aether:ext:notify` | Shows a short text above the page (up to 200 characters) |
+| `aether:ext:load_state`, `aether:ext:save_state` | Reads or saves the state of the extension in SQLite (`aether:host:state_loaded`) |
+| `aether:ext:send_to_chat` | Passes a question to the chat (up to 1,000 characters) |
+| `aether:ext:export_file` | Offers a file to save: `.md`, `.html`, `.svg`, `.txt` or `.json` |
+| `aether:ext:award_xp` | Reports a finished activity (`blitz`, `focus` or `mode`). The backend decides about the points |
+| `aether:ext:run_tool` | Asks to run a tool declared in the manifest. The backend checks it with R0–R4 (`aether:host:tool_result`) |
+| `aether:ext:host_action` | Asks for a host action (`aether:host:action_result`) |
+
+`aether:host:init` carries the language (`pl` or `en`), the theme, the saved state and the look of the Orb. AETHER sends it again when you change the language.
+
+**Host actions** come from a closed list and work only for extensions that declared them in `host_services`:
+
+| Action | Level | What it does |
+|---|---|---|
+| `metrics` | R0 | Reads the load of the CPU, RAM, GPU and disk |
+| `orb_style` | R0 | Changes the skin and eyes of the Orb |
+| `knowledge_graph` | R2 | Builds a local map of links between notes, the scratchpad and conversations |
+| `run_steps` | R2, or R3 when it closes programs | Runs up to 10 steps as an ordinary AETHER task |
+
+From R2 up, the question is shown by the AETHER window, not by the page. The backend sets the risk level, each step still goes through the `PermissionManager`, and R4 is blocked.
+
+---
+
+## 5. What ships with 1.0.0
+
+The catalog has 33 entries: **15 installable packages** and 18 optional modules that are built into AETHER and load on demand (`installable: false`).
+
+| Package | Name | UI mode | Highest tool risk | Consent to install |
+|---|---|---|---|---|
+| `duplicate-finder` | Duplicate Finder | `builtin_lazy` | R2 | R3 |
+| `git-scribe` | Git Scribe | `builtin_lazy` | R0 | R2 |
+| `study-pdf` | Study PDF | `builtin_lazy` | R1 | R3 (`fpdf2`) |
+| `reflex-pulse` | Reflex Test | `sandbox_html` | R0 | R2 |
+| `dev-monitor` | Ports & Processes | `sandbox_html` | R3 | R3 |
+| `offline-inspector` | Offline Inspector (JSON / Diff / JWT / Hash) | `sandbox_html` | R0 | R2 |
+| `regex-cron-lab` | RegEx & Cron Lab | `sandbox_html` | R0 | R2 |
+| `arcade-timer` | Mini Timer (ao5/ao12) + orb-arcade | `sandbox_html` | R0 | R2 |
+| `ear-circle` | Ear Trainer & Circle of Fifths | `sandbox_html` | R0 | R2 |
+| `maker-calc` | Maker Calculator | `sandbox_html` | R0 | R2 |
+| `blitz-notes` | 60-second Notes Blitz | `sandbox_html` | R0 | R2 |
+| `ultra-orb-forge` | Orb Forge (Ultra, 200 XP) | `sandbox_html` | R0 | R2 |
+| `ultra-command-center` | PC Command Center (Ultra, 300 XP) | `sandbox_html` | R3 | R3 |
+| `ultra-second-brain` | Second Brain (Ultra, 400 XP) | `sandbox_html` | R2 | R3 |
+| `ultra-macro-studio` | Macro Studio (Ultra, 500 XP) | `sandbox_html` | R3 | R3 |
+
+- The four **Ultra** packages are unlocked with XP. The backend checks the price, your balance and the unlock, also during installs and updates.
+- What each package does: [DOCUMENTATION.md](DOCUMENTATION.md#6-extension-store-and-plugin-sdk).
+- Sources of the `sandbox_html` pages are in `scripts/extension_sources/` (the page of Reflex Test is inside the build script). This command builds the packages and the catalog again, with the same result every time:
+
+  ```cmd
+  backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
+  ```
+
+- `xtts-local-bridge` is a card that shows the status of your own XTTS-v2 server. The core contains no `torch`.
+
+### Roadmap (not part of 1.0.0)
+
+The plan is to move the built-in optional modules out of the core and into separate `.aext` packages, keeping their data in SQLite. AetherSpace and OCR would become packages with isolated dependencies (`mediapipe`, `opencv-python`, `pytesseract`). No date is set.

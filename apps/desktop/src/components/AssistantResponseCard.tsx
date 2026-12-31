@@ -39,6 +39,10 @@ export function AssistantResponseCard({
   const hasHiddenHistory = messages.length > DEFAULT_VISIBLE_MESSAGES;
   const firstVisible = showFullHistory ? 0 : Math.max(0, messages.length - DEFAULT_VISIBLE_MESSAGES);
   const visibleMessages = messages.slice(firstVisible);
+  // The reply starts after the question is on screen and ends as the last message, never as both at once.
+  const writing = streaming && messages[messages.length - 1]?.role === "user";
+  // Older messages that are only unfolded do not all move at once.
+  const enter = (at: number) => (at >= messages.length - DEFAULT_VISIBLE_MESSAGES ? "aether-tile-enter " : "");
   const resolvedModel =
     activeModel ??
     [...messages].reverse().find((msg) => msg.role === "assistant")?.model ??
@@ -61,53 +65,56 @@ export function AssistantResponseCard({
         </button>
       )}
 
-      <div data-testid="chat-messages-list" className="space-y-6">
-        {visibleMessages.map((msg, index) =>
-          msg.role === "user" ? (
-            <div key={msg.id} data-message-role="user" className="group flex items-center justify-end gap-1">
-              {onEdit && (
-                <button
-                  type="button"
-                  aria-label="Edytuj i wyślij ponownie"
-                  data-tip="Edytuj i wyślij ponownie"
-                  onClick={() => onEdit(msg.content)}
-                  className="aether-tip shrink-0 rounded-full p-1.5 text-muted opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:text-fg"
-                >
-                  <PenIcon />
-                </button>
-              )}
-              <p className="max-w-[82%] rounded-2xl border border-edge bg-tint/8 px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap select-text">
-                {msg.content}
-              </p>
-            </div>
-          ) : (
-            <div key={msg.id} data-message-role={msg.role} className="group flex items-start gap-2.5">
-              {msg.role === "assistant" && <AetherBrandMark size={20} className="mt-0.5" />}
+      {/* Keys are places in the conversation: a finished reply keeps the element it was written in, so it enters once. */}
+      <div key={messages[0]?.id} data-testid="chat-messages-list" className="space-y-6">
+        {[
+          ...visibleMessages.map((msg, index) => {
+            const at = firstVisible + index;
+            return msg.role === "user" ? (
+              <div key={at} data-message-role="user" className={`${enter(at)}group flex items-center justify-end gap-1`}>
+                {onEdit && (
+                  <button
+                    type="button"
+                    aria-label="Edytuj i wyślij ponownie"
+                    data-tip="Edytuj i wyślij ponownie"
+                    onClick={() => onEdit(msg.content)}
+                    className="aether-tip shrink-0 rounded-full p-1.5 text-muted opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:text-fg"
+                  >
+                    <PenIcon />
+                  </button>
+                )}
+                <p className="max-w-[82%] rounded-2xl border border-edge bg-tint/8 px-4 py-2.5 leading-relaxed break-words whitespace-pre-wrap select-text">
+                  {msg.content}
+                </p>
+              </div>
+            ) : (
+              <div key={at} data-message-role={msg.role} className={`${enter(at)}group flex items-start gap-2.5`}>
+                {msg.role === "assistant" && <AetherBrandMark size={20} className="mt-0.5" />}
+                <div className="min-w-0 flex-1 space-y-2.5">
+                  <ReplyText text={msg.content} />
+                  {msg.role === "assistant" &&
+                    renderActions?.(
+                      msg,
+                      messages[at - 1]?.role === "user" ? messages[at - 1].content : null,
+                      !streaming && at === messages.length - 1
+                    )}
+                </div>
+              </div>
+            );
+          }),
+          writing && (
+            <div key={messages.length} data-testid="ai-streaming-bubble" className="aether-tile-enter group flex items-start gap-2.5">
+              <AetherBrandMark size={20} state={streamingText ? "speaking" : "thinking"} className="mt-0.5" />
               <div className="min-w-0 flex-1 space-y-2.5">
-                <ReplyText text={msg.content} />
-                {msg.role === "assistant" &&
-                  renderActions?.(
-                    msg,
-                    messages[firstVisible + index - 1]?.role === "user" ? messages[firstVisible + index - 1].content : null,
-                    !streaming && firstVisible + index === messages.length - 1
-                  )}
+                {streamingText ? (
+                  <ReplyText text={streamingText} />
+                ) : (
+                  <p className="text-muted">AETHER pisze odpowiedź…</p>
+                )}
               </div>
             </div>
-          )
-        )}
-
-        {streaming && (
-          <div data-testid="ai-streaming-bubble" className="flex items-start gap-2.5">
-            <AetherBrandMark size={20} state="speaking" className="mt-0.5" />
-            <div className="min-w-0 flex-1">
-              {streamingText ? (
-                <ReplyText text={streamingText} />
-              ) : (
-                <p className="text-muted">AETHER pisze odpowiedź…</p>
-              )}
-            </div>
-          </div>
-        )}
+          ),
+        ]}
       </div>
 
       {warningText && <p className="text-xs text-warn-text">{warningText}</p>}

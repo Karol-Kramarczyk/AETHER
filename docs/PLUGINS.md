@@ -1,25 +1,34 @@
-# AETHER 1.0 — Przewodnik Plugin SDK (`PLUGINS.md`)
+# AETHER 1.0: plugin SDK guide
 
-Dzięki lekkiemu, bez-zależnościowemu pakietowi **`aether_plugin_sdk`** (`packages/plugin-sdk/`) możesz w 5 minut dopisać własną wtyczkę do AETHER 1.0. Po walidacji AST i ręcznym włączeniu w **Settings → Wtyczki** jej narzędzia są automatycznie rejestrowane w `ToolRegistry` i wykrywane przez dynamiczny filtr Top-K (`tool_retriever.py`) **bez edycji żadnego pliku rdzenia**.
+> **Add your own tool to AETHER in a few minutes.** With the small, dependency-free `aether_plugin_sdk` package (`packages/plugin-sdk/`) you write one Python file. AETHER checks it, tests it in isolation and registers it only after you approve it. No core file has to change.
+
+**On this page:**
+[1. Structure of a plugin](#1-structure-of-a-plugin) ·
+[2. Quick start](#2-quick-start) ·
+[3. How plugins are checked and isolated](#3-how-plugins-are-checked-and-isolated) ·
+[4. Example in the repository](#4-example-in-the-repository) ·
+[5. Built-in plugins](#5-built-in-plugins)
+
+After you turn a plugin on in the **Plugins** view, its tools are registered in the `ToolRegistry`, and the dynamic top-K filter (`tool_retriever.py`) finds them for Gemini.
 
 ---
 
-## 1. Struktura wtyczki
+## 1. Structure of a plugin
 
-Każda wtyczka mieszka w jednym folderze w `plugins/<id-wtyczki>/`:
+Each plugin has its own folder, `plugins/<plugin-id>/`:
 
 ```text
 plugins/
 └── pomodoro-timer/
-    ├── manifest.json   # Deklaracja uprawnień (schema 1.0), ryzyka R0-R3 i narzędzi
-    └── plugin.py       # Kod narzędzi oparty na AetherPlugin z funkcją run_tool(tool_name, args)
+    ├── manifest.json   # Permissions (schema 1.0), risk level R0–R3 and tools
+    └── plugin.py       # Tools built with AetherPlugin, and run_tool(tool_name, args)
 ```
 
 ---
 
-## 2. Szybki start (krok po kroku)
+## 2. Quick start
 
-### Krok 1: Napisz `plugins/moja-wtyczka/plugin.py`
+### Step 1: write `plugins/my-plugin/plugin.py`
 
 ```python
 from __future__ import annotations
@@ -27,28 +36,28 @@ from typing import Any
 from aether_plugin_sdk import AetherPlugin, Param
 
 plugin = AetherPlugin(
-    id="moja-wtyczka",
-    name="Moja Wtyczka",
+    id="my-plugin",
+    name="My plugin",
     version="1.0.0",
-    description="Krótki opis możliwości wtyczki (R0).",
-    author="Twoje Imię",
+    description="Converts temperatures. No files and no network (R0).",
+    author="Your name",
     risk_level="R0",
     capabilities=("pure_computation",),
 )
 
 @plugin.tool(
     name="convert_temp",
-    title="Konwerter temperatury",
-    short_description="Przelicza stopnie Celsjusza na Fahrenheita i Kelwiny.",
+    title="Temperature converter",
+    short_description="Converts degrees Celsius to Fahrenheit and kelvins.",
     examples=[
-        "przelicz 25 stopni celsjusza na fahrenheita",
-        "ile to kelwinów 0 stopni",
+        "convert 25 degrees celsius to fahrenheit",
+        "how many kelvins is 0 degrees celsius",
     ],
-    tags=["temperatura", "celsjusz", "fahrenheit", "kelwin", "konwerter"],
+    tags=["temperature", "celsius", "fahrenheit", "kelvin", "converter"],
     params={
         "celsius": Param(
             "number",
-            "Temperatura w stopniach Celsjusza (-273.15..10000).",
+            "Temperature in degrees Celsius (-273.15 to 10000).",
             required=True,
             minimum=-273.15,
             maximum=10000,
@@ -67,81 +76,90 @@ def convert_temp(celsius: float) -> dict[str, Any]:
     }
 
 def run_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Wymagany punkt wejścia wywoływany przez izolowany PluginRunner (python -I)."""
+    """Required entry point, called by the isolated PluginRunner (python -I)."""
     return plugin.run(tool_name, args)
 ```
 
-### Krok 2: Wygeneruj `manifest.json` (schema v1.0)
+### Step 2: generate `manifest.json` (schema v1.0)
+
+Run this in the main folder of the repository:
 
 ```cmd
-backend\.venv\Scripts\python.exe -c "from pathlib import Path; import sys; sys.path.insert(0, 'packages/plugin-sdk'); sys.path.insert(0, 'plugins/moja-wtyczka'); import plugin; plugin.plugin.write_manifest(Path('plugins/moja-wtyczka'))"
+backend\.venv\Scripts\python.exe -c "from pathlib import Path; import sys; sys.path.insert(0, 'packages/plugin-sdk'); sys.path.insert(0, 'plugins/my-plugin'); import plugin; plugin.plugin.write_manifest(Path('plugins/my-plugin'))"
 ```
 
-SDK automatycznie generuje poprawny plik `manifest.json` z:
-- `"schema_version": "1.0"`,
-- `"additionalProperties": false` w `args_schema` każdego narzędzia,
-- `examples` oraz `tags` (wykorzystywanymi bezpośrednio przez BM25-lite w `tool_retriever.py`),
-- `sample_args` (uruchamianymi w izolowanych testach dymnych `python -I`).
+The SDK writes a correct `manifest.json` with:
 
-### Krok 3: Aktywacja w AETHER
+- `"schema_version": "1.0"`;
+- `"additionalProperties": false` in the `args_schema` of every tool;
+- `examples` and `tags`, which BM25-lite in `tool_retriever.py` uses directly, so add phrases in every language you speak to AETHER;
+- `sample_args`, which the isolated smoke tests (`python -I`) run.
 
-1. Otwórz zakładkę **Settings → Wtyczki** i kliknij **Odśwież listę**.
-2. Wykonaj bezpieczny cykl akceptacji: **Waliduj → Testuj → Akceptuj → Włącz**.
-3. Narzędzie jest od razu dostępne jako `plugin.moja-wtyczka.convert_temp` i trafia do Top-K routera Gemini!
+### Step 3: turn it on
 
----
+1. Open **Plugins** in the side menu (the *Installed* tab) and click **Reload**.
+2. Move the switch on the card of your plugin. AETHER checks the code, runs the tests in isolation and shows what the plugin can do.
+3. Click **Accept and turn on**.
 
-## 3. Jak `aether_plugin_sdk` dba o bezpieczeństwo i testy
+To go through the steps one by one, open the details of the card and use **Validate → Test in isolation → Approve → Turn on**.
 
-- **Walidacja argumentów w runtime:** `plugin.run(tool_name, args)` automatycznie odrzuca nieznane narzędzia, nadmiarowe klucze, nieprawidłowe typy (w tym `bool` zamiast `int`) i wartości spoza `minimum`/`maximum`/`enum` — dzięki czemu testy bezpieczeństwa w `PluginRunner` przechodzą od razu.
-- **Zasady walidatora AST (`backend/aether/plugins/validator.py`):**
-  - Zabronione są `subprocess`, `ctypes`, `winreg`, `eval`, `exec`, `__import__`, `pickle`, `shell=True`, refleksja dunder (`__subclasses__`), zaszyte sekrety oraz importy `aether.*`.
-  - Zabronione są `admin: true` i `risk_level: "R4"`.
-  - Moduły sieciowe (`urllib`, `httpx`, `socket`) są zablokowane, chyba że manifest jawnie deklaruje `"network": true`.
-- **Izolacja `python -I`:** `PluginRunner` automatycznie udostępnia wtyczce wyłącznie katalog wtyczki oraz `packages/plugin-sdk` bez tokenu sesyjnego i bez kluczy API w zmiennych środowiskowych.
+The tool is now available as `plugin.my-plugin.convert_temp`, and Gemini can choose it. Your consent covers only this version of the files. Any change turns the plugin off until you approve it again.
 
 ---
 
-## 4. Wzorcowa wtyczka w repozytorium
+## 3. How plugins are checked and isolated
 
-Zobacz gotowy przykład [plugins/pomodoro-timer/plugin.py](../plugins/pomodoro-timer/plugin.py) oraz [plugins/pomodoro-timer/manifest.json](../plugins/pomodoro-timer/manifest.json), oferujący narzędzia `plan_session` i `estimate_cycles` poziomu **R0**.
+- **Arguments are checked while running.** `plugin.run(tool_name, args)` rejects unknown tools, extra keys, wrong types (also a `bool` instead of an `int`) and values outside `minimum`, `maximum` or `enum`. The security tests in `PluginRunner` therefore pass without extra work.
+- **The AST validator (`backend/aether/plugins/validator.py`)** rejects:
+  - `subprocess`, `ctypes`, `winreg`, `eval`, `exec`, `__import__`, `pickle`, `shell=True`, dunder reflection (`__subclasses__`), secrets in the code and imports of `aether.*`;
+  - `admin: true` and `risk_level: "R4"`;
+  - network modules (`urllib`, `httpx`, `socket`), unless the manifest declares `"network": true`.
+- **Isolation with `python -I`.** `PluginRunner` gives the plugin only its own folder and `packages/plugin-sdk`, without the session token and without API keys in the environment. A tool has 5 seconds and 64 KB of output.
 
-Wbudowane wtyczki, które korzystają z systemu, bazy lub sieci, używają usług hosta zadeklarowanych w `permissions.host_services`; ich lista jest zamknięta i niedostępna dla własnych wtyczek.
+More about the limits of this isolation: [SECURITY.md](SECURITY.md#6-plugins).
 
 ---
 
-## 5. Katalog wbudowanych wtyczek
+## 4. Example in the repository
 
-Wszystkie 27 są domyślnie wyłączone. Po włączeniu działają w *Settings → Wtyczki*, w `Ctrl+K`, przez `/plugin <id>` i w rozmowie. Foldery, pliki i adresy podaje się w ustawieniach wtyczki; model AI nie może ich zmienić.
+See [plugins/pomodoro-timer/plugin.py](../plugins/pomodoro-timer/plugin.py) and [plugins/pomodoro-timer/manifest.json](../plugins/pomodoro-timer/manifest.json). They provide the **R0** tools `plan_session` and `estimate_cycles`.
 
-| ID | Kategoria | Co robi | Ryzyko |
+Built-in plugins that need the system, the database or the network use host services declared in `permissions.host_services`. That list is closed, and your own plugins cannot use it.
+
+---
+
+## 5. Built-in plugins
+
+All 27 are turned off by default. Once turned on, they work in the *Plugins* view, in `Ctrl+K`, with `/plugin <id>` and in a conversation. You enter folders, files and addresses in the settings of the plugin, and the AI cannot change them.
+
+| ID | Category | What it does | Risk |
 |---|---|---|---|
-| `git-pulse` | Deweloperskie | Gałąź, zmiany i ostatnie commity wskazanych repozytoriów | R0 |
-| `dev-ports` | Deweloperskie | Zajęte porty TCP i zamykanie procesu | R0, zamykanie R2 |
-| `text-dev-toolkit` | Deweloperskie | JSON, Base64, URL, SHA-256, regex, czas Unix, licznik tekstu | R0 |
-| `unit-color-calc` | Deweloperskie | Jednostki, kolory, bezpieczny kalkulator | R0 |
-| `weather-openmeteo` | Sieć | Pogoda i prognoza z Open-Meteo, bez klucza | R1, sieć |
-| `system-sentinel` | System | Obciążenie komputera i rzadkie ostrzeżenia przy Orbie | R0 |
-| `notes-quickpad` | Produktywność | Notatki z tagami, koszem i eksportem `.md` | R0, zapis R1 |
-| `focus-tracker` | Produktywność | Sesje skupienia i statystyki | R0, start i stop R1 |
-| `metronome-studio` | Hobby i Studio | Metronom z Tap Tempo | R0 |
-| `klipper-monitor` | Hobby i Studio | Stan drukarki 3D z Moonrakera, wyłącznie odczyt | R1, sieć domowa |
-| `speed-scramble` | Hobby i Studio | Mieszania i timer speedcubingu, Ao5 i Ao12 | R0, zapis R1 |
-| `rss-digest` | Sieć | Nagłówki z wybranych kanałów i streszczenie | R1, Gemini R2 |
-| `net-pulse` | Sieć | Karty sieciowe oraz czas DNS i połączenia z hostami z ustawień | R0, pomiar R1 (sieć) |
-| `sqlite-inspector` | Deweloperskie | Tabele i zapytania `SELECT` w bazach z ustawień | R0, tylko odczyt |
-| `file-organizer` | Produktywność | Podgląd porządków w folderze, duplikaty, przeniesienie i cofnięcie | R0, przeniesienie i cofnięcie R2 |
-| `qr-barcode-lab` | Produktywność | Kody QR (tekst, Wi-Fi, wizytówka) i EAN-13, kopiowanie i zapis | R0, zapis R1 |
-| `music-chord-lab` | Hobby i Studio | Akordy, skale, progresje i koło kwintowe z dźwiękiem Web Audio | R0 |
-| `gcode-inspector` | Hobby i Studio | Czas, filament, wymiary, podgląd warstw i ostrzeżenie o klipsach stołu | R0, tylko odczyt |
-| `flashcard-deck` | Produktywność | Fiszki z powtórkami w odstępach, import CSV i Markdown | R0, zmiany R1 |
-| `http-scratchpad` | Deweloperskie | Pojedyncze żądania HTTP z nagłówkami, czasem i JSON | GET R1, zmieniające dane R2 (sieć) |
-| `habit-streak` | Produktywność | Nawyki, passy i kalendarz | R0, zmiany R1 |
-| `regex-log-tailer` | Deweloperskie | Koniec pliku logu z filtrem, regex i licznikiem błędów | R0, tylko odczyt |
-| `cron-date-lab` | Deweloperskie | Różnice dat, dni robocze, strefy, cron i odliczanie | R0 |
-| `markdown-studio` | Produktywność | Edytor Markdown z podglądem, spisem treści i eksportem | R0, zapis R1 |
-| `duplicate-finder` | Produktywność | Identyczne pliki w folderze; kopie trafiają do kwarantanny, nigdy nie są usuwane | R0, przeniesienie i cofnięcie R2 |
-| `git-scribe` | Deweloperskie | Opis przygotowanych zmian i propozycje commitów (Ollama lub reguły), bez commit i push | R0, Gemini R2 |
-| `study-pdf` | Produktywność | Karta powtórek: tekst lub Markdown na jednej stronie A4 w PDF | R0, zapis i otwarcie R1 |
+| `git-pulse` | Developer | Branch, changes and the latest commits of the repositories you choose | R0 |
+| `dev-ports` | Developer | TCP ports in use, and ending a process | R0, ending a process R2 |
+| `text-dev-toolkit` | Developer | JSON, Base64, URL, SHA-256, regular expressions, Unix time, a text counter | R0 |
+| `unit-color-calc` | Developer | Units, colors and a safe calculator | R0 |
+| `sqlite-inspector` | Developer | Tables and `SELECT` queries in databases from the settings | R0, read only |
+| `http-scratchpad` | Developer | Single HTTP requests with headers, time and JSON | GET R1, methods that change data R2 (network) |
+| `regex-log-tailer` | Developer | The end of a log file with a filter, regular expressions and an error counter | R0, read only |
+| `cron-date-lab` | Developer | Date differences, working days, time zones, cron and countdowns | R0 |
+| `git-scribe` | Developer | A description of staged changes and commit message ideas (Ollama or rules), without commit or push | R0, Gemini R2 |
+| `notes-quickpad` | Productivity | Notes with tags, a trash folder and `.md` export | R0, saving R1 |
+| `focus-tracker` | Productivity | Focus sessions and statistics | R0, start and stop R1 |
+| `file-organizer` | Productivity | Preview of a folder tidy-up, duplicates, moving and undoing | R0, moving and undoing R2 |
+| `qr-barcode-lab` | Productivity | QR codes (text, Wi-Fi, contact card) and EAN-13, copying and saving | R0, saving R1 |
+| `flashcard-deck` | Productivity | Flashcards with spaced repetition, CSV and Markdown import | R0, changes R1 |
+| `habit-streak` | Productivity | Habits, streaks and a calendar | R0, changes R1 |
+| `markdown-studio` | Productivity | A Markdown editor with a preview, table of contents and export | R0, saving R1 |
+| `duplicate-finder` | Productivity | Identical files in a folder. Copies go to a quarantine and are never deleted | R0, moving and undoing R2 |
+| `study-pdf` | Productivity | A review sheet: text or Markdown on a single A4 page in PDF | R0, saving and opening R1 |
+| `weather-openmeteo` | Network | Weather and a forecast from Open-Meteo, without a key | R1 (network) |
+| `rss-digest` | Network | Headlines from the feeds you choose, and a summary | R1, Gemini R2 |
+| `net-pulse` | Network | Network cards, DNS time and connection time to hosts from the settings | R0, measuring R1 (network) |
+| `system-sentinel` | System | Load of the computer and rare warnings next to the Orb | R0 |
+| `metronome-studio` | Hobby and Studio | A metronome with Tap Tempo | R0 |
+| `klipper-monitor` | Hobby and Studio | State of a 3D printer from Moonraker, read only | R1 (home network) |
+| `speed-scramble` | Hobby and Studio | Speedcubing scrambles and a timer, Ao5 and Ao12 | R0, saving R1 |
+| `music-chord-lab` | Hobby and Studio | Chords, scales, progressions and the circle of fifths with Web Audio sound | R0 |
+| `gcode-inspector` | Hobby and Studio | Time, filament, dimensions, a layer preview and a warning about bed clips | R0, read only |
 
-Trzy starsze przykłady też mają kategorie: `pomodoro-timer` i `workspace-notes` są w *Produktywności*, a `text-utils` w *Deweloperskich*.
+The `plugins/` folder also has three older examples: `pomodoro-timer` and `workspace-notes` in *Productivity*, and `text-utils` in *Developer*.

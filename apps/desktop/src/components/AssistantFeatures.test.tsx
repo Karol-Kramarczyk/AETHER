@@ -211,6 +211,17 @@ describe("status widget", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it("lets the Orb know that something plays, from the same answer, until the pill is gone", async () => {
+    const onPlaying = vi.fn();
+    const getOrbWidget = vi.fn().mockResolvedValue(data);
+    const { unmount } = render(<NowPlayingPill transport={asTransport({ getOrbWidget })} onPlaying={onPlaying} />);
+    await screen.findByTestId("now-playing-pill");
+    expect(onPlaying).toHaveBeenLastCalledWith(true);
+    expect(getOrbWidget).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(onPlaying).toHaveBeenLastCalledWith(false);
+  });
+
   it("shows the track, controls it and toggles Do Not Disturb", async () => {
     const onDnd = vi.fn();
     const controlMedia = vi.fn().mockResolvedValue({ ok: true });

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mini-stoper ao5/ao12 + orb-arcade — AETHER</title>
   <style>
-    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --border: rgba(196,181,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #9275e8; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
-    button.active { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.16); color: #cdeefe; }
+    button.active { border-color: rgba(146,117,232,0.6); background: rgba(146,117,232,0.16); color: #e0d7fd; }
     .panel { display: none; flex-direction: column; gap: 10px; }
     .panel.active { display: flex; }
     .timer-box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; text-align: center; cursor: pointer; user-select: none; }
@@ -116,7 +116,7 @@
       const pts = times.slice(-20);
       const min = Math.min(...pts), max = Math.max(...pts), span = Math.max(1, max - min);
       const poly = pts.map((v, i) => `${(12 + (i / (pts.length - 1)) * 336).toFixed(1)},${(54 - ((v - min) / span) * 44).toFixed(1)}`).join(" ");
-      svg.innerHTML = `<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${poly}" />`;
+      svg.innerHTML = `<polyline fill="none" stroke="#9275e8" stroke-width="2" points="${poly}" />`;
     }
 
     function tick() {
@@ -192,9 +192,9 @@
       // Draw Orb
       ctx.beginPath();
       ctx.arc(orbX, 232, 16, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(56,189,248,0.28)";
+      ctx.fillStyle = "rgba(146,117,232,0.28)";
       ctx.fill();
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = "#9275e8";
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -215,7 +215,7 @@
         it.y += it.vy;
         ctx.beginPath();
         ctx.arc(it.x, it.y, it.good ? 7 : 9, 0, Math.PI * 2);
-        ctx.fillStyle = it.good ? "#38bdf8" : "#ef4444";
+        ctx.fillStyle = it.good ? "#9275e8" : "#ef4444";
         ctx.fill();
         if (Math.hypot(it.x - orbX, it.y - 232) < 23) {
           if (it.good) {

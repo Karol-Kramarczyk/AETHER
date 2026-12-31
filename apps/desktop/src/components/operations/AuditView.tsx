@@ -62,14 +62,14 @@ export function AuditView({ transport, onTask }: { transport: AetherTransport; o
       type="button"
       aria-pressed={risk === value}
       onClick={() => setRisk(value)}
-      className={`rounded-full border px-3 py-1.5 tabular-nums ${risk === value ? "border-edge-strong bg-tint/10 text-fg" : "border-edge text-muted hover:text-fg"}`}
+      className={`rounded-full border px-3 py-1.5 tabular-nums ${risk === value ? "border-edge-strong bg-tint/10 text-fg" : "border-edge text-muted lit-tint/5 hover:text-fg"}`}
     >
       {label}
       {count !== undefined && <span className="ml-1.5 opacity-70">{count}</span>}
     </button>
   );
   return (
-    <div data-testid="audit-view" className="min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
+    <div data-testid="audit-view" className="aether-panel-enter min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
       <div className="mx-auto w-full max-w-4xl space-y-5">
         <dl className="grid grid-cols-2 gap-4">
           <div className="aether-card bg-surface p-4">
@@ -102,7 +102,7 @@ export function AuditView({ transport, onTask }: { transport: AetherTransport; o
               </div>
             ))
           ) : (
-            <p className="text-muted">Nie ma nic do cofnięcia. Lista obejmuje zmiany od uruchomienia AETHER-a.</p>
+            <p className="text-muted">Nie ma nic do cofnięcia. Lista przetrwa ponowne uruchomienie AETHER-a.</p>
           )}
         </section>
 

@@ -1,8 +1,8 @@
     :root {
-      color-scheme: dark; scrollbar-color: rgba(186, 230, 253, 0.24) transparent;
+      color-scheme: dark; scrollbar-color: rgba(196, 181, 253, 0.24) transparent;
       --surface: rgba(13, 23, 40, 0.8); --raised: rgba(255, 255, 255, 0.045);
-      --border: rgba(255, 255, 255, 0.09); --border-strong: rgba(186, 230, 253, 0.24);
-      --fg: #f0f6fc; --muted: #93a6bb; --accent: #38bdf8; --violet: #a78bfa; --gold: #e3c07a;
+      --border: rgba(255, 255, 255, 0.09); --border-strong: rgba(196, 181, 253, 0.24);
+      --fg: #f0f6fc; --muted: #93a6bb; --accent: #9275e8; --violet: #a78bfa; --gold: #e3c07a;
       --danger: #fca5a5; --ok: #86e8c0;
     }
     [data-theme="obsidian-matte"] { --surface: #0b1322; --raised: #111b2d; }

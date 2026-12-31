@@ -1,35 +1,40 @@
-# ADR-0005: Etap 6 — Agent Engine, wieloetapowe zadania, pauza/wznowienie i ograniczona samonaprawa
+# ADR-0005: Stage 6 — Agent Engine, multi-step tasks, pause/resume and limited self-repair
 
-**Status:** Zaakceptowany i wdrożony  
-**Data:** 2026-12-06  
-**Zakres:** `backend/aether/core/tasks/`, `backend/aether/database/sqlite_store.py`, `backend/aether/api/tasks.py`, `apps/desktop/src/`
+- **Status:** Accepted and implemented
+- **Date:** 2026-12-06
+- **Scope:** `backend/aether/core/tasks/`, `backend/aether/database/sqlite_store.py`, `backend/aether/api/tasks.py`, `apps/desktop/src/`
 
-## Kontekst
-W Etapach 2–5 wdrożono podstawową orkiestrację zadań, AI Engine (Ollama), Tool Registry oraz Permission Manager R0–R4 z narzędziami Windows Control. Aby spełnić wymagania Etapu 6 (`README.md` §5.2, §6, §18, §20), system potrzebował:
-1. Wieloetapowego planowania z jawnymi zależnościami między krokami oraz rozdzieleniem zamiaru (`intent`), wykonania (`tool_name`/`tool_args`), rezultatu (`result`) i weryfikacji warunku sukcesu (`verification`).
-2. Deterministycznego wyliczania statusu nadrzędnego zadania (`TaskStatus`) wyłącznie na podstawie statusów kroków (`pending`, `ready`, `running`, `waiting_for_approval`, `completed`, `failed`, `skipped`, `cancelled`) i potwierdzonej weryfikacji.
-3. Bezpiecznej pauzy, utrwalenia kontekstu w SQLite oraz bezpiecznego wznowienia bez ponownego wykonywania kroków modyfikujących system.
-4. Ograniczonej samonaprawy błędów (§18: maksymalnie 1 próba ze zmianą warunków + ponowna weryfikacja + raport błędu §18.4).
+Section numbers (§) refer to the project specification, which [README.md](../../README.md) held at the time.
 
-## Decyzje architektoniczne
-1. **Migracja schematu SQLite v4 -> v5**:
-   - Tabela `tasks` została rozszerzona o `execution_context_json`, `error_report_json` i `paused_at`.
-   - Tabela `task_steps` została rozszerzona o `intent`, `success_condition`, `depends_on_json`, `mutates_state`, `output_key`, `condition_type`, `verification_json` i `repair_json`.
-   - Przy restarcie backendu `mark_interrupted_tasks_failed` oznacza jako nieudane wyłącznie przerwane zadania aktywne (`pending`, `planning`, `running`, `waiting_for_approval`), zachowując czysto wstrzymane zadania (`paused`) w SQLite.
-2. **Deterministyczna funkcja `derive_task_status`**:
-   - Status `TaskStatus.COMPLETED` może zostać wyliczony wyłącznie wtedy, gdy lista kroków jest niepusta oraz każdy krok ma `status == "completed"` i `verification["verified"] is True`. Brak weryfikacji wymusza `TaskStatus.FAILED`.
-3. **Bezpieczna pauza i wznowienie (`POST /pause`, `POST /resume`)**:
-   - Wstrzymanie następuje w bezpiecznym punkcie: przed uruchomieniem handlera kroku (lub w trakcie `waiting_for_approval`, anulując niezużytą zgodę i cofając krok do `ready`) albo atomowo po zakończeniu i weryfikacji bieżącego kroku.
-   - Przy wznowieniu kroki ze statusem `completed` są pomijane i nigdy nie są uruchamiane ponownie (chroni przed duplikacją zapisów/appendów lub powtórnym uruchamianiem aplikacji).
-4. **Ograniczona samonaprawa (§18, `recovery.py`)**:
-   - Stały limit `MAX_REPAIR_ATTEMPTS_PER_STEP = 1`.
-   - Twardy zakaz napraw dla błędów uprawnień, odmowy zgody, blokady R4, naruszenia zakresu ścieżki/allowlisty i błędów walidacji.
-   - Egzekwowany niezmiennik `repaired_args != resolved_args` — system nigdy nie powtarza identycznego polecenia bez zmiany warunków.
-   - Każde wywołanie naprawcze przechodzi przez `PermissionManager` i `ToolRegistry`. Po niepowodzeniu zadanie zatrzymuje się, kolejne kroki dostają status `skipped`, a użytkownik otrzymuje ustrukturyzowany `TaskErrorReport` (§18.4).
-5. **Pojedynczy kafelek `TaskTile` i stan kuli `paused`**:
-   - Cały wieloetapowy przepływ (w tym zgody R2/R3 na kolejnych krokach, przyciski Pauza / Wznów / Zatrzymaj, raport błędu §18.4 oraz rozdzielone szczegóły Zamiar/Wykonanie/Weryfikacja/Rezultat) prezentowany jest spójnie na jednym głównym kafelku.
+## Context
 
-## Konsekwencje
-- Brak dodatkowych zależności zewnętrznych.
-- Pełna kompatybilność wsteczna z istniejącymi bazami SQLite (automatyczna migracja v1..v4 -> v5) i testami Etapów 1–5.
-- W Etapie 7 (Memory System) zapisany kontekst zadania i stan `paused` będą mogły zasilać mechanizm odzyskiwania ostatniego zadania po ponownym uruchomieniu aplikacji.
+Stages 2–5 delivered basic task orchestration, the AI Engine (Ollama), the Tool Registry and the R0–R4 Permission Manager with the Windows Control tools. To meet the requirements of Stage 6 (§5.2, §6, §18, §20), the system needed:
+1. Multi-step planning with explicit dependencies between steps, and with the intent (`intent`), the execution (`tool_name`/`tool_args`), the result (`result`) and the verification of the success condition (`verification`) kept separate.
+2. A status of the parent task (`TaskStatus`) that is derived deterministically, only from the step statuses (`pending`, `ready`, `running`, `waiting_for_approval`, `completed`, `failed`, `skipped`, `cancelled`) and from confirmed verification.
+3. A safe pause, the context persisted in SQLite, and a safe resume that does not repeat steps that modify the system.
+4. Limited self-repair of errors (§18: at most 1 attempt with changed conditions + another verification + the error report from §18.4).
+
+## Architecture decisions
+
+1. **SQLite schema migration v4 -> v5**:
+   - The `tasks` table was extended with `execution_context_json`, `error_report_json` and `paused_at`.
+   - The `task_steps` table was extended with `intent`, `success_condition`, `depends_on_json`, `mutates_state`, `output_key`, `condition_type`, `verification_json` and `repair_json`.
+   - When the backend restarts, `mark_interrupted_tasks_failed` marks only interrupted active tasks (`pending`, `planning`, `running`, `waiting_for_approval`) as failed, and keeps cleanly paused tasks (`paused`) in SQLite.
+2. **Deterministic `derive_task_status` function**:
+   - `TaskStatus.COMPLETED` can be derived only when the list of steps is not empty and every step has `status == "completed"` and `verification["verified"] is True`. Missing verification forces `TaskStatus.FAILED`.
+3. **Safe pause and resume (`POST /pause`, `POST /resume`)**:
+   - A pause takes effect at a safe point: before the handler of a step starts (or during `waiting_for_approval`, which cancels the unused consent and moves the step back to `ready`), or atomically after the current step has finished and has been verified.
+   - On resume, steps with the `completed` status are skipped and never run again (this protects against duplicated writes/appends and against starting an app twice).
+4. **Limited self-repair (§18, `recovery.py`)**:
+   - A fixed limit, `MAX_REPAIR_ATTEMPTS_PER_STEP = 1`.
+   - A hard ban on repairs after permission errors, a refused consent, an R4 block, a violation of the path scope or allowlist, and validation errors.
+   - An enforced invariant, `repaired_args != resolved_args`: the system never repeats an identical command without changing the conditions.
+   - Every repair call goes through `PermissionManager` and `ToolRegistry`. If it fails, the task stops, the following steps get the `skipped` status, and the user receives a structured `TaskErrorReport` (§18.4).
+5. **A single `TaskTile` and the `paused` state of the sphere**:
+   - The whole multi-step flow (including R2/R3 consents for later steps, the Pause / Resume / Stop buttons, the §18.4 error report and separate Intent/Execution/Verification/Result details) is shown consistently on one main tile.
+
+## Consequences
+
+- No additional external dependencies.
+- Full backward compatibility with existing SQLite databases (automatic migration v1..v4 -> v5) and with the tests of Stages 1–5.
+- In Stage 7 (Memory System), the saved task context and the `paused` state will be able to feed the mechanism that recovers the last task after the app restarts.

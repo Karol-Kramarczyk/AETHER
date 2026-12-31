@@ -1,42 +1,42 @@
-# ADR-0002: Etap 3 — Lokalny AI Engine, adapter Ollama, routing poleceń i SQLite v3
+# ADR-0002: Stage 3 — Local AI Engine, Ollama adapter, command routing and SQLite v3
 
-- **Status:** Zaimplementowane w Etapie 3
-- **Data:** 2026-12-06
-- **Kontekst:** [README.md](../../README.md) (Sekcje 4.2, 12, 17, 20) oraz [ADR-0001](0001-stage1-runtime-and-backend.md)
+- **Status:** Implemented in Stage 3
+- **Date:** 2026-12-06
+- **Context:** the project specification, which [README.md](../../README.md) held at the time (sections 4.2, 12, 17 and 20), and [ADR-0001](0001-stage1-runtime-and-backend.md)
 
-## 1. Kontekst sprzętowy i założenia
+## 1. Hardware context and assumptions
 
-Docelowa maszyna użytkownika to Windows 11 Pro, AMD Ryzen 3 3200G (4C/4T), 16 GB RAM, NVIDIA GTX 1650 SUPER (4 GB VRAM).
+The target machine runs Windows 11 Pro on an AMD Ryzen 3 3200G (4C/4T) with 16 GB of RAM and an NVIDIA GTX 1650 SUPER (4 GB of VRAM).
 
-Wymagania nadrzędne z `README.md`:
-- Tryb **local-first**: podstawowe działanie nie wymaga chmury ani płatnych API.
-- Brak zainstalowanego runtime AI (np. Ollama) lub brak pobranego modelu nie może blokować uruchamiania aplikacji ani deterministycznych zadań systemowych.
-- Jednocześnie ładowany jest najwyżej jeden lekki, skwantyzowany model, z jawnym raportowaniem budżetu VRAM.
+Overriding requirements from the specification:
+- **Local-first** mode: basic operation needs no cloud and no paid API.
+- A missing AI runtime (such as Ollama) or a model that has not been downloaded must not block the start of the app or deterministic system tasks.
+- At most one light, quantized model is loaded at a time, with explicit reporting of the VRAM budget.
 
-## 2. Podjęte decyzje architektoniczne
+## 2. Architecture decisions
 
-1. **Wspólny kontrakt `AIProvider` (`backend/aether/ai/providers/base.py`):**
-   - Zdefiniowano jednolity interfejs (`health_check`, `capabilities`, `list_models`, `generate`, `stream`, `close`) niezależny od konkretnego silnika, co umożliwia późniejsze dodanie alternatywnego runtime lokalnego lub opcjonalnego adaptera chmurowego.
-2. **Adapter `OllamaProvider` ograniczony do pętli zwrotnej (`backend/aether/ai/providers/ollama.py`):**
-   - Komunikuje się przez `httpx.AsyncClient` (przeniesiony z zależności `dev` do głównych zależności w `backend/pyproject.toml`, bez nowych pakietów zewnętrznych).
-   - `validate_local_ollama_url` odrzuca adresy spoza `127.0.0.1` / `localhost` / `::1`, zapobiegając przypadkowemu wysyłaniu danych poza komputer.
-   - Obsługuje zarówno generowanie pełne (`/api/chat`, `stream: false`), jak i strumieniowanie NDJSON (`/api/chat`, `stream: true`) oraz jawne mapowanie błędów (`ProviderUnavailableError`, `ModelNotFoundError`).
-3. **Dobór modeli pod 4 GB VRAM i jawne licencje (`backend/aether/ai/routing/router.py`):**
-   - `ModelRouter` weryfikuje dostępność skonfigurowanego modelu oraz porównuje rozmiar pliku z bezpiecznym budżetem VRAM (~82% wykrytego VRAM z `nvidia-smi` lub próg 3.4 GB), emitując ostrzeżenie przy ryzyku przeniesienia warstw do RAM CPU.
-   - Kandydaci rekomendowani pod 4 GB VRAM (kwantyzacja Q4_K_M):
-     - `qwen2.5:1.5b` (~1.0 GB, **Apache-2.0**) — najlżejszy, z permisywną licencją;
-     - `qwen2.5:3b` (~1.9 GB, **Qwen Research License — niekomercyjna**) — domyślny kandydat do benchmarku języka polskiego;
-     - `llama3.2:3b` (~2.0 GB, **Llama 3.2 Community License**) — alternatywa 3B.
-4. **Centralny routing poleceń w backendzie (`backend/aether/api/commands.py`):**
-   - Endpoint `POST /api/v1/commands/route` stanowi pojedyncze źródło prawdy: jeśli `TaskManager` rozpoznaje deterministyczne zadanie (np. „Uruchom diagnostykę systemu”), polecenie trafia do `task`; w przeciwnym razie, jeśli lokalny provider AI odpowiada, trafia do `chat`; gdy provider AI jest niedostępny, trafia do `task`, który uczciwie raportuje brak obsługi bez udawania AI.
-   - Frontend (`App.tsx`) nie duplikuje listy poleceń planera.
-5. **Atomowy zapis tur rozmowy i migracja SQLite v3 (`backend/aether/database/sqlite_store.py`, `backend/aether/ai/engine.py`):**
-   - Migracja `v2 -> v3` bezpiecznie dodaje tabele `conversations` i `messages` bez naruszania `sessions`, `events`, `tasks` i `task_steps`.
-   - `AIEngine.chat_stream` zapisuje wiadomość użytkownika i odpowiedź asystenta w SQLite dopiero po uzyskaniu kompletnej, niepustej odpowiedzi. Przerwanie strumienia (`AbortController`) lub błąd SSE (`event: error`) nie pozostawia osieroconych wiadomości ani w bazie, ani w stanie UI.
-6. **Strumieniowanie SSE przez istniejący proxy Vite (`backend/aether/api/ai.py`):**
-   - Endpoint `POST /api/v1/ai/chat/stream` zwraca `text/event-stream` (`event: meta`, `token`, `done`, `error`), dzięki czemu token autoryzacyjny nadal pozostaje wyłącznie po stronie procesu Node/Vite (bez `VITE_*` i bez tokenów w URL WebSocket).
+1. **Common `AIProvider` contract (`backend/aether/ai/providers/base.py`):**
+   - Defines one interface (`health_check`, `capabilities`, `list_models`, `generate`, `stream`, `close`) that does not depend on a specific engine, so an alternative local runtime or an optional cloud adapter can be added later.
+2. **`OllamaProvider` adapter limited to the loopback (`backend/aether/ai/providers/ollama.py`):**
+   - Communicates through `httpx.AsyncClient` (moved from the `dev` dependencies to the main dependencies in `backend/pyproject.toml`, with no new external packages).
+   - `validate_local_ollama_url` rejects addresses other than `127.0.0.1` / `localhost` / `::1`, which prevents data from being sent off the computer by accident.
+   - Supports both full generation (`/api/chat`, `stream: false`) and NDJSON streaming (`/api/chat`, `stream: true`), with explicit error mapping (`ProviderUnavailableError`, `ModelNotFoundError`).
+3. **Models chosen for 4 GB of VRAM, with explicit licenses (`backend/aether/ai/routing/router.py`):**
+   - `ModelRouter` checks that the configured model is available and compares the file size with a safe VRAM budget (about 82% of the VRAM detected with `nvidia-smi`, or a threshold of 3.4 GB). It issues a warning when layers are at risk of moving to CPU RAM.
+   - Recommended candidates for 4 GB of VRAM (Q4_K_M quantization):
+     - `qwen2.5:1.5b` (~1.0 GB, **Apache-2.0**): the lightest one, with a permissive license;
+     - `qwen2.5:3b` (~1.9 GB, **Qwen Research License, non-commercial**): the default candidate for the Polish language benchmark;
+     - `llama3.2:3b` (~2.0 GB, **Llama 3.2 Community License**): the 3B alternative.
+4. **Central command routing in the backend (`backend/aether/api/commands.py`):**
+   - The `POST /api/v1/commands/route` endpoint is the single source of truth. If `TaskManager` recognizes a deterministic task (for example “Run system diagnostics”, said in Polish), the command goes to `task`. Otherwise, if the local AI provider responds, it goes to `chat`. When the AI provider is unavailable, it goes to `task`, which honestly reports that the command is not supported instead of pretending to be AI.
+   - The frontend (`App.tsx`) does not duplicate the planner's list of commands.
+5. **Atomic saving of conversation turns and the SQLite v3 migration (`backend/aether/database/sqlite_store.py`, `backend/aether/ai/engine.py`):**
+   - The `v2 -> v3` migration safely adds the `conversations` and `messages` tables without touching `sessions`, `events`, `tasks` and `task_steps`.
+   - `AIEngine.chat_stream` saves the user's message and the assistant's answer in SQLite only after it has a complete, non-empty answer. An interrupted stream (`AbortController`) or an SSE error (`event: error`) leaves no orphaned messages in the database or in the UI state.
+6. **SSE streaming through the existing Vite proxy (`backend/aether/api/ai.py`):**
+   - The `POST /api/v1/ai/chat/stream` endpoint returns `text/event-stream` (`event: meta`, `token`, `done`, `error`), so the authorization token still stays only in the Node/Vite process (no `VITE_*` and no tokens in a WebSocket URL).
 
-## 3. Znane ograniczenia Etapu 3
+## 3. Known limits of Stage 3
 
-- Na maszynie deweloperskiej usługa **Ollama** nie jest obecnie zainstalowana. Adapter `OllamaProvider`, strumieniowanie NDJSON/SSE, routing oraz obsługa błędów zostały przetestowane automatycznie przeciwko lokalnemu transportowi HTTP (`httpx.MockTransport`) oraz na żywo przeciwko backendowi i proxy Vite w trybie braku Ollamy; pełny benchmark z żywym procesem `ollama serve` wymaga ręcznej instalacji Ollamy i pobrania modelu (np. `ollama pull qwen2.5:1.5b` lub `ollama pull qwen2.5:3b`).
-- W Etapie 3 model AI nie ma dostępu do narzędzi systemowych ani uprawnień R0–R4 (Etapy 4 i 5); prompt systemowy zabrania symulowania wykonania operacji na komputerze.
+- The **Ollama** service is currently not installed on the development machine. The `OllamaProvider` adapter, NDJSON/SSE streaming, routing and error handling were tested automatically against a local HTTP transport (`httpx.MockTransport`) and live against the backend and the Vite proxy without Ollama. A full benchmark with a live `ollama serve` process requires installing Ollama by hand and downloading a model (for example `ollama pull qwen2.5:1.5b` or `ollama pull qwen2.5:3b`).
+- In Stage 3 the AI model has no access to system tools or to the R0–R4 permissions (Stages 4 and 5). The system prompt forbids it to simulate operations on the computer.

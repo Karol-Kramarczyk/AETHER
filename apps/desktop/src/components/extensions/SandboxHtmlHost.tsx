@@ -421,12 +421,12 @@ export function SandboxHtmlHost({
       )}
 
       {pendingConsent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4">
+        <div className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4">
         <div
           role="alertdialog"
           aria-modal="true"
           data-testid="sandbox-tool-consent-modal"
-          className="aether-float aether-tile-enter w-full max-w-md space-y-2.5 rounded-xl p-5 text-xs"
+          className="aether-float aether-panel-enter w-full max-w-md space-y-2.5 rounded-xl p-5 text-xs"
         >
           <p className="font-semibold text-danger-text">
             Wymagane potwierdzenie {pendingConsent.risk}: {pendingConsent.tool}
@@ -462,13 +462,13 @@ export function SandboxHtmlHost({
       )}
 
       {pendingAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4">
+        <div className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4">
         <div
           role="alertdialog"
           aria-modal="true"
           aria-label={`Zgoda ${pendingAction.preview.risk}`}
           data-testid="host-action-consent"
-          className="aether-float aether-tile-enter w-full max-w-md space-y-3 rounded-xl p-5 text-xs"
+          className="aether-float aether-panel-enter w-full max-w-md space-y-3 rounded-xl p-5 text-xs"
         >
           <p className={`font-semibold ${pendingAction.preview.risk === "R3" ? "text-danger-text" : "text-warn-text"}`}>
             Zgoda {pendingAction.preview.risk}: {name}

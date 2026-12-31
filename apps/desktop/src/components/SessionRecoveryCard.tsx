@@ -31,7 +31,7 @@ export function SessionRecoveryCard({
           </h2>
           <p className="mt-0.5 text-muted">
             <span className="font-mono tabular-nums">
-              Postęp: {task.progress.completed_steps} z {task.progress.total_steps} kroków
+              {`Postęp: ${task.progress.completed_steps} z ${task.progress.total_steps} kroków`}
             </span>{" "}
             · Polecenie: „{task.command}”
           </p>
@@ -78,7 +78,7 @@ export function SessionRecoveryCard({
           data-testid="recovery-resume-btn"
           disabled={busy || (environmentCheck !== null && !environmentCheck.ready_to_resume)}
           onClick={() => onResume(task.id)}
-          className="rounded-lg bg-accent px-3.5 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:opacity-50"
+          className="rounded-lg bg-accent px-3.5 py-1.5 text-[11px] font-semibold text-on-accent transition lit-accent-soft disabled:opacity-50"
         >
           {busy ? "Weryfikacja..." : "Wznów zadanie"}
         </button>
@@ -87,7 +87,7 @@ export function SessionRecoveryCard({
           data-testid="recovery-dismiss-btn"
           disabled={busy}
           onClick={() => onDismiss(task.id)}
-          className="rounded-lg border border-edge bg-canvas px-3.5 py-1.5 text-[11px] font-semibold text-fg/80 transition hover:border-danger/60 hover:text-danger-text disabled:opacity-50"
+          className="rounded-lg border border-edge bg-canvas px-3.5 py-1.5 text-[11px] font-semibold text-fg/80 transition lit-ring-danger/60 hover:text-danger-text disabled:opacity-50"
         >
           Nie wznawiaj
         </button>

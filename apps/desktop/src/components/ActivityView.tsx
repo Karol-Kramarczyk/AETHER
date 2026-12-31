@@ -111,7 +111,7 @@ export function ActivityView({
                 className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
                   activeFilter === f.key
                     ? "bg-accent text-on-accent"
-                    : "border border-edge bg-surface text-fg/75 hover:border-accent-soft/60"
+                    : "border border-edge bg-surface text-fg/75 lit-ring-accent-soft/60"
                 }`}
               >
                 {f.label}

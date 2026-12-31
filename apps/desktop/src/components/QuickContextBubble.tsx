@@ -39,21 +39,21 @@ export function QuickContextBubble({
             </p>
           )}
         </div>
-        <button type="button" aria-label="Zamknij werdykt" onClick={onClose} className="shrink-0 rounded-full p-1 text-muted hover:bg-tint/8 hover:text-fg">
+        <button type="button" aria-label="Zamknij werdykt" onClick={onClose} className="shrink-0 rounded-full p-1 text-muted lit-tint/8 hover:text-fg">
           <CloseIcon />
         </button>
       </div>
       {view.error && <p role="alert" className="text-danger-text">{view.error}</p>}
       {result?.note && <p className="text-warn-text">{result.note}</p>}
       {approval ? (
-        <div className="space-y-2 border-t border-edge pt-2">
+        <div key={approval.id} className="aether-panel-enter space-y-2 border-t border-edge pt-2">
           <p className="text-[11px] text-warn-text">Potrzebna zgoda {approval.risk_level}</p>
           <ConsentRows approval={approval} />
           <div className="flex gap-1.5">
-            <button type="button" disabled={deciding} onClick={() => onApprove(approval.id)} className="flex-1 rounded-md bg-tint/12 px-2 py-1 font-medium hover:bg-tint/20 disabled:opacity-40">
+            <button type="button" disabled={deciding} onClick={() => onApprove(approval.id)} className="flex-1 rounded-md bg-tint/12 px-2 py-1 font-medium lit-tint/9 disabled:opacity-40">
               Zatwierdź
             </button>
-            <button type="button" disabled={deciding} onClick={() => onDeny(approval.id)} className="flex-1 rounded-md bg-danger/20 px-2 py-1 font-medium text-danger-text hover:bg-danger/30 disabled:opacity-40">
+            <button type="button" disabled={deciding} onClick={() => onDeny(approval.id)} className="flex-1 rounded-md bg-danger/20 px-2 py-1 font-medium text-danger-text lit-danger/12 disabled:opacity-40">
               Odrzuć
             </button>
           </div>

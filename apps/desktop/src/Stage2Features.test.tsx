@@ -119,7 +119,7 @@ describe("Stage 2 Basic Orb features, Personas, XP, and zero localStorage", () =
   it("ColorPickerPanel (/pick) samples colors and measures pixel distance (ΔX, ΔY)", () => {
     render(<ColorPickerPanel onClose={vi.fn()} />);
     expect(screen.getByTestId("color-picker-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("pick-copy-hex")).toHaveTextContent("#38BDF8");
+    expect(screen.getByTestId("pick-copy-hex")).toHaveTextContent("#9275E8");
 
     const canvas = screen.getByTestId("pick-canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({

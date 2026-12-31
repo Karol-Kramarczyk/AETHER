@@ -10,7 +10,7 @@ const PROMPTS: Array<{ label: string; prompt: (which: string) => string }> = [
 ];
 const QUOTE_CHARS = 160;
 const CHIP =
-  "rounded-full border border-edge bg-tint/5 px-2.5 py-1 text-[11px] text-fg/80 transition hover:border-edge-strong hover:text-fg disabled:opacity-40";
+  "rounded-full border border-edge bg-tint/5 px-2.5 py-1 text-[11px] text-fg/80 transition lit-tint/4 lit-ring-edge-strong hover:text-fg disabled:opacity-40";
 
 /** Quick follow-ups under a reply. Each one runs only after a click. */
 export function SmartChips({

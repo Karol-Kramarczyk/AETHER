@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { AetherOrb } from "./AetherOrb";
 import { OrbHudStage } from "./OrbHudStage";
@@ -29,22 +29,33 @@ describe("OrbHudStage", () => {
 });
 
 describe("AetherOrb", () => {
-  it("exposes its state and label, and moves only as much as the state needs", () => {
+  it("exposes its state and label, and takes the look of the state", () => {
     const { container, rerender } = render(<AetherOrb state="idle" label="Gotowy" />);
 
     const cases = [
-      { state: "idle", label: "Gotowy", motion: "idle" },
-      { state: "listening", label: "Nasłuchuję...", motion: "listening" },
-      { state: "thinking", label: "Analizowanie...", motion: "working" },
-      { state: "speaking", label: "Mówię...", motion: "speaking" },
-      { state: "error", label: "Błąd systemu", motion: "still" },
+      { state: "idle", label: "Gotowy", look: "idle" },
+      { state: "listening", label: "Nasłuchuję...", look: "listening" },
+      { state: "thinking", label: "Analizowanie...", look: "thinking" },
+      { state: "speaking", label: "Mówię...", look: "speaking" },
+      { state: "awaiting_approval", label: "Czekam na zgodę", look: "consent" },
+      { state: "error", label: "Błąd systemu", look: "blocked" },
     ] as const;
 
-    for (const { state, label, motion } of cases) {
+    for (const { state, label, look } of cases) {
       rerender(<AetherOrb state={state} label={label} />);
       expect(container.querySelector(`[data-orb-state='${state}']`)).toBeInTheDocument();
       expect(screen.getByRole("img")).toHaveAccessibleName(`Kula AETHER — stan: ${label}`);
-      expect(screen.getByTestId("orb-geometry")).toHaveAttribute("data-orb-motion", motion);
+      expect(screen.getByTestId("orb-geometry")).toHaveAttribute("data-orb-visual-state", look);
     }
+  });
+
+  it("wakes up under the cursor", () => {
+    render(<AetherOrb state="idle" label="Gotowy" sleep />);
+    const geometry = screen.getByTestId("orb-geometry");
+    expect(geometry).toHaveAttribute("data-orb-visual-state", "sleep");
+    fireEvent.pointerEnter(screen.getByRole("img").parentElement!);
+    expect(geometry).toHaveAttribute("data-orb-visual-state", "idle");
+    fireEvent.pointerLeave(screen.getByRole("img").parentElement!);
+    expect(geometry).toHaveAttribute("data-orb-visual-state", "sleep");
   });
 });

@@ -2,10 +2,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import { publishVoiceLevel } from "../services/voiceLevel";
-import type { OrbState } from "../types/system";
 import { CommandInput } from "./CommandInput";
 import { PillStack } from "./MicroPill";
-import { ERROR_MS, OrbEyes } from "./OrbEyes";
+import { OrbEyes } from "./OrbEyes";
+import type { OrbVisualState } from "./orbVisual";
 import { ReplyText } from "./ReplyText";
 
 const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
@@ -31,59 +31,61 @@ describe("Orb eyes", () => {
     vi.restoreAllMocks();
   });
 
-  it.each<[OrbState, string]>([
+  it.each<[OrbVisualState, string]>([
     ["idle", "calm"],
-    ["listening", "focus"],
+    ["listening", "listen"],
     ["thinking", "think"],
     ["speaking", "talk"],
-    ["sleeping", "rest"],
-    ["error", "worried"],
-  ])("look %s as %s", (state, expected) => {
-    render(<OrbEyes state={state} />);
+    ["consent", "calm"],
+    ["blocked", "cross"],
+    ["success", "happy"],
+    ["music", "happy"],
+    ["focus", "calm"],
+    ["sleep", "rest"],
+  ])("look %s as %s", (look, expected) => {
+    render(<OrbEyes look={look} />);
     expect(mood()).toBe(expected);
   });
 
-  it("rest during Do Not Disturb, but wake up for work", () => {
-    const { rerender } = render(<OrbEyes state="idle" asleep />);
-    expect(mood()).toBe("rest");
-    rerender(<OrbEyes state="listening" asleep />);
-    expect(mood()).toBe("focus");
-  });
-
-  it("smile for a moment on hover and after finished work, then calm down", () => {
-    const { rerender } = render(<OrbEyes state="idle" hovered />);
-    expect(mood()).toBe("happy");
-    wait(800);
-    expect(mood()).toBe("calm");
-    rerender(<OrbEyes state="completed" />);
+  it("smile for a moment on hover, then calm down", () => {
+    render(<OrbEyes look="idle" hovered />);
     expect(mood()).toBe("happy");
     wait(800);
     expect(mood()).toBe("calm");
   });
 
-  it("stop worrying when the error pill is gone", () => {
-    render(<OrbEyes state="error" />);
-    wait(ERROR_MS - 100);
+  it("show a feeling only while there is nothing else to show", () => {
+    const { rerender } = render(<OrbEyes look="idle" feeling="surprised" />);
+    expect(mood()).toBe("surprised");
+    rerender(<OrbEyes look="sleep" feeling="worry" />);
     expect(mood()).toBe("worried");
-    wait(200);
+    rerender(<OrbEyes look="consent" feeling="surprised" />);
     expect(mood()).toBe("calm");
+    rerender(<OrbEyes look="blocked" feeling="happy" />);
+    expect(mood()).toBe("cross");
+  });
+
+  it("stay still in time of focus: no blinking and no looking after the cursor", () => {
+    render(<OrbEyes look="focus" />);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(eyes().querySelector(".eye-gaze")).not.toHaveAttribute("data-follows");
   });
 
   it("blink every 4–7 seconds and in answer to a click", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
-    const { rerender } = render(<OrbEyes state="idle" />);
+    const { rerender } = render(<OrbEyes look="idle" />);
     wait(5400);
     expect(lid().dataset.blink).toBeUndefined();
     wait(150);
     expect(lid().dataset.blink).toBe("1");
     wait(450);
     expect(lid().dataset.blink).toBeUndefined();
-    rerender(<OrbEyes state="idle" pokes={1} />);
+    rerender(<OrbEyes look="idle" pokes={1} />);
     expect(lid().dataset.blink).toBe("1");
   });
 
   it("leave no timer or frame running in a hidden window, and start again when it returns", () => {
-    render(<OrbEyes state="idle" />);
+    render(<OrbEyes look="idle" />);
     expect(vi.getTimerCount()).toBe(1);
     hideWindow(true);
     fireEvent.pointerMove(window, { clientX: 40, clientY: 40 });
@@ -94,20 +96,20 @@ describe("Orb eyes", () => {
 
   it("keep a still expression with reduced motion", () => {
     reduceMotion(true);
-    const { rerender } = render(<OrbEyes state="idle" />);
-    rerender(<OrbEyes state="idle" hovered pokes={1} />);
+    const { rerender } = render(<OrbEyes look="idle" />);
+    rerender(<OrbEyes look="idle" hovered pokes={1} />);
     fireEvent.pointerMove(window, { clientX: 40, clientY: 40 });
     wait(20_000);
     expect(mood()).toBe("calm");
     expect(lid().dataset.blink).toBeUndefined();
-    expect(eyes().innerHTML).not.toContain("translate(");
+    expect(eyes().querySelector<HTMLElement>(".eye-gaze")!.style.transform).toBe("");
   });
 
   it("move with the voice only while speaking", () => {
-    const { rerender } = render(<OrbEyes state="speaking" />);
+    const { rerender } = render(<OrbEyes look="speaking" />);
     act(() => publishVoiceLevel(1));
     expect(lid().firstElementChild).toHaveStyle({ transform: "translateY(-2.50%) scaleY(0.740)" });
-    rerender(<OrbEyes state="idle" />);
+    rerender(<OrbEyes look="idle" />);
     act(() => publishVoiceLevel(1));
     expect((lid().firstElementChild as HTMLElement).style.transform).toBe("");
   });

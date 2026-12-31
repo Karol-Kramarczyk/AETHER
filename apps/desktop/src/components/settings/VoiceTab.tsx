@@ -220,7 +220,7 @@ export function VoiceTab({
               className={`rounded-lg border p-3 text-left transition disabled:opacity-60 ${
                 effect === item.id
                   ? "border-accent bg-accent/15"
-                  : "border-edge bg-tint/4 hover:border-edge-strong"
+                  : "border-edge bg-tint/4 lit-ring-edge-strong"
               }`}
             >
               <span className="font-medium">{item.label}</span>

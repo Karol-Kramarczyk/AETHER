@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RegEx & Cron Lab — AETHER</title>
   <style>
-    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(186,230,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #38bdf8; }
+    :root { color-scheme: dark; --bg: #04070d; --surface: rgba(13,23,40,0.88); --elev: rgba(18,32,54,0.92); --border: rgba(196,181,253,0.16); --fg: #f0f6fc; --muted: #8fa3b8; --accent: #9275e8; }
     * { box-sizing: border-box; }
     body { margin: 0; padding: 14px; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 12px; }
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     button { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 9px; padding: 6px 11px; font-size: 12px; cursor: pointer; }
-    button.active { border-color: rgba(56,189,248,0.6); background: rgba(56,189,248,0.16); color: #cdeefe; }
+    button.active { border-color: rgba(146,117,232,0.6); background: rgba(146,117,232,0.16); color: #e0d7fd; }
     .panel { display: none; flex-direction: column; gap: 10px; }
     .panel.active { display: flex; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
     input, textarea, select { background: var(--elev); border: 1px solid var(--border); color: var(--fg); border-radius: 9px; padding: 7px 10px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
     textarea { width: 100%; min-height: 95px; resize: vertical; }
     .box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-word; }
-    mark { background: rgba(56,189,248,0.28); color: #f0f6fc; border-radius: 3px; padding: 0 2px; }
+    mark { background: rgba(146,117,232,0.28); color: #f0f6fc; border-radius: 3px; padding: 0 2px; }
     .warn { color: #fbd58a; font-size: 11px; }
     .cron-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
     .cron-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }

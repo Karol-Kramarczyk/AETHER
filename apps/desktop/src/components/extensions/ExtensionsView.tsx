@@ -502,7 +502,7 @@ export function ExtensionsView({
     <section
       aria-label="Rozszerzenia i Sklep"
       data-testid="extensions-view"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6"
+      className="aether-panel-enter flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4 sm:px-6"
     >
       <div className="mx-auto w-full max-w-5xl space-y-5">
         {/* Top bar: 2 tabs + offline sources/update action */}
@@ -517,7 +517,7 @@ export function ExtensionsView({
               className={`rounded-xl border px-3.5 py-1.5 text-xs font-medium transition ${
                 tab === "installed"
                   ? "border-accent/40 bg-accent/15 text-fg"
-                  : "border-transparent text-muted hover:bg-tint/5 hover:text-fg"
+                  : "border-transparent text-muted lit-tint/5 hover:text-fg"
               }`}
             >
               Zainstalowane
@@ -536,7 +536,7 @@ export function ExtensionsView({
               className={`rounded-xl border px-3.5 py-1.5 text-xs font-medium transition ${
                 tab === "store"
                   ? "border-accent/40 bg-accent/15 text-fg"
-                  : "border-transparent text-muted hover:bg-tint/5 hover:text-fg"
+                  : "border-transparent text-muted lit-tint/5 hover:text-fg"
               }`}
             >
               Sklep
@@ -1188,9 +1188,9 @@ export function ExtensionsView({
           aria-modal="true"
           aria-label={`Karta uprawnień: ${preview.name}`}
           data-testid="install-permission-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4"
+          className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div className="aether-card w-full max-w-lg space-y-4 border border-edge-strong bg-solid p-5 text-xs text-fg">
+          <div className="aether-card aether-panel-enter w-full max-w-lg space-y-4 border border-edge-strong bg-solid p-5 text-xs text-fg">
             <header className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-accent-text">
@@ -1288,9 +1288,9 @@ export function ExtensionsView({
           aria-modal="true"
           aria-label="Zbiorcza Karta uprawnień"
           data-testid="batch-permission-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4"
+          className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div className="aether-card max-h-[85vh] w-full max-w-xl space-y-4 overflow-y-auto border border-edge-strong bg-solid p-5 text-xs text-fg">
+          <div className="aether-card aether-panel-enter max-h-[85vh] w-full max-w-xl space-y-4 overflow-y-auto border border-edge-strong bg-solid p-5 text-xs text-fg">
             <header className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-accent-text">

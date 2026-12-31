@@ -1,27 +1,30 @@
-# ADR-0009: Etap 8 — Voice Engine (Push-to-Talk, Conversation Mode, STT/TTS)
+# ADR-0009: Stage 8 — Voice Engine (Push-to-Talk, Conversation Mode, STT/TTS)
 
-**Status:** Zaakceptowany i wdrożony  
-**Data:** 2026-12-06  
-**Zakres:** `backend/aether/voice/`, `backend/aether/api/voice.py`, `backend/aether/api/server.py`, `backend/aether/core/diagnostics.py`
+- **Status:** Accepted and implemented
+- **Date:** 2026-12-06
+- **Scope:** `backend/aether/voice/`, `backend/aether/api/voice.py`, `backend/aether/api/server.py`, `backend/aether/core/diagnostics.py`
 
-## Kontekst
-Zgodnie z sekcją §7 i Etapem 8 (§20) pliku `README.md`, głos w AETHER jest funkcją opcjonalną, aktywowaną wyłącznie świadomym przyciskiem lub skrótem push-to-talk (bez wake word i bez ciągłego nasłuchiwania w tle), z obsługą Conversation Mode (kontynuowane nasłuchiwanie po odpowiedzi aż do ręcznego zakończenia sesji), wyborem głosu, szybkością mówienia, głośnością oraz natychmiastowym przerywaniem wypowiedzi.
+## Context
 
-## Decyzje architektoniczne
-1. **Modularny podział w `backend/aether/voice/`**:
-   - `models.py` — typowane schematy Pydantic (`VoiceState`, `VoiceProfile`, `VoiceSettingsModel`, `VoiceEngineCapability`, `VoiceStatusResponse`, `STTResult`, `TTSResult`).
-   - `audio_input.py` — `AudioInputAdapter` + `LocalAudioInput` z leniwą detekcją `sounddevice`/`pyaudio` i bezpiecznym fallbackiem bez sprzętu audio (otwiera mikrofon wyłącznie po jawnej komendzie `start_session()`).
-   - `stt.py` — `STTEngine` + `FasterWhisperSTTEngine` z leniwym importem (brak pakietu lub modelu nigdy nie blokuje startu backendu).
-   - `tts.py` — `TTSEngine` + `LocalTTSEngine` (profile `pl-PL-aether-neutral`, `pl-PL-aether-calm`, `en-US-aether-neutral`, detekcja `piper`/`pyttsx3`, uczciwa sygnalizacja `fallback_to_browser_tts=True`, gdy brak lokalnego silnika TTS).
-   - `audio_output.py` — `AudioOutputAdapter` + `LocalAudioOutput` z obsługą `interrupt()`, `stop()`, regulacją głośności i zwalnianiem zasobów.
-   - `controller.py` — wątkowo-bezpieczny `VoiceEngine` / `ConversationController` zarządzający stanami `idle` / `listening` / `processing` / `speaking`, Conversation Mode i trwałością niesekretnych ustawień w SQLite.
-2. **Gwarancje prywatności i zasobów**:
-   - Na starcie oraz po restarcie backendu mikrofon jest zawsze wyłączony (`session_active=False`, `microphone_active=False`, `wake_word_enabled=False`).
-   - Wyłączenie `voice_enabled=False`, wywołanie `POST /api/v1/voice/session/stop` lub zamknięcie backendu (lifespan `finally: resolved_voice_engine.shutdown()`) natychmiast przerywa odtwarzanie i zwalnia zasoby wejścia oraz wyjścia audio.
-3. **Uwierzytelnione REST API (`/api/v1/voice/*`) i diagnostyka**:
-   - Endpointy `/status`, `/settings`, `/session/start`, `/session/stop`, `/interrupt`, `/speak`, `/utterance` wymagają tokenu sesyjnego na `127.0.0.1`.
-   - `core/diagnostics.py` raportuje rzeczywisty stan `voice_microphone`, `voice_stt` i `voice_tts` bez aktywowania mikrofonu.
+According to §7 and Stage 8 (§20) of the project specification, which [README.md](../../README.md) held at the time, voice in AETHER is an optional feature that is activated only by a deliberate button press or a push-to-talk shortcut (no wake word and no continuous listening in the background). It supports Conversation Mode (listening continues after an answer until the user ends the session by hand), a choice of voice, speaking rate, volume and immediate interruption of speech.
 
-## Konsekwencje
-- Brak ciężkich obowiązkowych zależności; pełna testowalność w środowiskach headless (Linux CI/cloud) przez wstrzykiwane adaptery mockujące.
-- Gotowy kontrakt pod interfejs push-to-talk i ustawienia głosu w aplikacji desktopowej.
+## Architecture decisions
+
+1. **Modular structure in `backend/aether/voice/`**:
+   - `models.py`: typed Pydantic schemas (`VoiceState`, `VoiceProfile`, `VoiceSettingsModel`, `VoiceEngineCapability`, `VoiceStatusResponse`, `STTResult`, `TTSResult`).
+   - `audio_input.py`: `AudioInputAdapter` + `LocalAudioInput` with lazy detection of `sounddevice`/`pyaudio` and a safe fallback without audio hardware (it opens the microphone only after an explicit `start_session()` command).
+   - `stt.py`: `STTEngine` + `FasterWhisperSTTEngine` with a lazy import (a missing package or model never blocks the start of the backend).
+   - `tts.py`: `TTSEngine` + `LocalTTSEngine` (the profiles `pl-PL-aether-neutral`, `pl-PL-aether-calm` and `en-US-aether-neutral`, detection of `piper`/`pyttsx3`, and an honest `fallback_to_browser_tts=True` signal when there is no local TTS engine).
+   - `audio_output.py`: `AudioOutputAdapter` + `LocalAudioOutput` with `interrupt()`, `stop()`, volume control and release of resources.
+   - `controller.py`: a thread-safe `VoiceEngine` / `ConversationController` that manages the `idle` / `listening` / `processing` / `speaking` states, Conversation Mode and the persistence of non-secret settings in SQLite.
+2. **Privacy and resource guarantees**:
+   - At startup and after a restart of the backend, the microphone is always off (`session_active=False`, `microphone_active=False`, `wake_word_enabled=False`).
+   - Setting `voice_enabled=False`, calling `POST /api/v1/voice/session/stop` or closing the backend (lifespan `finally: resolved_voice_engine.shutdown()`) stops playback at once and releases the audio input and output resources.
+3. **Authenticated REST API (`/api/v1/voice/*`) and diagnostics**:
+   - The endpoints `/status`, `/settings`, `/session/start`, `/session/stop`, `/interrupt`, `/speak` and `/utterance` require the session token on `127.0.0.1`.
+   - `core/diagnostics.py` reports the real state of `voice_microphone`, `voice_stt` and `voice_tts` without activating the microphone.
+
+## Consequences
+
+- No heavy mandatory dependencies; fully testable in headless environments (Linux CI/cloud) through injected mock adapters.
+- A ready contract for the push-to-talk interface and the voice settings in the desktop app.

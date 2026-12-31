@@ -84,15 +84,23 @@ export function PlayingPill({
 export function NowPlayingPill({
   transport,
   onOpen,
+  onPlaying,
   className,
 }: {
   transport: AetherTransport;
   onOpen?: () => void;
+  /** Tells the Orb what the pill knows; `false` also when the pill is taken away. */
+  onPlaying?: (playing: boolean) => void;
   className?: string;
 }) {
   const { data, load } = useWidget(transport, PILL_POLL_MS);
   const track = [data?.media.title, data?.media.artist].filter(Boolean).join(" — ");
-  if (!data?.media.playing || !track) {
+  const playing = Boolean(data?.media.playing && track);
+  useEffect(() => {
+    onPlaying?.(playing);
+    return () => onPlaying?.(false);
+  }, [onPlaying, playing]);
+  if (!playing) {
     return null;
   }
   return (
@@ -133,7 +141,7 @@ export function OrbWidgetPanel({
   };
   const media = (action: MediaAction) => void act(() => transport.controlMedia!(action));
   const track = [data?.media.title, data?.media.artist].filter(Boolean).join(" — ");
-  const button = "rounded-lg p-2 hover:bg-tint/10";
+  const button = "rounded-lg p-2 lit-tint/10";
   return (
     <div data-testid="orb-widget-panel" className="space-y-3 text-xs">
       <dl className="grid grid-cols-2 gap-2">

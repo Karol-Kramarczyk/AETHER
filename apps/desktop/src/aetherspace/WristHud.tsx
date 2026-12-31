@@ -38,7 +38,7 @@ export function WristHud({ ref, context, onStopCamera }: WristHudProps) {
         data-ar-magnet=""
         disabled={!context.microphoneOn}
         onClick={context.onMuteMicrophone}
-        className={`${BUTTON} bg-tint/8 hover:bg-tint/15`}
+        className={`${BUTTON} bg-tint/8 lit-tint/8`}
       >
         <MicOffIcon /> {context.microphoneOn ? "Wycisz" : "Wyciszony"}
       </button>
@@ -47,7 +47,7 @@ export function WristHud({ ref, context, onStopCamera }: WristHudProps) {
         data-ar-magnet=""
         title="Wyłącz kamerę"
         onClick={onStopCamera}
-        className={`${BUTTON} bg-danger/25 text-danger-text hover:bg-danger/40`}
+        className={`${BUTTON} bg-danger/25 text-danger-text lit-danger/20`}
       >
         <StopIcon /> Stop
       </button>

@@ -2659,6 +2659,27 @@ describe("assistant features in the app", () => {
     await waitFor(() => expect(screen.queryByTestId("notifications-panel")).not.toBeInTheDocument());
   });
 
+  it("lets the Orb nod to the music in Do Not Disturb, and shows the half-moon when it stops", async () => {
+    const now = Date.now() / 1000;
+    const dnd = { active: true, manual: true, rule: null };
+    const media = { available: true, playing: true, title: "Lofi", artist: "Radio" };
+    const getOrbWidget = vi.fn().mockResolvedValue({ media, cpu_percent: 5, ram_percent: 40 });
+    const controlMedia = vi.fn().mockResolvedValue({});
+    const transport = makeTransport({
+      getDesktopSettings: vi.fn().mockResolvedValue({ floating_orb_always_on_top: true, orb_widget_enabled: true } as DesktopSettings),
+      getReminders: vi.fn().mockResolvedValue({ now, active: [], due: [], unread: 0, dnd }),
+      getOrbWidget,
+      controlMedia,
+    });
+    render(<App transport={transport} pollIntervalMs={50} />);
+    const look = () => screen.getByTestId("orb-geometry").dataset.orbVisualState;
+    await waitFor(() => expect(look()).toBe("music"));
+    getOrbWidget.mockResolvedValue({ media: { ...media, playing: false }, cpu_percent: 5, ram_percent: 40 });
+    fireEvent.click(screen.getByRole("button", { name: "Wstrzymaj odtwarzanie" }));
+    await waitFor(() => expect(look()).toBe("focus"));
+    expect(controlMedia).toHaveBeenCalledWith("play_pause");
+  });
+
   it("applies the saved theme and accent to the whole window", async () => {
     const settings = {
       autostart_enabled: false,

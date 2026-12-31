@@ -46,7 +46,7 @@ export function PlaybookSettingsCard({
             data-testid="playbooks-refresh-btn"
             disabled={loading || busy}
             onClick={() => void onRefresh()}
-            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
+            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition lit-accent/19 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież playbooki"}
           </button>
@@ -121,7 +121,7 @@ export function PlaybookSettingsCard({
                     data-testid={`playbook-delete-btn-${playbook.id}`}
                     disabled={busy || isDeleting}
                     onClick={() => void onDelete(playbook.id)}
-                    className="rounded-lg shrink-0 border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:opacity-45"
+                    className="rounded-lg shrink-0 border border-danger/50 bg-danger/12 px-2.5 py-1 text-[11px] font-semibold text-danger-text transition lit-danger/15 disabled:opacity-45"
                   >
                     {isDeleting ? "Usuwanie..." : "Usuń"}
                   </button>

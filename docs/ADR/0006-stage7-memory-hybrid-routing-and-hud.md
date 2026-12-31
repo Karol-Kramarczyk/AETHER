@@ -1,30 +1,33 @@
-# ADR-0006: Etap 7 — Memory System, odzyskiwanie sesji, hybrydowy routing LLM i HUD wokół Orba
+# ADR-0006: Stage 7 — Memory System, session recovery, hybrid LLM routing and a HUD around the Orb
 
-**Status:** Zaakceptowany i wdrożony  
-**Data:** 2026-12-06  
-**Zakres:** `backend/aether/core/memory/`, `backend/aether/ai/intent.py`, `backend/aether/api/memory.py`, `backend/aether/api/commands.py`, `backend/aether/database/sqlite_store.py`, `apps/desktop/src/components/OrbHudStage.tsx`, `SessionRecoveryCard.tsx`, `MemorySettingsCard.tsx`
+- **Status:** Accepted and implemented
+- **Date:** 2026-12-06
+- **Scope:** `backend/aether/core/memory/`, `backend/aether/ai/intent.py`, `backend/aether/api/memory.py`, `backend/aether/api/commands.py`, `backend/aether/database/sqlite_store.py`, `apps/desktop/src/components/OrbHudStage.tsx`, `SessionRecoveryCard.tsx`, `MemorySettingsCard.tsx`
 
-## Kontekst
-Etap 7 realizuje wymagania sekcji 8 i 20 (Etap 7) pliku `README.md` oraz dwa uzupełniające usprawnienia użyteczności:
-1. **Hybrydowe rozumienie naturalnych poleceń (Część A)** — rozpoznawanie naturalnych sformułowań (np. „włącz notatnik”, „ile mam ramu?”) przez lokalny model Ollama bez osłabiania deterministycznej ścieżki ani granic bezpieczeństwa R0–R4.
-2. **Mechanika HUD wokół centralnego Orba (Część B)** — pojawianie się kafelka zadania w jednym z 4 slotów wokół kuli AETHER z pojedynczą, lekką linią łączącą SVG w palecie `#101114`/`#191A20`/`#F2F2F5`/`#9275E8`.
-3. **System pamięci lokalnej i odzyskiwanie sesji (Część C)** — pamięć użytkownika, projektowa, systemowa i zadań w SQLite (v6) oraz pojedyncze pytanie o wznowienie ostatniego przerwanego zadania po starcie.
+## Context
 
-## Decyzje architektoniczne
-1. **Hybrydowy routing intencji (`HybridIntentPlanner`)**:
-   - Szybka ścieżka deterministyczna w `RuleBasedTaskPlanner` ma zawsze pierwszeństwo (0 ms, bez obciążania GPU).
-   - Gdy deterministyczny planer nie rozpozna polecenia, a lokalna Ollama odpowiada, `HybridIntentPlanner` wywołuje `generate_intent_completion` w trybie `format: "json"` (`temperature=0.0`, `num_ctx<=2048`) z katalogiem dostępnych narzędzi R0–R3 z `ToolRegistry`.
-   - Wynik JSON przechodzi przez ścisłą walidację Pydantic (`LLMIntentClassification` + `spec.args_model.model_validate`), z blokadą narzędzi R4 i krótkim cache po stronie serwera (TTL 60 s), dzięki czemu `/commands/route` i `/tasks` nie odpytują Ollamy dwukrotnie.
-   - Każde wywołanie narzędzia z intencji LLM przechodzi pełną ścieżkę `PermissionManager` (R0–R4, zgody, allowlisty) i `ToolRegistry` + `verifier`. Niepoprawny JSON, intencja `"chat"` lub brak Ollamy skutkują bezpiecznym fallbackiem.
-2. **SQLite v5 -> v6 i `MemoryManager`**:
-   - Tabela `memory_entries` przechowuje wpisy kategorii `user`, `project`, `system` wraz z jawnym `source`, flagą `confirmed` (odróżnienie faktów potwierdzonych od wniosków) i `verified_at` (dla wykrywania nieaktualnych danych `is_stale`).
-   - Zapis sekretów (hasła, tokeny, klucze API, `Bearer`) jest blokowany (`MemoryValidationError` -> HTTP 422), a treści są dodatkowo redagowane przez `redact_text`.
-   - Przy starcie backendu `prepare_startup_session_recovery` przenosi przerwane zadania posiadające kroki do stanu `paused` i oznacza **wyłącznie jedno najnowsze** flagą `recovery_pending = 1`. Przed wznowieniem `verify_environment_for_resume` wykonuje nieinwazyjne sprawdzenie `workspace_dir`, `project_root`, gałęzi i statusu Git (`shell=False`, bez operacji destrukcyjnych), plików wynikowych i dostępności narzędzi.
-3. **Lekki układ HUD (`OrbHudStage`)**:
-   - 3-kolumnowy układ Grid (`>= 1024px`) umieszcza `TaskTile` w jednym z 4 slotów (`top-left`, `top-right`, `bottom-left`, `bottom-right`) w lewym lub prawym skrzydle, `AetherOrb` w kolumnie centralnej, a `CommandInput` w osobnym wierszu poniżej — gwarantując brak nachodzenia elementów.
-   - Pojedyncza linia SVG (`#9275E8`) jest przeliczana przez `ResizeObserver` bez ciągłych pętli animacji, z responsywnym fallbackiem pionowym na węższych oknach.
+Stage 7 implements the requirements of sections 8 and 20 (Stage 7) of the project specification, which [README.md](../../README.md) held at the time, and two additional usability improvements:
+1. **Hybrid understanding of natural commands (Part A)**: a local Ollama model recognizes natural phrases (for example “open Notepad” or “how much RAM do I have?”, said in Polish) without weakening the deterministic path or the R0–R4 security limits.
+2. **HUD mechanics around the central Orb (Part B)**: the task tile appears in one of 4 slots around the AETHER sphere, with a single, light SVG connecting line in the palette `#101114`/`#191A20`/`#F2F2F5`/`#9275E8`.
+3. **Local memory and session recovery (Part C)**: user, project, system and task memory in SQLite (v6), and a single question after startup about resuming the last interrupted task.
 
-## Konsekwencje
-- Brak dodatkowych zależności zewnętrznych.
-- Zachowana pełna izolacja lokalna (`127.0.0.1`), brak sekretów w pamięci i frontendzie.
-- Fundament pod Etap 8 (Voice Engine) i dalsze rozszerzenia kontekstu projektowego.
+## Architecture decisions
+
+1. **Hybrid intent routing (`HybridIntentPlanner`)**:
+   - The fast deterministic path in `RuleBasedTaskPlanner` always has priority (0 ms, no GPU load).
+   - When the deterministic planner does not recognize a command and the local Ollama responds, `HybridIntentPlanner` calls `generate_intent_completion` in `format: "json"` mode (`temperature=0.0`, `num_ctx<=2048`) with the catalog of available R0–R3 tools from `ToolRegistry`.
+   - The JSON result goes through strict Pydantic validation (`LLMIntentClassification` + `spec.args_model.model_validate`), with R4 tools blocked and a short server-side cache (TTL 60 s), so `/commands/route` and `/tasks` do not query Ollama twice.
+   - Every tool call that comes from an LLM intent goes through the full path of `PermissionManager` (R0–R4, consents, allowlists) and `ToolRegistry` + `verifier`. Invalid JSON, a `"chat"` intent or a missing Ollama result in a safe fallback.
+2. **SQLite v5 -> v6 and `MemoryManager`**:
+   - The `memory_entries` table stores entries in the `user`, `project` and `system` categories with an explicit `source`, a `confirmed` flag (which separates confirmed facts from inferences) and `verified_at` (to detect outdated data, `is_stale`).
+   - Saving secrets (passwords, tokens, API keys, `Bearer`) is blocked (`MemoryValidationError` -> HTTP 422), and `redact_text` additionally redacts the content.
+   - When the backend starts, `prepare_startup_session_recovery` moves interrupted tasks that have steps to the `paused` state and marks **only the single newest one** with the flag `recovery_pending = 1`. Before a resume, `verify_environment_for_resume` runs a non-invasive check of `workspace_dir`, `project_root`, the Git branch and status (`shell=False`, no destructive operations), the result files and the availability of tools.
+3. **Light HUD layout (`OrbHudStage`)**:
+   - A 3-column Grid layout (`>= 1024px`) places `TaskTile` in one of 4 slots (`top-left`, `top-right`, `bottom-left`, `bottom-right`) in the left or right wing, `AetherOrb` in the center column and `CommandInput` in a separate row below, which guarantees that the elements do not overlap.
+   - A `ResizeObserver` recalculates the single SVG line (`#9275E8`) without continuous animation loops, with a responsive vertical fallback in narrower windows.
+
+## Consequences
+
+- No additional external dependencies.
+- Full local isolation is kept (`127.0.0.1`), with no secrets in the Memory System or in the frontend.
+- A foundation for Stage 8 (Voice Engine) and for further extensions of the project context.

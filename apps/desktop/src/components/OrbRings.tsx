@@ -3,6 +3,7 @@ import type { AetherTransport } from "../services/apiClient";
 import { useReducedMotion, useWindowVisible } from "../services/useDisplay";
 import { publishVoiceLevel } from "../services/voiceLevel";
 import type { ReminderItem } from "../types/system";
+import { HEX_PATH_HALO, HEX_PATH_TIMER } from "./AetherBrandMark";
 
 const REOPEN_MS = 700;
 /** Longer countdowns would leave an arc that seems frozen. */
@@ -17,7 +18,7 @@ export function countdownShare(active: ReminderItem[], now: number): number | nu
 }
 
 /**
- * Two thin rings around the sphere: one follows the real loudness of speech or the microphone, the
+ * Two thin hexagonal rings around the Orb: one follows the real loudness of speech or the microphone, the
  * other shrinks with the nearest timer. Loudness goes straight to the DOM, without React renders,
  * and lights the whole Orb through `--orb-audio-level`.
  */
@@ -30,7 +31,7 @@ export function OrbRings({
   transport: AetherTransport;
   audioActive: boolean;
   reminders: ReminderItem[];
-  /** Diameter of the sphere: pixels or a CSS length. */
+  /** Size of the Orb, whose coordinates the rings share: pixels or a CSS length. */
   size: number | string;
 }) {
   const ringRef = useRef<HTMLSpanElement | null>(null);
@@ -61,7 +62,7 @@ export function OrbRings({
       orb?.style.setProperty("--orb-audio-level", shown.toFixed(3));
       const ring = ringRef.current;
       if (ring) {
-        ring.style.transform = `scale(${(1.03 + shown * 0.22).toFixed(3)})`;
+        ring.style.transform = `scale(${(1.02 + shown * 0.13).toFixed(3)})`;
         ring.style.opacity = (0.3 + shown * 0.7).toFixed(2);
       }
     };
@@ -117,24 +118,26 @@ export function OrbRings({
           ref={ringRef}
           data-testid="orb-audio-ring"
           data-live={follow}
-          className="absolute inset-0 rounded-full border-2 border-accent-soft"
-          style={{ transform: "scale(1.06)", opacity: 0.55 }}
-        />
+          className="absolute inset-0"
+          style={{ transform: "scale(1.04)", opacity: 0.55 }}
+        >
+          <svg viewBox="-104 -104 208 208" fill="none" className="h-full w-full overflow-visible">
+            <path d={HEX_PATH_HALO} stroke="var(--rim-1, #B492FF)" strokeWidth="2.6" />
+          </svg>
+        </span>
       )}
       {share !== null && (
         <svg
           data-testid="orb-timer-arc"
           data-share={share.toFixed(3)}
-          viewBox="0 0 100 100"
-          className="absolute inset-0 h-full w-full -rotate-90 overflow-visible"
+          viewBox="-104 -104 208 208"
+          fill="none"
+          className="orb-timer-arc absolute inset-0 h-full w-full overflow-visible"
         >
-          <circle
-            cx="50"
-            cy="50"
-            r="50"
-            fill="none"
-            stroke="var(--color-accent)"
-            strokeWidth="1.3"
+          <path
+            d={HEX_PATH_TIMER}
+            stroke="var(--rim-1, #B492FF)"
+            strokeWidth="2.6"
             strokeLinecap="round"
             pathLength={1}
             strokeDasharray={`${share} 1`}

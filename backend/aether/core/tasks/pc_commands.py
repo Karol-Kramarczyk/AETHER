@@ -114,9 +114,12 @@ _OUTPUT = re.compile(
 )
 _APP_VOLUME = re.compile(
     r"^(?:ustaw )?glosnosc (?P<pl>[a-z][\w .-]{1,40}?) na (?P<pl_level>\d{1,3})(?: procent)?$|"
-    r"^set (?P<en>[a-z][\w .-]{1,40}?) volume to (?P<en_level>\d{1,3})(?: percent)?$"
+    r"^set (?:(?:the|my) )?(?P<en>[a-z][\w .-]{1,40}?)(?: s)? volume to (?P<en_level>\d{1,3})(?: percent)?$"
 )
-_NOT_APPS = frozenset({"glowna", "systemu", "komputera", "dzwieku", "windows", "master", "system", "computer"})
+# Names of the main volume, which `computer_commands` understands, and an article left without a name.
+_NOT_APPS = frozenset(
+    {"glowna", "systemu", "komputera", "dzwieku", "windows", "main", "master", "system", "computer", "pc", "the", "my"}
+)
 _SNAP = (
     (re.compile(r"^(?:przenies|przerzuc|daj)(?: okno)?(?P<window>(?: \w+){0,5}?) na (?:drugi|nastepny|inny) monitor$"), "move_next_monitor"),
     (re.compile(r"^move(?: the)?(?: window)?(?P<window>(?: \w+){0,5}?) to the (?:next|other|second) monitor$"), "move_next_monitor"),

@@ -91,7 +91,7 @@ export function VisionObservationCard({
           type="button"
           data-testid="vision-dismiss-btn"
           onClick={onDismiss}
-          className="rounded-lg border border-edge bg-canvas px-2.5 py-1.5 text-[11px] font-semibold text-fg/70 transition hover:border-accent-soft/70 hover:text-fg"
+          className="rounded-lg border border-edge bg-canvas px-2.5 py-1.5 text-[11px] font-semibold text-fg/70 transition lit-ring-accent-soft/70 hover:text-fg"
         >
           Ukryj
         </button>
@@ -109,7 +109,7 @@ export function VisionObservationCard({
               className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
                 result.mode === m.id
                   ? "border-accent-soft bg-accent/25 text-fg"
-                  : "border-edge bg-canvas text-fg/70 hover:border-accent-soft/60"
+                  : "border-edge bg-canvas text-fg/70 lit-ring-accent-soft/60"
               }`}
             >
               {m.label}
@@ -131,7 +131,7 @@ export function VisionObservationCard({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-lg border border-edge bg-canvas px-2.5 py-1 text-[11px] font-semibold text-accent-text transition hover:border-accent-soft/70 disabled:opacity-50"
+            className="rounded-lg border border-edge bg-canvas px-2.5 py-1 text-[11px] font-semibold text-accent-text transition lit-ring-accent-soft/70 disabled:opacity-50"
           >
             {busy ? "Analizowanie..." : "Analizuj obraz PNG/JPG"}
           </button>
@@ -214,7 +214,7 @@ export function VisionObservationCard({
               data-testid="vision-ocr-toggle"
               aria-expanded={showOcr}
               onClick={() => setShowOcr((prev) => !prev)}
-              className="rounded-lg border border-edge bg-canvas px-3 py-1 text-[11px] font-semibold text-fg/85 transition hover:border-accent-soft/70"
+              className="rounded-lg border border-edge bg-canvas px-3 py-1 text-[11px] font-semibold text-fg/85 transition lit-ring-accent-soft/70"
             >
               {showOcr ? "Ukryj tekst OCR" : "Pokaż tekst OCR"}
             </button>

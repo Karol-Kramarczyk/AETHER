@@ -59,7 +59,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="w-full border-t border-edge py-1.5 text-[11px] text-muted hover:bg-tint/5 hover:text-fg"
+          className="w-full border-t border-edge py-1.5 text-[11px] text-muted lit-tint/5 hover:text-fg"
         >
           {open ? "Zwiń" : `Rozwiń (${lines.length} linii)`}
         </button>

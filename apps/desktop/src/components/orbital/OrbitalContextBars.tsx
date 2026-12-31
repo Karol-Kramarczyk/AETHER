@@ -9,7 +9,7 @@ const TELEMETRY_POLL_MS = 1500;
 const MEDIA_POLL_MS = 2000;
 /** The slider sends its last position, not every pixel on the way. */
 const VOLUME_SEND_MS = 150;
-const BUTTON = "shrink-0 rounded-full p-1.5 text-muted transition-opacity hover:text-fg disabled:opacity-40";
+const BUTTON = "shrink-0 rounded-full p-1.5 text-muted transition hover:text-fg disabled:opacity-40";
 
 export interface OrbitalContextBarsProps {
   widget: OrbitalWidget;
@@ -319,12 +319,7 @@ export function OrbitalContextBars({
       data-closing={closing}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
-      className={`aether-orbital-bar pointer-events-auto w-[236px] text-fg ${side === "right" ? "aether-slide-right" : "aether-slide-left"}`}
-      style={
-        closing
-          ? { opacity: 0, transform: `translateX(${side === "right" ? -20 : 20}px) scale(0.96)`, transition: "transform 180ms ease-in, opacity 180ms ease-in" }
-          : undefined
-      }
+      className="aether-orbital-bar pointer-events-auto w-[236px] text-fg"
     >
       <div className="flex min-h-11 items-center">{content}</div>
       {error && (

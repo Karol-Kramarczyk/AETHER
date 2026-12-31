@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
 export const PRIMARY_BUTTON =
-  "rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-on-accent transition hover:bg-accent-hover disabled:opacity-45";
+  "rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-on-accent transition lit-accent-hover disabled:opacity-45";
 export const SECONDARY_BUTTON =
-  "rounded-lg border border-edge bg-tint/5 px-3.5 py-2 text-xs font-medium text-fg/90 transition hover:border-edge-strong hover:bg-tint/10 disabled:opacity-45";
+  "rounded-lg border border-edge bg-tint/5 px-3.5 py-2 text-xs font-medium text-fg/90 transition lit-ring-edge-strong lit-tint/5 disabled:opacity-45";
 export const DANGER_BUTTON =
-  "rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs font-medium text-danger-text transition hover:bg-danger/20 disabled:opacity-45";
+  "rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs font-medium text-danger-text transition lit-danger/11 disabled:opacity-45";
 export const FIELD =
   "rounded-lg border border-edge bg-canvas px-3 py-2 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none focus-visible:outline-none disabled:opacity-50";
 

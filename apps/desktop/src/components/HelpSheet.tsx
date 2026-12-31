@@ -52,7 +52,7 @@ export default function HelpSheet({ onClose }: { onClose?: () => void }) {
   }
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/70 p-4"
+      className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -60,11 +60,11 @@ export default function HelpSheet({ onClose }: { onClose?: () => void }) {
         aria-modal="true"
         aria-label="Ściąga"
         data-testid="help-sheet"
-        className="aether-float aether-tile-enter max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl p-6 text-xs text-fg"
+        className="aether-float aether-panel-enter max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl p-6 text-xs text-fg"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold">Ściąga</h2>
-          <button type="button" autoFocus aria-label="Zamknij ściągę" onClick={onClose} className="rounded-full p-1.5 text-muted hover:bg-tint/8 hover:text-fg">
+          <button type="button" autoFocus aria-label="Zamknij ściągę" onClick={onClose} className="rounded-full p-1.5 text-muted lit-tint/8 hover:text-fg">
             <CloseIcon />
           </button>
         </div>

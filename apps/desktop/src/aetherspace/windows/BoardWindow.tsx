@@ -85,7 +85,7 @@ function ToolButton(props: {
       disabled={props.disabled}
       onClick={props.onClick}
       className={`aether-ar-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-35 ${
-        props.pressed ? "bg-accent text-on-accent" : "bg-tint/8 text-fg/80 hover:bg-tint/15"
+        props.pressed ? "bg-accent text-on-accent" : "bg-tint/8 text-fg/80 lit-tint/8"
       }`}
     >
       {props.children}

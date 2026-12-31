@@ -1,27 +1,27 @@
-# ADR-0004: Etap 5 — Windows Control w granicach Tool Registry i Permission Manager (R0–R4)
+# ADR-0004: Stage 5 — Windows Control within the limits of the Tool Registry and Permission Manager (R0–R4)
 
-- **Status:** Zaimplementowane w Etapie 5
-- **Data:** 2026-12-06
-- **Kontekst:** [README.md](../../README.md) (Sekcje 9, 10, 19, 20) oraz [ADR-0003](0003-stage4-tool-registry-and-permissions.md)
+- **Status:** Implemented in Stage 5
+- **Date:** 2026-12-06
+- **Context:** the project specification, which [README.md](../../README.md) held at the time (sections 9, 10, 19 and 20), and [ADR-0003](0003-stage4-tool-registry-and-permissions.md)
 
-## 1. Cel i założenia bezpieczeństwa
+## 1. Goal and security assumptions
 
-Etap 5 wprowadza pierwsze rzeczywiste operacje sterowania Windows 11, ściśle podporządkowane architekturze bezpieczeństwa z Etapu 4:
-- Każde narzędzie działa wyłącznie przez `ToolRegistry` i `PermissionManager` (brak obejść, brak dowolnego `shell=True`, brak zewnętrznych zależności).
-- Każda operacja ma walidację argumentów (`ConfigDict(extra="forbid")`), walidację zakresu (`path_security.py`) oraz niezależną weryfikację rezultatu po wykonaniu (`verifier`).
+Stage 5 introduces the first real operations that control Windows 11, strictly subject to the security architecture from Stage 4:
+- Every tool works only through `ToolRegistry` and `PermissionManager` (no bypasses, no arbitrary `shell=True`, no external dependencies).
+- Every operation has argument validation (`ConfigDict(extra="forbid")`), scope validation (`path_security.py`) and an independent check of the result after it runs (`verifier`).
 
-## 2. Zaimplementowane narzędzia (`backend/aether/tools/windows_control.py`)
+## 2. Implemented tools (`backend/aether/tools/windows_control.py`)
 
-| Narzędzie | Poziom | Zakres i zabezpieczenia |
+| Tool | Level | Scope and safeguards |
 |---|---|---|
-| `windows.system_info` | **R0** | Odczyt parametrów OS, CPU, RAM (Win32 `GlobalMemoryStatusEx`), dysku i czasu pracy (`GetTickCount64`). |
-| `windows.launch_app` | **R1** | Uruchamianie wyłącznie z jawnej allowlisty (`notepad`, `calc`, `explorer`, `code`, `wt`) przez `subprocess.Popen(..., shell=False)` + weryfikacja PID i kodu wyjścia. |
-| `files.search` | **R0** | Rekurencyjne wyszukiwanie po nazwie w `allowed_read_roots` z pominięciem `.git`/`node_modules`/`.venv` i plików sekretnych oraz limitem skanowania (2500 plików). |
-| `files.read` | **R0** | Odczyt tekstowy w `allowed_read_roots` z blokadą path traversal, UNC, nazw zarezerwowanych Windows (`CON`, `NUL`, `COM1`..), plików binarnych i plików sekretnych (`.env`, `*.token`, `*.key`, `*.pem`). |
-| `files.write` | **R2** | Tworzenie i modyfikowanie (`overwrite` / `append`) wyłącznie w `allowed_write_roots` (`workspace` / `workspace_notes`), wyłącznie dozwolone rozszerzenia tekstowe/kodu (blokada `.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`), automatyczna kopia zapasowa `.backups/<plik>.bak` przy nadpisywaniu, weryfikacja odczytem z dysku. |
-| `terminal.run_allowed` | **R2** | Wyłącznie jawna allowlista ustrukturyzowanych komend (`git_status`, `git_log`, `git_branch`, `git_diff_stat`, `python_version`, `node_version`) bez `shell=True`, ze sprawdzonym `cwd`, timeoutem 8 s i limitem wyjścia 8192 znaków. |
+| `windows.system_info` | **R0** | Reads the OS, CPU, RAM (Win32 `GlobalMemoryStatusEx`), disk and uptime (`GetTickCount64`). |
+| `windows.launch_app` | **R1** | Starts programs only from an explicit allowlist (`notepad`, `calc`, `explorer`, `code`, `wt`) through `subprocess.Popen(..., shell=False)`, and verifies the PID and the exit code. |
+| `files.search` | **R0** | Searches recursively by name in `allowed_read_roots`, skips `.git`/`node_modules`/`.venv` and secret files, and has a scan limit (2500 files). |
+| `files.read` | **R0** | Reads text in `allowed_read_roots` and blocks path traversal, UNC paths, reserved Windows names (`CON`, `NUL`, `COM1`...), binary files and secret files (`.env`, `*.token`, `*.key`, `*.pem`). |
+| `files.write` | **R2** | Creates and modifies files (`overwrite` / `append`) only in `allowed_write_roots` (`workspace` / `workspace_notes`) and only with allowed text and code extensions (`.exe`, `.bat`, `.cmd`, `.ps1` and `.vbs` are blocked). Makes an automatic backup, `.backups/<file>.bak`, when it overwrites a file, and verifies the result by reading it back from disk. |
+| `terminal.run_allowed` | **R2** | Runs only an explicit allowlist of structured commands (`git_status`, `git_log`, `git_branch`, `git_diff_stat`, `python_version`, `node_version`) without `shell=True`, with a checked `cwd`, a timeout of 8 s and an output limit of 8192 characters. |
 
-## 3. Znane ograniczenia Etapu 5
+## 3. Known limits of Stage 5
 
-- Brak jeszcze pełnego wieloetapowego planowania przez LLM (Etap 6 — Agent Engine) oraz sterowania oknami przez UI Automation (`pywinauto`).
-- Dla aplikacji UWP/brokerowanych w Windows 11 (`calc.exe`, nowoczesny `notepad.exe`) proces startowy może przekazać uruchomienie do brokera systemowego i zakończyć się kodem `0` — weryfikator traktuje `pid > 0` i `exit_code in (None, 0)` jako poprawny start, a niezerowy kod wyjścia jako błąd.
+- No full multi-step planning by an LLM yet (Stage 6, Agent Engine) and no window control through UI Automation (`pywinauto`).
+- For UWP and brokered apps in Windows 11 (`calc.exe`, the modern `notepad.exe`), the starting process may hand the launch over to a system broker and exit with code `0`. The verifier treats `pid > 0` and `exit_code in (None, 0)` as a correct start, and a non-zero exit code as an error.

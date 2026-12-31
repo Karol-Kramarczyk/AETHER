@@ -24,7 +24,7 @@ export function MicrophoneButton({
       aria-label={action}
       title={[action, device, note].filter(Boolean).join(" · ")}
       onClick={onToggle}
-      className={`${className} ${muted ? "bg-warn/20 text-warn-text" : "text-muted hover:bg-tint/8 hover:text-fg"}`}
+      className={`${className} ${muted ? "bg-warn/20 text-warn-text" : "text-muted lit-tint/8 hover:text-fg"}`}
     >
       {muted ? <MicOffIcon /> : <MicIcon />}
     </button>

@@ -20,6 +20,7 @@ import { NotificationBell } from "./components/NotificationBell";
 import { NotificationsPanel } from "./components/NotificationsPanel";
 import { OrbHudStage } from "./components/OrbHudStage";
 import { OrbRings } from "./components/OrbRings";
+import { isFocusTime, useOrbVisual, type OrbConditions } from "./components/orbVisual";
 import { NowPlayingPill, OrbWidgetPanel, PlayingPill } from "./components/OrbWidget";
 import { noticePills, RemindersPanel } from "./components/RemindersPanel";
 import { SessionRecoveryCard } from "./components/SessionRecoveryCard";
@@ -537,6 +538,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [contextView, setContextView] = useState<QuickContextView | null>(null);
   const [contextTask, setContextTask] = useState<TaskRecord | null>(null);
   const [xpStats, setXpStats] = useState<XPStats | null>(null);
+  const [musicPlaying, setMusicPlaying] = useState(false);
   const [sleepyIdle, setSleepyIdle] = useState(() => {
     const h = new Date().getHours();
     return h >= 23 || h < 6;
@@ -3203,8 +3205,19 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       el.scrollTop = el.scrollHeight;
     }
   }, [streamingText]);
-  const floatingOrbState: OrbState =
+  const shownOrbState: OrbState =
     submitting && effectiveOrbState === "idle" ? "thinking" : effectiveOrbState;
+  // What else decides about the look of the Orb. The presentation plays its own part.
+  const orbConditions: OrbConditions = demoOrb
+    ? {}
+    : {
+        muted: Boolean(microphone?.muted),
+        focus: Boolean(dnd?.active) || isFocusTime(reminders?.active ?? NO_REMINDERS),
+        music: musicPlaying,
+        sleep: sleepyIdle || voiceStatus?.standby?.enabled === true,
+      };
+  const orbError = commandError ?? connectionError;
+  const orbLook = useOrbVisual({ ...orbConditions, state: shownOrbState, errorMessage: orbError });
   const lastMessage = messages[messages.length - 1];
   const floatingReply =
     assistantPanelMode === "chat"
@@ -3637,14 +3650,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         {dropZone}
         <Suspense fallback={null}>
         <FloatingGlassOrb
-          state={floatingOrbState}
-          label={floatingOrbState === "thinking" && submitting ? "Analizuję polecenie…" : orbLabel}
+          state={shownOrbState}
+          label={shownOrbState === "thinking" && submitting ? "Analizuję polecenie…" : orbLabel}
           currentTask={showTaskInHud || isTaskActive(currentTask) ? currentTask : null}
           disabled={!backendOnline || streamingAI || isTaskActive(currentTask)}
           submitting={submitting}
           decidingApproval={decidingApproval}
           replyText={floatingReply}
-          errorMessage={commandError ?? connectionError}
+          errorMessage={orbError}
           noticeMessage={commandNotice}
           transport={transport}
           commandHistory={commandHistory}
@@ -3665,7 +3678,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             </Suspense>
           }
           rings={orbRings}
-          dnd={Boolean(dnd?.active)}
+          focus={orbConditions.focus}
+          music={orbConditions.music}
+          sleepy={sleepyIdle}
+          offline={!backendOnline}
           eyesEnabled={eyesEnabled}
           onOpenSettings={() => void openFullView("settings")}
           panelRequest={orbPanelRequest}
@@ -3688,6 +3704,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               ? (open) => (
                   <NowPlayingPill
                     transport={transport}
+                    onPlaying={setMusicPlaying}
                     onOpen={open}
                     className="absolute bottom-0.5 left-1/2 max-w-[168px] -translate-x-1/2"
                   />
@@ -3890,11 +3907,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const orbDock = (docked || drawerOpen) && (
     <OrbDock
       side={side}
-      state={submitting && effectiveOrbState === "idle" ? "thinking" : effectiveOrbState}
+      state={shownOrbState}
       label={orbLabel}
       rings={orbRings}
-      eyes={eyesEnabled ? { asleep: Boolean(dnd?.active || voiceStatus?.standby?.enabled), feeling } : null}
-      sleepy={sleepyIdle}
+      eyes={eyesEnabled ? { feeling } : null}
+      conditions={orbConditions}
+      errorMessage={orbError}
+      offline={!backendOnline}
       coinflip={coinflip}
       pills={mainPills}
       timers={reminders?.active}
@@ -3909,7 +3928,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             className="max-w-[230px]"
           />
         ) : (
-          widgetOn && <NowPlayingPill transport={transport} className="max-w-[230px]" />
+          widgetOn && <NowPlayingPill transport={transport} onPlaying={setMusicPlaying} className="max-w-[230px]" />
         )
       }
       bar={{
@@ -3956,6 +3975,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         view={view}
         dnd={dnd}
         eyesEnabled={eyesEnabled}
+        orbLook={docked || drawerOpen ? undefined : orbLook}
         orbOpen={drawerOpen}
         personaMode={aiStatus?.persona_mode}
         xpStats={xpStats}
@@ -4020,7 +4040,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               type="button"
               disabled={updatingPermissions}
               onClick={() => void handleRevokeTrustedSession()}
-              className="rounded-lg border border-ok/50 bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg hover:border-danger/70"
+              className="rounded-lg border border-ok/50 bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg lit-ring-danger/70"
             >
               Zakończ sesję zaufaną
             </button>
@@ -4124,7 +4144,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             <OrbHudStage
               greeting={
-                <div className="space-y-1.5 text-center">
+                <div className="aether-tile-enter space-y-1.5 text-center">
                   <h1 className="text-xl font-semibold tracking-tight">{greeting()}</h1>
                   <p className="text-sm text-muted">W czym mogę dziś pomóc?</p>
                 </div>
@@ -4189,7 +4209,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 <button
                   type="button"
                   onClick={() => void refreshCore()}
-                  className="rounded-lg shrink-0 border border-edge bg-canvas px-3 py-1 text-[11px] font-semibold text-fg hover:border-accent-soft/70"
+                  className="rounded-lg shrink-0 border border-edge bg-canvas px-3 py-1 text-[11px] font-semibold text-fg lit-ring-accent-soft/70"
                 >
                   Połącz ponownie
                 </button>
@@ -4256,7 +4276,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-chat-btn"
                     onClick={handleOpenChatHud}
-                    className="rounded-full border border-edge px-3 py-1 text-muted hover:border-edge-strong hover:text-fg"
+                    className="rounded-full border border-edge px-3 py-1 text-muted lit-tint/4 lit-ring-edge-strong hover:text-fg"
                   >
                     Pokaż rozmowę ({messages.length})
                   </button>
@@ -4266,7 +4286,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     type="button"
                     data-testid="reopen-task-btn"
                     onClick={() => setAssistantPanelMode("task")}
-                    className="rounded-full border border-edge px-3 py-1 text-muted hover:border-edge-strong hover:text-fg"
+                    className="rounded-full border border-edge px-3 py-1 text-muted lit-tint/4 lit-ring-edge-strong hover:text-fg"
                   >
                     Pokaż ostatnie zadanie
                   </button>
@@ -4284,7 +4304,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 data-testid="stop-speaking-btn"
                 title="Przerwij czytanie (Esc)"
                 onClick={() => void handleInterruptVoice()}
-                className="flex items-center gap-1.5 rounded-full border border-edge bg-menu px-3 py-1.5 text-xs hover:border-edge-strong"
+                className="flex items-center gap-1.5 rounded-full border border-edge bg-menu px-3 py-1.5 text-xs lit-tint/4 lit-ring-edge-strong"
               >
                 <StopIcon /> Przerwij czytanie
               </button>

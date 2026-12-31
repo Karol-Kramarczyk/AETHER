@@ -5,7 +5,7 @@ import type { ArWindowDefinition } from "./registry";
 import type { ArStore, ArWindowState } from "./store";
 
 const HEADER_BUTTON =
-  "aether-ar-target flex w-12 items-center justify-center text-muted hover:bg-tint/10 hover:text-fg";
+  "aether-ar-target flex w-12 items-center justify-center text-muted lit-tint/10 hover:text-fg";
 
 interface ArWindowFrameProps {
   store: ArStore;

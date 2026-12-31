@@ -290,9 +290,9 @@ describe("Orb rings", () => {
     const transport = asTransport({ streamVoiceLevel });
     const { rerender } = render(<OrbRings transport={transport} audioActive reminders={[]} size={98} />);
     act(() => send({ state: "speaking", level: 1 }));
-    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.250)"));
+    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.150)"));
     act(() => send({ state: "speaking", level: 0 }));
-    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.030)"), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByTestId("orb-audio-ring").style.transform).toBe("scale(1.020)"), { timeout: 4000 });
     rerender(<OrbRings transport={transport} audioActive={false} reminders={[]} size={98} />);
     expect(signal?.aborted).toBe(true);
     expect(screen.queryByTestId("orb-audio-ring")).not.toBeInTheDocument();

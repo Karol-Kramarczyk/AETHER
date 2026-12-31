@@ -22,7 +22,9 @@ from aether.computer.backend import AppWindow, Clipboard, Win32Backend, Window
 from aether.computer.control import ComputerControl
 from aether.core.clipboard_history import ClipboardHistory
 from aether.core.permissions.manager import PermissionDecisionKind, PermissionDeniedError, PermissionManager
+from aether.core.tasks.computer_commands import plan_computer_command
 from aether.core.tasks.pc_commands import PcCommands
+from aether.core.tasks.planner import RuleBasedTaskPlanner
 from aether.core.workspaces import WorkspaceService
 from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.host import dev_ports
@@ -1093,6 +1095,8 @@ def test_only_pages_from_the_list_are_opened(bench: Bench) -> None:
         ("odpal discorda", "windows.launch_app", {"app_id": "discord"}),
         ("open spotify", "windows.launch_app", {"app_id": "spotify"}),
         ("ustaw głośność discorda na 40", "windows.audio_mixer", {"action": "set_app_volume", "app": "discorda", "percent": 40}),
+        ("set Spotify volume to 40", "windows.audio_mixer", {"action": "set_app_volume", "app": "spotify", "percent": 40}),
+        ("Set the Spotify volume to 40%", "windows.audio_mixer", {"action": "set_app_volume", "app": "spotify", "percent": 40}),
         ("przełącz dźwięk na słuchawki", "windows.audio_routing", {"action": "set_default_output", "device": "sluchawki"}),
         ("wyłącz komputer za 10 minut", "windows.system_controls",
          {"action": "power_action", "power": "shutdown", "delay_seconds": 600}),
@@ -1120,6 +1124,26 @@ def test_everyday_phrases_need_no_ai(bench: Bench, command: str, tool: str, args
 )
 def test_other_sentences_are_left_alone(bench: Bench, command: str) -> None:
     assert PcCommands(bench.services).plan(command) is None
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("Set the volume to 40 percent", {"action": "set", "volume": 40}),
+        ("change the volume to 40%", {"action": "set", "volume": 40}),
+        ("Set the system volume to 40", {"action": "set", "volume": 40}),
+        ("set my computer's volume to 40", {"action": "set", "volume": 40}),
+        ("Mute the volume", {"action": "mute"}),
+        ("unmute the volume", {"action": "unmute"}),
+    ],
+)
+def test_an_article_before_the_volume_is_not_a_program(bench: Bench, command: str, args: dict[str, Any]) -> None:
+    """"Set the volume to 40 percent" once looked for a program called "the"."""
+    programs = PcCommands(bench.services).plan
+    assert programs(command) is None
+    # The same order of the two parsers as in the app.
+    step = RuleBasedTaskPlanner((plan_computer_command, programs)).plan(command).steps[0]
+    assert (step.tool_name, step.tool_args) == ("windows.audio", args)
 
 
 # -- English ---------------------------------------------------------------------------------

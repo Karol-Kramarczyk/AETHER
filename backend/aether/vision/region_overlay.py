@@ -11,7 +11,7 @@ from typing import Any
 
 TIMEOUT_MS = 30_000
 MIN_SIDE = 8
-ACCENT, BACKDROP, CLEAR = "#38BDF8", "#03070D", "#010203"
+ACCENT, BACKDROP, CLEAR = "#9275E8", "#03070D", "#010203"
 
 
 def normalized(start: tuple[int, int], end: tuple[int, int]) -> tuple[int, int, int, int]:

@@ -1,50 +1,45 @@
 <!DOCTYPE html>
-<html lang="pl" data-theme="obsidian-glass">
+<html lang="en" data-theme="obsidian-glass">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>AETHER: asystent AI dla Windows, który najpierw pyta</title>
-<meta name="description" content="Otwarty asystent AI dla Windows 11. Lekki, prywatny i zawsze pyta, zanim zrobi coś ryzykownego. Rozszerzasz go tylko o to, czego potrzebujesz.">
-<meta name="theme-color" content="#04070d">
+<title>AETHER: the AI assistant for Windows that asks first</title>
+<meta name="description" content="A local-first AI assistant for Windows 11. Light, private, and it always asks before doing anything risky. You extend it only with what you need.">
+<meta name="theme-color" content="#07080f">
 <meta name="referrer" content="no-referrer">
 <meta property="og:type" content="website">
-<meta property="og:locale" content="pl_PL">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://karol-kramarczyk.github.io/AETHER/">
 <meta property="og:title" content="AETHER 1.0">
-<meta property="og:description" content="Otwarty asystent AI dla Windows 11. Lekki, prywatny i zawsze pyta, zanim zrobi coś ryzykownego. Rozszerzasz go tylko o to, czego potrzebujesz.">
+<meta property="og:description" content="A local-first AI assistant for Windows 11. Light, private, and it always asks before doing anything risky. You extend it only with what you need.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%27-104%20-104%20208%20208%27%3E%3Cpath%20d%3D%27M-15.6-83Q0-92%2015.6-83L64.1-55Q79.7-46%2079.7-28L79.7%2028Q79.7%2046%2064.1%2055L15.6%2083Q0%2092-15.6%2083L-64.1%2055Q-79.7%2046-79.7%2028L-79.7-28Q-79.7-46-64.1-55Z%27%20fill%3D%27%2314131B%27%20stroke%3D%27%239D7BFF%27%20stroke-width%3D%2712%27/%3E%3Crect%20x%3D%27-38%27%20y%3D%27-22%27%20width%3D%2724%27%20height%3D%2744%27%20rx%3D%2712%27%20fill%3D%27%23F5F0FF%27/%3E%3Crect%20x%3D%2714%27%20y%3D%27-22%27%20width%3D%2724%27%20height%3D%2744%27%20rx%3D%2712%27%20fill%3D%27%23F5F0FF%27/%3E%3C/svg%3E">
 <style>
-/* Motyw zmienia tylko te wartości. */
+/* A theme changes only these values. */
 :root {
   color-scheme: dark;
-  --bg: #04070d;
-  --card: linear-gradient(180deg, rgba(14, 25, 43, 0.62), rgba(8, 14, 25, 0.62));
-  --window: linear-gradient(180deg, #0a1220, #060b15);
-  --well: rgba(3, 7, 13, 0.55);
-  --float: rgba(13, 23, 40, 0.8);
-  --head: rgba(4, 7, 13, 0.72);
+  --bg: #07080f;
+  --card: linear-gradient(180deg, rgba(27, 25, 37, 0.7), rgba(18, 17, 25, 0.7));
+  --window: linear-gradient(180deg, #15131d, #0d0c14);
+  --well: rgba(5, 5, 11, 0.55);
+  --float: rgba(24, 22, 34, 0.8);
+  --head: rgba(7, 8, 15, 0.72);
   --blur: blur(12px);
   --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(186, 230, 253, 0.22);
-  --control: rgba(186, 230, 253, 0.42);
-  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --text: #f0f6fc;
-  --text-soft: #c6d3e1;
-  --text-muted: #8fa3b8;
-  --tint: #dbeafe;
-  --accent: #38bdf8;
-  --accent-secondary: #7b3fe4;
-  --accent-soft: #6accf9;
-  --accent-text: #a5e0fc;
-  --accent-pale: #cdeefe;
-  --on-accent: #04121c;
-  --danger: #ef4444;
-  --danger-text: #fca5a5;
-  --ok: #10b981;
+  --border-strong: rgba(167, 139, 250, 0.28);
+  --control: rgba(196, 181, 253, 0.48);
+  --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --text: #f8f7fc;
+  --text-soft: #cfcbdd;
+  --text-muted: #a1a1aa;
+  --accent: #9275e8;
+  --accent-text: #c4b5fd;
+  --accent-pale: #e0d7fd;
+  --on-accent: #0e0a1a;
   --ok-text: #86e8c0;
-  --warn: #f59e0b;
   --warn-text: #fbd58a;
-  --menu: #0b1424;
+  --danger-text: #fca5a5;
+  --menu: #14131b;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Open Sans", sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Open Sans", sans-serif;
@@ -52,14 +47,14 @@
   --pad: clamp(16px, 4vw, 40px);
 }
 
-/* Matte: bez rozmycia i bez poświaty tła, pełne powierzchnie. */
+/* Matte: no blur and no light in the background, solid surfaces. */
 :root[data-theme="obsidian-matte"] {
-  --bg: #030507;
-  --card: #080c13;
-  --window: #070a10;
-  --well: #030507;
-  --float: #0c121c;
-  --head: #030507;
+  --bg: #050508;
+  --card: #0e0d14;
+  --window: #0c0b11;
+  --well: #050508;
+  --float: #14131b;
+  --head: #050508;
   --blur: none;
   --border: rgba(255, 255, 255, 0.1);
   --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -88,7 +83,7 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(70% 60% at 0% 0%, rgba(56, 189, 248, 0.05), transparent),
+    radial-gradient(70% 60% at 0% 0%, rgba(146, 117, 232, 0.05), transparent),
     radial-gradient(70% 60% at 100% 100%, rgba(123, 63, 228, 0.06), transparent);
 }
 :root[data-theme="obsidian-matte"] body::before { display: none; }
@@ -98,14 +93,12 @@ ul, ol { list-style: none; }
 fieldset { border: 0; min-width: 0; }
 button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
-a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-color: rgba(165, 224, 252, 0.4); }
+a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-color: rgba(196, 181, 253, 0.4); }
 a:hover { text-decoration-color: currentColor; }
 code, kbd, pre { font-family: var(--mono); font-size: 0.9em; letter-spacing: -0.01em; }
-::selection { background: rgba(56, 189, 248, 0.35); }
+::selection { background: rgba(146, 117, 232, 0.45); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
-/* HTML jest po polsku: angielska strona czeka z malowaniem na podmianę tekstów. */
-:root[lang="en"]:not([data-ready]) body { visibility: hidden; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: var(--accent); color: var(--on-accent); transform: translateY(-200%); }
@@ -129,19 +122,19 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px;
   min-height: 44px; padding: 0 20px; border-radius: 12px;
-  border: 1px solid var(--border-strong); background: rgba(219, 234, 254, 0.05);
+  border: 1px solid var(--border-strong); background: rgba(224, 215, 253, 0.05);
   color: var(--text); font-weight: 600; font-size: 0.9375rem; text-decoration: none;
 }
-.btn:hover { background: rgba(219, 234, 254, 0.11); }
+.btn:hover { background: rgba(224, 215, 253, 0.11); }
 .btn-main { background: var(--accent-pale); border-color: transparent; color: var(--on-accent); }
 .btn-main:hover { background: #fff; }
 
-/* Główne CTA: świetlisty szlif krawędzi w Glass, czysty kontrast w Matte */
-.btn-glow { position: relative; isolation: isolate; overflow: hidden; min-height: 50px; padding: 0 26px; border-radius: 14px; font-size: 1rem; background: linear-gradient(180deg, #ffffff, #cdeefe 62%, #b9dcfb); box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 0 4px rgba(139, 92, 240, 0.16), 0 14px 44px -10px rgba(56, 189, 248, 0.55); transition: transform 0.22s var(--ease); }
+/* The main button: a bright edge in Glass, plain contrast in Matte */
+.btn-glow { position: relative; isolation: isolate; overflow: hidden; min-height: 50px; padding: 0 26px; border-radius: 14px; font-size: 1rem; background: linear-gradient(180deg, #ffffff, #e9e2ff 62%, #cfc2fb); box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(146, 117, 232, 0.45), 0 0 0 4px rgba(123, 63, 228, 0.18), 0 14px 44px -10px rgba(123, 63, 228, 0.6); transition: transform 0.22s var(--ease); }
 .btn-glow + .btn { min-height: 50px; padding: 0 24px; border-radius: 14px; font-size: 1rem; }
-.btn-glow:hover { background: linear-gradient(180deg, #ffffff, #cdeefe 62%, #b9dcfb); }
+.btn-glow:hover { background: linear-gradient(180deg, #ffffff, #e9e2ff 62%, #cfc2fb); }
 .btn-glow::after { content: ""; position: absolute; inset: 0 auto 0 0; z-index: -1; width: 45%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.95), transparent); transform: translateX(-130%); }
-:root[data-theme="obsidian-matte"] .btn-glow { background: #f0f6fc; box-shadow: none; }
+:root[data-theme="obsidian-matte"] .btn-glow { background: var(--text); box-shadow: none; }
 :root[data-theme="obsidian-matte"] .btn-glow:hover { background: #fff; }
 :root[data-theme="obsidian-matte"] .btn-glow::after { display: none; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -154,10 +147,10 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 .card { border: 1px solid var(--border); border-radius: 20px; background: var(--card); box-shadow: var(--edge-highlight); }
 .float { border: 1px solid var(--border-strong); background: var(--float); box-shadow: var(--edge-highlight); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 
-/* Karty pod kursorem: uniesienie, jaśniejsza górna krawędź i miękkie światło. Tylko transform, opacity i border-color. */
+/* Cards under the cursor: a lift, a brighter top edge and a soft light. Only transform, opacity and border-color. */
 .pillar, .ext { position: relative; isolation: isolate; overflow: hidden; transition: transform 0.28s var(--ease), border-color 0.28s; }
-.pillar::before, .ext::before { content: ""; position: absolute; inset: 0 8% auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(205, 238, 254, 0.85) 35%, rgba(196, 181, 253, 0.85) 70%, transparent); opacity: 0; transition: opacity 0.28s; }
-.pillar::after, .ext::after { content: ""; position: absolute; top: -210px; left: -210px; z-index: -1; width: 420px; height: 420px; background: radial-gradient(circle closest-side, rgba(139, 170, 246, 0.13), transparent); opacity: 0; transform: translate(var(--mx, 50%), var(--my, 0)); transition: opacity 0.28s; pointer-events: none; }
+.pillar::before, .ext::before { content: ""; position: absolute; inset: 0 8% auto; height: 1px; background: linear-gradient(90deg, transparent, rgba(224, 215, 253, 0.85) 35%, rgba(167, 139, 250, 0.85) 70%, transparent); opacity: 0; transition: opacity 0.28s; }
+.pillar::after, .ext::after { content: ""; position: absolute; top: -210px; left: -210px; z-index: -1; width: 420px; height: 420px; background: radial-gradient(circle closest-side, rgba(146, 117, 232, 0.14), transparent); opacity: 0; transform: translate(var(--mx, 50%), var(--my, 0)); transition: opacity 0.28s; pointer-events: none; }
 :root[data-theme="obsidian-matte"] :is(.pillar, .ext)::after { display: none; }
 @media (hover: hover) {
   .pillar:hover, .ext:hover { border-color: var(--border-strong); }
@@ -168,26 +161,26 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 }
 .ext:focus-within::before { opacity: 1; }
 
-/* Szklany kafelek ikony */
-.tile { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: 1px solid var(--border-strong); border-radius: 14px; background: radial-gradient(circle at 78% 90%, rgba(139, 92, 240, 0.34), transparent 62%), linear-gradient(180deg, #10203a, #081120); box-shadow: var(--edge-highlight); color: var(--accent-pale); }
+/* The tile of an icon */
+.tile { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: 1px solid var(--border-strong); border-radius: 14px; background: radial-gradient(circle at 78% 90%, rgba(123, 63, 228, 0.36), transparent 62%), linear-gradient(180deg, #232031, #131119); box-shadow: var(--edge-highlight); color: var(--accent-pale); }
 .tile svg.i { width: 23px; height: 23px; stroke-width: 1.4; }
-:root[data-theme="obsidian-matte"] .tile { background: #0c121c; }
+:root[data-theme="obsidian-matte"] .tile { background: #14131b; }
 
-/* Przełącznik segmentowy: motyw, persona, filtry */
+/* Segmented switch: language, theme, persona, filters */
 .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--well); }
 .seg button { min-height: 32px; padding: 0 12px; border-radius: 9px; color: var(--text-muted); font-size: 0.875rem; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
-.seg button[aria-pressed="true"] { background: rgba(219, 234, 254, 0.12); color: var(--text); box-shadow: var(--edge-highlight); }
+.seg button[aria-pressed="true"] { background: rgba(224, 215, 253, 0.12); color: var(--text); box-shadow: var(--edge-highlight); }
 
-/* Nawigacja */
+/* Navigation */
 .top { position: sticky; top: 0; z-index: 50; background: var(--head); border-bottom: 1px solid var(--border); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.brand svg { width: 28px; height: 28px; }
+.brand svg { width: 34px; height: 34px; }
 .brand span span { color: var(--text-muted); font-weight: 400; }
 .links { display: flex; gap: 4px; margin-inline: auto; }
 .links a { padding: 8px 12px; border-radius: 9px; color: var(--text-muted); font-size: 0.9375rem; text-decoration: none; }
-.links a:hover { color: var(--text); background: rgba(219, 234, 254, 0.06); }
+.links a:hover { color: var(--text); background: rgba(224, 215, 253, 0.06); }
 .top-end { display: flex; align-items: center; gap: 10px; }
 .menu-lang { display: none; }
 .menu-btn { display: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 11px; place-items: center; }
@@ -207,39 +200,41 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 /* Hero */
 .hero { display: grid; grid-template-columns: 1.08fr 1fr; align-items: center; gap: 32px; min-height: min(820px, calc(100svh - 64px)); padding-block: 48px 24px; }
 .tagline { width: fit-content; margin-bottom: 26px; padding: 6px 15px; border-radius: 999px; color: var(--accent-text); font-size: 0.875rem; line-height: 1.5; }
-/* Perłowe światło na kluczowym fragmencie nagłówka; każdy kolor gradientu ma wysoki kontrast z tłem. */
-.pearl { padding-bottom: 0.08em; background: linear-gradient(100deg, #ffffff 4%, #cdeefe 38%, #d9ccff 72%, #f0f6fc 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Pearl light on the key words of the headline; every colour of the gradient has a high contrast with the background. */
+.pearl { padding-bottom: 0.08em; background: linear-gradient(100deg, #ffffff 4%, #e0d7fd 38%, #b7a1fb 74%, #e9e2ff 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 @media (forced-colors: active) { .pearl { background: none; -webkit-text-fill-color: currentColor; } }
 .hero .lead { max-width: 46ch; margin-top: 24px; font-size: clamp(1.0625rem, 1.4vw, 1.25rem); color: var(--text-soft); }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .dock { position: relative; z-index: 5; display: flex; flex-direction: column; align-items: center; }
-/* Przestrzenna poświata: same gradienty, bez filtrów. W Matte jej nie ma. */
+/* Light behind the Orb and the window: gradients only, no filters. Matte has none. */
 main { overflow-x: clip; }
 .hero .dock { isolation: isolate; }
 .hero .dock::before, .window::before, .end::before { content: ""; position: absolute; z-index: -1; pointer-events: none; }
 .hero .dock::before {
   inset: -30% -34% -14%;
   background:
-    radial-gradient(33% 11% at 50% 64%, rgba(139, 92, 240, 0.28), transparent),
-    radial-gradient(34% 34% at 38% 33%, rgba(56, 189, 248, 0.17), transparent),
-    radial-gradient(40% 40% at 60% 48%, rgba(123, 63, 228, 0.3), transparent),
-    radial-gradient(50% 50% at 50% 46%, rgba(56, 105, 200, 0.13), transparent);
+    radial-gradient(34% 34% at 38% 33%, rgba(167, 139, 250, 0.12), transparent),
+    radial-gradient(40% 40% at 58% 48%, rgba(123, 63, 228, 0.3), transparent),
+    radial-gradient(50% 50% at 50% 46%, rgba(92, 64, 180, 0.14), transparent);
 }
 .window::before {
   inset: -190px -16%;
   background:
     radial-gradient(29% 27% at 70% 27%, rgba(123, 63, 228, 0.42), transparent),
-    radial-gradient(27% 25% at 28% 25%, rgba(56, 189, 248, 0.22), transparent),
+    radial-gradient(27% 25% at 28% 25%, rgba(146, 117, 232, 0.24), transparent),
     radial-gradient(15% 38% at 85% 48%, rgba(123, 63, 228, 0.34), transparent),
-    radial-gradient(42% 21% at 50% 79%, rgba(80, 84, 214, 0.36), transparent);
+    radial-gradient(42% 21% at 50% 79%, rgba(98, 58, 200, 0.34), transparent);
 }
 .end { position: relative; isolation: isolate; overflow: hidden; }
-.end::before { inset: 0; background: radial-gradient(46% 90% at 84% 50%, rgba(123, 63, 228, 0.3), transparent), radial-gradient(40% 80% at 100% 0%, rgba(56, 189, 248, 0.13), transparent); }
+.end::before { inset: 0; background: radial-gradient(46% 90% at 84% 50%, rgba(123, 63, 228, 0.3), transparent), radial-gradient(40% 80% at 100% 0%, rgba(167, 139, 250, 0.14), transparent); }
 :root[data-theme="obsidian-matte"] :is(.hero .dock, .window, .end)::before { display: none; }
-.orb-box { position: relative; width: clamp(236px, 25vw, 348px); aspect-ratio: 1; user-select: none; -webkit-user-select: none; }
-.orb-hit { position: absolute; inset: 4%; border-radius: 50%; touch-action: manipulation; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.orb-box { position: relative; width: clamp(248px, 27vw, 376px); aspect-ratio: 1; user-select: none; -webkit-user-select: none; }
+.orb-hit { position: absolute; inset: 0; border-radius: 50%; touch-action: manipulation; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .status { display: flex; align-items: center; gap: 9px; margin-top: 22px; font-size: 0.9375rem; color: var(--text-soft); }
-.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #8b5cf0); }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, #9d7bff); }
+.orb-hit:focus-visible { outline: 0; }
+.orb-hit svg { stroke: var(--accent-text); }
+.orb-hit:focus-visible svg { opacity: 1; }
 .under { position: relative; width: 100%; max-width: 352px; min-height: 148px; margin-top: 18px; }
 .hint { display: grid; gap: 6px; justify-content: center; font-size: 0.875rem; color: var(--text-muted); text-align: center; transition: opacity 0.18s var(--ease); }
 .hint b { color: var(--text-soft); font-weight: 600; }
@@ -247,13 +242,13 @@ main { overflow-x: clip; }
 .touch { display: none; }
 @media (hover: none) { .touch { display: inline; } .mouse { display: none; } }
 .sound { justify-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 9px; color: var(--text-muted); font-size: 0.875rem; }
-.sound:hover { color: var(--text); background: rgba(219, 234, 254, 0.06); }
+.sound:hover { color: var(--text); background: rgba(224, 215, 253, 0.06); }
 .sound svg { width: 16px; height: 16px; }
 @media (max-width: 860px) {
   .hero { grid-template-columns: 1fr; min-height: 0; padding-block: 48px 0; gap: 40px; }
 }
 
-/* Mini-pasek */
+/* The small bar */
 .bar { position: absolute; inset: 0 0 auto; z-index: 6; padding: 8px; border-radius: 16px; font-size: 12px; opacity: 0; transform: translateY(-14px) scale(0.96); transform-origin: 50% 0; pointer-events: none; transition: opacity 0.18s var(--ease), transform 0.18s var(--ease); }
 .bar.open { opacity: 1; transform: none; pointer-events: auto; }
 .bar form { display: flex; align-items: center; gap: 6px; }
@@ -261,18 +256,18 @@ main { overflow-x: clip; }
 .bar input::placeholder, .composer input::placeholder { color: var(--text-muted); opacity: 1; }
 .bar input:focus-visible { outline: none; }
 .bar form:focus-within { box-shadow: 0 1px 0 var(--accent); }
-.send { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: rgba(219, 234, 254, 0.1); color: var(--accent-text); }
-.send:hover { background: rgba(219, 234, 254, 0.2); }
+.send { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: rgba(224, 215, 253, 0.1); color: var(--accent-text); }
+.send:hover { background: rgba(224, 215, 253, 0.2); }
 .send:disabled { color: var(--text-muted); cursor: default; }
 .send svg { width: 16px; height: 16px; }
 .slash { margin-top: 6px; }
 .slash li { display: flex; gap: 10px; padding: 6px 8px; border-radius: 9px; cursor: pointer; }
-.slash li[aria-selected="true"], .slash li:hover { background: rgba(219, 234, 254, 0.1); }
+.slash li[aria-selected="true"], .slash li:hover { background: rgba(224, 215, 253, 0.1); }
 .slash b { font: 400 12px/1.5 var(--mono); color: var(--accent-text); white-space: nowrap; }
 .slash span { overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .row5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; }
 .row5 button { position: relative; display: grid; place-items: center; height: 34px; border-radius: 10px; color: var(--text-muted); }
-.row5 button:hover { background: rgba(219, 234, 254, 0.08); color: var(--text); }
+.row5 button:hover { background: rgba(224, 215, 253, 0.08); color: var(--text); }
 .row5 svg { width: 17px; height: 17px; }
 .row5 button::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; z-index: 9; padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--menu); color: var(--text); font-size: 11px; line-height: 1.3; white-space: nowrap; opacity: 0; transform: translateX(-50%); pointer-events: none; transition: opacity 0.15s; }
 .row5 button:first-child::after { left: 0; transform: none; }
@@ -281,57 +276,89 @@ main { overflow-x: clip; }
 .reply { position: absolute; inset: 0 0 auto; z-index: 5; padding: 14px 16px; border-radius: 16px; font-size: 0.9375rem; line-height: 1.5; color: var(--text-soft); }
 
 [data-orb] { width: 100%; height: 100%; }
-/* Orb */
-.aether-orb { --accent: #8b5cf0; --accent-pale: #e0d7fd; --orb: #8b5cf0; position: relative; display: block; width: 100%; height: 100%; pointer-events: none; }
-.aether-orb > * { position: absolute; inset: 0; }
+/* Orb: the rounded hexagon from the app. Every colour of the rim and of its light is a still layer, so a new look only
+   fades one over another. What moves is transform, opacity and, in the comet, the offset of a dash. */
+.aether-orb { position: relative; display: block; width: 100%; height: 100%; pointer-events: none; transition: rotate 0.6s var(--ease); }
+.aether-orb span { position: absolute; inset: 0; }
 .aether-orb svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
-.orb-aura { inset: -14% !important; background: radial-gradient(circle closest-side, transparent 58%, color-mix(in srgb, var(--orb) 34%, transparent) 72%, color-mix(in srgb, var(--orb) 9%, transparent) 84%, transparent 100%); opacity: 0.55; }
-.orb-glass { inset: 4% !important; border-radius: 50%; background: radial-gradient(circle closest-side, #030912 0 46%, #050d19 62%, #0a1829 80%, #16304a 94%, #2c5575 100%); }
-.orb-depth { inset: 5% !important; border-radius: 50%; background: radial-gradient(circle at 74% 84%, color-mix(in srgb, var(--orb) 42%, transparent), transparent 36%), radial-gradient(circle at 14% 70%, color-mix(in srgb, var(--accent-secondary) 34%, transparent), transparent 32%); }
-.orb-gyro { opacity: 0; }
-.orb-gyro svg { stroke: var(--orb); }
-.orb-halo { inset: 17% !important; background: radial-gradient(circle closest-side, transparent 78%, color-mix(in srgb, var(--orb) 28%, transparent) 86%, color-mix(in srgb, var(--orb) 92%, white) 91% 93%, color-mix(in srgb, var(--orb) 30%, transparent) 96%, transparent 100%); opacity: 0; }
-[data-orb-motion="working"] .orb-gyro { opacity: 0.85; }
-[data-orb-motion="working"] .orb-gyro svg { animation: orb-orbit 3.6s linear infinite; }
-[data-orb-motion="working"] .orb-gyro:nth-of-type(5) svg { animation-duration: 5.2s; animation-direction: reverse; }
-[data-orb-motion="listening"] > .orb-halo, [data-orb-motion="listening"] > .orb-aura { opacity: 1; }
-[data-orb-motion="listening"] .orb-halo { animation: orb-halo 2.4s ease-in-out infinite; }
-@keyframes orb-orbit { to { transform: rotate(360deg); } }
-@keyframes orb-halo { 50% { transform: scale(1.03); opacity: 0.72; } }
-.orb-eyes { --eye-pearl: #f0f8ff; --eye-shade: #bfe3fa; --eye-glow: #38bdf8; }
-.orb-eyes[data-mood="think"] { --eye-glow: #a78bfa; }
-.orb-eyes span { position: absolute; inset: 0; }
-.eye-mood { transition: transform 0.22s var(--ease), opacity 0.22s; }
+.orb-tone { opacity: 0; transition: opacity 0.24s; }
+[data-tone="violet"] .t-violet, [data-tone="success"] .t-success, [data-tone="sleep"] .t-sleep { opacity: 1; }
+.aether-orb .orb-aura { inset: -17.3%; opacity: 0.8; transition: opacity 0.24s; }
+.aether-orb .orb-halo { inset: -4%; opacity: 0; transition: opacity 0.22s; }
+[data-look="listening"] :is(.orb-halo, .orb-aura), [data-look="success"] .orb-aura { opacity: 1; }
+[data-look="listening"] .orb-halo { animation: orb-halo 2.2s ease-in-out infinite; }
+/* Thinking: one light runs along the rim. Paused, it waits where it was. */
+.orb-comet { opacity: 0; transition: opacity 0.24s; }
+.orb-comet path { stroke-dasharray: 0 calc(100px - var(--tail)) var(--tail) 0; stroke-dashoffset: -17px; animation: orb-comet 2.2s linear infinite paused; }
+[data-look="thinking"] .orb-comet { opacity: 1; }
+[data-look="thinking"] .orb-comet path { animation-play-state: running; }
+/* Music: the head sways and nods, and always ends its bar upright. */
+.orb-figure[data-swaying] { animation: orb-sway 1.15s infinite, orb-nod 0.575s ease-in-out infinite; }
+.aether-orb .orb-note { inset: auto; top: 9.6%; left: 83.2%; width: 25%; height: 25%; margin: -12.5% 0 0 -12.5%; opacity: 0; scale: 0.7; transition: opacity 0.2s, scale 0.24s var(--ease); animation: orb-note 2.3s ease-in-out infinite paused; }
+[data-look="music"] .orb-note { opacity: 1; scale: 1; animation-play-state: running; }
+.aether-orb[data-look="success"] { animation: orb-lift 1.2s var(--ease); }
+.aether-orb[data-look="sleep"] { rotate: 2.5deg; }
+.aether-orb[data-look="sleep"] .orb-aura { opacity: 0.35; transition-duration: 0.6s; animation: orb-breathe 4.5s steps(7) 0.6s infinite; }
+@keyframes orb-halo { 50% { transform: scale(1.045); opacity: 0.65; } }
+@keyframes orb-wave { 0%, 100% { transform: scale(0.99); opacity: 0.72; } 50% { transform: scale(1.04) rotate(2.5deg); opacity: 1; } }
+@keyframes orb-comet { from { stroke-dashoffset: -17px; } to { stroke-dashoffset: -117px; } }
+@keyframes orb-sway { 0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.39, 0.575, 0.565, 1); } 25% { rotate: 2.5deg; animation-timing-function: ease-in-out; } 75% { rotate: -2.5deg; animation-timing-function: cubic-bezier(0.47, 0, 0.745, 0.715); } 100% { rotate: 0deg; } }
+@keyframes orb-nod { 50% { translate: 0 1.4%; } }
+@keyframes orb-note { 50% { translate: 0 var(--rise, -8%); } }
+@keyframes orb-wait { 50% { opacity: 0.55; } }
+@keyframes orb-lift { 28%, 52% { scale: 1.03; } }
+@keyframes orb-shake { 18% { translate: -3px 0; } 42% { translate: 3px 0; } 64% { translate: -2px 0; } 84% { translate: 1px 0; } }
+@keyframes orb-breathe { 0%, 100% { opacity: 0.35; } 12.5%, 87.5% { opacity: 0.44; } 25%, 75% { opacity: 0.66; } 37.5%, 62.5% { opacity: 0.88; } 50% { opacity: 0.97; } }
+/* Eyes: each wrapper owns one movement: the gaze after the cursor, the mood and the blink. */
+.orb-eyes { --eye: #f5f0ff; }
+[data-look="success"] .orb-eyes { --eye: #57d9ae; }
+[data-look="sleep"] .orb-eyes { --eye: #726c91; }
+.eye-mood { transition: transform 0.22s var(--ease); }
 .eye-shape { opacity: 0; transition: opacity 0.14s; }
-[data-mood="calm"] .eye-open, [data-mood="focus"] .eye-open, [data-mood="think"] .eye-open, [data-mood="happy"] .eye-happy, [data-mood="rest"] .eye-rest { opacity: 1; }
+:is([data-mood="calm"], [data-mood="listen"], [data-mood="think"]) .eye-open, [data-mood="happy"] .eye-happy, [data-mood="rest"] .eye-rest { opacity: 1; }
 .eye-glint { opacity: 0; }
-[data-mood="focus"] .eye-glint { opacity: 1; }
-[data-mood="focus"] .eye-mood { transform: scale(1.1); }
-[data-mood="think"] .eye-mood { transform: translateY(-5%) scale(0.8, 0.7); opacity: 0.72; }
-[data-mood="rest"] .eye-mood { transform: translateY(2%); opacity: 0.7; }
+[data-mood="listen"] .eye-glint { opacity: 1; }
+[data-mood="listen"] .eye-mood { transform: scale(1.06); }
+[data-mood="think"] .eye-mood { transform: translate(2.2%, -1.3%) skewY(-3.2deg); }
+[data-mood="rest"] .eye-mood { transform: translateY(2%); }
 .eye-lid[data-blink] { animation: eye-blink 0.17s ease-in-out; }
 .eye-lid[data-blink="2"] { animation-iteration-count: 2; }
 @keyframes eye-blink { 45%, 60% { transform: scaleY(0.08); } }
-.orb-boop { animation: orb-boop 0.42s var(--ease); }
+.aether-orb.orb-boop { animation: orb-boop 0.42s var(--ease); }
 @keyframes orb-boop { 30% { transform: scale(1.07, 0.89); } 62% { transform: scale(0.96, 1.05); } }
-.aether-orb[data-orb-sleepy="true"] { opacity: 0.72; transform: scale(0.985); transition: opacity 0.6s ease, transform 0.6s ease; }
-.orb-coinflip { animation: orb-coin-flip 0.55s var(--ease) 2; }
+.aether-orb.orb-coinflip { animation: orb-coin-flip 0.55s var(--ease) 2; }
 @keyframes orb-coin-flip { 0%, 100% { transform: scaleX(1); opacity: 1; } 50% { transform: scaleX(0.12) scale(1.04); opacity: 0.82; } }
-.orb-ring { position: absolute; inset: 4%; border: 2px solid var(--accent-soft); border-radius: 50%; opacity: 0; pointer-events: none; }
+.orb-ring, .orb-hit svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke-width: 2.6; opacity: 0; pointer-events: none; }
+/* The gap leaves room for the note. */
+.orb-ring { stroke: #b492ff; stroke-linecap: round; stroke-dasharray: 67 38 600; }
 
-/* Filary */
+/* The same looks as small still drawings, which come alive only under the cursor */
+.mark { display: block; width: 100%; height: auto; overflow: visible; fill: none; }
+.m-comet { stroke-dasharray: 0 93px 7px 0; stroke-dashoffset: -17px; }
+.m-badge { --rise: -4px; }
+.looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 8px; }
+.looks li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 8px; color: var(--text-muted); font-size: 0.8125rem; text-align: center; }
+.looks [data-mark] { width: min(66px, 100%); }
+li:hover > [data-mark="idle"] .m-eyes { animation: eye-blink 0.17s ease-in-out 2; }
+li:hover > [data-mark="listening"] .m-ring { animation: orb-halo 2.2s ease-in-out infinite; }
+li:hover > [data-mark="speaking"] .m-ring { animation: orb-wave 1.35s ease-in-out infinite; }
+li:hover > [data-mark="thinking"] .m-comet { animation: orb-comet 2.2s linear infinite; }
+li:hover > :is([data-mark="consent"], [data-mark="sleep"]) .m-rim { animation: orb-wait 2.6s ease-in-out infinite; }
+li:hover > [data-mark="success"] .mark { animation: orb-lift 1.2s var(--ease); }
+li:hover > [data-mark="blocked"] .mark { animation: orb-shake 0.35s ease-in-out; }
+li:hover > [data-mark="music"] .m-head { transform: none; animation: orb-sway 1.15s infinite, orb-nod 0.575s ease-in-out infinite; }
+li:hover > [data-mark="music"] .m-badge { animation: orb-note 2.3s ease-in-out infinite; }
+@media (max-width: 480px) { .looks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 6px; } }
+
+/* What it is like */
 .pillars { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pillar { display: flex; flex-direction: column; padding: clamp(22px, 2.6vw, 34px); }
 .pillar p { margin-top: 8px; color: var(--text-muted); max-width: 54ch; text-wrap: pretty; }
 .pillar .show { margin-top: auto; padding-top: 30px; }
-.layers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.layers li { display: grid; justify-items: center; gap: 12px; font-size: 0.875rem; color: var(--text-muted); text-align: center; }
-.layers .mini { width: min(88px, 100%); height: auto; aspect-ratio: 1; }
-[data-l="1"] :is(.orb-depth, .orb-eyes, .orb-top, .orb-aura), [data-l="2"] :is(.orb-eyes, .orb-top, .orb-aura), [data-l="3"] :is(.orb-top, .orb-aura) { display: none; }
 .slots { display: flex; gap: 8px; font-size: 0.9375rem; }
 .slots li { display: grid; min-width: 0; place-items: center; flex: 1; height: 76px; border: 1px dashed var(--border-strong); border-radius: 13px; color: var(--text-muted); }
 @media (max-width: 480px) { .slots { gap: 5px; font-size: 0.8125rem; } }
-.slots .core { flex: 1.9; border-style: solid; border-color: var(--accent); background: rgba(56, 189, 248, 0.08); color: var(--text); font-weight: 600; }
+.slots .core { flex: 1.9; border-style: solid; border-color: var(--accent); background: rgba(146, 117, 232, 0.12); color: var(--text); font-weight: 600; }
 .chain { font-size: 0.9375rem; }
 .chain div { display: grid; grid-template-columns: 116px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .chain dt { color: var(--text-muted); }
@@ -342,16 +369,16 @@ main { overflow-x: clip; }
 .r0 { color: var(--ok-text); } .r1 { color: var(--accent-text); } .r2 { color: var(--warn-text); } .r3 { color: #fdba74; } .r4 { color: var(--danger-text); }
 .scale .r4 { background: rgba(239, 68, 68, 0.16); }
 @media (max-width: 860px) { .pillars { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 360px) { .layers { gap: 6px; font-size: 0.8125rem; } .layers li { font-size: inherit; } .slots { font-size: 0.75rem; } }
+@media (max-width: 360px) { .slots { font-size: 0.75rem; } }
 @media (max-width: 420px) { .chain div { grid-template-columns: 1fr; gap: 0; } }
 
-/* Okno podglądu */
+/* The preview window */
 .window { position: relative; display: grid; grid-template-columns: 188px minmax(0, 1fr) clamp(264px, 24vw, 304px); min-height: 726px; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--window); box-shadow: var(--edge-highlight); }
 .rail { padding: 18px 12px; border-right: 1px solid var(--border); }
 .rail [role="tablist"] { display: grid; gap: 4px; }
 .rail button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 11px; color: var(--text-muted); font-size: 0.9375rem; text-align: left; }
-.rail button:hover { color: var(--text); background: rgba(219, 234, 254, 0.05); }
-.rail button[aria-selected="true"] { color: var(--text); background: rgba(219, 234, 254, 0.1); box-shadow: var(--edge-highlight); }
+.rail button:hover { color: var(--text); background: rgba(224, 215, 253, 0.05); }
+.rail button[aria-selected="true"] { color: var(--text); background: rgba(224, 215, 253, 0.1); box-shadow: var(--edge-highlight); }
 .rail button[aria-selected="true"] svg { color: var(--accent); }
 .pane { min-width: 0; padding: clamp(20px, 2.4vw, 32px); }
 .side { display: flex; flex-direction: column; align-items: center; padding: 28px 16px 24px; }
@@ -369,7 +396,7 @@ main { overflow-x: clip; }
 .chip { min-height: 34px; padding: 5px 13px; border: 1px solid var(--border); border-radius: 11px; color: var(--text-muted); font-size: 0.875rem; text-align: left; }
 .chip:hover { color: var(--text); border-color: var(--border-strong); }
 .chip[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
-.mine { width: fit-content; max-width: 85%; margin-left: auto; padding: 9px 15px; border-radius: 14px 14px 4px 14px; background: rgba(219, 234, 254, 0.1); overflow-wrap: anywhere; }
+.mine { width: fit-content; max-width: 85%; margin-left: auto; padding: 9px 15px; border-radius: 14px 14px 4px 14px; background: rgba(224, 215, 253, 0.1); overflow-wrap: anywhere; }
 .answer { max-width: 62ch; margin-top: 14px; min-height: 9.6em; color: var(--text-soft); text-wrap: pretty; }
 .dform { display: flex; gap: 8px; margin-top: 14px; padding: 5px 5px 5px 14px; border: 1px solid var(--control); border-radius: 13px; background: var(--well); align-items: center; }
 .dform label { font: 400 0.875rem var(--mono); color: var(--accent-text); }
@@ -391,11 +418,11 @@ input[type="checkbox"]:checked { background: var(--accent); border-color: var(--
 input[type="checkbox"]:checked::after { opacity: 1; }
 .verdict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; min-height: 40px; }
 
-/* Dźwięki */
+/* Sounds */
 .sounds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
 .sounds button { display: grid; grid-template-columns: 28px 1fr; gap: 2px 14px; align-items: center; padding: 18px; border: 1px solid var(--border); border-radius: 16px; text-align: left; }
-.sounds button:hover { border-color: var(--border-strong); background: rgba(219, 234, 254, 0.04); }
-.sounds button[aria-pressed="true"] { border-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+.sounds button:hover { border-color: var(--border-strong); background: rgba(224, 215, 253, 0.04); }
+.sounds button[aria-pressed="true"] { border-color: var(--accent); background: rgba(146, 117, 232, 0.12); }
 .sounds svg { width: 28px; height: 28px; grid-row: span 2; color: var(--accent-text); stroke-width: 1.4; }
 .sounds b { font-weight: 600; }
 .sounds span { color: var(--text-muted); font-size: 0.875rem; line-height: 1.45; }
@@ -411,17 +438,17 @@ input[type="checkbox"]:checked::after { opacity: 1; }
   .sounds svg { width: 40px; height: 40px; grid-row: auto; align-self: start; stroke-width: 1.1; }
 }
 
-/* Czat i historia */
+/* Chat and history */
 .chat { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; }
 .hist h4 { margin: 14px 0 4px; padding-left: 10px; color: var(--text-muted); font-size: 0.8125rem; font-weight: 400; }
 .hist h4:first-child { margin-top: 0; }
 .hist li { display: flex; align-items: center; border-radius: 10px; }
-.hist li:hover, .hist li.on { background: rgba(219, 234, 254, 0.07); }
+.hist li:hover, .hist li.on { background: rgba(224, 215, 253, 0.07); }
 .hist li > button:first-child { flex: 1; min-width: 0; padding: 8px 4px 8px 10px; border-radius: 10px; color: var(--text-soft); font-size: 0.875rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist li.on > button:first-child { color: var(--text); }
 .hist .ib { width: 28px; }
 .ib { display: grid; place-items: center; width: 30px; height: 32px; flex: none; border-radius: 8px; color: var(--text-muted); }
-.ib:hover { color: var(--text); background: rgba(219, 234, 254, 0.08); }
+.ib:hover { color: var(--text); background: rgba(224, 215, 253, 0.08); }
 .ib svg { width: 15px; height: 15px; }
 .ib[aria-pressed="true"] { color: var(--accent); }
 .talk { display: flex; flex-direction: column; min-width: 0; height: 660px; }
@@ -432,11 +459,11 @@ input[type="checkbox"]:checked::after { opacity: 1; }
 .code pre { padding: 14px 16px; overflow-x: auto; font-size: 0.8125rem; line-height: 1.6; scrollbar-width: thin; }
 .code.shut pre { max-height: 188px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
 .code button { width: 100%; min-height: 38px; border-top: 1px solid var(--border); color: var(--accent-text); font-size: 0.875rem; }
-.code button:hover { background: rgba(219, 234, 254, 0.05); }
+.code button:hover { background: rgba(224, 215, 253, 0.05); }
 .code button:focus-visible { outline-offset: -3px; border-radius: 12px; }
 .acts { display: flex; gap: 4px; margin: 8px 0 0 -9px; }
 .acts button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 9px; border-radius: 8px; color: var(--text-muted); font-size: 0.8125rem; }
-.acts button:hover { color: var(--text); background: rgba(219, 234, 254, 0.06); }
+.acts button:hover { color: var(--text); background: rgba(224, 215, 253, 0.06); }
 .acts svg { width: 15px; height: 15px; }
 .composer { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border: 1px solid var(--control); border-radius: 16px; background: var(--well); }
 .composer input { flex: 1; min-width: 0; padding: 6px 0; border: 0; background: none; font-size: 0.9375rem; }
@@ -469,7 +496,7 @@ input[type="checkbox"]:checked::after { opacity: 1; }
   .answer { min-height: 13em; }
 }
 
-/* Komendy */
+/* Commands */
 .cmds { margin-top: 56px; }
 .cmds h3 { font-size: 1.375rem; }
 .cmds dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px 36px; margin-top: 22px; }
@@ -478,7 +505,7 @@ input[type="checkbox"]:checked::after { opacity: 1; }
 @media (max-width: 960px) { .cmds dl { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 480px) { .cmds dl { grid-template-columns: 1fr; gap: 20px; } }
 
-/* Rozszerzenia */
+/* Extensions */
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
 .search { position: relative; flex: 1 1 220px; }
 .search svg { position: absolute; top: 13px; left: 14px; color: var(--text-muted); }
@@ -512,12 +539,14 @@ label.ext { cursor: pointer; }
   .pick .btn { flex: 1 1 auto; }
 }
 
-/* Karta uprawnień */
+/* The card of permissions */
 dialog { width: min(640px, calc(100vw - 24px)); max-height: min(820px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--menu); color: var(--text); box-shadow: var(--edge-highlight); }
 dialog[open] { display: flex; flex-direction: column; }
-dialog::backdrop { background: rgba(2, 4, 8, 0.78); }
+dialog::backdrop { background: rgba(4, 3, 8, 0.78); }
 .d-head, .d-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; }
-.d-head { border-bottom: 1px solid var(--border); }
+.d-head { justify-content: flex-start; border-bottom: 1px solid var(--border); }
+.d-head [data-mark] { flex: none; width: 40px; margin-block: -4px; }
+.d-head .ib { margin-left: auto; }
 .d-foot { flex-wrap: wrap; border-top: 1px solid var(--border); }
 .d-body { overflow-y: auto; padding: 20px 22px; scrollbar-width: thin; }
 .d-body h4 { margin: 22px 0 8px; font-size: 0.9375rem; }
@@ -533,7 +562,7 @@ dialog::backdrop { background: rgba(2, 4, 8, 0.78); }
 .agree input:disabled { opacity: 0.55; cursor: default; }
 @media (max-width: 480px) { .d-perm li { grid-template-columns: 1fr; gap: 0; } .d-foot .btn { flex: 1 1 100%; } }
 
-/* Prywatność */
+/* Privacy */
 .points { display: grid; grid-template-columns: 1fr 1fr; gap: 44px 64px; }
 .points dt { display: flex; align-items: center; gap: 16px; font: 600 1.375rem/1.3 var(--display); letter-spacing: -0.012em; }
 .points dd { margin-top: 14px; max-width: 54ch; color: var(--text-muted); font-size: 1.0625rem; text-wrap: pretty; }
@@ -552,8 +581,9 @@ dialog::backdrop { background: rgba(2, 4, 8, 0.78); }
   .gates .ex { grid-column: 2; order: 4; }
 }
 
-/* Zakończenie */
+/* The end */
 .end { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 32px 64px; padding: clamp(28px, 5vw, 72px); }
+.end .note { max-width: 62ch; margin-top: 20px; color: var(--text-muted); font-size: 0.875rem; text-wrap: pretty; }
 .end .end-orb { width: clamp(150px, 19vw, 248px); height: auto; aspect-ratio: 1; }
 @media (max-width: 760px) { .end { grid-template-columns: 1fr; } .end .end-orb { order: -1; } }
 
@@ -562,7 +592,7 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
 footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-width: 58ch; }
 
-/* Ukryta karta: nic się nie rusza. */
+/* Nothing moves in a hidden tab. */
 :root[data-motion="hidden"] * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) {
@@ -570,180 +600,13 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
 }
 </style>
 <script>
-/* Teksty w obu językach. Polskie teksty elementów z data-t i data-t-* są w HTML i trafiają do T.pl przy starcie;
-   tu stoją tylko te, które wstawia skrypt. Brakujący klucz zgłasza konsola. */
+/* The page is in English and Polish. English texts of elements with data-t and data-t-* are in the HTML and go to T.en
+   at the start; here are only those that the script inserts. Polish is all here. The console reports a missing key. */
 const T = {
-  pl: {
-    "orb.ready": "Gotowy", "orb.asleep": "Drzemie", "orb.listening": "Słucham", "orb.thinking": "Myślę",
-    "orb.playing": (name) => `Gra: ${name}`,
-    "glass.on": "Dźwięk szkła: włączony", "glass.off": "Dźwięk szkła: wyłączony",
-    commands: {
-      "/decide": "Plusy, minusy i werdykt.",
-      "/brief": "Twój dzień w skrócie.",
-      "/pick": "Kolor z ekranu.",
-      "/ocr": "Tekst z obrazka.",
-      "/note": "Skarbiec notatek i kodu.",
-      "/timer": "Odliczanie i Pomodoro.",
-      "/hud": "Komputer na żywo.",
-      "/briefing": "Krótki meldunek.",
-      "/audit": "Co zrobiły narzędzia.",
-      "/voice-note": "Notatka nagrana głosem.",
-      "/persona": "Zmienia styl odpowiedzi.",
-      "/mood boop": "Szturcha Orba.",
-      "/help": "Ściągawka.",
-    },
-    replies: {
-      "/brief": "Raport „Twój Dzień” zbiera najważniejsze sprawy w jednym miejscu. Zobaczysz go po uruchomieniu AETHER.",
-      "/pick": "Wskazujesz dowolny punkt ekranu, a AETHER podaje jego kolor. Zmierzy też odległość, jak linijka.",
-      "/ocr": "Zaznaczasz fragment ekranu, a AETHER zamienia go w zwykły tekst.",
-      "/note": "Notatki, listy i fragmenty kodu trafiają do lokalnego skarbca. Potem znajdziesz je po jednym słowie.",
-      "/timer": "Wpisujesz /timer 25m nauka albo /timer pomodoro, a czas odlicza się przy Orbie.",
-      "/hud": "Procesor, pamięć, temperatura karty, procesy, porty i timery w jednym widoku, na żywo.",
-      "/briefing": "Dostajesz krótki meldunek: stan komputera, timery, mikrofon, porty i repozytorium.",
-      "/audit": "Widzisz, co zrobiły narzędzia i co zostało zablokowane. Ostatnie zmiany możesz cofnąć.",
-      "/voice-note": "Mówisz, a AETHER zapisuje. Dobre na pomysły w biegu.",
-      "/help": "Na początek wypróbuj /decide, /brief, /pick albo /ocr. Pełna ściągawka czeka w aplikacji.",
-    },
-    "reply.command": "Tę komendę sprawdzisz w aplikacji. Tutaj spróbuj /decide kawa | herbata.",
-    "reply.talk": "Na dłuższą rozmowę zapraszam do aplikacji. Tutaj spróbuj /decide kawa | herbata.",
-    "note.cmd": "Zmień personę albo rozstrzygnij remis.",
-    "note.snd": "Wybierz dźwięk, a Orb zacznie słuchać.",
-    "note.chat": "Usuń wpis z historii. Masz 5 sekund na zmianę zdania.",
-    "note.ring": "Pierścień rośnie z głośnością dźwięku.",
-    "note.landed": (name) => `Wypadło: ${name}.`,
-    personas: ["Konkret", "Nauczyciel", "Senior Dev", "Minimal"],
-    asks: [
-      { q: "Dlaczego niebo jest niebieskie?", a: [
-        "Powietrze rozprasza światło niebieskie dużo mocniej niż czerwone. Niebieski dociera więc do oka z każdej strony nieba. O zachodzie droga światła jest dłuższa i zostaje głównie czerwień.",
-        "Wyobraź sobie, że światło słoneczne to mieszanka kulek w różnych kolorach. Powietrze jest jak gęsty las: czerwone kulki przelatują prosto, a niebieskie odbijają się od drzew na wszystkie strony. Dlatego widzisz je wszędzie. Jak myślisz, co się stanie wieczorem, gdy las zrobi się dłuższy?",
-        "To nie błąd, to rozpraszanie Rayleigha. Im krótsza fala, tym mocniej się rozprasza, więc niebieski wygrywa. Fiolet rozprasza się jeszcze bardziej, ale oko słabiej go widzi. Zachód słońca to przypadek brzegowy: dłuższa droga, zostaje czerwień.",
-        "Powietrze najmocniej rozprasza niebieskie światło." ] },
-      { q: "Jak przestać odkładać na później?", a: [
-        "Wybierz jedno zadanie i zrób pierwsze 10 minut. Telefon odłóż do innego pokoju. Po 10 minutach zdecyduj, czy kończysz. Zwykle nie kończysz.",
-        "Odkładamy najczęściej to, co jest zbyt duże albo niejasne. „Napisać pracę” brzmi jak góra, a „otworzyć plik i dopisać trzy zdania” jak schodek. Spróbuj zamienić swoje zadanie na taki schodek. Jaki byłby pierwszy?",
-        "Potnij zadanie na kawałki, które zamkniesz w pół godziny. Zacznij od najbardziej ryzykownego, bo to ono blokuje resztę. Wyłącz powiadomienia. Działająca wersja dziś jest lepsza niż idealna za tydzień.",
-        "Zacznij od 10 minut. Teraz." ] },
-    ],
-    /* nazwa, dwa plusy, minus */
-    topics: {
-      mountains: ["Góry", "Cisza i widoki", "Dużo ruchu", "Kapryśna pogoda"],
-      coffee: ["Kawa", "Szybko stawia na nogi", "Ten zapach o poranku", "Późna psuje sen"],
-      tea: ["Herbata", "Pobudza łagodniej", "Smak na każdy nastrój", "Stygnie, gdy o niej zapomnisz"],
-      sea: ["Morze", "Długie spacery plażą", "Łatwo nic nie robić", "Tłumy w sezonie"],
-    },
-    anything: ["", "Mam na to ochotę", "Łatwo się wycofam", "Sporo niewiadomych"],
-    "decide.few": "Podaj od dwóch do czterech opcji i rozdziel je znakiem |, na przykład: kawa | herbata.",
-    "decide.first": (max, all) => `Porównuję pierwsze ${max} z ${all} opcji.`,
-    "decide.flip": "Rzuć monetą", "decide.again": "Rzuć jeszcze raz",
-    "decide.air": "Moneta w powietrzu…",
-    "decide.coin": (name) => `Moneta wskazała: ${name}.`,
-    "decide.verdict": (name) => `Werdykt: ${name}.`,
-    "decide.tie": (names) => `Remis: ${names.slice(0, -1).join(", ")} i ${names.at(-1)}.`,
-    days: { pin: "Przypnięte", today: "Dzisiaj", yesterday: "Wczoraj", older: "Starsze" },
-    chats: {
-      plan: { title: "Plan na sobotę", q: "Mam wolną sobotę. Pomóż mi ją zaplanować, ale bez przesady.", a: "Rano jedna rzecz, która czeka od tygodnia. Po południu coś na świeżym powietrzu. Wieczór zostaw pusty. Jeśli plan się posypie, uratuj samo popołudnie.", alt: "Zaplanuj tylko dwie rzeczy: jedną pożyteczną do południa i jedną przyjemną po nim. Reszta dnia niech wydarzy się sama." },
-      photos: { title: "Porządek w zdjęciach", q: "Napisz skrypt, który ułoży zdjęcia w folderach według miesięcy.", a: "Gotowe. Skrypt tylko kopiuje, więc oryginały zostają na miejscu.", alt: "Najpierw wypróbuj go na małym folderze. Kopiuje zdjęcia, a oryginałów nie rusza." },
-      dinner: { title: "Kolacja z resztek", q: "Mam ryż, jajka i pół papryki. Co z tego zrobić?", a: "Smażony ryż. Podsmaż paprykę, dorzuć ryż, zrób miejsce na środku i wbij jajka. Wymieszaj, gdy zaczną się ścinać.", alt: "Omlet z papryką, a ryż obok. Dziesięć minut i jedna patelnia." },
-      deadline: { title: "Prośba o termin", q: "Napisz krótką prośbę o dwa dni więcej na projekt.", a: "Dzień dobry, czy mogę oddać projekt w piątek zamiast w środę? Dwa dni pozwolą mi dopracować ostatnią część. Dziękuję i pozdrawiam.", alt: "Cześć, potrzebuję dwóch dni więcej na projekt. Czy piątek będzie w porządku?" },
-      gift: { title: "Pomysł na prezent", q: "Co kupić komuś, kto wszystko ma?", a: "Coś do zrobienia razem: warsztaty, koncert albo kolację, którą ugotujesz. Nie zajmie miejsca na półce.", alt: "Czas zamiast rzeczy. Wspólne wyjście pamięta się dłużej niż kolejny gadżet." },
-    },
-    folders: ["zdjecia", "posortowane"],
-    "chat.pin": (title) => `Przypnij: ${title}`, "chat.remove": (title) => `Usuń: ${title}`, "chat.removed": (title) => `Usunięto: ${title}`,
-    "chat.none": "Historia jest pusta.", "chat.restore": "Przywróć przykłady", "chat.choose": "Wybierz rozmowę z historii.",
-    "chat.thinking": "Myślę…", "chat.code": "Kod", "chat.fold": "Zwiń",
-    "chat.unfold": (n) => `Rozwiń (${n} ${form(n, "linia", "linie", "linii")})`,
-    "chat.copy": "Kopiuj", "chat.retry": "Ponów",
-    "copy.ok": "Skopiowano", "copy.fail": "Użyj Ctrl+C", "copy.failLong": "Nie udało się skopiować. Zaznacz tekst i użyj Ctrl+C.",
-    cats: { all: "Wszystkie", learn: "Nauka", hobby: "Hobby", tools: "Narzędzia" },
-    needs: { read: "Odczyt plików", write: "Zapis plików", package: "Dodatkowy pakiet", close: "Zamykanie programów" },
-    exts: {
-      pdf: { name: "Karta powtórek PDF", text: "Zamienia notatki w jedną stronę A4. Gotową do druku.", extra: "Wymaga zgody na dodatkowy pakiet", words: "druk egzamin szkoła" },
-      blitz: { name: "Blitz z notatek", text: "60 sekund i tyle pojęć, ile zdążysz. Błędy wracają, aż je zapamiętasz.", words: "fiszki egzamin szkoła" },
-      timer: { name: "Mini-stoper + orb-arcade", text: "Precyzyjny stoper ze średnimi. Na przerwę minigra w szkle.", words: "gra czas" },
-      ear: { name: "Trener słuchu", text: "Interwały, akordy i interaktywne koło kwintowe. Słuchasz, zgadujesz, słyszysz więcej.", words: "muzyka" },
-      dup: { name: "Duplicate Finder", text: "Wyłapuje kopie plików i odkłada je na bok. Oryginałów nie rusza.", words: "pliki duplikaty porządek" },
-      monitor: { name: "Dev Monitor", text: "Porty, procesy i zasoby na jednym widoku. Zbędny proces zamkniesz bezpiecznie.", extra: "Może zamykać programy", words: "pamięć kod" },
-    },
-    "ext.count": (n) => `${n} ${form(n, "rozszerzenie", "rozszerzenia", "rozszerzeń")}`,
-    "ext.pick": (name) => `Zaznacz: ${name}`, "ext.all": "Zaznacz wszystkie", "ext.noneOf": "Odznacz wszystkie",
-    "risk.R2": "Instalacja wymaga Twojej zgody", "risk.R3": "Instalacja wymaga dodatkowego potwierdzenia",
-    "card.intro": (count) => `Wybrane: ${count}. Każde zostanie sprawdzone, zanim się zainstaluje.`,
-    "card.needs": "O co proszą", "card.nothing": "O nic więcej. Te rozszerzenia nie sięgają do Twoich plików ani do sieci.",
-    "card.consent": "Wymagana zgoda", "card.confirm": (list) => `Potwierdzam osobno: ${list}.`,
-    "card.waiting": "czeka", "card.checking": "sprawdzam", "card.done": "gotowe", "card.finished": "Gotowe", "card.again": "Pokaż jeszcze raz",
-  },
   en: {
-    title: "AETHER: the AI assistant for Windows that asks first",
-    description: "An open-source AI assistant for Windows 11. Light, private, and it always asks before doing anything risky. You extend it only with what you need.",
-    skip: "Skip to content",
-    "nav.label": "Page sections", "nav.demo": "Demo", "nav.exts": "Extensions", "nav.privacy": "Privacy", "nav.start": "Get started", "nav.menu": "Section menu",
-    "theme.label": "Page theme", "lang.label": "Page language", "lang.name": "Language",
-    "hero.title": 'An assistant that <span class="pearl">asks first.</span>',
-    "hero.lead": "AETHER is an open-source AI assistant for Windows 11. It answers, tidies up and keeps track of your day, and it won’t do anything risky without your consent.",
-    download: "Download for Windows", "hero.demo": "See the demo",
-    "orb.label": "AETHER Orb: command bar",
-    "orb.hint": '<span class="mouse"><b>Click</b> opens the bar, <b>double-click</b> opens chat, <b>Shift&nbsp;+&nbsp;click</b> is a boop.</span><span class="touch"><b>Tap</b> to open the bar. <b>Tap twice</b>: chat. <b>Press and hold</b>: boop.</span>',
-    "bar.label": "Mini command bar", "bar.input": "Quick command for AETHER", "bar.placeholder": "Message AETHER or type /…",
-    "tool.note": "Notes",
-    send: "Send", "send.title": "Send (Enter)", "bar.commands": "Commands",
-    "tool.voice": "Voice note", "tool.ocr": "Text from screen", "tool.pick": "Color Picker and Ruler", "tool.brief": "Your Day", "tool.briefLong": "Your Day report",
-    "pillars.title": "Helps when you want it. Disappears when you don’t.",
-    "calm.title": "Calm by nature",
-    "calm.text": "The glass Orb looks around, blinks and waits at the side. No flashy windows. When you play a game or watch a movie in full screen, it goes quiet by itself.",
-    "calm.layers": "Layers of the Orb", "calm.glass": "glass", "calm.depth": "depth", "calm.gaze": "gaze", "calm.shine": "shine",
-    "light.title": "Light on any computer",
-    "light.text": "Designed to run smoothly on older hardware too. It goes easy on memory and the graphics card, and you install add-ons only when you need them.",
-    "light.slots": "A light core and optional add-ons", "light.learn": "Study", "light.hobby": "Hobby", "light.files": "Files", "light.more": "and more",
-    "voice.title": "Just say “Hey AETHER”",
-    "voice.text": "Call it without taking your hands off your work. Listening for the phrase happens on your computer.",
-    "voice.wake": "You wake it", "voice.wakeBy": "by voice, shortcut or clap", "voice.answers": "It answers", "voice.answersBy": "in a natural voice", "voice.offline": "Offline", "voice.offlineBy": "with the voice built into Windows",
-    "say.title": "You have the final say",
-    "say.text": "It handles small things right away. It asks about important ones. Some things it will never do, even if you ask.",
-    "say.now": "acts right away", "say.asks": "asks for consent", "say.blocked": "blocked",
-    "demo.title": "Try it in a minute", "demo.badge": "Interactive preview",
-    "demo.lead": "Change the answer style, turn on rain in the background or let the Orb flip a coin.",
-    "demo.tabs": "Feature preview", "tab.cmd": "Commands", "tab.snd": "Sounds", "tab.chat": "Chat",
-    "persona.title": "One question, four personas", "persona.label": "Answer persona", "persona.asks": "Sample question",
-    "decide.title": "Can’t decide?", "decide.text": "Uncheck whatever doesn’t convince you. If it’s a tie, the Orb will flip a coin.",
-    "decide.sample": "Mountains | Sea", "decide.send": "Compare options", "decide.help": "Enter two to four options separated by a vertical bar.",
-    "snd.title": "Focus sounds", "snd.text": "Four backgrounds for work and study, generated live. Put on your headphones and try them.",
-    "snd.rain": "Rain", "snd.rainText": "Soft noise with single drops",
-    "snd.brown": "Brown noise", "snd.brownText": "Low and soft, like distant wind",
-    "snd.pink": "Pink noise", "snd.pinkText": "Even, masks background chatter",
-    "snd.drone": "Ambient drone", "snd.droneText": "A slow chord that ebbs and flows",
-    "snd.volume": "Volume", "snd.stop": "Stop",
-    "chat.history": "Chat history", "chat.log": "Conversation", "chat.input": "Message", "chat.placeholder": "Write or type a command, e.g. /decide",
-    "orb.poke": "Poke the Orb", undo: "Undo",
-    "cmds.title": "Type <code>/</code> and you’re set",
-    "cmds.decide": "Pros, cons and a verdict when you don’t know what to choose.", "cmds.brief": "Your day in one short report.",
-    "cmds.pick": "Any color on the screen, in one click.", "cmds.ocr": "Text from an image, ready to paste.",
-    "exts.title": "Add only what you need",
-    "exts.lead": "Study, music, tidying up. Select a few extensions and see what they will ask for before anything is installed.",
-    "exts.search": "Search, e.g. study, music, files", "exts.searchLabel": "Search extensions", "exts.cats": "Category",
-    "exts.r2": "Your consent", "exts.r3": "consent and an extra confirmation",
-    "exts.none": "Nothing matches the filters.", "exts.reset": "Clear filters",
-    "exts.rest": "…and more in a growing catalog.", "exts.more": "See more extensions",
-    "pick.count": "Selected", "pick.level": "Consent level", "pick.clear": "Clear", "pick.open": "Check permissions",
-    "priv.title": "Your computer. Your rules.", "priv.lead": "Privacy isn’t an option in the settings here. It’s the starting point.",
-    "priv.data": "Your data stays with you", "priv.dataText": "History and notes stay on your disk. You send screen context only on request, and instead of Gemini you can choose a model that runs locally.",
-    "priv.track": "Zero tracking", "priv.trackText": "No telemetry. AETHER doesn’t collect statistics about what you do.",
-    "priv.kill": "One shortcut stops everything", "priv.killText": "<kbd>Ctrl+Alt+F9</kbd> is the Kill-Switch. It immediately stops tasks, voice and the camera.",
-    "priv.glass": "Extensions behind glass", "priv.glassText": "Each one is checked before installation and runs in an isolated space.",
-    "gates.title": "The higher the risk, the harder it is to get through",
-    "r0.title": "Only looks", "r0.text": "Right away.", "r0.ex": "AETHER checks something for you and changes nothing.",
-    "r1.title": "A small change", "r1.text": "Right away, with 5 seconds to “Undo”.", "r1.ex": "A timer, the volume, a deleted history entry.",
-    "r2.title": "Your consent", "r2.text": "Starts when you say “yes”.", "r2.ex": "Saving a file, moving duplicates, a new extension.",
-    "r3.title": "Extra confirmation", "r3.text": "Always separate and always manual.", "r3.ex": "Closing a program or agreeing to an extra package.",
-    "r4.title": "Blocked", "r4.text": "There is no “I agree” button here.", "r4.ex": "Bank windows, password managers and key Windows processes.",
-    "priv.more": "Read more about security",
-    "start.title": "Get started with AETHER", "start.lead": "Say hello to the Orb and decide what you allow it to do. The code is open, so you can always look inside.", "start.docs": "Read the documentation",
-    "foot.text": "An open-source project for Windows 11. This page uses no cookies and tracks no one.",
-    "foot.docs": "Documentation", "foot.makers": "For developers", "foot.security": "Security",
-    "card.title": "Your consent card", close: "Close", "card.run": "Show the installation steps",
-
-    "orb.ready": "Ready", "orb.asleep": "Napping", "orb.listening": "Listening", "orb.thinking": "Thinking",
+    "orb.ready": "Ready", "orb.asleep": "Napping", "orb.listening": "Listening", "orb.thinking": "Thinking", "orb.done": "Done",
     "orb.playing": (name) => `Playing: ${name}`,
-    "glass.on": "Glass sound: on", "glass.off": "Glass sound: off",
+    "sound.on": "Orb sound: on", "sound.off": "Orb sound: off",
     commands: {
       "/decide": "Pros, cons and a verdict.",
       "/brief": "Your day in short.",
@@ -767,16 +630,16 @@ const T = {
       "/timer": "Type /timer 25m study or /timer pomodoro and the time counts down by the Orb.",
       "/hud": "CPU, memory, GPU temperature, processes, ports and timers in one live view.",
       "/briefing": "You get a short report: the computer, timers, microphone, ports and repository.",
-      "/audit": "See what the tools did and what was blocked. The latest changes can be undone.",
+      "/audit": "See what the tools did and what was blocked. A folder tidy-up can be undone, also after a restart.",
       "/voice-note": "You talk, AETHER writes it down. Good for ideas on the go.",
       "/help": "To start, try /decide, /brief, /pick or /ocr. The full cheat sheet is in the app.",
     },
     "reply.command": "You can try this command in the app. Here, try /decide coffee | tea.",
     "reply.talk": "For a longer chat, head to the app. Here, try /decide coffee | tea.",
     "note.cmd": "Change the persona or settle a tie.",
-    "note.snd": "Pick a sound and the Orb will start listening.",
+    "note.snd": "Pick a sound and the Orb will nod along.",
     "note.chat": "Delete a history entry. You have 5 seconds to change your mind.",
-    "note.ring": "The ring grows with the volume of the sound.",
+    "note.ring": "The ring follows the loudness. In the app, the Orb nods like this to your music.",
     "note.landed": (name) => `It landed on: ${name}.`,
     personas: ["Direct", "Teacher", "Senior Dev", "Minimal"],
     asks: [
@@ -791,6 +654,7 @@ const T = {
         "Cut the task into pieces you can close in half an hour. Start with the riskiest one, because it blocks the rest. Turn off notifications. A working version today beats a perfect one next week.",
         "Start with 10 minutes. Now." ] },
     ],
+    /* name, two pros, a con */
     topics: {
       mountains: ["Mountains", "Quiet and views", "Plenty of exercise", "Fickle weather"],
       coffee: ["Coffee", "Gets you going fast", "That smell in the morning", "Ruins sleep if it’s late"],
@@ -821,14 +685,14 @@ const T = {
     "chat.copy": "Copy", "chat.retry": "Retry",
     "copy.ok": "Copied", "copy.fail": "Use Ctrl+C", "copy.failLong": "Couldn’t copy. Select the text and use Ctrl+C.",
     cats: { all: "All", learn: "Study", hobby: "Hobby", tools: "Tools" },
-    needs: { read: "Reading files", write: "Writing files", package: "Extra package", close: "Closing programs" },
+    needs: { read: "Reading files", write: "Writing files", package: "Extra package", run: "Starting subprocesses", close: "Closing programs" },
     exts: {
-      pdf: { name: "PDF study sheet", text: "Turns your notes into a single A4 page. Ready to print.", extra: "Needs consent for an extra package", words: "print exam school" },
-      blitz: { name: "Notes blitz", text: "60 seconds and as many terms as you can manage. Mistakes come back until you remember them.", words: "flashcards exam school" },
-      timer: { name: "Mini stopwatch + orb-arcade", text: "A precise stopwatch with averages. For breaks, a minigame in glass.", words: "game time" },
-      ear: { name: "Ear trainer", text: "Intervals, chords and an interactive circle of fifths. You listen, you guess, you hear more.", words: "music" },
-      dup: { name: "Duplicate Finder", text: "Finds copies of files and sets them aside. Leaves the originals alone.", words: "files duplicates tidying" },
-      monitor: { name: "Dev Monitor", text: "Ports, processes and resources in one view. Close an unneeded process safely.", extra: "Can close programs", words: "memory code" },
+      pdf: { name: "Study PDF", text: "Turns your notes into a single A4 page, ready to print.", extra: "Needs an extra package", words: "print exam school notes" },
+      blitz: { name: "60-second Notes Blitz", text: "One minute, and as many terms as you can manage. Mistakes come back until you remember them.", words: "flashcards exam school" },
+      timer: { name: "Mini Timer + orb-arcade", text: "A precise stopwatch with averages, and a small arcade game for breaks.", words: "game time" },
+      ear: { name: "Ear Trainer & Circle of Fifths", text: "Chord progressions, intervals and an interactive circle of fifths. You listen, you guess, you hear more.", words: "music" },
+      dup: { name: "Duplicate Finder", text: "Finds identical files and moves the extra copies to quarantine. It never deletes them.", words: "files duplicates tidying" },
+      monitor: { name: "Ports & Processes", text: "Ports, processes and resources in one view. Close a process you don’t need.", extra: "Can close programs", words: "memory code dev monitor" },
     },
     "ext.count": (n) => `${n} ${n === 1 ? "extension" : "extensions"}`,
     "ext.pick": (name) => `Select: ${name}`, "ext.all": "Select all", "ext.noneOf": "Deselect all",
@@ -838,22 +702,299 @@ const T = {
     "card.consent": "Consent needed", "card.confirm": (list) => `I confirm separately: ${list}.`,
     "card.waiting": "waiting", "card.checking": "checking", "card.done": "done", "card.finished": "Done", "card.again": "Show again",
   },
-};
-function form(n, one, few, many) { return n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many; }
+  pl: {
+    title: "AETHER: asystent AI dla Windows, który najpierw pyta",
+    description: "Asystent AI dla Windows 11 z lokalnym rdzeniem. Lekki, prywatny i zawsze pyta, zanim zrobi coś ryzykownego. Rozszerzasz go tylko o to, czego potrzebujesz.",
+    skip: "Przejdź do treści",
+    "nav.label": "Sekcje strony",
+    "nav.demo": "Demo",
+    "nav.exts": "Rozszerzenia",
+    "nav.privacy": "Prywatność",
+    "nav.start": "Jak zacząć",
+    "lang.name": "Język",
+    "lang.label": "Język strony",
+    "theme.label": "Motyw strony",
+    "nav.menu": "Menu sekcji",
+    "hero.title": "Asystent, który <span class=\"pearl\">najpierw pyta.</span>",
+    "hero.lead": "AETHER to asystent AI dla Windows 11, którego rdzeń działa na Twoim komputerze. Odpowiada, porządkuje i pilnuje dnia, a nic ryzykownego nie zrobi bez Twojej zgody.",
+    download: "Pobierz dla Windows",
+    "hero.demo": "Zobacz demo",
+    "orb.label": "Orb AETHER: pasek poleceń",
+    "orb.hint": "<span class=\"mouse\"><b>Klik</b> otwiera pasek, <b>dwuklik</b> czat, <b>Shift + klik</b> to boop.</span><span class=\"touch\"><b>Dotknij</b>, by otworzyć pasek. <b>Dwa razy</b>: czat. <b>Przytrzymaj</b>: boop.</span>",
+    "bar.label": "Mini-pasek poleceń",
+    "bar.input": "Szybkie polecenie dla AETHER",
+    "bar.placeholder": "Napisz do AETHER lub wpisz /…",
+    send: "Wyślij",
+    "send.title": "Wyślij (Enter)",
+    "bar.commands": "Komendy",
+    "tool.voice": "Notatka głosowa",
+    "tool.ocr": "Tekst z ekranu",
+    "tool.pick": "Color Picker i Linijka",
+    "tool.note": "Notatki",
+    "tool.brief": "Twój Dzień",
+    "tool.briefLong": "Raport Twój Dzień",
+    "pillars.title": "Pomaga, kiedy chcesz. Znika, kiedy nie.",
+    "calm.title": "Spokojny z natury",
+    "calm.text": "Orb to mały obsydianowy sześciokąt. Rozgląda się, mruga i czeka z boku, a jedenaście stanów od razu mówi, co się dzieje. Gdy grasz albo oglądasz film na pełnym ekranie, sam się wycisza.",
+    "light.title": "Lekki dla każdego komputera",
+    "light.text": "Zaprojektowany tak, by działał płynnie także na starszym sprzęcie. Oszczędza pamięć i kartę graficzną, a dodatki instalujesz tylko wtedy, gdy ich potrzebujesz.",
+    "light.slots": "Lekki rdzeń i dodatki do wyboru",
+    "light.learn": "Nauka",
+    "light.hobby": "Hobby",
+    "light.files": "Pliki",
+    "light.more": "i więcej",
+    "voice.title": "Wystarczy „Hej AETHER”",
+    "voice.text": "Zawołaj go bez odrywania rąk od pracy. Mały model czeka na frazę, a dokładniejszy rozumie polecenie. Oba działają na Twoim komputerze, a nasłuch jest wyłączony, dopóki go nie włączysz.",
+    "voice.wake": "Budzisz go",
+    "voice.wakeBy": "głosem, skrótem lub podwójnym klaśnięciem",
+    "voice.answers": "Odpowiada",
+    "voice.answersBy": "naturalnym głosem Supertonic 3, też tworzonym na Twoim komputerze",
+    "say.title": "Ty masz ostatnie słowo",
+    "say.text": "Drobiazgi załatwia od razu. O ważne rzeczy pyta. Niektórych nie zrobi nigdy, nawet na prośbę.",
+    "say.now": "działa od razu",
+    "say.asks": "pyta o zgodę",
+    "say.blocked": "blokada",
+    "demo.title": "Sprawdź go w minutę",
+    "demo.badge": "Podgląd interaktywny",
+    "demo.lead": "Zmień styl odpowiedzi, włącz deszcz w tle albo pozwól Orbowi rzucić monetą.",
+    "demo.tabs": "Podgląd możliwości",
+    "tab.cmd": "Komendy",
+    "tab.snd": "Dźwięki",
+    "tab.chat": "Czat",
+    "persona.title": "Jedno pytanie, cztery persony",
+    "persona.label": "Persona odpowiedzi",
+    "persona.asks": "Przykładowe pytanie",
+    "decide.title": "Nie możesz się zdecydować?",
+    "decide.text": "Odznacz to, co Cię nie przekonuje. Przy remisie Orb rzuci monetą.",
+    "decide.sample": "Góry | Morze",
+    "decide.send": "Porównaj opcje",
+    "decide.help": "Wpisz od dwóch do czterech opcji rozdzielone pionową kreską.",
+    "snd.title": "Dźwięki skupienia",
+    "snd.text": "Cztery tła do pracy i nauki, tworzone na żywo. Załóż słuchawki i sprawdź.",
+    "snd.rain": "Deszcz",
+    "snd.rainText": "Szum z pojedynczymi kroplami",
+    "snd.brown": "Szum brązowy",
+    "snd.brownText": "Niski i miękki, jak daleki wiatr",
+    "snd.pink": "Szum różowy",
+    "snd.pinkText": "Równy, maskuje rozmowy w tle",
+    "snd.drone": "Ambientowy dron",
+    "snd.droneText": "Powolny akord, który faluje",
+    "snd.volume": "Głośność",
+    "snd.stop": "Stop",
+    "chat.history": "Historia rozmów",
+    "chat.log": "Rozmowa",
+    "chat.input": "Wiadomość",
+    "chat.placeholder": "Napisz lub wpisz komendę, np. /decide",
+    "orb.poke": "Szturchnij Orba",
+    undo: "Cofnij",
+    "cmds.title": "Wpisz <code>/</code> i gotowe",
+    "cmds.decide": "Plusy, minusy i werdykt, gdy nie wiesz, co wybrać.",
+    "cmds.brief": "Twój dzień w jednym krótkim raporcie.",
+    "cmds.pick": "Dowolny kolor z ekranu, jednym kliknięciem.",
+    "cmds.ocr": "Tekst z obrazka, gotowy do wklejenia.",
+    "exts.title": "Dodaj tylko to, czego potrzebujesz",
+    "exts.lead": "Nauka, muzyka, porządki. Zaznacz kilka rozszerzeń i zobacz, o co poproszą, zanim cokolwiek się zainstaluje.",
+    "exts.search": "Szukaj, np. nauka, muzyka, pliki",
+    "exts.searchLabel": "Szukaj rozszerzeń",
+    "exts.cats": "Kategoria",
+    "exts.r2": "Twoja zgoda",
+    "exts.r3": "Twoja zgoda i dodatkowe potwierdzenie",
+    "exts.none": "Nic nie pasuje do filtrów.",
+    "exts.reset": "Wyczyść filtry",
+    "exts.rest": "To 6 z 15 paczek w katalogu. 12 z 15 działa w piaskownicy, a 3 to wbudowane panele ładowane na żądanie.",
+    "exts.more": "Zobacz cały katalog",
+    "pick.count": "Wybrane",
+    "pick.level": "Poziom zgody",
+    "pick.clear": "Wyczyść",
+    "pick.open": "Sprawdź uprawnienia",
+    "priv.title": "Twój komputer. Twoje zasady.",
+    "priv.lead": "Prywatność nie jest tu opcją w ustawieniach. Jest punktem wyjścia.",
+    "priv.data": "Dane są na Twoim dysku",
+    "priv.dataText": "Historia, notatki i ustawienia zostają w lokalnej bazie (SQLite v14). Rozmowa trafia do Gemini dopiero po zamaskowaniu kluczy i haseł, a kontekst ekranu tylko na Twoją prośbę. Ollama działa lokalnie, do porównywania odpowiedzi.",
+    "priv.track": "Zero śledzenia",
+    "priv.trackText": "Bez telemetrii. AETHER nie wysyła statystyk o tym, co robisz.",
+    "priv.kill": "Jeden skrót zatrzymuje wszystko",
+    "priv.killText": "<kbd>Ctrl+Alt+F9</kbd> to wyłącznik awaryjny. Od razu przerywa zadania, głos, działania na komputerze i kamerę.",
+    "gates.title": "Im większe ryzyko, tym trudniej przejść",
+    "r0.title": "Tylko patrzy",
+    "r0.text": "Od razu.",
+    "r0.ex": "AETHER sprawdza coś dla Ciebie i niczego nie zmienia.",
+    "r1.title": "Drobna zmiana",
+    "r1.text": "Od razu, bo łatwo to odwrócić.",
+    "r1.ex": "Timer, głośność, przesunięcie okna.",
+    "r2.title": "Twoja zgoda",
+    "r2.text": "Rusza dopiero po Twojej zgodzie.",
+    "r2.ex": "Zapisanie pliku, zamknięcie zwykłego programu, większość rozszerzeń.",
+    "r3.title": "Dodatkowe potwierdzenie",
+    "r3.text": "Zawsze osobno i zawsze ręcznie.",
+    "r3.ex": "Wyłączenie komputera, czyszczenie plików TEMP, wysłanie formularza na stronie.",
+    "r4.title": "Blokada",
+    "r4.text": "Tu nie ma przycisku „zgadzam się”.",
+    "r4.ex": "Okna banków, menedżery haseł i kluczowe procesy Windows.",
+    "priv.more": "Przeczytaj więcej o bezpieczeństwie",
+    "start.title": "Zacznij z AETHER",
+    "start.lead": "Przywitaj się z Orbem i zdecyduj, na co mu pozwalasz. Dokumentacja opisuje każdy poziom uprawnień.",
+    "start.docs": "Przeczytaj dokumentację",
+    "foot.text": "Asystent dla Windows 11 z lokalnym rdzeniem. Ta strona nie używa cookies i nikogo nie śledzi.",
+    "foot.docs": "Dokumentacja",
+    "foot.makers": "Dla twórców",
+    "foot.security": "Bezpieczeństwo",
+    "foot.license": "Licencja MIT",
+    "card.title": "Twoja karta zgody",
+    close: "Zamknij",
+    "card.run": "Pokaż przebieg instalacji",
+    "hero.tag": "Windows 11 · Lokalny rdzeń · v1.0",
+    "looks.label": "Jedenaście stanów Orba",
+    "look.idle": "Gotowy",
+    "look.listening": "Słucha",
+    "look.thinking": "Myśli",
+    "look.speaking": "Mówi",
+    "look.consent": "Pyta",
+    "look.success": "Zrobione",
+    "look.blocked": "Odmawia",
+    "look.music": "Muzyka",
+    "look.focus": "Skupienie",
+    "look.sleep": "Drzemie",
+    "look.muted": "Wyciszony",
+    "voice.hears": "Słucha",
+    "voice.hearsBy": "lokalnym faster-whisper: najpierw <code>tiny</code>, potem <code>small</code>",
+    "priv.undo": "Cofanie działa też po restarcie",
+    "priv.undoText": "Porządki w folderze i układ okien cofniesz także po ponownym uruchomieniu AETHER. Każdy plik jest sprawdzany, zanim wróci na miejsce.",
+    "priv.box": "Rozszerzenia trzymają dystans",
+    "priv.boxText": "Suma SHA-256 każdej paczki jest sprawdzana przed instalacją. Większość działa w zamkniętej ramce, bez dostępu do sieci.",
+    "priv.core": "Zamknięty na sieć",
+    "priv.coreText": "Rdzeń nasłuchuje tylko na <code>127.0.0.1</code>, a każda akcja wymaga tokenu bieżącej sesji.",
+    "start.note": "W wersji 1.0.0 aplikacja uruchamia rdzeń Pythona z katalogu projektu, więc sam instalator nie wystarczy.",
 
-/* Język wybrany przed pierwszym malowaniem i nigdzie nie zapisany. */
-T.pl.title = document.title;
-if (!navigator.language.toLowerCase().startsWith("pl")) {
-  document.documentElement.lang = "en";
-  document.title = T.en.title;
-}
+    "orb.ready": "Gotowy", "orb.asleep": "Drzemie", "orb.listening": "Słucham", "orb.thinking": "Myślę", "orb.done": "Gotowe",
+    "orb.playing": (name) => `Gra: ${name}`,
+    "sound.on": "Dźwięk Orba: włączony", "sound.off": "Dźwięk Orba: wyłączony",
+    commands: {
+      "/decide": "Plusy, minusy i werdykt.",
+      "/brief": "Twój dzień w skrócie.",
+      "/pick": "Kolor z ekranu.",
+      "/ocr": "Tekst z obrazka.",
+      "/note": "Skarbiec notatek i kodu.",
+      "/timer": "Odliczanie i Pomodoro.",
+      "/hud": "Komputer na żywo.",
+      "/briefing": "Krótki meldunek.",
+      "/audit": "Co zrobiły narzędzia.",
+      "/voice-note": "Notatka nagrana głosem.",
+      "/persona": "Zmienia styl odpowiedzi.",
+      "/mood boop": "Szturcha Orba.",
+      "/help": "Ściągawka.",
+    },
+    replies: {
+      "/brief": "Raport „Twój Dzień” zbiera najważniejsze sprawy w jednym miejscu. Zobaczysz go po uruchomieniu AETHER.",
+      "/pick": "Wskazujesz dowolny punkt ekranu, a AETHER podaje jego kolor. Zmierzy też odległość, jak linijka.",
+      "/ocr": "Zaznaczasz fragment ekranu, a AETHER zamienia go w zwykły tekst.",
+      "/note": "Notatki, listy i fragmenty kodu trafiają do lokalnego skarbca. Potem znajdziesz je po jednym słowie.",
+      "/timer": "Wpisujesz /timer 25m nauka albo /timer pomodoro, a czas odlicza się przy Orbie.",
+      "/hud": "Procesor, pamięć, temperatura karty, procesy, porty i timery w jednym widoku, na żywo.",
+      "/briefing": "Dostajesz krótki meldunek: stan komputera, timery, mikrofon, porty i repozytorium.",
+      "/audit": "Widzisz, co zrobiły narzędzia i co zostało zablokowane. Porządki w folderze cofniesz także po restarcie.",
+      "/voice-note": "Mówisz, a AETHER zapisuje. Dobre na pomysły w biegu.",
+      "/help": "Na początek wypróbuj /decide, /brief, /pick albo /ocr. Pełna ściągawka czeka w aplikacji.",
+    },
+    "reply.command": "Tę komendę sprawdzisz w aplikacji. Tutaj spróbuj /decide kawa | herbata.",
+    "reply.talk": "Na dłuższą rozmowę zapraszam do aplikacji. Tutaj spróbuj /decide kawa | herbata.",
+    "note.cmd": "Zmień personę albo rozstrzygnij remis.",
+    "note.snd": "Wybierz dźwięk, a Orb zacznie kiwać głową.",
+    "note.chat": "Usuń wpis z historii. Masz 5 sekund na zmianę zdania.",
+    "note.ring": "Pierścień pokazuje głośność. W aplikacji Orb kiwa się tak do Twojej muzyki.",
+    "note.landed": (name) => `Wypadło: ${name}.`,
+    personas: ["Konkret", "Nauczyciel", "Senior Dev", "Minimal"],
+    asks: [
+      { q: "Dlaczego niebo jest niebieskie?", a: [
+        "Powietrze rozprasza światło niebieskie dużo mocniej niż czerwone. Niebieski dociera więc do oka z każdej strony nieba. O zachodzie droga światła jest dłuższa i zostaje głównie czerwień.",
+        "Wyobraź sobie, że światło słoneczne to mieszanka kulek w różnych kolorach. Powietrze jest jak gęsty las: czerwone kulki przelatują prosto, a niebieskie odbijają się od drzew na wszystkie strony. Dlatego widzisz je wszędzie. Jak myślisz, co się stanie wieczorem, gdy las zrobi się dłuższy?",
+        "To nie błąd, to rozpraszanie Rayleigha. Im krótsza fala, tym mocniej się rozprasza, więc niebieski wygrywa. Fiolet rozprasza się jeszcze bardziej, ale oko słabiej go widzi. Zachód słońca to przypadek brzegowy: dłuższa droga, zostaje czerwień.",
+        "Powietrze najmocniej rozprasza niebieskie światło." ] },
+      { q: "Jak przestać odkładać na później?", a: [
+        "Wybierz jedno zadanie i zrób pierwsze 10 minut. Telefon odłóż do innego pokoju. Po 10 minutach zdecyduj, czy kończysz. Zwykle nie kończysz.",
+        "Odkładamy najczęściej to, co jest zbyt duże albo niejasne. „Napisać pracę” brzmi jak góra, a „otworzyć plik i dopisać trzy zdania” jak schodek. Spróbuj zamienić swoje zadanie na taki schodek. Jaki byłby pierwszy?",
+        "Potnij zadanie na kawałki, które zamkniesz w pół godziny. Zacznij od najbardziej ryzykownego, bo to ono blokuje resztę. Wyłącz powiadomienia. Działająca wersja dziś jest lepsza niż idealna za tydzień.",
+        "Zacznij od 10 minut. Teraz." ] },
+    ],
+    topics: {
+      mountains: ["Góry", "Cisza i widoki", "Dużo ruchu", "Kapryśna pogoda"],
+      coffee: ["Kawa", "Szybko stawia na nogi", "Ten zapach o poranku", "Późna psuje sen"],
+      tea: ["Herbata", "Pobudza łagodniej", "Smak na każdy nastrój", "Stygnie, gdy o niej zapomnisz"],
+      sea: ["Morze", "Długie spacery plażą", "Łatwo nic nie robić", "Tłumy w sezonie"],
+    },
+    anything: ["", "Mam na to ochotę", "Łatwo się wycofam", "Sporo niewiadomych"],
+    "decide.few": "Podaj od dwóch do czterech opcji i rozdziel je znakiem |, na przykład: kawa | herbata.",
+    "decide.first": (max, all) => `Porównuję pierwsze ${max} z ${all} opcji.`,
+    "decide.flip": "Rzuć monetą", "decide.again": "Rzuć jeszcze raz",
+    "decide.air": "Moneta w powietrzu…",
+    "decide.coin": (name) => `Moneta wskazała: ${name}.`,
+    "decide.verdict": (name) => `Werdykt: ${name}.`,
+    "decide.tie": (names) => `Remis: ${names.slice(0, -1).join(", ")} i ${names.at(-1)}.`,
+    days: { pin: "Przypnięte", today: "Dzisiaj", yesterday: "Wczoraj", older: "Starsze" },
+    chats: {
+      plan: { title: "Plan na sobotę", q: "Mam wolną sobotę. Pomóż mi ją zaplanować, ale bez przesady.", a: "Rano jedna rzecz, która czeka od tygodnia. Po południu coś na świeżym powietrzu. Wieczór zostaw pusty. Jeśli plan się posypie, uratuj samo popołudnie.", alt: "Zaplanuj tylko dwie rzeczy: jedną pożyteczną do południa i jedną przyjemną po nim. Reszta dnia niech wydarzy się sama." },
+      photos: { title: "Porządek w zdjęciach", q: "Napisz skrypt, który ułoży zdjęcia w folderach według miesięcy.", a: "Gotowe. Skrypt tylko kopiuje, więc oryginały zostają na miejscu.", alt: "Najpierw wypróbuj go na małym folderze. Kopiuje zdjęcia, a oryginałów nie rusza." },
+      dinner: { title: "Kolacja z resztek", q: "Mam ryż, jajka i pół papryki. Co z tego zrobić?", a: "Smażony ryż. Podsmaż paprykę, dorzuć ryż, zrób miejsce na środku i wbij jajka. Wymieszaj, gdy zaczną się ścinać.", alt: "Omlet z papryką, a ryż obok. Dziesięć minut i jedna patelnia." },
+      deadline: { title: "Prośba o termin", q: "Napisz krótką prośbę o dwa dni więcej na projekt.", a: "Dzień dobry, czy mogę oddać projekt w piątek zamiast w środę? Dwa dni pozwolą mi dopracować ostatnią część. Dziękuję i pozdrawiam.", alt: "Cześć, potrzebuję dwóch dni więcej na projekt. Czy piątek będzie w porządku?" },
+      gift: { title: "Pomysł na prezent", q: "Co kupić komuś, kto wszystko ma?", a: "Coś do zrobienia razem: warsztaty, koncert albo kolację, którą ugotujesz. Nie zajmie miejsca na półce.", alt: "Czas zamiast rzeczy. Wspólne wyjście pamięta się dłużej niż kolejny gadżet." },
+    },
+    folders: ["zdjecia", "posortowane"],
+    "chat.pin": (title) => `Przypnij: ${title}`, "chat.remove": (title) => `Usuń: ${title}`, "chat.removed": (title) => `Usunięto: ${title}`,
+    "chat.none": "Historia jest pusta.", "chat.restore": "Przywróć przykłady", "chat.choose": "Wybierz rozmowę z historii.",
+    "chat.thinking": "Myślę…", "chat.code": "Kod", "chat.fold": "Zwiń",
+    "chat.unfold": (n) => `Rozwiń (${n} ${form(n, "linia", "linie", "linii")})`,
+    "chat.copy": "Kopiuj", "chat.retry": "Ponów",
+    "copy.ok": "Skopiowano", "copy.fail": "Użyj Ctrl+C", "copy.failLong": "Nie udało się skopiować. Zaznacz tekst i użyj Ctrl+C.",
+    cats: { all: "Wszystkie", learn: "Nauka", hobby: "Hobby", tools: "Narzędzia" },
+    needs: { read: "Odczyt plików", write: "Zapis plików", package: "Dodatkowy pakiet", run: "Uruchamianie podprocesów", close: "Zamykanie programów" },
+    exts: {
+      pdf: { name: "Karta powtórek PDF", text: "Zamienia notatki w jedną stronę A4, gotową do druku.", extra: "Wymaga dodatkowego pakietu", words: "druk egzamin szkoła notatki" },
+      blitz: { name: "60-sekundowy Blitz z notatek", text: "Minuta i tyle pojęć, ile zdążysz. Błędy wracają, aż je zapamiętasz.", words: "fiszki egzamin szkoła" },
+      timer: { name: "Mini-stoper + orb-arcade", text: "Precyzyjny stoper ze średnimi, a na przerwę mała gra zręcznościowa.", words: "gra czas" },
+      ear: { name: "Trener słuchu & Koło kwintowe", text: "Progresje akordów, interwały i interaktywne koło kwintowe. Słuchasz, zgadujesz, słyszysz więcej.", words: "muzyka" },
+      dup: { name: "Wyszukiwarka duplikatów", text: "Znajduje identyczne pliki i przenosi zbędne kopie do kwarantanny. Nigdy ich nie usuwa.", words: "pliki duplikaty porządek" },
+      monitor: { name: "Porty & Procesy", text: "Porty, procesy i zasoby w jednym widoku. Zbędny proces zamkniesz na miejscu.", extra: "Może zamykać programy", words: "pamięć kod dev monitor" },
+    },
+    "ext.count": (n) => `${n} ${form(n, "rozszerzenie", "rozszerzenia", "rozszerzeń")}`,
+    "ext.pick": (name) => `Zaznacz: ${name}`, "ext.all": "Zaznacz wszystkie", "ext.noneOf": "Odznacz wszystkie",
+    "risk.R2": "Instalacja wymaga Twojej zgody", "risk.R3": "Instalacja wymaga dodatkowego potwierdzenia",
+    "card.intro": (count) => `Wybrane: ${count}. Każde zostanie sprawdzone, zanim się zainstaluje.`,
+    "card.needs": "O co proszą", "card.nothing": "O nic więcej. Te rozszerzenia nie sięgają do Twoich plików ani do sieci.",
+    "card.consent": "Wymagana zgoda", "card.confirm": (list) => `Potwierdzam osobno: ${list}.`,
+    "card.waiting": "czeka", "card.checking": "sprawdzam", "card.done": "gotowe", "card.finished": "Gotowe", "card.again": "Pokaż jeszcze raz",
+  },
+};
+/* Polish has three forms after a number. */
+function form(n, one, few, many) { return n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many; }
 </script>
 </head>
 <body>
-<a data-t="skip" class="skip" href="#tresc">Przejdź do treści</a>
+<a data-t="skip" class="skip" href="#content">Skip to content</a>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
+    <!-- The Orb: shapes and colours of the app and of aether-icon.svg -->
+    <path id="hex-body" d="M-15.6 -83Q0 -92 15.6 -83L64.1 -55Q79.7 -46 79.7 -28L79.7 28Q79.7 46 64.1 55L15.6 83Q0 92 -15.6 83L-64.1 55Q-79.7 46 -79.7 28L-79.7 -28Q-79.7 -46 -64.1 -55Z"/>
+    <path id="hex-rim" d="M-13.9 -74Q0 -82 13.9 -74L57.1 -49Q71 -41 71 -25L71 25Q71 41 57.1 49L13.9 74Q0 82 -13.9 74L-57.1 49Q-71 41 -71 25L-71 -25Q-71 -41 -57.1 -49Z"/>
+    <path id="hex-halo" d="M-17 -90.5Q0 -100 17 -90.5L69.8 -60Q86.8 -50 86.8 -30.5L86.8 30.5Q86.8 50 69.8 60L17 90.5Q0 100 -17 90.5L-69.8 60Q-86.8 50 -86.8 30.5L-86.8 -30.5Q-86.8 -50 -69.8 -60Z"/>
+    <path id="hex-wave" d="M0 -95C18 -96 28 -79 44 -71C61 -63 79 -61 84 -44C89 -27 81 -13 85 0C89 13 87 30 80 46C73 62 56 64 41 73C26 82 16 96 0 95C-16 96 -26 82 -41 73C-56 64 -73 62 -80 46C-87 30 -89 13 -85 0C-81 -13 -89 -27 -84 -44C-79 -61 -61 -63 -44 -71C-28 -79 -18 -96 0 -95Z"/>
+    <radialGradient id="g-body" cx=".45" cy=".28" r=".74"><stop stop-color="#282536"/><stop offset=".44" stop-color="#1c1a26"/><stop offset=".82" stop-color="#14131b"/><stop offset="1" stop-color="#0e0d14"/></radialGradient>
+    <linearGradient id="g-bevel" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient>
+    <linearGradient id="g-edge" x1=".05" y1=".1" x2=".9" y2=".9"><stop stop-color="#fff" stop-opacity=".17"/><stop offset=".45" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+    <radialGradient id="g-sheen" cx=".22" cy=".24" r=".44"><stop stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="g-eye" gradientUnits="userSpaceOnUse" x1="0" y1="-17" x2="0" y2="17"><stop stop-color="#e4d4ff"/><stop offset=".45" stop-color="#f5f0ff"/><stop offset="1" stop-color="#e4d4ff"/></linearGradient>
+    <radialGradient id="g-glow"><stop offset=".3" stop-color="#9d7bff" stop-opacity=".42"/><stop offset="1" stop-color="#9d7bff" stop-opacity="0"/></radialGradient>
+    <!-- Rims, from the upper left to the lower right edge -->
+    <linearGradient id="g-violet" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#c4a8ff"/><stop offset=".48" stop-color="#ad8afa"/><stop offset="1" stop-color="#9469f0"/></linearGradient>
+    <linearGradient id="g-consent" x1=".165" y1=".994" x2=".885" y2=".044"><stop stop-color="#7b3fe4"/><stop offset=".15" stop-color="#a05ff6"/><stop offset=".25" stop-color="#e8a0c4"/><stop offset=".35" stop-color="#f9b65c"/><stop offset=".7" stop-color="#f8ad38"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <linearGradient id="g-blocked" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#dd6262"/><stop offset=".48" stop-color="#c84444"/><stop offset="1" stop-color="#b23232"/></linearGradient>
+    <linearGradient id="g-success" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#62dfba"/><stop offset=".48" stop-color="#3fd3a0"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+    <linearGradient id="g-focus" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#66648c"/><stop offset=".48" stop-color="#504e78"/><stop offset="1" stop-color="#46466e"/></linearGradient>
+    <linearGradient id="g-sleep" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#706b91"/><stop offset=".48" stop-color="#625b84"/><stop offset="1" stop-color="#574f7a"/></linearGradient>
+    <linearGradient id="g-muted" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#636073"/><stop offset=".48" stop-color="#4c495b"/><stop offset="1" stop-color="#3b3948"/></linearGradient>
+    <!-- Strokes that add up to a soft light without a blur: around the hexagon and along the rim -->
+    <g id="orb-light" stroke-linejoin="round"><use href="#hex-body" stroke-width="78" stroke-opacity=".007"/><use href="#hex-body" stroke-width="70" stroke-opacity=".009"/><use href="#hex-body" stroke-width="62" stroke-opacity=".011"/><use href="#hex-body" stroke-width="54" stroke-opacity=".013"/><use href="#hex-body" stroke-width="47" stroke-opacity=".015"/><use href="#hex-body" stroke-width="40" stroke-opacity=".018"/><use href="#hex-body" stroke-width="33" stroke-opacity=".021"/><use href="#hex-body" stroke-width="27" stroke-opacity=".024"/><use href="#hex-body" stroke-width="21" stroke-opacity=".028"/><use href="#hex-body" stroke-width="15" stroke-opacity=".034"/><use href="#hex-body" stroke-width="10" stroke-opacity=".045"/><use href="#hex-body" stroke-width="5" stroke-opacity=".06"/></g>
+    <g id="orb-rim"><use href="#hex-rim" stroke-width="16" stroke-opacity=".045"/><use href="#hex-rim" stroke-width="12.5" stroke-opacity=".06"/><use href="#hex-rim" stroke-width="9.5" stroke-opacity=".09"/><use href="#hex-rim" stroke-width="6.5" stroke-opacity=".14"/><use href="#hex-rim" stroke-width="3.6" stroke-opacity="1"/></g>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 10h8M8 14h5"/></symbol>
@@ -887,87 +1028,90 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     <symbol id="i-disk" viewBox="0 0 24 24"><rect x="3" y="12.5" width="18" height="7" rx="2.5"/><path d="M4 13l2.3-7a2 2 0 0 1 1.9-1.500h7.600A2 2 0 0 1 17.7 6L20 13" stroke-opacity=".55"/><path d="M7 16h4M17 16h.01"/></symbol>
     <symbol id="i-unseen" viewBox="0 0 24 24"><path d="M9.5 6.300A9.6 9.6 0 0 1 12 6c5.5 0 9 6 9 6a16 16 0 0 1-2.7 3.300M6 7.700A15.5 15.5 0 0 0 3 12s3.5 6 9 6a9.3 9.3 0 0 0 4-.9"/><path d="M10.2 10.200a2.6 2.6 0 0 0 3.6 3.6" stroke-opacity=".6"/><path d="M4 4l16 16"/></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M7.5 6.500a8 8 0 1 0 9 0"/><path d="M12 3v8.5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9.5h9.5a5.5 5.5 0 0 1 0 11H8"/><path d="M8 5L3.5 9.5 8 14"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke-opacity=".55"/><path d="M12 14.5v2"/></symbol>
     <symbol id="i-pane" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="4" stroke-opacity=".55" stroke-dasharray="3 2.7"/><rect x="8" y="8" width="8" height="8" rx="2.2"/></symbol>
   </defs>
 </svg>
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#start-strony">
-      <svg viewBox="-100 -100 200 200" aria-hidden="true"><defs>
-        <radialGradient id="lg-a" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="92"><stop offset=".46" stop-color="#030912"/><stop offset=".8" stop-color="#0a1829"/><stop offset="1" stop-color="#2c5575"/></radialGradient>
-        <radialGradient id="lg-b" gradientUnits="userSpaceOnUse" cx="44" cy="62" r="80"><stop stop-color="#8b5cf0" stop-opacity=".6"/><stop offset="1" stop-color="#8b5cf0" stop-opacity="0"/></radialGradient>
-        <linearGradient id="lg-c" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".8"/><stop offset=".4" stop-color="#fff" stop-opacity=".2"/><stop offset="1" stop-color="#8b5cf0"/></linearGradient></defs>
-        <circle r="92" fill="url(#lg-a)"/><circle r="90" fill="url(#lg-b)"/>
-        <path d="M-68 -38A78 78 0 0 1 26 -74A104 104 0 0 0 -68 -38Z" fill="#fff" fill-opacity=".55"/>
-        <rect x="-32" y="-22" width="22" height="44" rx="11" fill="#e4f3ff"/><rect x="10" y="-22" width="22" height="44" rx="11" fill="#e4f3ff"/>
-        <circle r="91" fill="none" stroke="url(#lg-c)" stroke-width="6"/></svg>
+    <a class="brand" href="#top">
+      <svg viewBox="-104 -104 208 208" aria-hidden="true"><defs>
+        <radialGradient id="b-body" cx=".44" cy=".28" r=".74"><stop stop-color="#2b283a"/><stop offset=".42" stop-color="#1c1a26"/><stop offset=".82" stop-color="#14131b"/><stop offset="1" stop-color="#0d0c12"/></radialGradient>
+        <linearGradient id="b-bevel" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#fff" stop-opacity=".26"/><stop offset=".45" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#9d7bff" stop-opacity=".34"/></linearGradient>
+        <linearGradient id="b-rim" x1=".15" y1="0" x2=".85" y2="1"><stop stop-color="#c9b2ff"/><stop offset=".48" stop-color="#9d7bff"/><stop offset="1" stop-color="#7b3fe4"/></linearGradient>
+        <linearGradient id="b-eye" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#f5f0ff"/><stop offset="1" stop-color="#dfccff"/></linearGradient></defs>
+        <use href="#hex-body" fill="url(#b-body)" stroke="url(#b-bevel)" stroke-width="3"/>
+        <use href="#hex-rim" fill="none" stroke="#8b5cf6" stroke-opacity=".32" stroke-width="11"/>
+        <use href="#hex-rim" fill="none" stroke="url(#b-rim)" stroke-width="6"/>
+        <rect x="-32.5" y="-17.5" width="17" height="35" rx="8.5" fill="url(#b-eye)"/><rect x="15.5" y="-17.5" width="17" height="35" rx="8.5" fill="url(#b-eye)"/></svg>
       <span>AETHER <span>1.0</span></span>
     </a>
-    <nav class="links" id="links" aria-label="Sekcje strony" data-t-label="nav.label">
+    <nav class="links" id="links" aria-label="Page sections" data-t-label="nav.label">
       <a data-t="nav.demo" href="#demo">Demo</a>
-      <a data-t="nav.exts" href="#rozszerzenia">Rozszerzenia</a>
-      <a data-t="nav.privacy" href="#prywatnosc">Prywatność</a>
-      <a data-t="nav.start" href="#start">Jak zacząć</a>
+      <a data-t="nav.exts" href="#extensions">Extensions</a>
+      <a data-t="nav.privacy" href="#privacy">Privacy</a>
+      <a data-t="nav.start" href="#start">Get started</a>
       <a class="only-small" href="https://github.com/Karol-Kramarczyk/AETHER">GitHub</a>
-      <div class="menu-lang"><span data-t="lang.name">Język</span>
-        <div class="seg lang" role="group" aria-label="Język strony" data-t-label="lang.label">
-          <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="true">PL</button>
-          <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="false">EN</button>
+      <div class="menu-lang"><span data-t="lang.name">Language</span>
+        <div class="seg lang" role="group" aria-label="Page language" data-t-label="lang.label">
+          <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="true">EN</button>
+          <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="false">PL</button>
         </div>
       </div>
     </nav>
     <div class="top-end">
-      <div class="seg lang" role="group" aria-label="Język strony" data-t-label="lang.label">
-        <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="true">PL</button>
-        <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="false">EN</button>
+      <div class="seg lang" role="group" aria-label="Page language" data-t-label="lang.label">
+        <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="true">EN</button>
+        <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="false">PL</button>
       </div>
-      <div class="seg theme" role="group" aria-label="Motyw strony" data-t-label="theme.label">
+      <div class="seg theme" role="group" aria-label="Page theme" data-t-label="theme.label">
         <button type="button" data-set-theme="obsidian-glass" aria-pressed="true">Glass</button>
         <button type="button" data-set-theme="obsidian-matte" aria-pressed="false">Matte</button>
       </div>
       <a class="btn btn-s" href="https://github.com/Karol-Kramarczyk/AETHER"><svg class="i" aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
-      <button type="button" class="menu-btn" id="menu" aria-label="Menu sekcji" data-t-label="nav.menu" aria-expanded="false" aria-controls="links"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <button type="button" class="menu-btn" id="menu" aria-label="Section menu" data-t-label="nav.menu" aria-expanded="false" aria-controls="links"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
   </div>
 </header>
 
-<main id="tresc">
-  <section class="wrap hero" id="start-strony" aria-labelledby="h-hero">
+<main id="content">
+  <section class="wrap hero" id="top" aria-labelledby="h-hero">
     <div>
-      <p class="tagline float">Windows 11 · Open Source</p>
-      <h1 data-t="hero.title" id="h-hero">Asystent, który <span class="pearl">najpierw pyta.</span></h1>
-      <p data-t="hero.lead" class="lead">AETHER to otwarty asystent AI dla Windows 11. Odpowiada, porządkuje i pilnuje dnia, a nic ryzykownego nie zrobi bez Twojej zgody.</p>
+      <p data-t="hero.tag" class="tagline float">Windows 11 · Local-first · v1.0</p>
+      <h1 data-t="hero.title" id="h-hero">An assistant that <span class="pearl">asks first.</span></h1>
+      <p data-t="hero.lead" class="lead">AETHER is a local-first AI assistant for Windows 11. It answers, tidies up and keeps track of your day, and it won’t do anything risky without your consent.</p>
       <div class="cta">
-        <!-- POBIERANIE: przycisk ożyje po wpisaniu adresu w DOWNLOAD_URL, na początku skryptu. -->
-        <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Pobierz dla Windows</span></button>
-        <a data-t="hero.demo" class="btn" href="#demo">Zobacz demo</a>
+        <!-- DOWNLOAD: the button comes alive when DOWNLOAD_URL, at the start of the script, has an address. -->
+        <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Download for Windows</span></button>
+        <a data-t="hero.demo" class="btn" href="#demo">See the demo</a>
       </div>
     </div>
 
     <div class="dock" id="dock">
       <div class="orb-box">
         <div data-orb="hero"></div>
-        <button type="button" class="orb-hit" id="orb" aria-label="Orb AETHER: pasek poleceń" data-t-label="orb.label" aria-expanded="false" aria-controls="bar" aria-describedby="orb-hint"></button>
+        <button type="button" class="orb-hit" id="orb" aria-label="AETHER Orb: command bar" data-t-label="orb.label" aria-expanded="false" aria-controls="bar" aria-describedby="orb-hint"><svg viewBox="-104 -104 208 208" aria-hidden="true"><use href="#hex-halo"/></svg></button>
       </div>
-      <p class="status" id="hero-status" role="status">Gotowy</p>
+      <p class="status" id="hero-status" role="status">Ready</p>
       <div class="under" id="under">
         <div class="hint">
-          <p data-t="orb.hint" id="orb-hint"><span class="mouse"><b>Klik</b> otwiera pasek, <b>dwuklik</b> czat, <b>Shift + klik</b> to boop.</span><span class="touch"><b>Dotknij</b>, by otworzyć pasek. <b>Dwa razy</b>: czat. <b>Przytrzymaj</b>: boop.</span></p>
-          <button type="button" class="sound" id="glass-sound" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span>Dźwięk szkła: wyłączony</span></button>
+          <p data-t="orb.hint" id="orb-hint"><span class="mouse"><b>Click</b> opens the bar, <b>double-click</b> opens chat, <b>Shift&nbsp;+&nbsp;click</b> is a boop.</span><span class="touch"><b>Tap</b> to open the bar. <b>Tap twice</b>: chat. <b>Press and hold</b>: boop.</span></p>
+          <button type="button" class="sound" id="orb-sound" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span>Orb sound: off</span></button>
         </div>
-        <div class="bar float" id="bar" role="group" aria-label="Mini-pasek poleceń" data-t-label="bar.label" inert>
+        <div class="bar float" id="bar" role="group" aria-label="Mini command bar" data-t-label="bar.label" inert>
           <form id="bar-form" autocomplete="off">
-            <input id="bar-in" type="text" aria-label="Szybkie polecenie dla AETHER" data-t-label="bar.input" placeholder="Napisz do AETHER lub wpisz /…" data-t-placeholder="bar.placeholder" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="slash" aria-autocomplete="list" maxlength="200">
-            <button class="send" type="submit" aria-label="Wyślij" data-t-label="send" title="Wyślij (Enter)" data-t-title="send.title" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <input id="bar-in" type="text" aria-label="Quick command for AETHER" data-t-label="bar.input" placeholder="Message AETHER or type /…" data-t-placeholder="bar.placeholder" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="slash" aria-autocomplete="list" maxlength="200">
+            <button class="send" type="submit" aria-label="Send" data-t-label="send" title="Send (Enter)" data-t-title="send.title" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
           </form>
-          <ul class="slash" id="slash" role="listbox" aria-label="Komendy" data-t-label="bar.commands" hidden></ul>
+          <ul class="slash" id="slash" role="listbox" aria-label="Commands" data-t-label="bar.commands" hidden></ul>
           <div class="row5">
-            <button type="button" data-cmd="/voice-note" data-tip="Notatka głosowa" data-t-tip="tool.voice" aria-label="Notatka głosowa" data-t-label="tool.voice"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
-            <button type="button" data-cmd="/ocr" data-tip="Tekst z ekranu" data-t-tip="tool.ocr" aria-label="Tekst z ekranu" data-t-label="tool.ocr"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg></button>
-            <button type="button" data-cmd="/pick" data-tip="Color Picker" aria-label="Color Picker i Linijka" data-t-label="tool.pick"><svg class="i" aria-hidden="true"><use href="#i-pick"/></svg></button>
-            <button type="button" data-cmd="/note" data-tip="Notatki" aria-label="Notatki" data-t-tip="tool.note" data-t-label="tool.note"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
-            <button type="button" data-cmd="/brief" data-tip="Twój Dzień" data-t-tip="tool.brief" aria-label="Raport Twój Dzień" data-t-label="tool.briefLong"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+            <button type="button" data-cmd="/voice-note" data-tip="Voice note" data-t-tip="tool.voice" aria-label="Voice note" data-t-label="tool.voice"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+            <button type="button" data-cmd="/ocr" data-tip="Text from screen" data-t-tip="tool.ocr" aria-label="Text from screen" data-t-label="tool.ocr"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg></button>
+            <button type="button" data-cmd="/pick" data-tip="Color Picker" aria-label="Color Picker and Ruler" data-t-label="tool.pick"><svg class="i" aria-hidden="true"><use href="#i-pick"/></svg></button>
+            <button type="button" data-cmd="/note" data-tip="Notes" aria-label="Notes" data-t-tip="tool.note" data-t-label="tool.note"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
+            <button type="button" data-cmd="/brief" data-tip="Your Day" data-t-tip="tool.brief" aria-label="Your Day report" data-t-label="tool.briefLong"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
           </div>
         </div>
         <p class="reply float" id="hero-reply" role="status" hidden></p>
@@ -975,42 +1119,49 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     </div>
   </section>
 
-  <section class="wrap section" id="filary" aria-labelledby="h-filary">
-    <div class="head"><h2 data-t="pillars.title" id="h-filary">Pomaga, kiedy chcesz. Znika, kiedy nie.</h2></div>
+  <section class="wrap section" id="features" aria-labelledby="h-features">
+    <div class="head"><h2 data-t="pillars.title" id="h-features">Helps when you want it. Disappears when you don’t.</h2></div>
     <div class="pillars">
       <article class="card pillar">
-        <h3 data-t="calm.title">Spokojny z natury</h3>
-        <p data-t="calm.text">Szklany Orb patrzy, mruga i czeka z boku. Żadnych krzykliwych okien. Gdy grasz albo oglądasz film na pełnym ekranie, sam się wycisza.</p>
-        <ul class="layers show" aria-label="Warstwy Orba" data-t-label="calm.layers">
-          <li><div class="mini" data-orb="mini" data-l="1"></div><span data-t="calm.glass">szkło</span></li>
-          <li><div class="mini" data-orb="mini" data-l="2"></div><span data-t="calm.depth">głębia</span></li>
-          <li><div class="mini" data-orb="mini" data-l="3"></div><span data-t="calm.gaze">spojrzenie</span></li>
-          <li><div class="mini" data-orb="mini" data-l="4"></div><span data-t="calm.shine">blask</span></li>
+        <h3 data-t="calm.title">Calm by nature</h3>
+        <p data-t="calm.text">The Orb is a small obsidian hexagon. It looks around, blinks and waits at the side, and its eleven looks tell you at a glance what is going on. When you play a game or watch a movie in full screen, it goes quiet by itself.</p>
+        <ul class="looks show" aria-label="The eleven looks of the Orb" data-t-label="looks.label">
+          <li><span data-mark="idle"></span><span data-t="look.idle">Ready</span></li>
+          <li><span data-mark="listening"></span><span data-t="look.listening">Listening</span></li>
+          <li><span data-mark="thinking"></span><span data-t="look.thinking">Thinking</span></li>
+          <li><span data-mark="speaking"></span><span data-t="look.speaking">Speaking</span></li>
+          <li><span data-mark="consent"></span><span data-t="look.consent">Asking</span></li>
+          <li><span data-mark="success"></span><span data-t="look.success">Done</span></li>
+          <li><span data-mark="blocked"></span><span data-t="look.blocked">Refusing</span></li>
+          <li><span data-mark="music"></span><span data-t="look.music">Music</span></li>
+          <li><span data-mark="focus"></span><span data-t="look.focus">Focus</span></li>
+          <li><span data-mark="sleep"></span><span data-t="look.sleep">Napping</span></li>
+          <li><span data-mark="muted"></span><span data-t="look.muted">Muted</span></li>
         </ul>
       </article>
       <article class="card pillar">
-        <h3 data-t="light.title">Lekki dla każdego komputera</h3>
-        <p data-t="light.text">Zaprojektowany tak, by działał płynnie także na starszym sprzęcie. Oszczędza pamięć i kartę graficzną, a dodatki instalujesz tylko wtedy, gdy ich potrzebujesz.</p>
-        <ul class="slots show" aria-label="Lekki rdzeń i dodatki do wyboru" data-t-label="light.slots">
-          <li class="core">AETHER</li><li data-t="light.learn">Nauka</li><li data-t="light.hobby">Hobby</li><li data-t="light.files">Pliki</li><li aria-label="i więcej" data-t-label="light.more">+</li>
-        </ul>
-      </article>
-      <article class="card pillar">
-        <h3 data-t="voice.title">Wystarczy „Hej AETHER”</h3>
-        <p data-t="voice.text">Zawołaj go bez odrywania rąk od pracy. Nasłuch frazy odbywa się na Twoim komputerze.</p>
+        <h3 data-t="voice.title">Just say “Hey AETHER”</h3>
+        <p data-t="voice.text">Call it without taking your hands off your work. A tiny model waits for the phrase and a more accurate one understands the command. Both run on your computer, and listening is off until you turn it on.</p>
         <dl class="chain show">
-          <div><dt data-t="voice.wake">Budzisz go</dt><dd data-t="voice.wakeBy">głosem, skrótem lub klaśnięciem</dd></div>
-          <div><dt data-t="voice.answers">Odpowiada</dt><dd data-t="voice.answersBy">naturalnym głosem</dd></div>
-          <div><dt data-t="voice.offline">Bez internetu</dt><dd data-t="voice.offlineBy">głosem wbudowanym w Windows</dd></div>
+          <div><dt data-t="voice.wake">You wake it</dt><dd data-t="voice.wakeBy">by voice, a shortcut or a double clap</dd></div>
+          <div><dt data-t="voice.hears">It listens</dt><dd data-t="voice.hearsBy">with local faster-whisper: <code>tiny</code> first, then <code>small</code></dd></div>
+          <div><dt data-t="voice.answers">It answers</dt><dd data-t="voice.answersBy">in the natural Supertonic 3 voice, also made on your computer</dd></div>
         </dl>
       </article>
       <article class="card pillar">
-        <h3 data-t="say.title">Ty masz ostatnie słowo</h3>
-        <p data-t="say.text">Drobiazgi załatwia od razu. O ważne rzeczy pyta. Niektórych nie zrobi nigdy, nawet na prośbę.</p>
+        <h3 data-t="light.title">Light on any computer</h3>
+        <p data-t="light.text">Designed to run smoothly on older hardware too. It goes easy on memory and the graphics card, and you install add-ons only when you need them.</p>
+        <ul class="slots show" aria-label="A light core and optional add-ons" data-t-label="light.slots">
+          <li class="core">AETHER</li><li data-t="light.learn">Study</li><li data-t="light.hobby">Hobby</li><li data-t="light.files">Files</li><li aria-label="and more" data-t-label="light.more">+</li>
+        </ul>
+      </article>
+      <article class="card pillar">
+        <h3 data-t="say.title">You have the final say</h3>
+        <p data-t="say.text">It handles small things right away. It asks about important ones. Some things it will never do, even if you ask.</p>
         <div class="scale show">
-          <div><span><b class="r0">R0</b><b class="r1">R1</b></span><span data-t="say.now">działa od razu</span></div>
-          <div><span><b class="r2">R2</b><b class="r3">R3</b></span><span data-t="say.asks">pyta o zgodę</span></div>
-          <div><span><b class="r4">R4</b></span><span data-t="say.blocked">blokada</span></div>
+          <div><span><b class="r0">R0</b><b class="r1">R1</b></span><span data-t="say.now">acts right away</span></div>
+          <div><span><b class="r2">R2</b><b class="r3">R3</b></span><span data-t="say.asks">asks for consent</span></div>
+          <div><span><b class="r4">R4</b></span><span data-t="say.blocked">blocked</span></div>
         </div>
       </article>
     </div>
@@ -1018,53 +1169,53 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
 
   <section class="wrap section" id="demo" aria-labelledby="h-demo">
     <div class="head">
-      <div class="title"><h2 data-t="demo.title" id="h-demo">Sprawdź go w minutę</h2><span data-t="demo.badge" class="badge">Podgląd interaktywny</span></div>
-      <p data-t="demo.lead" class="lead">Zmień styl odpowiedzi, włącz deszcz w tle albo pozwól Orbowi rzucić monetą.</p>
+      <div class="title"><h2 data-t="demo.title" id="h-demo">Try it in a minute</h2><span data-t="demo.badge" class="badge">Interactive preview</span></div>
+      <p data-t="demo.lead" class="lead">Change the answer style, turn on rain in the background or let the Orb flip a coin.</p>
     </div>
 
-    <div class="window" id="podglad">
+    <div class="window" id="preview">
       <div class="rail">
-        <div role="tablist" aria-label="Podgląd możliwości" data-t-label="demo.tabs" id="tabs">
-          <button type="button" role="tab" id="t-cmd" aria-controls="p-cmd" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-slash"/></svg><span data-t="tab.cmd">Komendy</span></button>
-          <button type="button" role="tab" id="t-snd" aria-controls="p-snd" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg><span data-t="tab.snd">Dźwięki</span></button>
-          <button type="button" role="tab" id="t-chat" aria-controls="p-chat" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="tab.chat">Czat</span></button>
+        <div role="tablist" aria-label="Feature preview" data-t-label="demo.tabs" id="tabs">
+          <button type="button" role="tab" id="t-cmd" aria-controls="p-cmd" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-slash"/></svg><span data-t="tab.cmd">Commands</span></button>
+          <button type="button" role="tab" id="t-snd" aria-controls="p-snd" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg><span data-t="tab.snd">Sounds</span></button>
+          <button type="button" role="tab" id="t-chat" aria-controls="p-chat" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="tab.chat">Chat</span></button>
         </div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-cmd" aria-labelledby="t-cmd">
         <div class="block">
           <div class="bar-row">
-            <h3 data-t="persona.title">Jedno pytanie, cztery persony</h3>
-            <div class="seg persona" id="personas" role="group" aria-label="Persona odpowiedzi" data-t-label="persona.label"></div>
+            <h3 data-t="persona.title">One question, four personas</h3>
+            <div class="seg persona" id="personas" role="group" aria-label="Answer persona" data-t-label="persona.label"></div>
           </div>
-          <div class="asks" id="asks" role="group" aria-label="Przykładowe pytanie" data-t-label="persona.asks"></div>
+          <div class="asks" id="asks" role="group" aria-label="Sample question" data-t-label="persona.asks"></div>
           <p class="answer" id="answer" aria-live="polite"></p>
         </div>
-        <div class="block" id="decyzja">
-          <h3 data-t="decide.title">Nie możesz się zdecydować?</h3>
-          <p data-t="decide.text" class="muted" style="margin-top:4px;font-size:.9375rem">Odznacz to, co Cię nie przekonuje. Przy remisie Orb rzuci monetą.</p>
+        <div class="block" id="decide">
+          <h3 data-t="decide.title">Can’t decide?</h3>
+          <p data-t="decide.text" class="muted" style="margin-top:4px;font-size:.9375rem">Uncheck whatever doesn’t convince you. If it’s a tie, the Orb will flip a coin.</p>
           <form class="dform" id="dform" autocomplete="off">
             <label for="din">/decide</label>
-            <input id="din" type="text" value="Góry | Morze" data-t-value="decide.sample" maxlength="200" aria-describedby="dhelp">
-            <button class="send" type="submit" aria-label="Porównaj opcje" data-t-label="decide.send"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <input id="din" type="text" value="Mountains | Sea" data-t-value="decide.sample" maxlength="200" aria-describedby="dhelp">
+            <button class="send" type="submit" aria-label="Compare options" data-t-label="decide.send"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
           </form>
-          <p data-t="decide.help" class="sr" id="dhelp">Wpisz od dwóch do czterech opcji rozdzielone pionową kreską.</p>
+          <p data-t="decide.help" class="sr" id="dhelp">Enter two to four options separated by a vertical bar.</p>
           <div class="matrix" id="matrix"></div>
-          <div class="verdict"><p id="verdict" role="status"></p><button type="button" class="btn btn-s" id="coin">Rzuć monetą</button></div>
+          <div class="verdict"><p id="verdict" role="status"></p><button type="button" class="btn btn-s" id="coin">Flip a coin</button></div>
         </div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-snd" aria-labelledby="t-snd" hidden>
-        <h3 data-t="snd.title">Dźwięki skupienia</h3>
-        <p data-t="snd.text" class="muted" style="margin-top:4px;font-size:.9375rem;max-width:62ch">Cztery tła do pracy i nauki, tworzone na żywo. Załóż słuchawki i sprawdź.</p>
+        <h3 data-t="snd.title">Focus sounds</h3>
+        <p data-t="snd.text" class="muted" style="margin-top:4px;font-size:.9375rem;max-width:62ch">Four backgrounds for work and study, generated live. Put on your headphones and try them.</p>
         <div class="sounds" id="sounds">
-          <button type="button" data-snd="rain" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-rain"/></svg><b data-t="snd.rain">Deszcz</b><span data-t="snd.rainText">Szum z pojedynczymi kroplami</span></button>
-          <button type="button" data-snd="brown" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-brown"/></svg><b data-t="snd.brown">Szum brązowy</b><span data-t="snd.brownText">Niski i miękki, jak daleki wiatr</span></button>
-          <button type="button" data-snd="pink" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-pink"/></svg><b data-t="snd.pink">Szum różowy</b><span data-t="snd.pinkText">Równy, maskuje rozmowy w tle</span></button>
-          <button type="button" data-snd="drone" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-drone"/></svg><b data-t="snd.drone">Ambientowy dron</b><span data-t="snd.droneText">Powolny akord, który faluje</span></button>
+          <button type="button" data-snd="rain" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-rain"/></svg><b data-t="snd.rain">Rain</b><span data-t="snd.rainText">Soft noise with single drops</span></button>
+          <button type="button" data-snd="brown" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-brown"/></svg><b data-t="snd.brown">Brown noise</b><span data-t="snd.brownText">Low and soft, like distant wind</span></button>
+          <button type="button" data-snd="pink" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-pink"/></svg><b data-t="snd.pink">Pink noise</b><span data-t="snd.pinkText">Even, masks background chatter</span></button>
+          <button type="button" data-snd="drone" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-drone"/></svg><b data-t="snd.drone">Ambient drone</b><span data-t="snd.droneText">A slow chord that ebbs and flows</span></button>
         </div>
         <div class="mix">
-          <label data-t="snd.volume" for="vol">Głośność</label>
+          <label data-t="snd.volume" for="vol">Volume</label>
           <input id="vol" type="range" min="0" max="100" value="45">
           <output id="vol-out" for="vol">45%</output>
           <button data-t="snd.stop" type="button" class="btn btn-s" id="snd-stop" disabled>Stop</button>
@@ -1073,12 +1224,12 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
 
       <div class="pane" role="tabpanel" id="p-chat" aria-labelledby="t-chat" hidden>
         <div class="chat">
-          <div class="hist" id="hist" role="group" aria-label="Historia rozmów" data-t-label="chat.history"></div>
+          <div class="hist" id="hist" role="group" aria-label="Chat history" data-t-label="chat.history"></div>
           <div class="talk">
-            <div class="scroll" id="scroll" tabindex="0" role="log" aria-label="Rozmowa" data-t-label="chat.log"></div>
+            <div class="scroll" id="scroll" tabindex="0" role="log" aria-label="Conversation" data-t-label="chat.log"></div>
             <form class="composer" id="composer" autocomplete="off">
-              <input id="chat-in" type="text" aria-label="Wiadomość" data-t-label="chat.input" placeholder="Napisz lub wpisz komendę, np. /decide" data-t-placeholder="chat.placeholder" maxlength="400">
-              <button class="send" type="submit" aria-label="Wyślij" data-t-label="send" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+              <input id="chat-in" type="text" aria-label="Message" data-t-label="chat.input" placeholder="Write or type a command, e.g. /decide" data-t-placeholder="chat.placeholder" maxlength="400">
+              <button class="send" type="submit" aria-label="Send" data-t-label="send" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
             </form>
           </div>
         </div>
@@ -1086,100 +1237,103 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
 
       <div class="side">
         <div class="orb-box">
-          <div class="orb-ring" id="ring" aria-hidden="true"></div>
+          <svg class="orb-ring" id="ring" viewBox="-104 -104 208 208" aria-hidden="true"><use href="#hex-halo"/></svg>
           <div data-orb="dock"></div>
-          <button type="button" class="orb-hit" id="orb2" aria-label="Szturchnij Orba" data-t-label="orb.poke"></button>
+          <button type="button" class="orb-hit" id="orb2" aria-label="Poke the Orb" data-t-label="orb.poke"><svg viewBox="-104 -104 208 208" aria-hidden="true"><use href="#hex-halo"/></svg></button>
         </div>
-        <p class="status" id="side-status">Gotowy</p>
+        <p class="status" id="side-status">Ready</p>
         <p class="note" id="side-note"></p>
-        <div class="pill float" id="pill" role="status" hidden><span></span><button data-t="undo" type="button" class="btn btn-s">Cofnij</button><i aria-hidden="true"></i></div>
+        <div class="pill float" id="pill" role="status" hidden><span></span><button data-t="undo" type="button" class="btn btn-s">Undo</button><i aria-hidden="true"></i></div>
       </div>
     </div>
 
     <div class="cmds">
-      <h3 data-t="cmds.title">Wpisz <code>/</code> i gotowe</h3>
+      <h3 data-t="cmds.title">Type <code>/</code> and you’re set</h3>
       <dl>
-        <div><dt>/decide</dt><dd data-t="cmds.decide">Plusy, minusy i werdykt, gdy nie wiesz, co wybrać.</dd></div>
-        <div><dt>/brief</dt><dd data-t="cmds.brief">Twój dzień w jednym krótkim raporcie.</dd></div>
-        <div><dt>/pick</dt><dd data-t="cmds.pick">Dowolny kolor z ekranu, jednym kliknięciem.</dd></div>
-        <div><dt>/ocr</dt><dd data-t="cmds.ocr">Tekst z obrazka, gotowy do wklejenia.</dd></div>
+        <div><dt>/decide</dt><dd data-t="cmds.decide">Pros, cons and a verdict when you don’t know what to choose.</dd></div>
+        <div><dt>/brief</dt><dd data-t="cmds.brief">Your day in one short report.</dd></div>
+        <div><dt>/pick</dt><dd data-t="cmds.pick">Any color on the screen, in one click.</dd></div>
+        <div><dt>/ocr</dt><dd data-t="cmds.ocr">Text from an image, ready to paste.</dd></div>
       </dl>
     </div>
   </section>
 
-  <section class="wrap section" id="rozszerzenia" aria-labelledby="h-ext">
+  <section class="wrap section" id="extensions" aria-labelledby="h-ext">
     <div class="head">
-      <div class="title"><h2 data-t="exts.title" id="h-ext">Dodaj tylko to, czego potrzebujesz</h2><span data-t="demo.badge" class="badge">Podgląd interaktywny</span></div>
-      <p data-t="exts.lead" class="lead">Nauka, muzyka, porządki. Zaznacz kilka rozszerzeń i zobacz, o co poproszą, zanim cokolwiek się zainstaluje.</p>
+      <div class="title"><h2 data-t="exts.title" id="h-ext">Add only what you need</h2><span data-t="demo.badge" class="badge">Interactive preview</span></div>
+      <p data-t="exts.lead" class="lead">Study, music, tidying up. Select a few extensions and see what they will ask for before anything is installed.</p>
     </div>
 
     <div class="tools">
-      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg><input id="q" type="search" placeholder="Szukaj, np. nauka, muzyka, pliki" data-t-placeholder="exts.search" aria-label="Szukaj rozszerzeń" data-t-label="exts.searchLabel" autocomplete="off"></div>
-      <div class="seg cats" id="cats" role="group" aria-label="Kategoria" data-t-label="exts.cats"></div>
+      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg><input id="q" type="search" placeholder="Search, e.g. study, music, files" data-t-placeholder="exts.search" aria-label="Search extensions" data-t-label="exts.searchLabel" autocomplete="off"></div>
+      <div class="seg cats" id="cats" role="group" aria-label="Category" data-t-label="exts.cats"></div>
       <button type="button" class="btn btn-all" id="all">Zaznacz wszystkie</button>
     </div>
-    <p class="legend"><span><span class="risk r2">R2</span> <span data-t="exts.r2">Twoja zgoda</span></span> <span><span class="risk r3">R3</span> <span data-t="exts.r3">zgoda i dodatkowe potwierdzenie</span></span></p>
+    <p class="legend"><span><span class="risk r2">R2</span> <span data-t="exts.r2">your consent</span></span> <span><span class="risk r3">R3</span> <span data-t="exts.r3">your consent and an extra confirmation</span></span></p>
     <div class="exts" id="exts"></div>
-    <p class="empty" id="none" hidden><span data-t="exts.none">Nic nie pasuje do filtrów.</span><br><button data-t="exts.reset" type="button" class="btn btn-s" id="reset">Wyczyść filtry</button></p>
-    <p class="rest"><span data-t="exts.rest">…i kolejne w rozwijanym katalogu.</span> <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="exts.more">Zobacz więcej rozszerzeń</a></p>
+    <p class="empty" id="none" hidden><span data-t="exts.none">Nothing matches the filters.</span><br><button data-t="exts.reset" type="button" class="btn btn-s" id="reset">Clear filters</button></p>
+    <p class="rest"><span data-t="exts.rest">These are 6 of the 15 packages in the catalog. 12 of the 15 run in a sandbox, and 3 are built-in panels loaded on demand.</span> <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="exts.more">See the whole catalog</a></p>
 
     <div class="pick float" id="pick" hidden>
       <dl aria-live="polite">
-        <div><dt data-t="pick.count">Wybrane</dt><dd id="pk-n"></dd></div>
-        <div><dt data-t="pick.level">Poziom zgody</dt><dd id="pk-lv"></dd></div>
+        <div><dt data-t="pick.count">Selected</dt><dd id="pk-n"></dd></div>
+        <div><dt data-t="pick.level">Consent level</dt><dd id="pk-lv"></dd></div>
       </dl>
-      <button data-t="pick.clear" type="button" class="btn btn-s" id="clear">Wyczyść</button>
-      <button data-t="pick.open" type="button" class="btn btn-s btn-main" id="open-card">Sprawdź uprawnienia</button>
+      <button data-t="pick.clear" type="button" class="btn btn-s" id="clear">Clear</button>
+      <button data-t="pick.open" type="button" class="btn btn-s btn-main" id="open-card">Check permissions</button>
     </div>
   </section>
 
-  <section class="wrap section" id="prywatnosc" aria-labelledby="h-priv">
+  <section class="wrap section" id="privacy" aria-labelledby="h-priv">
     <div class="head">
-      <h2 data-t="priv.title" id="h-priv">Twój komputer. Twoje zasady.</h2>
-      <p data-t="priv.lead" class="lead">Prywatność nie jest tu opcją w ustawieniach. Jest punktem wyjścia.</p>
+      <h2 data-t="priv.title" id="h-priv">Your computer. Your rules.</h2>
+      <p data-t="priv.lead" class="lead">Privacy isn’t an option in the settings here. It’s the starting point.</p>
     </div>
     <dl class="points">
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span data-t="priv.data">Dane zostają u Ciebie</span></dt><dd data-t="priv.dataText">Historia i notatki zostają na Twoim dysku. Kontekst ekranu wysyłasz wyłącznie na żądanie, a zamiast Gemini możesz wybrać model działający lokalnie.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-unseen"/></svg></span><span data-t="priv.track">Zero śledzenia</span></dt><dd data-t="priv.trackText">Bez telemetrii. AETHER nie zbiera statystyk o tym, co robisz.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span><span data-t="priv.kill">Jeden skrót zatrzymuje wszystko</span></dt><dd data-t="priv.killText"><kbd>Ctrl+Alt+F9</kbd> to wyłącznik awaryjny. Od razu przerywa zadania, głos i kamerę.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-pane"/></svg></span><span data-t="priv.glass">Rozszerzenia za szybą</span></dt><dd data-t="priv.glassText">Każde jest sprawdzane przed instalacją i działa w odizolowanej przestrzeni.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span data-t="priv.data">Your data lives on your disk</span></dt><dd data-t="priv.dataText">History, notes and settings stay in a local database (SQLite v14). Chat goes to Gemini only after keys and passwords are masked, and screen context only when you ask. Ollama runs locally, for comparing answers.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-unseen"/></svg></span><span data-t="priv.track">Zero tracking</span></dt><dd data-t="priv.trackText">No telemetry. AETHER sends no statistics about what you do.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg></span><span data-t="priv.undo">Undo survives a restart</span></dt><dd data-t="priv.undoText">You can reverse a folder tidy-up or a window layout even after AETHER starts again. Every file is checked before it goes back.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span><span data-t="priv.kill">One shortcut stops everything</span></dt><dd data-t="priv.killText"><kbd>Ctrl+Alt+F9</kbd> is the Kill-Switch. It stops tasks, voice, computer actions and the camera at once.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-pane"/></svg></span><span data-t="priv.box">Extensions keep their distance</span></dt><dd data-t="priv.boxText">The SHA-256 of every package is checked before it is installed. Most of them run in a closed frame without access to the network.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><span data-t="priv.core">Closed to the network</span></dt><dd data-t="priv.coreText">The core listens only on <code>127.0.0.1</code>, and every action needs the token of the current session.</dd></div>
     </dl>
-    <h3 data-t="gates.title" class="sub">Im większe ryzyko, tym trudniej przejść</h3>
+    <h3 data-t="gates.title" class="sub">The higher the risk, the harder it is to get through</h3>
     <ol class="gates">
       <li><span class="lv r0">R0</span>
         <svg class="r0" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H252M244 17l8 7-8 7"/></svg>
-        <div><h4 data-t="r0.title">Tylko patrzy</h4><p data-t="r0.text">Od razu.</p></div>
-        <p data-t="r0.ex" class="ex">AETHER sprawdza coś dla Ciebie i niczego nie zmienia.</p></li>
+        <div><h4 data-t="r0.title">Only looks</h4><p data-t="r0.text">Right away.</p></div>
+        <p data-t="r0.ex" class="ex">AETHER checks something for you and changes nothing.</p></li>
       <li><span class="lv r1">R1</span>
         <svg class="r1" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H252M244 17l8 7-8 7"/><path d="M190 24v10a8 8 0 0 1-8 8H98a8 8 0 0 1-8-8v-4M84 35l6-7 6 7" stroke-opacity=".6"/></svg>
-        <div><h4 data-t="r1.title">Drobna zmiana</h4><p data-t="r1.text">Od razu, z 5 sekundami na „Cofnij”.</p></div>
-        <p data-t="r1.ex" class="ex">Timer, głośność, usunięty wpis z historii.</p></li>
+        <div><h4 data-t="r1.title">A small change</h4><p data-t="r1.text">Right away, because it is easy to reverse.</p></div>
+        <p data-t="r1.ex" class="ex">A timer, the volume, moving a window.</p></li>
       <li><span class="lv r2">R2</span>
         <svg class="r2" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H118"/><path d="M130 5v12M130 31v12" stroke-width="4"/><path d="M142 24H246" stroke-opacity=".5" stroke-dasharray="7 7"/><path d="M244 17l8 7-8 7" stroke-opacity=".5"/></svg>
-        <div><h4 data-t="r2.title">Twoja zgoda</h4><p data-t="r2.text">Rusza, gdy powiesz „tak”.</p></div>
-        <p data-t="r2.ex" class="ex">Zapisanie pliku, przeniesienie duplikatów, nowe rozszerzenie.</p></li>
+        <div><h4 data-t="r2.title">Your consent</h4><p data-t="r2.text">Starts only after you approve it.</p></div>
+        <p data-t="r2.ex" class="ex">Saving a file, closing an ordinary program, most extensions.</p></li>
       <li><span class="lv r3">R3</span>
         <svg class="r3" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H88"/><path d="M100 5v12M100 31v12M160 5v12M160 31v12" stroke-width="4"/><path d="M112 24h36M172 24h74" stroke-opacity=".5" stroke-dasharray="7 7"/><path d="M244 17l8 7-8 7" stroke-opacity=".5"/></svg>
-        <div><h4 data-t="r3.title">Dodatkowe potwierdzenie</h4><p data-t="r3.text">Zawsze osobno i zawsze ręcznie.</p></div>
-        <p data-t="r3.ex" class="ex">Zamknięcie programu albo zgoda na dodatkowy pakiet.</p></li>
+        <div><h4 data-t="r3.title">Extra confirmation</h4><p data-t="r3.text">Always separate and always manual.</p></div>
+        <p data-t="r3.ex" class="ex">Shutting down the computer, clearing TEMP files, sending a form on a web page.</p></li>
       <li><span class="lv r4">R4</span>
         <svg class="r4" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H116"/><path d="M130 4v40" stroke-width="7"/></svg>
-        <div><h4 data-t="r4.title">Blokada</h4><p data-t="r4.text">Tu nie ma przycisku „zgadzam się”.</p></div>
-        <p data-t="r4.ex" class="ex">Okna banków, menedżery haseł i kluczowe procesy Windows.</p></li>
+        <div><h4 data-t="r4.title">Blocked</h4><p data-t="r4.text">There is no “I agree” button here.</p></div>
+        <p data-t="r4.ex" class="ex">Bank windows, password managers and key Windows processes.</p></li>
     </ol>
-    <p class="rest"><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="priv.more">Przeczytaj więcej o bezpieczeństwie</a></p>
+    <p class="rest"><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="priv.more">Read more about security</a></p>
   </section>
 
   <section class="wrap section" id="start" aria-labelledby="h-start">
     <div class="card end">
       <div>
-        <h2 data-t="start.title" id="h-start">Zacznij z AETHER</h2>
-        <p data-t="start.lead" class="lead">Przywitaj się z Orbem i zdecyduj, na co mu pozwalasz. Kod jest otwarty, więc zawsze możesz zajrzeć do środka.</p>
+        <h2 data-t="start.title" id="h-start">Get started with AETHER</h2>
+        <p data-t="start.lead" class="lead">Say hello to the Orb and decide what you allow it to do. The documentation explains every level of permission.</p>
         <div class="cta">
-          <!-- POBIERANIE: przycisk ożyje po wpisaniu adresu w DOWNLOAD_URL, na początku skryptu. -->
-          <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Pobierz dla Windows</span></button>
-          <a class="btn" href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="start.docs">Przeczytaj dokumentację</a>
+          <!-- DOWNLOAD: the button comes alive when DOWNLOAD_URL, at the start of the script, has an address. -->
+          <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Download for Windows</span></button>
+          <a class="btn" href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="start.docs">Read the documentation</a>
         </div>
+        <p data-t="start.note" class="note">In version 1.0.0 the app starts its Python core from the project folder, so the installer alone is not enough.</p>
       </div>
       <div class="end-orb" data-orb="end"></div>
     </div>
@@ -1190,30 +1344,31 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   <div class="wrap">
     <div>
       <b>AETHER 1.0</b>
-      <p data-t="foot.text">Otwarty projekt dla Windows 11. Ta strona nie używa cookies i nikogo nie śledzi.</p>
+      <p data-t="foot.text">A local-first assistant for Windows 11. This page uses no cookies and tracks no one.</p>
     </div>
-    <nav aria-label="Dokumentacja" data-t-label="foot.docs"><ul>
+    <nav aria-label="Documentation" data-t-label="foot.docs"><ul>
       <li><a href="https://github.com/Karol-Kramarczyk/AETHER">GitHub</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="foot.docs">Dokumentacja</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="nav.exts">Rozszerzenia</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/PLUGINS.md" data-t="foot.makers">Dla twórców</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="foot.security">Bezpieczeństwo</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="foot.docs">Documentation</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="nav.exts">Extensions</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/PLUGINS.md" data-t="foot.makers">For developers</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="foot.security">Security</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/LICENSE" data-t="foot.license">MIT License</a></li>
     </ul></nav>
   </div>
 </footer>
 
 <dialog id="card" aria-labelledby="card-title">
-  <div class="d-head"><h3 data-t="card.title" id="card-title" tabindex="-1">Twoja karta zgody</h3><button type="button" class="ib" data-close aria-label="Zamknij" data-t-label="close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="d-head"><span id="card-mark" data-mark="consent"></span><h3 data-t="card.title" id="card-title" tabindex="-1">Your consent card</h3><button type="button" class="ib" data-close aria-label="Close" data-t-label="close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="d-body" id="card-body"></div>
-  <div class="d-foot"><span data-t="demo.badge" class="badge">Podgląd interaktywny</span><button data-t="card.run" type="button" class="btn btn-s btn-main" id="run-card">Pokaż przebieg instalacji</button></div>
+  <div class="d-foot"><span data-t="demo.badge" class="badge">Interactive preview</span><button data-t="card.run" type="button" class="btn btn-s btn-main" id="run-card">Show the installation steps</button></div>
 </dialog>
 <p class="sr" role="status" id="live"></p>
 
 <script>
 (() => {
   "use strict";
-  /* Tu wklej adres pobierania. Dopóki jest pusty, przyciski „Pobierz” celowo nic nie robią. */
-  const DOWNLOAD_URL = "";
+  /* Always the newest release on GitHub. If the address is empty, the download buttons do nothing on purpose. */
+  const DOWNLOAD_URL = "https://github.com/Karol-Kramarczyk/AETHER/releases/latest";
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1223,25 +1378,26 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   const calm = () => reduced.matches || document.hidden;
   const rnd = (list) => list[Math.floor(Math.random() * list.length)];
 
-  /* Jednoliterowe spójniki i przyimki nie zostają na końcu wiersza. */
+  /* One-letter words do not stay at the end of a line, and a number keeps its unit. */
   const nb = (s) => s.replace(/(^|[\s(„“])([aiouwzAIOUWZ])\s+(?=\S)/g, "$1$2\u00a0").replace(/(Windows|Python|Pythona) (?=\d)|(\d) (?=sekund|second|minut|kB|MB|GB)/g, "$1$2\u00a0");
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node; (node = walker.nextNode()); ) {
     if (!node.parentElement.closest("script,style,pre,code")) node.data = nb(node.data);
   }
 
-  /* ---------- Język ---------- */
+  /* ---------- Language ---------- */
   let lang = html.lang;
   const t = (key, ...args) => { const value = T[lang][key]; return typeof value === "function" ? value(...args) : value; };
   const metaText = $('meta[name="description"]');
   const ATTRS = { tLabel: "aria-label", tPlaceholder: "placeholder", tTitle: "title", tTip: "data-tip", tValue: "value" };
   const marked = $$("[data-t]"), labelled = Object.entries(ATTRS).flatMap(([key, name]) => $$(`[${name}]`).filter((node) => node.dataset[key]).map((node) => [node, name, node.dataset[key]]));
-  T.pl.description = metaText.content;
-  marked.forEach((node) => (T.pl[node.dataset.t] = node.innerHTML));
-  labelled.forEach(([node, name, key]) => (T.pl[key] = node.getAttribute(name)));
-  for (const [a, b] of [["pl", "en"], ["en", "pl"]]) for (const key in T[a]) if (!(key in T[b])) console.error(`Brak tekstu "${key}" w języku ${b}`);
+  T.en.title = document.title;
+  T.en.description = metaText.content;
+  marked.forEach((node) => (T.en[node.dataset.t] = node.innerHTML));
+  labelled.forEach(([node, name, key]) => (T.en[key] = node.getAttribute(name)));
+  for (const [a, b] of [["pl", "en"], ["en", "pl"]]) for (const key in T[a]) if (!(key in T[b])) console.error(`No text "${key}" in "${b}"`);
 
-  /** Teksty, które zmienia skrypt: węzeł pamięta przepis, więc po zmianie języka powstaje z niego ten sam stan. */
+  /** Texts changed by the script: a node remembers its recipe, so a new language gives the same state. */
   const texts = new Map();
   const put = (node, text) => { texts.set(node, text); node.textContent = nb(text()); };
   function drawStatic() {
@@ -1252,10 +1408,8 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     labelled.forEach(([node, name, key]) => node.setAttribute(name, t(key)));
     $$("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
   }
-  drawStatic();
-  html.dataset.ready = "";
 
-  /** Mały konstruktor elementów; tekst zawsze trafia do textContent. */
+  /** A small maker of elements; text always goes to textContent. */
   function el(tag, props = {}, ...kids) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(props)) {
@@ -1283,7 +1437,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
 
   if (DOWNLOAD_URL) $$("[data-download]").forEach((b) => b.addEventListener("click", () => (location.href = DOWNLOAD_URL)));
 
-  /* ---------- Motyw i menu ---------- */
+  /* ---------- Theme and menu ---------- */
   $$("[data-set-theme]").forEach((button) => button.addEventListener("click", () => {
     html.dataset.theme = button.dataset.setTheme;
     $$("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
@@ -1295,73 +1449,72 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   document.addEventListener("pointerdown", (e) => !e.target.closest(".top") && setMenu(false));
 
   /* ---------- Orb ---------- */
-  const WORKING = { color: "color-mix(in srgb, var(--accent-secondary) 55%, var(--accent-pale))", motion: "working", mood: "think" };
-  const STATES = {
-    idle: { color: "var(--accent)", motion: "idle", mood: "calm" },
-    listening: { color: "var(--accent)", motion: "listening", mood: "focus" },
-    thinking: WORKING,
+  const SMILE = "M-12 6A12 12.5 0 0 1 12 6", REST = "M-12 -6A12 12.5 0 0 0 12 -6", CROSS = "M-8.7 -8.7L8.7 8.7M8.7 -8.7L-8.7 8.7";
+  const RIM_PATH = $("#hex-rim").getAttribute("d");
+  /* The one sign that may stand over the upper right edge */
+  const BADGES = {
+    music: '<path fill="#b794ff" d="M-.5 -14.2Q.6 -15.2 1 -14.2C3.4 -8.6 10.2 -8.4 10.2 -1.9C10.2 .8 9.2 2.5 8 3.3C7.4 3.6 7 3.1 7.3 2.5C8.8 -1.2 7 -4.8 1.6 -6.7V9.2C1.6 12.6 -1.9 14.8 -5.1 14.8C-8 14.8 -10.1 13 -10.1 10.4C-10.1 7.5 -7 5.2 -3.8 5.2C-2.6 5.2 -1.4 5.4 -.5 5.9Z"/>',
+    consent: '<path fill="#f9a826" fill-opacity=".24" stroke="#f9a826" stroke-width="2.6" stroke-linejoin="round" d="M0 -13.1Q-4.6 -9.8 -10.9 -8.9V-1.8C-10.9 5.2 -6 10.3 0 13.1C6 10.3 10.9 5.2 10.9 -1.8V-8.9Q4.6 -9.8 0 -13.1Z"/><path fill="#f9a826" d="M0 -9.3Q-3.4 -7 -7.8 -6.2V-1.6C-7.8 3.8 -4.4 7.3 0 9.6Z"/>',
+    focus: '<path fill="#7472a3" d="M-2.5 -12A12.3 12.3 0 1 0 11.5 4.3A11.4 11.4 0 0 1 -2.5 -12Z"/>',
   };
-  const JOY_MS = 700, BOOP_MS = 1300, BLINK_MS = 400, GAZE_PX = 5, GAZE_RANGE_PX = 340, SLEEP_MS = 60000;
-  const orbs = {};
-  let seq = 0;
 
-  function orbMarkup(id) {
-    const gyro = (tilt, r, dash) => `<span class="orb-gyro" style="transform:${tilt}"><svg viewBox="-100 -100 200 200"><circle r="${r}" stroke-width="1" stroke-opacity=".35"/><circle r="${r}" stroke-width="3" stroke-linecap="round" pathLength="360" stroke-dasharray="${dash}"/></svg></span>`;
-    const pair = (shape) => `<g>${shape}</g><g transform="scale(-1 1)">${shape}</g>`;
-    return `<span class="aether-orb" aria-hidden="true" data-orb-motion="idle">
-      <span class="orb-aura"></span><span class="orb-glass"></span><span class="orb-depth"></span>
-      ${gyro("rotateZ(-24deg) rotateX(70deg)", 76, "110 250")}${gyro("rotateZ(38deg) rotateX(66deg)", 70, "70 290")}${gyro("rotateZ(94deg) rotateX(72deg)", 64, "90 270")}
-      <span class="orb-halo"></span>
-      <span class="orb-eyes" data-mood="calm"><span class="gaze"><span class="eye-mood"><span class="eye-lid"><svg viewBox="-100 -100 200 200">
-        <defs><radialGradient id="${id}glow"><stop offset=".3" stop-color="var(--eye-glow)" stop-opacity=".42"/><stop offset="1" stop-color="var(--eye-glow)" stop-opacity="0"/></radialGradient>
-        <linearGradient id="${id}pearl" gradientUnits="userSpaceOnUse" x1="0" y1="-17" x2="0" y2="17"><stop stop-color="var(--eye-shade)"/><stop offset=".45" stop-color="var(--eye-pearl)"/><stop offset="1" stop-color="var(--eye-shade)"/></linearGradient></defs>
-        ${pair(`<ellipse cx="-19" rx="22" ry="30" fill="url(#${id}glow)"/>`)}
-        <g class="eye-shape eye-open" fill="url(#${id}pearl)">${pair('<rect x="-27.5" y="-17" width="17" height="34" rx="8.5"/>')}<g class="eye-glint" fill="white"><circle cx="-21.5" cy="-9.5" r="2.6"/><circle cx="16.5" cy="-9.5" r="2.6"/></g></g>
-        <g stroke="var(--eye-pearl)" stroke-width="6.5" stroke-linecap="round"><g class="eye-shape eye-happy">${pair('<path d="M-28.5 6Q-19 -15 -9.5 6"/>')}</g><g class="eye-shape eye-rest">${pair('<path d="M-28.5 -2Q-19 10 -9.5 -2"/>')}</g></g>
-      </svg></span></span></span></span>
-      <svg class="orb-top" viewBox="-100 -100 200 200"><defs>
-        <linearGradient id="${id}rim" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="white" stop-opacity=".75"/><stop offset=".35" stop-color="white" stop-opacity=".1"/><stop offset=".65" stop-color="var(--orb)" stop-opacity=".15"/><stop offset="1" stop-color="var(--orb)" stop-opacity=".9"/></linearGradient>
-        <linearGradient id="${id}arc" x1="0" y1="1" x2="1" y2="0"><stop stop-color="white" stop-opacity="0"/><stop offset=".5" stop-color="white" stop-opacity=".8"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
-        <radialGradient id="${id}sheen" cx=".45" cy=".25" r=".75"><stop stop-color="white" stop-opacity=".22"/><stop offset=".6" stop-color="white" stop-opacity=".07"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient></defs>
-        <ellipse cx="-4" cy="-34" rx="74" ry="48" transform="rotate(-10)" fill="url(#${id}sheen)"/>
-        <path d="M-68 -38A78 78 0 0 1 26 -74A104 104 0 0 0 -68 -38Z" fill="url(#${id}arc)"/>
-        <path d="M-76 -14A77 77 0 0 1 -73 -25" stroke="white" stroke-opacity=".5" stroke-width="3" stroke-linecap="round"/>
-        <path d="M38 67A77 77 0 0 0 70 32" stroke="white" stroke-opacity=".3" stroke-width="2.5" stroke-linecap="round"/>
-        <circle r="86" stroke="white" stroke-opacity=".07" stroke-width="4"/>
-        <circle r="91" stroke="url(#${id}rim)" stroke-width="2"/></svg>
-    </span>`;
+  /* All eleven looks as still drawings: the rim is violet unless the look has a colour of its own. */
+  const RIMS = new Set(["consent", "blocked", "success", "focus", "sleep", "muted"]);
+  const LINES = { success: SMILE, music: SMILE, sleep: REST, blocked: CROSS };
+  const EYES = { blocked: "#dd5f58", success: "#57d9ae", music: "#ebddff", focus: "#7d77a1", sleep: "#8983ab", muted: "#6a677a" };
+  function mark(look) {
+    const muted = look === "muted", line = LINES[look], colour = EYES[look] || "url(#g-eye)", tilt = { music: -2.5, sleep: 2.5 }[look] || 0;
+    const eye = (x, y) => `<g transform="translate(${x} ${y})">${line ? `<path d="${line}"/>` : '<rect x="-8.75" y="-17.5" width="17.5" height="35" rx="8.75"/>'}</g>`;
+    const ring = { listening: '<use class="m-ring" href="#hex-halo" stroke="#9d7bff" stroke-opacity=".45" stroke-width="4"/>', speaking: '<use class="m-ring" href="#hex-wave" stroke="#b794ff" stroke-opacity=".65" stroke-width="3.5"/>' }[look] || "";
+    return `<svg class="mark" viewBox="-104 -104 208 208" aria-hidden="true">${ring}<g class="m-head" transform="rotate(${tilt})">
+      <use href="#hex-body" fill="url(#g-body)" stroke="${muted ? "#363442" : "#2d2940"}" stroke-width="3.5"/>
+      <use class="m-rim" href="#hex-rim" stroke="url(#g-${RIMS.has(look) ? look : "violet"})" stroke-width="6.5"/>
+      ${look === "thinking" ? `<path class="m-comet" d="${RIM_PATH}" pathLength="100" stroke="#f5f0ff" stroke-width="10" stroke-linecap="round"/>` : ""}
+      <g class="m-eyes" ${line ? `stroke="${colour}" stroke-width="6.5" stroke-linecap="round"` : `fill="${colour}"`}${muted ? ' opacity=".45"' : ""}>${look === "thinking" ? eye(-19.6, -1) + eye(28.4, -4.4) : eye(-24, 0) + eye(24, 0)}</g>
+      ${muted ? '<path d="M-56 56L56 -56" stroke="#6e6b7e" stroke-width="8" stroke-linecap="round"/>' : ""}</g>
+      ${BADGES[look] ? `<g transform="translate(69 -84)"><g class="m-badge">${BADGES[look]}</g></g>` : ""}</svg>`;
   }
+  $$("[data-mark]").forEach((node) => (node.innerHTML = mark(node.dataset.mark)));
+
+  /* The living Orb. This page needs six of the looks. */
+  const LOOKS = {
+    idle: { tone: "violet", mood: "calm", dot: "#9d7bff" },
+    listening: { tone: "violet", mood: "listen", dot: "#c4b5fd" },
+    thinking: { tone: "violet", mood: "think", dot: "#c4b5fd" },
+    music: { tone: "violet", mood: "happy", dot: "#b794ff" },
+    success: { tone: "success", mood: "happy", dot: "#34d399" },
+    sleep: { tone: "sleep", mood: "rest", dot: "#706b91" },
+  };
+  const JOY_MS = 700, BOOP_MS = 1300, SUCCESS_MS = 1200, THINK_MS = 1600, BLINK_MS = 400, GAZE_PX = 5, GAZE_RANGE_PX = 340, SLEEP_MS = 60000;
+  const orbs = {};
+
+  /* Strokes of the comet, which all end at its head: tail in hundredths of the rim, width, opacity and share of white. */
+  const COMET = [[4.2, 28, 0.07, 0], [2.6, 21, 0.12, 0], [1.1, 14.5, 0.22, 5],
+    ...Array.from({ length: 10 }, (_, i) => { const near = i / 9; return [0.3 + 18 * (1 - near) ** 1.25, 3.6 + 6 * near ** 1.15, 0.165 + 0.175 * near, 25 + 75 * near]; }),
+    [0.01, 10.2, 1, 100]];
+  const orbMarkup = () => {
+    const pair = (shape) => `<g transform="translate(-30 0)">${shape}</g><g transform="matrix(-1 0 0 1 30 0)">${shape}</g>`;
+    const tones = (list) => list.map(([tone, stroke, href]) => `<use class="orb-tone t-${tone}" href="#${href}" stroke="${stroke}"/>`).join("");
+    return `<span class="aether-orb" aria-hidden="true"><span class="orb-figure">
+      <span class="orb-aura"><svg viewBox="-140 -140 280 280">${tones([["violet", "#8b5cf6", "orb-light"], ["success", "#34d399", "orb-light"], ["sleep", "#7a5fc0", "orb-light"]])}</svg></span>
+      <span class="orb-halo"><svg viewBox="-106 -106 212 212"><use href="#hex-halo" stroke="#9d7bff" stroke-width="3.5" stroke-opacity=".88"/><use href="#hex-halo" stroke="#9d7bff" stroke-width="7.5" stroke-opacity=".24"/></svg></span>
+      <svg viewBox="-104 -104 208 208"><use href="#hex-body" fill="url(#g-body)" stroke="url(#g-bevel)" stroke-width="2.2"/><use href="#hex-body" fill="url(#g-edge)"/><use href="#hex-rim" fill="url(#g-body)"/><use href="#hex-rim" fill="url(#g-sheen)"/></svg>
+      <span class="orb-eyes"><span class="gaze"><span class="eye-mood"><span class="eye-lid"><svg viewBox="-100 -100 200 200">
+        <g class="eye-shape eye-open">${pair('<ellipse rx="22" ry="31" fill="url(#g-glow)"/><rect x="-8.5" y="-18" width="17" height="36" rx="8.5" fill="url(#g-eye)"/>')}<g class="eye-glint" fill="#fff"><circle cx="-32.5" cy="-10.5" r="2.6"/><circle cx="27.5" cy="-10.5" r="2.6"/></g></g>
+        <g stroke="var(--eye)" stroke-width="5.6" stroke-linecap="round"><g class="eye-shape eye-happy">${pair(`<path d="${SMILE}"/>`)}</g><g class="eye-shape eye-rest">${pair(`<path d="${REST}"/>`)}</g></g></svg></span></span></span></span>
+      <svg viewBox="-104 -104 208 208">${tones([["violet", "url(#g-violet)", "orb-rim"], ["success", "url(#g-success)", "orb-rim"], ["sleep", "url(#g-sleep)", "orb-rim"]])}</svg>
+      <span class="orb-comet"><svg viewBox="-104 -104 208 208" stroke-linecap="round">${COMET.map(([tail, width, opacity, white]) => `<path d="${RIM_PATH}" pathLength="100" stroke="color-mix(in srgb, white ${white}%, #a470ff)" stroke-width="${width}" stroke-opacity="${opacity}" style="--tail:${tail}px"/>`).join("")}</svg></span>
+      </span><span class="orb-note"><svg viewBox="-26 -26 52 52">${BADGES.music}</svg></span></span>`;
+  };
 
   const READY = () => t("orb.ready");
   function createOrb(host, statusEl) {
-    host.innerHTML = orbMarkup("orb" + ++seq);
+    host.innerHTML = orbMarkup();
     const root = host.firstElementChild;
-    const eyes = $(".orb-eyes", root), gaze = $(".gaze", root), lid = $(".eye-lid", root);
-    let state = "idle", label = READY, happy = false, asleep = false, happyTimer = 0, seen = true;
+    const head = $(".orb-figure", root), eyes = $(".orb-eyes", root), gaze = $(".gaze", root), lid = $(".eye-lid", root);
+    let state = "idle", label = READY, happy = false, done = false, asleep = false, happyTimer = 0, doneTimer = 0, seen = true;
 
-    const paint = () => {
-      const look = STATES[state];
-      const resting = asleep && state === "idle";
-      root.dataset.orbMotion = look.motion;
-      root.style.setProperty("--orb", look.color);
-      root.toggleAttribute("data-orb-sleepy", false);
-      if (resting) root.dataset.orbSleepy = "true";
-      eyes.dataset.mood = happy ? "happy" : resting ? "rest" : look.mood;
-      const text = resting ? t("orb.asleep") : label();
-      if (statusEl) statusEl.style.setProperty("--dot", resting ? "#5d6b7e" : state === "listening" ? "#38bdf8" : "#8b5cf0");
-      if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
-    };
-    const blink = (times) => {
-      const mood = eyes.dataset.mood;
-      if (calm() || mood === "rest" || mood === "happy") return;
-      lid.dataset.blink = String(times);
-      setTimeout(() => delete lid.dataset.blink, BLINK_MS);
-    };
-    const plan = () => setTimeout(() => { if (seen) blink(Math.random() < 0.2 ? 2 : 1); plan(); }, 4000 + Math.random() * 3000);
-    plan();
-    new IntersectionObserver(([entry]) => (seen = entry.isIntersecting)).observe(host);
-
-    /* Wzrok dogania kursor, a pętla kończy się, gdy tylko go dogoni. */
+    /* The gaze catches up with the cursor, and the loop ends as soon as it does. */
     const at = { x: 0, y: 0 }, goal = { x: 0, y: 0 };
     let cursor = null, frame = 0;
     const step = () => {
@@ -1383,13 +1536,39 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
       gaze.style.transform = `translate(${at.x.toFixed(2)}px, ${at.y.toFixed(2)}px)`;
       if (!settled) frame = requestAnimationFrame(step);
     };
-    const wake = () => { if (!frame) frame = requestAnimationFrame(step); };
+    const wake = () => { frame ||= requestAnimationFrame(step); };
+    const lookAhead = () => { cursor = null; goal.x = goal.y = 0; wake(); };
     addEventListener("pointermove", (e) => {
-      if (!seen || calm() || e.pointerType === "touch") return;
+      if (!seen || calm() || e.pointerType === "touch" || root.dataset.look === "thinking") return;
       cursor = { x: e.clientX, y: e.clientY };
       wake();
     }, { passive: true });
-    html.addEventListener("pointerleave", () => { cursor = null; goal.x = goal.y = 0; wake(); });
+    html.addEventListener("pointerleave", lookAhead);
+
+    /* The most important look first, as in the app. */
+    const paint = () => {
+      const busy = state === "listening" || state === "thinking";
+      const look = busy ? state : done ? "success" : state === "idle" && asleep ? "sleep" : state;
+      const { tone, mood, dot } = LOOKS[look];
+      if (look !== root.dataset.look && (look === "thinking" || look === "sleep")) lookAhead();
+      root.dataset.look = look;
+      root.dataset.tone = tone;
+      eyes.dataset.mood = happy && !busy ? "happy" : mood;
+      if (look === "music") head.dataset.swaying = "";
+      const text = look === "sleep" ? t("orb.asleep") : look === "success" ? t("orb.done") : label();
+      statusEl?.style.setProperty("--dot", dot);
+      if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
+    };
+    /* When the music stops, the head first ends its bar, upright. */
+    head.addEventListener("animationiteration", (e) => { if (e.animationName === "orb-sway" && root.dataset.look !== "music") delete head.dataset.swaying; });
+    const blink = (times) => {
+      if (calm() || ["rest", "happy"].includes(eyes.dataset.mood)) return;
+      lid.dataset.blink = String(times);
+      setTimeout(() => delete lid.dataset.blink, BLINK_MS);
+    };
+    const plan = () => setTimeout(() => { if (seen) blink(Math.random() < 0.2 ? 2 : 1); plan(); }, 4000 + Math.random() * 3000);
+    plan();
+    new IntersectionObserver(([entry]) => (seen = entry.isIntersecting)).observe(host);
 
     const replay = (name) => { root.classList.remove(name); void root.offsetWidth; root.classList.add(name); };
     root.addEventListener("animationend", (e) => e.target === root && root.classList.remove("orb-boop", "orb-coinflip"));
@@ -1397,40 +1576,39 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     const smile = (ms) => { happy = true; paint(); clearTimeout(happyTimer); happyTimer = setTimeout(() => { happy = false; paint(); }, ms); };
     paint();
     return {
-      /* text to funkcja, żeby status dało się przetłumaczyć w trakcie */
+      /* text is a function, so the status can change its language on the way */
       set(next, text = READY) { state = next; label = text; paint(); },
+      finish() { done = true; paint(); clearTimeout(doneTimer); doneTimer = setTimeout(() => { done = false; paint(); }, SUCCESS_MS); },
       sleep(value) { if (asleep !== value) { asleep = value; paint(); } },
       blink, smile, paint,
       boop() { replay("orb-boop"); smile(BOOP_MS); },
       flip() { replay("orb-coinflip"); },
-      get size() { return root.getBoundingClientRect().width; },
     };
   }
   orbs.hero = createOrb($('[data-orb="hero"]'), $("#hero-status"));
   orbs.dock = createOrb($('[data-orb="dock"]'), $("#side-status"));
   createOrb($('[data-orb="end"]'));
-  $$('[data-orb="mini"]').forEach((host) => (host.innerHTML = orbMarkup("orb" + ++seq)));
 
-  /* Senny Orb: po minucie bez ruchu przymyka oczy, budzi go dowolny gest. */
+  /* A sleepy Orb: after a minute of rest it closes its eyes, and any gesture wakes it. */
   let sleepTimer = 0;
   const awake = () => {
     orbs.hero.sleep(false);
     orbs.dock.sleep(false);
     clearTimeout(sleepTimer);
-    sleepTimer = setTimeout(() => { orbs.hero.sleep(true); if (!player.kind) orbs.dock.sleep(true); }, SLEEP_MS);
+    sleepTimer = setTimeout(() => { orbs.hero.sleep(true); orbs.dock.sleep(true); }, SLEEP_MS);
   };
   for (const type of ["pointermove", "pointerdown", "keydown", "scroll"]) addEventListener(type, awake, { passive: true });
 
-  /* ---------- Dźwięk: wszystko syntetyzowane, start dopiero po geście ---------- */
+  /* ---------- Sound: all of it is synthesized and starts only after a gesture ---------- */
   let audio = null;
   const context = () => {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === "suspended") audio.resume();
     return audio;
   };
-  let glassOn = false;
-  function glass() {
-    if (!glassOn) return;
+  let chimeOn = false;
+  function chime() {
+    if (!chimeOn) return;
     const ctx = context(), now = ctx.currentTime;
     [[2093, 0.05, 0.9], [3328, 0.026, 0.55], [5274, 0.012, 0.32]].forEach(([freq, peak, length]) => {
       const osc = ctx.createOscillator(), gain = ctx.createGain();
@@ -1443,17 +1621,17 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
       osc.stop(now + length + 0.05);
     });
   }
-  put($("#glass-sound span"), () => t(glassOn ? "glass.on" : "glass.off"));
-  $("#glass-sound").addEventListener("click", (e) => {
-    glassOn = !glassOn;
+  put($("#orb-sound span"), () => t(chimeOn ? "sound.on" : "sound.off"));
+  $("#orb-sound").addEventListener("click", (e) => {
+    chimeOn = !chimeOn;
     const button = e.currentTarget;
-    button.setAttribute("aria-pressed", String(glassOn));
+    button.setAttribute("aria-pressed", String(chimeOn));
     put($("span", button), texts.get($("span", button)));
-    $("use", button).setAttribute("href", glassOn ? "#i-bell" : "#i-mute");
-    glass();
+    $("use", button).setAttribute("href", chimeOn ? "#i-bell" : "#i-mute");
+    chime();
   });
 
-  /* Zapętlony bufor z przenikaniem końca w początek, żeby pętla nie stukała. */
+  /* A looped buffer whose end fades into its beginning, so the loop does not click. */
   function noise(ctx, kind) {
     const rate = ctx.sampleRate, length = Math.floor(rate * 9), fade = Math.floor(rate * 0.8);
     const buffer = ctx.createBuffer(2, length, rate);
@@ -1569,7 +1747,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     dockState();
     if (kind) level();
   }
-  /* Pierścień pokazuje prawdziwą głośność. */
+  /* The ring shows the real loudness. */
   let levelFrame = 0, smooth = 0;
   function level() {
     cancelAnimationFrame(levelFrame);
@@ -1594,15 +1772,15 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     if (player.volume) player.volume.gain.setTargetAtTime(loudness(), audio.currentTime, 0.03);
   });
 
-  /* ---------- Komendy ---------- */
+  /* ---------- Commands ---------- */
   const demoAnswer = (text) => text.startsWith("/") ? t("replies")[text.split(" ")[0].toLowerCase()] || t("reply.command") : t("reply.talk");
-  /** Komendy, które ta strona potrafi wykonać. Zwraca true, gdy zajęła się poleceniem. */
+  /** Commands that this page can run. Returns true when it took care of one. */
   function runHere(text) {
     const [, command, rest] = text.match(/^(\/\S+)\s*(.*)$/s) || [];
     if (command?.toLowerCase() === "/decide") {
       if (rest) $("#din").value = rest;
       loadDecision();
-      showTab("cmd", true, matchMedia("(max-width: 860px)").matches ? "#decyzja" : undefined);
+      showTab("cmd", true, matchMedia("(max-width: 860px)").matches ? "#decide" : undefined);
       return true;
     }
     if (command?.toLowerCase() === "/persona") {
@@ -1614,7 +1792,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     return false;
   }
 
-  /* ---------- Hero: klik, dwuklik, Shift + klik, Esc ---------- */
+  /* ---------- Hero: click, double-click, Shift + click, Esc ---------- */
   const CLICK_MS = 240;
   const orb = $("#orb"), bar = $("#bar"), input = $("#bar-in"), under = $("#under"), reply = $("#hero-reply"), slash = $("#slash");
   let clickTimer = 0, expandedAt = -1e4, holdTimer = 0, held = false, busy = 0;
@@ -1627,7 +1805,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     if (open) hideReply();
     under.classList.toggle("busy", open || !reply.hidden);
     if (open && !touch.matches) input.focus({ preventScroll: true });
-    /* Zamknięty pasek nie trzyma starego tekstu, więc nic nie sklei się z następną komendą. */
+    /* A closed bar keeps no old text, so nothing sticks to the next command. */
     if (!open) { input.value = ""; $(".send", bar).disabled = true; closeSlash(); if (refocus) orb.focus({ preventScroll: true }); }
   }
   const toggleBar = () => { orbs.hero.blink(1); setBar(!bar.classList.contains("open")); };
@@ -1639,12 +1817,12 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     orbs.hero.smile(JOY_MS);
     showTab("chat", true);
   }
-  function boop() { orbs.hero.boop(); glass(); }
+  function boop() { orbs.hero.boop(); chime(); }
 
   orb.addEventListener("click", (e) => {
     if (held) { held = false; return; }
     if (e.shiftKey) { boop(); return; }
-    if (e.detail === 0) { toggleBar(); return; }          // klawiatura nie czeka na drugi klik
+    if (e.detail === 0) { toggleBar(); return; }          // the keyboard does not wait for a second click
     if (performance.now() - expandedAt < 500) return;
     if (clickTimer) { openChat(); return; }
     clickTimer = setTimeout(() => { clickTimer = 0; toggleBar(); }, CLICK_MS);
@@ -1669,7 +1847,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     else if (!reply.hidden) hideReply();
   });
 
-  /* Lista komend w pasku */
+  /* The list of commands in the bar */
   let picked = 0;
   function closeSlash() { slash.hidden = true; slash.replaceChildren(); input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
   function matches() {
@@ -1705,7 +1883,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     drawSlash();
     const keyboard = bar.contains(document.activeElement);
     setBar(false, keyboard);
-    /* Nowe polecenie unieważnia odpowiedź, na którą czekało poprzednie. */
+    /* A new command cancels the answer that the previous one was waiting for. */
     const run = ++busy;
     orbs.hero.set("idle");
     if (text.startsWith("/mood")) { boop(); return; }
@@ -1715,23 +1893,23 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     setTimeout(() => {
       if (run !== busy) return;
       orbs.hero.set("idle");
-      orbs.hero.smile(JOY_MS);
+      orbs.hero.finish();
       if (bar.classList.contains("open")) return;
       put(reply, () => demoAnswer(text));
       reply.hidden = false;
       under.classList.add("busy");
-    }, 1300);
+    }, THINK_MS);
   }
 
-  /* ---------- Zakładki okna ---------- */
+  /* ---------- Tabs of the window ---------- */
   const TABS = ["cmd", "snd", "chat"];
   let tab = "cmd";
   function dockState() {
-    if (player.kind) orbs.dock.set("listening", () => t("orb.playing", t("snd." + player.kind).toLowerCase()));
+    if (player.kind) orbs.dock.set("music", () => t("orb.playing", t("snd." + player.kind).toLowerCase()));
     else orbs.dock.set("idle");
     put($("#side-note"), () => tab === "cmd" && winner ? t("note.landed", winner.name) : t(tab === "snd" && player.kind ? "note.ring" : "note." + tab));
   }
-  function showTab(name, scroll = false, target = "#podglad") {
+  function showTab(name, scroll = false, target = "#preview") {
     tab = name;
     for (const t of TABS) {
       const button = $("#t-" + t), on = t === name;
@@ -1754,9 +1932,9 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     showTab(TABS[next]);
     $("#t-" + TABS[next]).focus();
   });
-  $("#orb2").addEventListener("click", () => { orbs.dock.boop(); glass(); });
+  $("#orb2").addEventListener("click", () => { orbs.dock.boop(); chime(); });
 
-  /* ---------- Persony ---------- */
+  /* ---------- Personas ---------- */
   let persona = 0, ask = 0;
   const drawAnswer = () => {
     $("#answer").textContent = nb(t("asks")[ask].a[persona]);
@@ -1775,7 +1953,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   const SIGNS = [1, 1, -1], MAX_OPTIONS = 4;
   const splitOptions = (text) => [...new Set(text.split("|").map((s) => s.trim()).filter(Boolean))];
   const topicOf = (name, from = lang) => Object.keys(T[from].topics).find((id) => T[from].topics[id][0].toLowerCase() === name.trim().toLowerCase());
-  /** Przykładowe opcje zmieniają język razem ze stroną. Gdy choć jedna jest własna, całość zostaje, jak ją wpisano. */
+  /** Sample options change their language with the page. If even one is your own, all stay as they were typed. */
   function translateOptions(text, from) {
     const parts = text.split("|"), topics = parts.map((part) => topicOf(part, from));
     if (!topics.every(Boolean)) return text;
@@ -1840,19 +2018,19 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     orbs.dock.flip();
     setTimeout(() => {
       $("#coin").disabled = false;
-      if (mine !== flip) return;          // opcje zmieniły się w trakcie rzutu
+      if (mine !== flip) return;          // the options changed while the coin was in the air
       winner = rnd(top);
       judge();
-      orbs.dock.smile(JOY_MS);
-      glass();
+      orbs.dock.finish();
+      chime();
     }, reduced.matches ? 0 : 1100);
   });
   loadDecision();
 
-  /* ---------- Czat i historia ---------- */
+  /* ---------- Chat and history ---------- */
   const code = () => "import shutil\nfrom datetime import datetime\nfrom pathlib import Path\n\nSOURCE = Path(\"" + t("folders")[0] + "\")\nTARGET = Path(\"" + t("folders")[1] + "\")\nEXTENSIONS = {\".jpg\", \".jpeg\", \".png\", \".heic\"}\n\n\ndef month_folder(file: Path) -> Path:\n    changed = datetime.fromtimestamp(file.stat().st_mtime)\n    return TARGET / f\"{changed:%Y-%m}\"\n\n\ndef free_name(path: Path) -> Path:\n    candidate, number = path, 1\n    while candidate.exists():\n        candidate = path.with_stem(f\"{path.stem}-{number}\")\n        number += 1\n    return candidate\n\n\ndef main() -> None:\n    files = sorted(\n        file\n        for file in SOURCE.rglob(\"*\")\n        if file.is_file() and file.suffix.lower() in EXTENSIONS\n    )\n    for file in files:\n        target = free_name(month_folder(file) / file.name)\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(file, target)\n        print(f\"{file} -> {target}\")\n\n\nif __name__ == \"__main__\":\n    main()";
   const sample = (id) => t("chats")[id];
-  /* Pytania i odpowiedzi to funkcje: przykłady idą za językiem, a słowa wpisane przez gościa zostają bez zmian. */
+  /* Questions and answers are functions: samples follow the language, and words typed by a guest stay as they are. */
   const SEED = () => [["plan", "today"], ["photos", "today"], ["dinner", "yesterday"], ["deadline", "yesterday"], ["gift", "older"]].map(([id, when]) => (
     { id, when, log: [[() => sample(id).q, { text: () => sample(id).a, alt: () => sample(id).alt, code: id === "photos" }]] }));
   let chats = SEED(), current = "plan", pending = null, undoTimer = 0;
@@ -1891,7 +2069,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     current = pending.chat.id;
     hidePill();
     drawChat();
-    orbs.dock.smile(JOY_MS);
+    orbs.dock.finish();
     $("li.on button", hist)?.focus({ preventScroll: true });
   });
 
@@ -1929,7 +2107,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   function think(chat, done) {
     drawChat(chat.log.length > 1);
     orbs.dock.set("thinking", () => t("orb.thinking"));
-    setTimeout(() => { done(); dockState(); orbs.dock.smile(JOY_MS); if (current === chat.id) drawChat(chat.log.length > 1); }, 1200);
+    setTimeout(() => { done(); dockState(); orbs.dock.finish(); if (current === chat.id) drawChat(chat.log.length > 1); }, THINK_MS);
   }
   function again(chat, i) {
     const answer = chat.log[i][1];
@@ -1944,7 +2122,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     if (!text || !chat || chat.log.some(([, a]) => !a)) return;
     chatIn.value = "";
     $("#composer .send").disabled = true;
-    if (text.startsWith("/mood")) { orbs.dock.boop(); glass(); return; }
+    if (text.startsWith("/mood")) { orbs.dock.boop(); chime(); return; }
     if (runHere(text)) return;
     const entry = [() => text, null];
     chat.log.push(entry);
@@ -1952,7 +2130,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   });
   drawChat();
 
-  /* ---------- Kopiowanie ---------- */
+  /* ---------- Copying ---------- */
   async function copy(text, label) {
     let ok = true;
     try { await navigator.clipboard.writeText(text); }
@@ -1968,22 +2146,22 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     if (label) { label.textContent = t(ok ? "copy.ok" : "copy.fail"); setTimeout(() => (label.textContent = t("chat.copy")), 1600); }
     return ok;
   }
-  /* ---------- Rozszerzenia ---------- */
+  /* ---------- Extensions ---------- */
   const CATS = ["all", "learn", "hobby", "tools"];
-  /* level: poziom zgody przy instalacji, ten sam na karcie, w pasku i w podglądzie uprawnień. */
+  /* level: consent needed to install, as in the app; the same on the card, in the bar and in the list of permissions. */
   const EXTENSIONS = [
     { id: "pdf", icon: "pdf", cat: "learn", level: "R3", needs: ["read", "package"] },
     { id: "blitz", icon: "blitz", cat: "learn", level: "R2", needs: [] },
     { id: "timer", icon: "timer", cat: "hobby", level: "R2", needs: [] },
     { id: "ear", icon: "ear", cat: "hobby", level: "R2", needs: [] },
-    { id: "dup", icon: "dup", cat: "tools", level: "R2", needs: ["read", "write"] },
-    { id: "monitor", icon: "pulse", cat: "tools", level: "R3", needs: ["close"] },
+    { id: "dup", icon: "dup", cat: "tools", level: "R3", needs: ["read", "write"] },
+    { id: "monitor", icon: "pulse", cat: "tools", level: "R3", needs: ["run", "close"] },
   ];
   const nameOf = (x) => t("exts")[x.id].name;
   const chosen = new Set();
   let cat = "all";
   const risk = (level) => el("span", { class: "risk " + level.toLowerCase(), title: t("risk." + level) }, level);
-  /* Szuka w obu językach, więc wpisane słowo działa także po przełączeniu. */
+  /* Searches in both languages, so a typed word also works after a switch. */
   const fits = (x) => {
     const words = $("#q").value.trim().toLowerCase().split(/\s+/), text = [x.level, ...Object.values(T).flatMap((d) => [...Object.values(d.exts[x.id]), d.cats[x.cat], ...x.needs.map((need) => d.needs[need])])].join(" ").toLowerCase();
     return (cat === "all" || x.cat === cat) && words.every((word) => text.includes(word));
@@ -2023,7 +2201,7 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   $("#reset").addEventListener("click", () => { $("#q").value = ""; $("#cats button").click(); $("#q").focus({ preventScroll: true }); });
   drawStore();
 
-  /* Miękkie światło podąża za kursorem samym transform. */
+  /* The soft light follows the cursor with transform alone. */
   document.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" || reduced.matches) return;
     const node = e.target.closest?.(".pillar, .ext");
@@ -2033,8 +2211,8 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
     node.style.setProperty("--my", `${(e.clientY - box.top).toFixed(0)}px`);
   }, { passive: true });
 
-  /* ---------- Zbiorczy podgląd uprawnień ---------- */
-  const card = $("#card"), run = $("#run-card");
+  /* ---------- One card for all permissions ---------- */
+  const card = $("#card"), cardMark = $("#card-mark"), run = $("#run-card");
   let step = 0;
   $("#open-card").addEventListener("click", () => {
     const sel = EXTENSIONS.filter((x) => chosen.has(x.id)), strict = sel.filter((x) => x.level === "R3");
@@ -2051,17 +2229,18 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
       strict.length ? el("label", { class: "agree" }, el("input", { type: "checkbox", onchange: (e) => (run.disabled = !e.target.checked) }), el("span", {}, nb(t("card.confirm", strict.map((x) => `${nameOf(x)} (${t("needs")[x.needs.at(-1)].toLowerCase()})`).join(", "))))) : "");
     run.disabled = strict.length > 0;
     run.textContent = t("card.run");
+    cardMark.innerHTML = mark("consent");
     card.showModal();
     $("#card-title").focus();
   });
   run.addEventListener("click", () => {
     const rows = $$("[data-st]", card), confirm = $(".agree input", card), mine = ++step;
     run.disabled = true;
-    if (confirm) confirm.disabled = true;   // zgody R3 nie zmienia się w trakcie przebiegu
+    if (confirm) confirm.disabled = true;   // R3 consent does not change on the way
     rows.forEach((r) => { r.textContent = t("card.waiting"); r.classList.remove("ok"); });
     const next = (i) => {
       if (mine !== step) return;
-      if (i === rows.length) { run.disabled = false; if (confirm) confirm.disabled = false; run.textContent = t("card.again"); say(t("card.finished")); return; }
+      if (i === rows.length) { run.disabled = false; if (confirm) confirm.disabled = false; run.textContent = t("card.again"); cardMark.innerHTML = mark("success"); say(t("card.finished")); return; }
       rows[i].scrollIntoView({ block: "nearest" });
       rows[i].textContent = t("card.checking");
       setTimeout(() => { if (mine !== step) return; rows[i].textContent = t("card.done"); rows[i].classList.add("ok"); next(i + 1); }, 420);
@@ -2072,8 +2251,8 @@ if (!navigator.language.toLowerCase().startsWith("pl")) {
   card.addEventListener("click", (e) => e.target === card && card.close());
   card.addEventListener("close", () => step++);
 
-  /* ---------- Zmiana języka ---------- */
-  /** Rysuje wszystko od nowa z tego samego stanu: wpisany tekst, trwające dema i wybory zostają. */
+  /* ---------- Changing the language ---------- */
+  /** Draws everything again from the same state: typed text, running demos and choices stay. */
   function setLang(next) {
     if (next === lang) return;
     const from = lang, top = scroller.scrollTop;

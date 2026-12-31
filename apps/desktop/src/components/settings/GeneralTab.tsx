@@ -57,7 +57,7 @@ export function GeneralTab({
         onChange={(next) => onUpdate?.({ autostart_enabled: next })}
       />
 
-      <Card title="Wygląd" description="Motyw ustala tło, powierzchnie i tekst. Akcent zmienia tylko przyciski, zaznaczenia i Orba.">
+      <Card title="Wygląd" description="Motyw ustala tło, powierzchnie i tekst. Akcent zmienia tylko przyciski, zaznaczenia i drobne wyróżnienia.">
         <ThemePicker
           value={settings?.theme ?? "obsidian-glass"}
           disabled={locked}

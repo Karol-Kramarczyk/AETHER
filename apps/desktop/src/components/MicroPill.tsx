@@ -60,7 +60,7 @@ function PillRow({ item, line = false }: { item: PillItem; line?: boolean }) {
           type="button"
           aria-label={action.ariaLabel}
           onClick={action.run}
-          className="shrink-0 rounded-full bg-tint/10 px-2 py-0.5 text-[11px] hover:bg-tint/20"
+          className="shrink-0 rounded-full bg-tint/10 px-2 py-0.5 text-[11px] lit-tint/11"
         >
           {action.label}
         </button>

@@ -47,12 +47,14 @@ export function NavRail({
       title={title}
       aria-current={view === id ? "page" : undefined}
       onClick={() => onNavigate(id)}
-      className={`flex w-full flex-col items-center gap-1 rounded-2xl border py-2.5 text-[11px] ${
-        view === id
-          ? "border-accent/30 bg-accent/10 text-fg"
-          : "border-transparent text-muted hover:bg-tint/5 hover:text-fg"
+      className={`relative isolate flex w-full flex-col items-center gap-1 rounded-2xl py-[11px] text-[11px] [--press:0.97] ${
+        view === id ? "text-fg" : "lit-tint/5 text-muted hover:text-fg"
       }`}
     >
+      <span
+        aria-hidden="true"
+        className={`absolute inset-0 -z-10 rounded-2xl border border-accent/30 bg-accent/10 transition-opacity ${view === id ? "" : "opacity-0"}`}
+      />
       <span className={`relative *:h-5 *:w-5 ${view === id ? "text-accent-text" : ""}`}>
         {icon}
         {badge ? (

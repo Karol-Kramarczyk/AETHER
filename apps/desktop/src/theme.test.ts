@@ -61,6 +61,14 @@ describe("themes", () => {
     }
   }
 
+  it("starts with the violet of the Orb, the banners and the website, and keeps no trace of the old blue", () => {
+    expect([GLASS.accent, GLASS["accent-secondary"]]).toEqual(["#9275e8", "#7b3fe4"]);
+    expect(MATTE).not.toHaveProperty("accent");
+    for (const [path, source] of [["index.css", css], ...Object.entries(sources)]) {
+      expect(source, path).not.toMatch(/#38bdf8|\b56, *189, *248\b|\b186, *230, *253\b/i);
+    }
+  });
+
   it("blurs only small floating layers, lightly, and not at all in the matte theme", () => {
     const rules = [...css.matchAll(/([^{}]+)\{[^{}]*?(?<![\w-])(?:-webkit-)?(?:backdrop-)?filter:\s*([^;]+);/g)];
     const blurred = rules.filter((rule) => rule[2] !== "none").map((rule) => [rule[1].trim().split("\n").pop(), rule[2]]);
@@ -76,10 +84,38 @@ describe("themes", () => {
     }
   });
 
-  it("animates only transform and opacity", () => {
-    for (const [, body] of css.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)) {
-      const names = [...body.matchAll(/^\s+([\w-]+):/gm)].map((match) => match[1]);
-      expect(names.filter((name) => !["transform", "opacity", "scale"].includes(name))).toEqual([]);
+  // Shadows, colours, sizes and filters would be painted again in every frame.
+  const LIGHT = ["opacity", "transform", "translate", "scale", "rotate"];
+
+  it("animates only transform and opacity, and the offset of a dash in the comet of a thinking Orb", () => {
+    const keyframes = [...css.matchAll(/@keyframes ([\w-]+) \{([\s\S]*?)\n\}/g)];
+    expect(keyframes.length).toBeGreaterThan(15);
+    for (const [, name, body] of keyframes) {
+      const moved = [...body.matchAll(/^\s+([\w-]+):/gm)].map((match) => match[1]);
+      const allowed = name.endsWith("-comet") ? ["stroke-dashoffset"] : [...LIGHT, "animation-timing-function"];
+      expect(moved.filter((item) => !allowed.includes(item)), name).toEqual([]);
+    }
+  });
+
+  it("changes looks and answers the pointer only with light properties", () => {
+    const changed = [...css.matchAll(/(?<![\w-])transition(?:-property)?:\s*([^;]+);/g)].flatMap(([, value]) =>
+      value.replace(/\([^)]*\)/g, "").split(",").map((part) => part.trim().split(/\s/)[0])
+    );
+    expect(changed.length).toBeGreaterThan(10);
+    expect(changed.filter((item) => item !== "none" && !LIGHT.includes(item))).toEqual([]);
+  });
+
+  it("stops every movement for people who ask for less of it", () => {
+    const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{\n {2}\*,\n {2}::before,\n {2}::after \{([^}]*)\}/);
+    expect(reduced?.[1]).toContain("animation: none !important");
+    expect(reduced?.[1]).toContain("transition: none !important");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*:where\(button:not\(:disabled\)\):active/);
+  });
+
+  it("has no atomic rings left inside the Orb", () => {
+    expect(css).not.toMatch(/gyro/);
+    for (const [path, source] of Object.entries(sources)) {
+      expect(source, path).not.toMatch(/orb-gyro/);
     }
   });
 });

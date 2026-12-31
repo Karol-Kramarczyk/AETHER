@@ -27,7 +27,7 @@ function Pill({ offer }: { offer: UndoOffer }) {
     >
       <span className={`min-w-0 truncate ${error ? "text-danger-text" : ""}`}>{error ?? offer.text}</span>
       {!error && (
-        <button type="button" onClick={() => void undo()} className="shrink-0 rounded-full bg-tint/12 px-2.5 py-1 font-medium hover:bg-tint/20">
+        <button type="button" onClick={() => void undo()} className="shrink-0 rounded-full bg-tint/12 px-2.5 py-1 font-medium lit-tint/9">
           Cofnij
         </button>
       )}

@@ -358,7 +358,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-canvas/70 px-4 pt-[10vh]"
+      className="aether-scrim fixed inset-0 z-50 flex items-start justify-center px-4 pt-[10vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -370,7 +370,7 @@ export function CommandPalette({
         aria-modal="true"
         aria-label="Paleta poleceń"
         data-testid="command-palette"
-        className="aether-settings aether-float aether-tile-enter flex max-h-[76vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl text-xs text-fg"
+        className="aether-settings aether-float aether-panel-enter flex max-h-[76vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl text-xs text-fg"
       >
         {view.kind === "search" ? (
           <>

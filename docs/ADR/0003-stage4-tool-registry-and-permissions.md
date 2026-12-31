@@ -1,32 +1,32 @@
-# ADR-0003: Etap 4 — Tool Registry, Permission Manager (R0–R4), zgody jednorazowe i sesje zaufane
+# ADR-0003: Stage 4 — Tool Registry, Permission Manager (R0–R4), one-time consents and trusted sessions
 
-- **Status:** Zaimplementowane w Etapie 4
-- **Data:** 2026-12-06
-- **Kontekst:** [README.md](../../README.md) (Sekcje 9, 10, 19.3, 20) oraz [ADR-0001](0001-stage1-runtime-and-backend.md)
+- **Status:** Implemented in Stage 4
+- **Date:** 2026-12-06
+- **Context:** the project specification, which [README.md](../../README.md) held at the time (sections 9, 10, 19.3 and 20), and [ADR-0001](0001-stage1-runtime-and-backend.md)
 
-## 1. Cel i założenia bezpieczeństwa
+## 1. Goal and security assumptions
 
-Etap 4 wprowadza centralny **Tool Registry** oraz **Permission Manager** egzekwujący poziomy ryzyka **R0–R4** przed każdym uruchomieniem narzędzia. Zgodnie z `README.md` §10:
-- Model językowy ani narzędzie nie są mechanizmem autoryzacji i nie mogą obniżać poziomu ryzyka ani przyznawać sobie uprawnień.
-- Narzędzia nie otrzymują bezpośredniego dostępu do bazy SQLite ani do `PermissionManager`.
-- Każda zgoda użytkownika wiąże się ściśle z jedną konkretną operacją i jej parametrami (ochrona przed powtórnym użyciem / replay oraz podmianą argumentów).
+Stage 4 introduces a central **Tool Registry** and a **Permission Manager** that enforces the risk levels **R0–R4** before every tool run. In line with §10 of the specification:
+- Neither the language model nor a tool is an authorization mechanism. They cannot lower a risk level or grant themselves permissions.
+- Tools get no direct access to the SQLite database or to `PermissionManager`.
+- Every user consent is bound to exactly one specific operation and its parameters (protection against replay and against swapped arguments).
 
-## 2. Architektura
+## 2. Architecture
 
 1. **`ToolRegistry` (`backend/aether/tools/models.py`, `registry.py`, `builtin.py`):**
-   - Każde narzędzie rejestrowane jest jako niemutowalny `ToolSpec` (`frozen=True`) z modelem argumentów Pydantic (`ConfigDict(extra="forbid")`), walidatorem zakresu (`scope_validator`), sprawdzeniem dostępności (`availability_check`), handlerem oraz niezależnym weryfikatorem rezultatu (`verifier`).
-   - Narzędzia otrzymują wyłącznie ograniczony `ToolExecutionContext` (katalog roboczy `workspace_notes`, host/port i odczytowe callbacki diagnostyczne).
-   - `ToolRegistry.execute(...)` wymaga jednorazowego, podpisanego kryptograficznie tokenu `AuthorizationToken` wystawianego wyłącznie przez `PermissionManager` i natychmiast spalanego (`verify_and_burn_token`).
+   - Every tool is registered as an immutable `ToolSpec` (`frozen=True`) with a Pydantic argument model (`ConfigDict(extra="forbid")`), a scope validator (`scope_validator`), an availability check (`availability_check`), a handler and an independent result verifier (`verifier`).
+   - Tools receive only a limited `ToolExecutionContext` (the `workspace_notes` working folder, the host and port, and read-only diagnostic callbacks).
+   - `ToolRegistry.execute(...)` requires a one-time, cryptographically signed `AuthorizationToken`, which only `PermissionManager` issues and which is burned immediately (`verify_and_burn_token`).
 2. **`PermissionManager` (`backend/aether/core/permissions/manager.py`):**
-   - Egzekwuje dokładne definicje **R0–R4** z `README.md` §10.1:
-     - **R0** — odczyt automatyczny w dozwolonym zakresie;
-     - **R1** — automatyczny tylko zgodnie z ustawieniem użytkownika (`permissions.r1_auto_allow`), inaczej wymaga zgody;
-     - **R2** — wymaga zgody użytkownika, chyba że aktywna **sesja zaufana** obejmuje dokładnie to narzędzie i jego zakres;
-     - **R3** — **zawsze** wymaga osobnej, jednoznacznej zgody użytkownika (nigdy nie objęte sesją zaufaną);
-     - **R4** — **zawsze blokowane** w podstawowej wersji (`PermissionDeniedError`).
-   - **Ochrona przed replay i podmianą parametrów:** `ApprovalRequest` w SQLite przechowuje `arguments_sha256` (skrót kanonicznego JSON zwalidowanych argumentów), `task_id`, `step_id` i `tool_name`. Atomowa operacja `consume_approval_request` (`UPDATE ... WHERE status = 'approved' AND consumed_at IS NULL`) gwarantuje jednorazowe użycie zgody.
-   - **Sesja zaufana (`TrustedSession`):** uruchamiana wyłącznie ręcznie przez użytkownika na 1–60 min dla wybranych narzędzi `R1`/`R2` w ograniczonym zakresie (`workspace_notes`), wygasa automatycznie, może zostać natychmiast cofnięta i jest widoczna w UI oraz zapisywana w `security_events`.
+   - Enforces the exact **R0–R4** definitions from §10.1 of the specification:
+     - **R0**: automatic reading within the allowed scope;
+     - **R1**: automatic only when the user's setting allows it (`permissions.r1_auto_allow`), otherwise it needs consent;
+     - **R2**: needs the user's consent, unless an active **trusted session** covers exactly this tool and its scope;
+     - **R3**: **always** needs a separate, unambiguous consent from the user (never covered by a trusted session);
+     - **R4**: **always blocked** in the basic version (`PermissionDeniedError`).
+   - **Protection against replay and swapped parameters:** an `ApprovalRequest` in SQLite stores `arguments_sha256` (a digest of the canonical JSON of the validated arguments), `task_id`, `step_id` and `tool_name`. The atomic operation `consume_approval_request` (`UPDATE ... WHERE status = 'approved' AND consumed_at IS NULL`) guarantees that a consent is used only once.
+   - **Trusted session (`TrustedSession`):** started only by the user, by hand, for 1–60 minutes and for selected `R1`/`R2` tools in a limited scope (`workspace_notes`). It expires automatically, can be revoked at once, is visible in the UI and is recorded in `security_events`.
 3. **SQLite v4 (`backend/aether/database/sqlite_store.py`):**
-   - Bezpieczna migracja `v3 -> v4` dodająca tabele `approval_requests`, `trusted_sessions`, `security_events` oraz kolumny `tool_name` / `tool_args_json` w `task_steps`, z zachowaniem wszystkich istniejących danych.
-4. **Zakres wbudowanych narzędzi w Etapie 4:**
-   - Zamiast przedwczesnej nieograniczonej kontroli Windows (Etap 5), Etap 4 dostarcza kontrolowane narzędzia diagnostyczne (`system.health_check`, `system.collect_diagnostics`, `tools.list_registered` — R0), operacje na notatkach ściśle w katalogu roboczym `%LOCALAPPDATA%\AETHER\data\workspace_notes` (`notes.list` — R1, `notes.save` — R2, `notes.delete` — R3) oraz strażnika `system.elevated_maintenance` (R4).
+   - A safe `v3 -> v4` migration adds the `approval_requests`, `trusted_sessions` and `security_events` tables and the `tool_name` / `tool_args_json` columns in `task_steps`, and keeps all existing data.
+4. **Scope of the built-in tools in Stage 4:**
+   - Instead of premature, unrestricted control of Windows (Stage 5), Stage 4 delivers controlled diagnostic tools (`system.health_check`, `system.collect_diagnostics`, `tools.list_registered`: R0), operations on notes strictly inside the working folder `%LOCALAPPDATA%\AETHER\data\workspace_notes` (`notes.list`: R1, `notes.save`: R2, `notes.delete`: R3) and the `system.elevated_maintenance` guard (R4).

@@ -199,7 +199,7 @@ function CandidateItem({
           aria-expanded={codeExpanded}
           aria-controls={codePanelId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-semibold text-fg/85 transition hover:bg-accent/15"
+          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-semibold text-fg/85 transition lit-accent/15"
         >
           <span className="flex items-center gap-1.5">
             <span aria-hidden="true" className="font-mono text-accent-soft">
@@ -327,7 +327,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-install-btn-${candidate.candidate_id}`}
               disabled={busy || !canInstall}
               onClick={() => void onInstall(candidate.candidate_id)}
-              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:bg-tint/10 disabled:text-muted"
+              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-on-accent transition lit-accent-soft disabled:cursor-not-allowed disabled:bg-tint/10 disabled:text-muted"
             >
               {isCurrentAction ? "Przetwarzanie..." : "Zainstaluj / Akceptuj"}
             </button>
@@ -337,7 +337,7 @@ function CandidateItem({
               data-testid={`plugin-candidate-reject-btn-${candidate.candidate_id}`}
               disabled={busy}
               onClick={() => void onReject(candidate.candidate_id)}
-              className="rounded-lg border border-danger/55 bg-danger/12 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition hover:bg-danger/25 disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg border border-danger/55 bg-danger/12 px-3 py-1.5 text-[11px] font-semibold text-danger-text transition lit-danger/15 disabled:cursor-not-allowed disabled:opacity-45"
             >
               Odrzuć
             </button>
@@ -399,7 +399,7 @@ export function PluginFactoryCard({
               type="button"
               data-testid="plugin-factory-hud-open-settings-btn"
               onClick={onOpenSettings}
-              className="rounded-lg shrink-0 border border-edge bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg/75 transition hover:border-accent-soft/70 hover:text-fg"
+              className="rounded-lg shrink-0 border border-edge bg-canvas px-2.5 py-1 text-[11px] font-semibold text-fg/75 transition lit-ring-accent-soft/70 hover:text-fg"
             >
               Settings
             </button>
@@ -481,7 +481,7 @@ export function PluginFactoryCard({
             data-testid="plugin-factory-refresh-btn"
             disabled={loading || generating || actionCandidateId !== null}
             onClick={() => void onRefresh()}
-            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-50"
+            className="rounded-lg shrink-0 border border-accent/60 bg-accent/20 px-3 py-1.5 text-[11px] font-semibold text-accent-pale transition lit-accent/19 disabled:opacity-50"
           >
             {loading ? "Ładowanie..." : "Odśwież kandydatów"}
           </button>
@@ -528,7 +528,7 @@ export function PluginFactoryCard({
               type="submit"
               data-testid="plugin-factory-generate-btn"
               disabled={generating || !goalInput.trim()}
-              className="rounded-lg bg-accent px-3.5 py-1.5 text-[11px] font-semibold text-on-accent transition hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg bg-accent px-3.5 py-1.5 text-[11px] font-semibold text-on-accent transition lit-accent-soft disabled:cursor-not-allowed disabled:opacity-45"
             >
               {generating ? "Generowanie i testy..." : "Generuj plugin"}
             </button>

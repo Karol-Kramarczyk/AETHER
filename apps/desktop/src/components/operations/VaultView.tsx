@@ -75,7 +75,7 @@ export function VaultView({
   };
 
   return (
-    <div data-testid="vault-view" className="min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
+    <div data-testid="vault-view" className="aether-panel-enter min-h-0 w-full flex-1 overflow-y-auto px-5 py-6 text-xs">
       <div className="mx-auto w-full max-w-4xl space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -95,7 +95,7 @@ export function VaultView({
         {draft && (
           <form
             aria-label="Notatka"
-            className="aether-card space-y-2 bg-surface p-4"
+            className="aether-card aether-panel-enter space-y-2 bg-surface p-4"
             onSubmit={(e) => {
               e.preventDefault();
               void act(() =>

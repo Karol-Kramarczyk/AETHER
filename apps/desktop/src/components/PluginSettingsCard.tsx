@@ -356,7 +356,7 @@ export function PluginSettingsCard({ pluginsData, busy, onRefresh, ...actions }:
           className={`${FIELD} min-w-40 flex-1 rounded-full px-4`}
         />
         <span className="text-muted tabular-nums">
-          {enabledCount} z {plugins.length} włączonych
+          {`${enabledCount} z ${plugins.length} włączonych`}
         </span>
         <button
           type="button"

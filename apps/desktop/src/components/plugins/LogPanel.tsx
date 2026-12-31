@@ -118,7 +118,7 @@ export function LogPanel(props: PluginPanelProps) {
           <p className="text-muted tabular-nums">
             <span className="text-danger-text">Błędy: {tail.errors_in_window ?? 0}</span> ·{" "}
             <span className="text-warn-text">ostrzeżenia: {tail.warnings_in_window ?? 0}</span>{" "}
-            {tail.window_from_dates ? "w ostatniej godzinie" : "w odczytanej części"} · pasuje {tail.matched} z {tail.read} wierszy
+            {tail.window_from_dates ? "w ostatniej godzinie" : "w odczytanej części"} · {`pasuje ${tail.matched} z ${tail.read} wierszy`}
           </p>
           <ol
             data-testid="log-lines"

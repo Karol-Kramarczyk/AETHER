@@ -38,7 +38,7 @@ export function TasksWindow({ store }: ArWindowProps) {
               role="checkbox"
               aria-checked={task.done}
               onClick={() => store.toggleTask(task.id)}
-              className="aether-ar-target flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-tint/8"
+              className="aether-ar-target flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left lit-tint/8"
             >
               <span
                 aria-hidden="true"

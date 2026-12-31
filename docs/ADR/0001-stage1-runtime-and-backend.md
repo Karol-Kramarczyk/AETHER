@@ -1,46 +1,46 @@
-# ADR-0001: Fundament Etapu 1 — Backend FastAPI, izolacja na `127.0.0.1` i bezpieczna komunikacja frontend–backend
+# ADR-0001: Stage 1 foundation — FastAPI backend, isolation on `127.0.0.1` and safe communication between frontend and backend
 
-- **Status:** Zaakceptowane dla Etapu 1
-- **Data:** 2026-12-06
-- **Kontekst:** [README.md](../../README.md) (Sekcje 10.6, 13, 14, 17, 20, 22)
+- **Status:** Accepted for Stage 1
+- **Date:** 2026-12-06
+- **Context:** the project specification, which [README.md](../../README.md) held at the time (sections 10.6, 13, 14, 17, 20 and 22)
 
-## 1. Kontekst i ograniczenia środowiskowe
+## 1. Context and environment constraints
 
-Inspekcja środowiska Windows 11 wykazała:
-- Zainstalowany **Python 3.13.17 (64-bit)** w `%LOCALAPPDATA%\Programs\Python\Python313\python.exe` (obok wcześniejszego Pythona 3.15.2 32-bit, którego nie należy modyfikować).
-- **Node.js v26.13.1**, **npm 11.20.0** (`npm.cmd`, ponieważ `ExecutionPolicy` wynosi `Restricted`).
-- **Edge WebView2** dostępny w systemie; brak zainstalowanego Rust/Cargo i MSVC Build Tools.
-- Brak zainstalowanego runtime **Ollama** (Etap 1 nie zależy od AI).
+An inspection of the Windows 11 environment found:
+- **Python 3.13.17 (64-bit)** installed in `%LOCALAPPDATA%\Programs\Python\Python313\python.exe` (next to the previously installed 32-bit Python 3.15.2, which must not be modified).
+- **Node.js v26.13.1** and **npm 11.20.0** (`npm.cmd`, because `ExecutionPolicy` is `Restricted`).
+- **Edge WebView2** available in the system; no Rust/Cargo and no MSVC Build Tools installed.
+- No **Ollama** runtime installed (Stage 1 does not depend on AI).
 
-## 2. Decyzje technologiczne (Etap 1)
+## 2. Technology decisions (Stage 1)
 
-1. **Backend:** Python 3.13.17 (64-bit) w izolowanym `.venv` (`backend/.venv`) z **FastAPI**, **Uvicorn**, **SQLite** (wbudowany `sqlite3` `3.50.4`) oraz **Pytest** + `httpx` do testów.
-   - *Uzasadnienie:* 64-bitowy Python 3.13 zapewnia kompatybilność z przyszłymi pakietami (AI, OCR, automatyzacja Windows) i brak 32-bitowego limitu pamięci, a FastAPI daje silne typowanie (Pydantic) i jawne kontrakty API.
-2. **Frontend:** **React + TypeScript + Vite + Tailwind CSS + Vitest** w `apps/desktop/`.
-   - *Uzasadnienie:* Tailwind CSS ma zerowy narzut runtime CSS-in-JS (oszczędność CPU/RAM), a Vitest współdzieli konfigurację z Vite.
-3. **Desktop Runtime:** W Etapie 1 nie dodajemy jeszcze `src-tauri/` (brak Rust/MSVC), ale interfejs komunikacji klienta (`src/services/apiClient.ts`) jest odizolowany od konkretnego transportu, dzięki czemu późniejsze podpięcie Tauri 2 IPC nie wymaga przebudowy UI ani backendu.
+1. **Backend:** Python 3.13.17 (64-bit) in an isolated `.venv` (`backend/.venv`) with **FastAPI**, **Uvicorn**, **SQLite** (the built-in `sqlite3` `3.50.4`), and **Pytest** + `httpx` for tests.
+   - *Rationale:* 64-bit Python 3.13 is compatible with the packages planned for later (AI, OCR, Windows automation) and has no 32-bit memory limit. FastAPI provides strong typing (Pydantic) and explicit API contracts.
+2. **Frontend:** **React + TypeScript + Vite + Tailwind CSS + Vitest** in `apps/desktop/`.
+   - *Rationale:* Tailwind CSS has no CSS-in-JS runtime cost (which saves CPU and RAM), and Vitest shares its configuration with Vite.
+3. **Desktop runtime:** Stage 1 does not add `src-tauri/` yet (no Rust/MSVC), but the client's communication interface (`src/services/apiClient.ts`) is isolated from the actual transport, so connecting Tauri 2 IPC later does not require rebuilding the UI or the backend.
 
-## 3. Architektura bezpieczeństwa komunikacji lokalnej
+## 3. Security architecture of local communication
 
-Wymagania z `README.md` §10.6 oraz dodatkowe wymagania Etapu 1:
-- Backend nasłuchuje **wyłącznie na `127.0.0.1`** (konfiguracja waliduje adres i odrzuca inne hosty, np. `0.0.0.0`).
-- Przy starcie backend wymaga kryptograficznie losowego tokenu sesyjnego (`AETHER_SESSION_TOKEN` przekazany przez zaufany proces uruchamiający lub generowany przez `secrets.token_urlsafe(32)`).
-- Wszystkie chronione endpointy (`/api/v1/*`) weryfikują nagłówek `Authorization: Bearer <token>` metodą odporną na ataki czasowe (`hmac.compare_digest`).
-- **Brak sekretów w kodzie przeglądarki:** Token **nigdy** nie trafia do zmiennych `VITE_*`, kodu JS/TS przeglądarki, `localStorage` ani `sessionStorage`.
-- **Lokalny proxy deweloperski w procesie Node (Vite):**
-  - Proces Vite nasłuchuje wyłącznie na `127.0.0.1` (`server.host = '127.0.0.1'`).
-  - Kod konfiguracyjny `vite.config.ts` (wykonywany wyłącznie w procesie Node.js, niedołączany do bundla klienta) odczytuje token sesyjny ze zmiennej środowiskowej procesu (`AETHER_SESSION_TOKEN`) i wstrzykuje nagłówek `Authorization: Bearer <token>` przy przekazywaniu żądań `/api/*` do backendu.
-  - Aby zapobiec wykorzystaniu proxy Vite przez inne strony otwarte w przeglądarce (CSRF / cross-origin fetch na `127.0.0.1:5173`), proxy weryfikuje nagłówki `Origin`, `Referer` oraz `Sec-Fetch-Site` (dopuszcza wyłącznie własny origin serwera dev) oraz wymaga własnego nagłówka `X-Aether-UI: 1` (który w przeglądarce wymusza preflight CORS).
-- **Walidacja po stronie backendu FastAPI:**
-  - CORS nie jest traktowany jako uwierzytelnianie.
-  - Middleware waliduje nagłówek `Host` (dozwolone wyłącznie `127.0.0.1:<port>` i `localhost:<port>`, ochrona przed DNS rebinding).
-  - Jeśli w żądaniu obecny jest nagłówek `Origin`, middleware sprawdza, czy znajduje się on na jawnej liście dozwolonych lokalnych adresów UI (bez wildcardów `*`).
-- **Logowanie:** Filtr logów automatycznie maskuje tokeny Bearer, hasła i klucze API przed zapisem do stdout lub plików logów.
+Requirements from §10.6 of the specification and additional requirements of Stage 1:
+- The backend listens **only on `127.0.0.1`** (the configuration validates the address and rejects other hosts, such as `0.0.0.0`).
+- At startup the backend requires a cryptographically random session token (`AETHER_SESSION_TOKEN`, passed by the trusted launching process or generated by `secrets.token_urlsafe(32)`).
+- All protected endpoints (`/api/v1/*`) verify the `Authorization: Bearer <token>` header with a comparison that resists timing attacks (`hmac.compare_digest`).
+- **No secrets in browser code:** the token **never** reaches `VITE_*` variables, the JS/TS code in the browser, `localStorage` or `sessionStorage`.
+- **Local development proxy in the Node process (Vite):**
+  - The Vite process listens only on `127.0.0.1` (`server.host = '127.0.0.1'`).
+  - The configuration code in `vite.config.ts` (which runs only in the Node.js process and is not part of the client bundle) reads the session token from an environment variable of the process (`AETHER_SESSION_TOKEN`) and injects the `Authorization: Bearer <token>` header when it forwards `/api/*` requests to the backend.
+  - To keep other pages open in the browser from using the Vite proxy (CSRF / cross-origin fetch to `127.0.0.1:5173`), the proxy verifies the `Origin`, `Referer` and `Sec-Fetch-Site` headers (it accepts only the dev server's own origin) and requires the custom header `X-Aether-UI: 1` (which forces a CORS preflight in the browser).
+- **Validation in the FastAPI backend:**
+  - CORS is not treated as authentication.
+  - Middleware validates the `Host` header (only `127.0.0.1:<port>` and `localhost:<port>` are allowed, as protection against DNS rebinding).
+  - If a request has an `Origin` header, the middleware checks that it is on an explicit list of allowed local UI addresses (no `*` wildcards).
+- **Logging:** a log filter automatically masks Bearer tokens, passwords and API keys before anything is written to stdout or to log files.
 
-## 4. Znane ograniczenia mechanizmu Etapu 1 i plan docelowy
+## 4. Known limits of the Stage 1 mechanism and the target plan
 
-1. **Tryb deweloperski (Node/Vite proxy):**
-   - Proxy Vite służy wyłącznie do pracy deweloperskiej. W wersji produkcyjnej z **Tauri 2** (przyszły etap) serwerem pośredniczącym będzie natywny proces Rust, komunikujący się z UI przez Tauri IPC i trzymający token wyłącznie w pamięci procesu rodzimego.
-   - W samym trybie dev inny lokalny program uruchomiony z uprawnieniami tego samego użytkownika Windows może wykonać żądanie bezpośrednio do `127.0.0.1:5173` z pominięciem mechanizmów przeglądarkowych (fałszując nagłówki `Origin`/`Sec-Fetch-Site`). Pełna izolacja proces–proces wymaga natywnego hosta Tauri 2 (np. komunikacji przez nazwany potok / losowy port z sekretem trzymanym wyłącznie w procesie rodzica bez proxy HTTP dla stron WWW).
-2. **Baza danych SQLite:**
-   - W Etapie 1 baza przechowywana jest w lokalnym katalogu danych użytkownika (`%LOCALAPPDATA%\AETHER\data\aether.db`, konfigurowalnym przez `AETHER_DATA_DIR` do celów testowych). Baza nie przechowuje sekretów ani haseł.
+1. **Development mode (Node/Vite proxy):**
+   - The Vite proxy is for development only. In the production version with **Tauri 2** (a future stage), the intermediary will be a native Rust process that talks to the UI through Tauri IPC and keeps the token only in the memory of the native process.
+   - In dev mode itself, another local program running with the permissions of the same Windows user can send a request straight to `127.0.0.1:5173` and bypass the browser's mechanisms (by forging the `Origin`/`Sec-Fetch-Site` headers). Full process-to-process isolation needs the native Tauri 2 host (for example communication over a named pipe or a random port, with the secret held only in the parent process and no HTTP proxy for web pages).
+2. **SQLite database:**
+   - In Stage 1 the database is stored in the user's local data folder (`%LOCALAPPDATA%\AETHER\data\aether.db`, configurable through `AETHER_DATA_DIR` for tests). The database stores no secrets and no passwords.

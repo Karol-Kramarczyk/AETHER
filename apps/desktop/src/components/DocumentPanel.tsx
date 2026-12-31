@@ -23,7 +23,7 @@ const IMAGE_ACTIONS: QuickAction[] = [
 ];
 
 const ACTION_CLASS =
-  "rounded-md bg-tint/10 px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-tint/18 disabled:opacity-40 disabled:hover:bg-tint/10";
+  "rounded-md bg-tint/10 px-2.5 py-1.5 text-[11px] font-medium transition lit-tint/9 disabled:opacity-40";
 
 export interface DocumentPanelProps {
   filename: string;

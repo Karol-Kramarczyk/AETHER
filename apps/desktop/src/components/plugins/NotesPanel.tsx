@@ -13,7 +13,7 @@ export interface NoteItem {
 }
 
 const SEARCH_DELAY_MS = 200;
-const ACTION = "rounded-md px-2 py-1 text-[11px] text-muted hover:bg-tint/8 hover:text-fg disabled:opacity-40";
+const ACTION = "rounded-md px-2 py-1 text-[11px] text-muted lit-tint/8 hover:text-fg disabled:opacity-40";
 
 export function NotesPanel({ initialQuery = "", ...props }: PluginPanelProps & { initialQuery?: string }) {
   const { run, busy, error } = usePluginTool(props);

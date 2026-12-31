@@ -168,7 +168,7 @@ export function GcodePanel(props: PluginPanelProps) {
               <LayerView layer={layer} area={details.area} />
               <label className="flex max-w-md items-center gap-3">
                 <span className="shrink-0 tabular-nums">
-                  Warstwa {number} z {details.layer_count}
+                  {`Warstwa ${number} z ${details.layer_count}`}
                 </span>
                 <input
                   type="range"

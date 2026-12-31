@@ -8,7 +8,7 @@ import { FIELD } from "./settings/ui";
 
 const SEARCH_DELAY_MS = 250;
 const ACTION =
-  "rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-tint/8 hover:text-fg disabled:opacity-40";
+  "rounded-md px-2 py-1 text-[11px] text-muted transition lit-tint/8 hover:text-fg disabled:opacity-40";
 
 /** Pinned first, then by the day of the latest message. */
 export function groupConversations(items: ConversationSummary[], now = new Date()): Array<[string, ConversationSummary[]]> {
@@ -122,7 +122,7 @@ export function ConversationHistory({
                       await load(query);
                     }, "Nie udało się przypiąć rozmowy.")
                   }
-                  className={`aether-tip rounded-full p-1.5 hover:bg-tint/8 hover:text-fg ${item.pinned ? "text-accent-text" : "text-muted"}`}
+                  className={`aether-tip rounded-full p-1.5 lit-tint/8 hover:text-fg ${item.pinned ? "text-accent-text" : "text-muted"}`}
                 >
                   <PinIcon filled={Boolean(item.pinned)} />
                 </button>
@@ -136,7 +136,7 @@ export function ConversationHistory({
                     "Nie udało się otworzyć rozmowy."
                   )
                 }
-                className="min-w-0 flex-1 text-left transition hover:text-fg disabled:opacity-60"
+                className="min-w-0 flex-1 text-left transition [--press:0.985] hover:text-fg disabled:opacity-60"
               >
                 <span className="block truncate font-medium" data-no-i18n>{item.title}</span>
                 <span className="text-[11px] text-muted tabular-nums">

@@ -1,117 +1,157 @@
-# AETHER 1.0 — Przewodnik instalacji, uruchamiania i rozwoju (`DEVELOPMENT.md`)
+# AETHER 1.0: installation and development guide
 
-Dokument opisuje konfigurację środowiska developerskiego na **Windows 11** (oraz w środowiskach CI/Linux), budowanie natywnej aplikacji **Tauri 2**, uruchamianie testów oraz bezpieczne usuwanie danych lokalnych dla **AETHER 1.0 (Gemini-only)**.
+> **Set up a development environment on Windows 11, run the app, build the installer, test your changes and remove local data.**
 
----
-
-## 1. Wymagania sprzętowe i narzędziowe
-
-### Windows 11 (środowisko docelowe)
-- **System:** Windows 11 Pro (64-bit) z WebView2 Runtime
-- **Python:** **Python 3.13 (64-bit)** w dedykowanym środowisku `backend\.venv` (nie modyfikuj globalnych instalacji Pythona)
-- **Node.js:** Node.js 22+ oraz `npm.cmd` (przy `ExecutionPolicy: Restricted` w PowerShell zawsze używaj `npm.cmd` i skryptów `.cmd`/`.bat`)
-- **Rust / Tauri 2:** `rustup` (`rustc` + `cargo`, toolchain `x86_64-pc-windows-msvc`) oraz Visual Studio Build Tools (*Desktop development with C++*)
-- **Klucz AI:** klucz **Google Gemini API** z [Google AI Studio](https://aistudio.google.com/apikey) (brak lokalnego GPU/VRAM wymaganego do LLM — 0 MB VRAM)
-
-### Linux / CI (testy automatyczne bez sprzętu Windows)
-- Python 3.12+ (zalecany 3.13), Node.js 22+, Git
-- Cały zestaw testów `pytest` i `vitest` działa w 100% bez klucza Gemini API, kamery, mikrofonu, Tesseracta i fizycznego wyświetlacza dzięki wstrzykiwanym mockom i syntetycznym testom sygnału/landmarks.
+**On this page:**
+[1. Requirements](#1-requirements) ·
+[2. Installation](#2-installation) ·
+[3. Running the app](#3-running-the-app) ·
+[4. Google Gemini API](#4-google-gemini-api) ·
+[5. Tests and quality checks](#5-tests-and-quality-checks) ·
+[6. Local data and uninstalling](#6-local-data-and-uninstalling)
 
 ---
 
-## 2. Instalacja środowiska
+## 1. Requirements
 
-### Windows 11 (PowerShell / CMD)
+### Windows 11 (target platform)
+
+- **System:** Windows 11 Pro (64-bit) with the WebView2 Runtime
+- **Python:** **Python 3.13 (64-bit)** in a dedicated `backend\.venv` environment. Do not change the global Python installations.
+- **Node.js:** 22 or newer, with `npm.cmd`. In PowerShell with `ExecutionPolicy: Restricted`, always use `npm.cmd` and the `.cmd`/`.bat` scripts.
+- **Rust and Tauri 2:** `rustup` (`rustc` + `cargo`, the `x86_64-pc-windows-msvc` toolchain) and Visual Studio Build Tools with *Desktop development with C++*
+- **AI key:** a **Google Gemini API** key from [Google AI Studio](https://aistudio.google.com/apikey). The language model needs no local GPU (0 MB of VRAM).
+
+### Linux and CI (automated tests without Windows hardware)
+
+- Python 3.13, Node.js 22 or newer, Git
+- The `pytest` and `vitest` suites need no Gemini key, camera, microphone, Tesseract or physical display. They use stand-ins and synthetic sound and hand data.
+
+---
+
+## 2. Installation
+
+Run the commands in the main folder of the repository, in CMD or PowerShell:
 
 ```cmd
-:: 1. Środowisko Python 3.13 dla backendu
+:: 1. Python 3.13 environment for the backend
 py -3.13-64 -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install --upgrade pip
 backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
 
-:: 2. Pakiety Windows Control, Screen Vision i Playwright
+:: 2. Windows control, Screen Vision and Playwright packages
 backend\.venv\Scripts\python.exe -m pip install psutil pywin32 pycaw comtypes uiautomation mss pillow playwright
 backend\.venv\Scripts\python.exe -m playwright install chromium
 
-:: 3. Zależności frontendu (React + TypeScript + Vite)
+:: 3. Frontend dependencies (React + TypeScript + Vite)
 npm.cmd --prefix apps\desktop ci
 ```
 
-### Opcjonalne pakiety lokalnych sensorów CPU (0 MB VRAM)
+In PowerShell, leave out the lines that start with `::`. They are CMD comments.
+
+### Optional local sensors (CPU, 0 MB of VRAM)
 
 ```cmd
-:: Mikrofon, rozpoznawanie mowy, Wake Word, OCR, gesty dłoni i czytanie dokumentów
+:: Microphone, speech recognition, wake word, OCR, hand gestures and reading documents
 backend\.venv\Scripts\python.exe -m pip install -e "backend[media]"
 backend\.venv\Scripts\python.exe scripts\media_setup.py
 
-:: Silnik OCR (program systemowy); język polski: plik pol.traineddata w folderze tessdata
+:: Optional small model for the first stage of “Hey AETHER” (without it, the small model does both stages)
+backend\.venv\Scripts\hf.exe download Systran/faster-whisper-tiny
+
+:: OCR engine (a system program). For Polish, add pol.traineddata to the tessdata folder
 winget install tesseract-ocr.tesseract
 
-:: Próba na prawdziwym sprzęcie: głośnik, mikrofon, STT, silniki TTS, tryb uśpienia, Wake Word, klaśnięcie, OCR, model dłoni
-:: (kamera tylko z flagą --camera, bez sieci z flagą --offline)
+:: Test on real hardware: speaker, microphone, STT, voices, standby, wake word, clap, OCR, hand model
+:: (the camera only with --camera, no network with --offline)
 backend\.venv\Scripts\python.exe scripts\media_diagnostics.py
 ```
 
 ---
 
-## 3. Uruchamianie aplikacji
+## 3. Running the app
 
-### Tryb developerski (web UI + backend przez proxy)
+### Development mode in the browser
+
 ```cmd
 scripts\dev.cmd
 ```
-Uruchamia:
-- lokalny backend FastAPI **wyłącznie na `http://127.0.0.1:8765`** z jednorazowym losowym tokenem sesyjnym,
-- serwer Vite pod adresem `http://127.0.0.1:5173`, gdzie proxy Node wstrzykuje `Authorization: Bearer <token>` po stronie serwera.
 
-### Tryb natywny desktopowy (Tauri 2 · System Tray + Floating Orb + Kill-Switch)
+It starts:
+
+- the local FastAPI backend, **only on `http://127.0.0.1:8765`**, with a random session token for this run;
+- the Vite server on `http://127.0.0.1:5173`, where the Node proxy adds `Authorization: Bearer <token>` on the server side.
+
+`AETHER_BACKEND_PORT` and `AETHER_UI_PORT` change the ports.
+
+### Native app (system tray, floating Orb and Kill-Switch)
+
 ```cmd
-:: Zbuduj frontend przed uruchomieniem / sprawdzeniem Tauri
-npm.cmd --prefix apps\desktop run build
+:: Start the native app. This also starts Vite, so close scripts\dev.cmd first
+npm.cmd --prefix apps\desktop exec -- tauri dev
 
-:: Sprawdź kompilację powłoki Rust (w PowerShell dodaj .cargo\bin jeśli nie ma w PATH)
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+:: Check only that the Rust shell compiles
+npm.cmd --prefix apps\desktop run build
 cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 
-:: Uruchom natywną aplikację desktopową
-cargo run --manifest-path apps\desktop\src-tauri\Cargo.toml
+:: Build the app and the installer
+npm.cmd --prefix apps\desktop exec -- tauri build
 ```
-Tauri 2 automatycznie uruchamia backend Pythona w tle bez okna konsoli (`CREATE_NO_WINDOW`), dodaje ikonę w zasobniku systemowym Windows, rejestruje globalny skrót `Ctrl+Alt+F9` i zatrzymuje backend przy wyborze *Zakończ AETHER* w zasobniku.
+
+If PowerShell does not find `cargo`, add it to `PATH` for this window:
+
+```powershell
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+```
+
+- Tauri 2 starts the Python backend in the background without a console window (`CREATE_NO_WINDOW`), adds a tray icon, registers the global shortcut `Ctrl+Alt+F9` and stops the backend when you choose *Quit AETHER* in the tray.
+- A plain `cargo run` builds the development version, which loads the interface from `http://127.0.0.1:5173`. It works only while the Vite server is running.
+- The installer is in `apps\desktop\src-tauri\target\release\bundle`. It does not contain the Python backend: the app starts it from the project folder, so keep that folder and `backend\.venv`.
 
 ---
 
-## 4. Konfiguracja Google Gemini API
+## 4. Google Gemini API
 
-1. Otwórz zakładkę **Settings → Gemini API**.
-2. Wklej klucz API (przechowywany poza repozytorium i poza SQLite w systemowym `keyring` lub lokalnym pliku z ograniczonymi uprawnieniami `secrets.json`) i kliknij **Zapisz klucz**.
-3. Kliknij **Testuj połączenie**, aby pobrać dostępne modele i wybrać aktywny model (domyślnie `gemini-3.5-flash-lite`).
-4. Klucz można w dowolnym momencie usunąć przyciskiem **Usuń klucz**.
+1. Open **Settings → AI / Gemini**.
+2. Paste your API key and click **Save key**. It is kept outside the repository and outside SQLite, in the system `keyring` or in a local `secrets.json` file with restricted permissions.
+3. Click **Test connection** to load the available models, and choose one (`gemini-3.5-flash-lite` by default).
+4. You can remove the key at any time with **Delete key**.
 
 ---
 
-## 5. Uruchamianie testów i kontrola jakości
+## 5. Tests and quality checks
 
 ```cmd
-:: Backend (Pytest — w tym Kill-Switch, Double Clap, AetherSpace / Hand Steering, Screen Vision R4, Plugin SDK)
+:: Backend (pytest)
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 
-:: Frontend (TypeScript, Vitest, produkcyjny build Vite)
+:: Frontend (TypeScript, Vitest, production build with Vite)
 npm.cmd --prefix apps\desktop run typecheck
-npm.cmd --prefix apps\desktop test
+npm.cmd --prefix apps\desktop test -- --run
 npm.cmd --prefix apps\desktop run build
 
-:: Natywna powłoka Rust / Tauri 2
+:: Native Rust / Tauri 2 shell
 cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 ```
 
+After you change the sources of extensions or built-in plugins, generate their files again:
+
+```cmd
+backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
+backend\.venv\Scripts\python.exe scripts\build_plugin_manifests.py
+```
+
+The main JavaScript file must stay under 500 kB, and `cargo check` must finish without warnings.
+
 ---
 
-## 6. Przegląd, czyszczenie danych i odinstalowanie
+## 6. Local data and uninstalling
 
-- **Pamięć, Playbooki i rozmowy:** zarządzalne bezpośrednio w zakładce **Settings** oraz przyciskiem **Wyczyść kontekst** w Assistant.
-- **Klucz Gemini API:** przycisk **Usuń klucz** usuwa sekret z lokalnego magazynu.
-- **Pełne usunięcie danych lokalnych:**
-  1. Zamknij AETHER z zasobnika systemowego (*Zakończ AETHER*).
-  2. Usuń katalog danych: `%LOCALAPPDATA%\AETHER` (Windows 11) lub `~/.local/share/AETHER` (Linux).
-  3. Usuń ewentualny wpis z systemowego magazynu poświadczeń (`AETHER-Local-Assistant`).
-  4. Jeśli włączony był Autostart z Windows, wyłącz go wcześniej w *Settings → Tryb natywny*.
+- **Memory and playbooks:** manage them in *Settings → Memory and Playbooks*.
+- **Conversations:** delete them in *History*. **New conversation** starts with an empty context.
+- **Gemini API key:** **Delete key** in *Settings → AI / Gemini* removes the secret from the local store.
+- **Removing all local data:**
+  1. If you turned on autostart, turn it off first in *Settings → General and Orb → Autostart with Windows 11*.
+  2. Quit AETHER from the system tray (*Quit AETHER*).
+  3. Delete the data folder: `%LOCALAPPDATA%\AETHER` (Windows 11) or `~/.local/share/AETHER` (Linux).
+  4. Delete the `AETHER-Local-Assistant` entry from the system credential store, if there is one.

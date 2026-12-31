@@ -161,7 +161,7 @@ export function ChordPanel(props: PluginPanelProps) {
               aria-selected={item.id === mode}
               onClick={() => setMode(item.id)}
               className={`rounded-lg px-2.5 py-1.5 ${
-                item.id === mode ? "bg-tint/10 text-fg" : "text-muted hover:bg-tint/5"
+                item.id === mode ? "bg-tint/10 text-fg" : "text-muted lit-tint/5"
               }`}
             >
               {item.label}

@@ -31,10 +31,10 @@ REFLEX_PULSE_HTML = """<!doctype html>
       color-scheme: dark;
       --bg: #07101d;
       --surface: rgba(13, 23, 40, 0.84);
-      --border: rgba(186, 230, 253, 0.18);
+      --border: rgba(196, 181, 253, 0.18);
       --fg: #f0f6fc;
       --muted: #8fa3b8;
-      --accent: #38bdf8;
+      --accent: #9275e8;
       --ok: #10b981;
       --warn: #f59e0b;
     }
@@ -66,7 +66,7 @@ REFLEX_PULSE_HTML = """<!doctype html>
       min-height: 112px;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: rgba(56, 189, 248, 0.10);
+      background: rgba(146, 117, 232, 0.10);
       color: var(--fg);
       font-size: 14px;
       font-weight: 600;
@@ -88,7 +88,7 @@ REFLEX_PULSE_HTML = """<!doctype html>
       display: inline-block;
       font-size: 11px;
       color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      border: 1px solid rgba(146, 117, 232, 0.35);
       border-radius: 999px;
       padding: 2px 8px;
       width: fit-content;

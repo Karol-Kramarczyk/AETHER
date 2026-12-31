@@ -232,7 +232,7 @@ export function TaskTile({
           <div className="pt-2">
             <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums text-muted">
               <span data-testid="task-progress-text">
-                Postęp: {completedSteps} z {totalSteps} kroków
+                {`Postęp: ${completedSteps} z ${totalSteps} kroków`}
               </span>
               <span>
                 {task.status === "paused" && task.paused_at
@@ -242,8 +242,8 @@ export function TaskTile({
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-lg border border-edge bg-canvas">
               <div
-                className="h-full bg-gradient-to-r from-accent to-accent-soft"
-                style={{ width: `${progressPercent}%` }}
+                className="h-full origin-left bg-gradient-to-r from-accent to-accent-soft transition-transform"
+                style={{ transform: `scaleX(${progressPercent / 100})` }}
               />
             </div>
           </div>
@@ -266,7 +266,7 @@ export function TaskTile({
             onDeny={onDeny}
           />
         ) : (
-          <div data-testid="approval-prompt" className="mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs">
+          <div key={task.pending_approval.id} data-testid="approval-prompt" className="aether-panel-enter mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium text-warn-text">
                 Potrzebna Twoja zgoda

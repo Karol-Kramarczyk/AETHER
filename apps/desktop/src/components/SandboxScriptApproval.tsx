@@ -119,7 +119,7 @@ export function SandboxScriptApproval({
     <div
       data-testid="approval-prompt"
       data-approval-kind="sandbox-script"
-      className="mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs text-fg"
+      className="aether-panel-enter mt-4 space-y-4 rounded-xl bg-warn/8 p-4 text-xs text-fg"
     >
       {/* Header & security badges */}
       <div className="space-y-2">
@@ -172,7 +172,7 @@ export function SandboxScriptApproval({
           aria-expanded={codeExpanded}
           aria-controls={previewId}
           onClick={() => setCodeExpanded((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-2 bg-surface px-3 py-2 text-left text-[11px] font-semibold text-fg/90 transition hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-soft"
+          className="flex w-full items-center justify-between gap-2 bg-surface px-3 py-2 text-left text-[11px] font-semibold text-fg/90 transition lit-accent/15 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-soft"
         >
           <span className="flex items-center gap-2">
             <span className="font-mono text-accent-soft" aria-hidden="true">

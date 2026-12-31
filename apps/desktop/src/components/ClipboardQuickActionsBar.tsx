@@ -57,7 +57,7 @@ export function ClipboardQuickActionsBar({
             data-testid={`clipboard-action-${item.id}`}
             disabled={busyAction !== null}
             onClick={() => onRunAction(item.id)}
-            className="rounded-lg border border-accent/55 bg-accent/20 px-2.5 py-1 text-[11px] font-semibold text-accent-pale transition hover:bg-accent/35 disabled:opacity-45"
+            className="rounded-lg border border-accent/55 bg-accent/20 px-2.5 py-1 text-[11px] font-semibold text-accent-pale transition lit-accent/19 disabled:opacity-45"
           >
             {busyAction === item.id ? "Przygotowuję…" : item.label}
           </button>

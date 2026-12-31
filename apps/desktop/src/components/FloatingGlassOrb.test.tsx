@@ -193,11 +193,9 @@ describe("FloatingGlassOrb interactions", () => {
     }
   });
 
-  it("rests its eyes during Do Not Disturb and hides them when switched off", () => {
+  it("has no eyes when they are switched off", () => {
     const { update } = renderOrb();
     expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "calm");
-    update({ dnd: true });
-    expect(screen.getByTestId("orb-eyes")).toHaveAttribute("data-mood", "rest");
     update({ eyesEnabled: false });
     expect(screen.queryByTestId("orb-eyes")).not.toBeInTheDocument();
   });
@@ -245,5 +243,103 @@ describe("FloatingGlassOrb interactions", () => {
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
     localSpy.mockRestore();
+  });
+});
+
+describe("the seven looks of the floating Orb", () => {
+  const MUTED = { muted: true, hardware: true, device: null, message: "Mikrofon wyciszony.", note: null };
+  const geometry = () => screen.getByTestId("orb-geometry");
+  const look = () => geometry().dataset.orbVisualState;
+  const mood = () => screen.getByTestId("orb-eyes").dataset.mood;
+  const tone = () => screen.getByTestId("orb-rim").dataset.tone;
+  const badges = () => [...geometry().querySelectorAll<HTMLElement>(".orb-badge[data-on]")].map((el) => el.dataset.badge);
+
+  it("T1 thinking: one light on the rim, a glance aside and no atomic rings inside", () => {
+    renderOrb({ state: "thinking" });
+    expect([look(), mood(), tone(), badges()]).toEqual(["thinking", "think", "violet", []]);
+    const strokes = screen.getByTestId("orb-comet").querySelectorAll("path");
+    expect(strokes.length).toBeGreaterThan(0);
+    // Every stroke of the light runs along the same path as the rim, so the inside of the hexagon stays clean.
+    const rim = screen.getByTestId("orb-rim").querySelector("path")!.getAttribute("d");
+    strokes.forEach((path) => {
+      expect(path).toHaveAttribute("d", rim);
+      expect(path).toHaveAttribute("pathLength", "100");
+    });
+    expect(geometry().querySelectorAll("ellipse:not(.eye-glow)")).toHaveLength(0);
+    expect(document.querySelector("[class*=gyro], [data-testid*=gyro]")).toBeNull();
+  });
+
+  it("M4 music: sways with happy eyes under a note, and ends the bar before it stops", () => {
+    const { update } = renderOrb({ music: true });
+    const head = geometry().querySelector<HTMLElement>(".orb-figure")!;
+    expect([look(), mood(), badges()]).toEqual(["music", "happy", ["music"]]);
+    expect(head).toHaveAttribute("data-swaying");
+    update({ music: false });
+    expect(look()).toBe("idle");
+    expect(head).toHaveAttribute("data-swaying");
+    fireEvent(head, Object.assign(new Event("animationiteration", { bubbles: true }), { animationName: "orb-sway" }));
+    expect(head).not.toHaveAttribute("data-swaying");
+  });
+
+  it("M4 music: sways in Do Not Disturb too, and rests under the half-moon when it stops", () => {
+    const { update } = renderOrb({ focus: true, music: true });
+    expect([look(), mood(), tone(), badges()]).toEqual(["music", "happy", "violet", ["music"]]);
+    expect(geometry().querySelector(".orb-figure")).toHaveAttribute("data-swaying");
+    update({ music: false });
+    expect([look(), mood(), tone(), badges()]).toEqual(["focus", "calm", "focus", ["focus"]]);
+  });
+
+  it("C2 consent: a violet to amber rim and a shield", () => {
+    renderOrb({ state: "awaiting_approval" });
+    expect([look(), mood(), tone(), badges()]).toEqual(["consent", "calm", "consent", ["consent"]]);
+  });
+
+  it("B3 blocked: crossed eyes for 1.6 s after a refused command, then the next look", () => {
+    const { update } = renderOrb({ focus: true });
+    update({ focus: true, errorMessage: "Zablokowano operację R4." });
+    expect([look(), mood(), tone(), badges()]).toEqual(["blocked", "cross", "blocked", []]);
+    wait(1600);
+    expect(look()).toBe("focus");
+  });
+
+  it("S1 success: a green flash and happy eyes for 1.2 s", () => {
+    const { update } = renderOrb({ state: "executing" });
+    update({ state: "completed" });
+    expect([look(), mood(), tone(), badges()]).toEqual(["success", "happy", "success", []]);
+    wait(1200);
+    expect(look()).toBe("idle");
+  });
+
+  it("F3 focus: a half-moon, and nothing that moves", () => {
+    renderOrb({ focus: true });
+    expect([look(), mood(), tone(), badges()]).toEqual(["focus", "calm", "focus", ["focus"]]);
+    expect(geometry().querySelector(".eye-gaze")).not.toHaveAttribute("data-follows");
+  });
+
+  it("Z4 sleep: closed eyes and no sign in the corner; the cursor wakes it", () => {
+    renderOrb({ sleepy: true });
+    expect([look(), mood(), badges()]).toEqual(["sleep", "rest", []]);
+    fireEvent.pointerEnter(orb());
+    expect(look()).toBe("idle");
+  });
+
+  it("shows the most important one when several apply", () => {
+    const all = { focus: true, music: true, sleepy: true };
+    const { update } = renderOrb({ state: "executing", ...all });
+    expect(look()).toBe("thinking");
+    update({ state: "awaiting_approval", ...all });
+    expect(look()).toBe("consent");
+    update({ state: "awaiting_approval", ...all, errorMessage: "Zablokowano operację R4." });
+    expect(look()).toBe("blocked");
+    update({ state: "awaiting_approval", ...all, errorMessage: "Zablokowano operację R4.", microphone: MUTED });
+    expect(look()).toBe("muted");
+    expect(badges()).toEqual([]);
+    wait(1600);
+    update({ state: "idle", ...all });
+    expect(look()).toBe("music");
+    update({ state: "idle", ...all, music: false });
+    expect(look()).toBe("focus");
+    update({ state: "idle", ...all, focus: false, music: false });
+    expect(look()).toBe("sleep");
   });
 });
