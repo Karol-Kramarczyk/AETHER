@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="outerGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="68%" stop-color="#8B5CF6" stop-opacity="0.28" />
+      <stop offset="88%" stop-color="#7B3FE4" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#7B3FE4" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="bodyGrad" cx="44%" cy="28%" r="74%">
+      <stop offset="0%" stop-color="#2B283A" />
+      <stop offset="42%" stop-color="#1C1A26" />
+      <stop offset="82%" stop-color="#14131B" />
+      <stop offset="100%" stop-color="#0D0C12" />
+    </radialGradient>
+    <linearGradient id="bevelGrad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#9D7BFF" stop-opacity="0.34" />
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#C9B2FF" />
+      <stop offset="48%" stop-color="#9D7BFF" />
+      <stop offset="100%" stop-color="#7B3FE4" />
+    </linearGradient>
+    <radialGradient id="eyeGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#C4A8FF" stop-opacity="0.52" />
+      <stop offset="55%" stop-color="#8B5CF6" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#7B3FE4" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="eyeFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F5F0FF" />
+      <stop offset="100%" stop-color="#DFCCFF" />
+    </linearGradient>
+    <radialGradient id="topSheen" cx="46%" cy="22%" r="60%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14" />
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Soft violet ambient halo within safe margin -->
+  <circle cx="256" cy="256" r="244" fill="url(#outerGlow)" />
+
+  <!-- Centered rounded vertical hexagon (safe padding for Windows taskbar & NSIS) -->
+  <g transform="translate(256 256) scale(2.38)">
+    <!-- Outer matte obsidian body -->
+    <path
+      d="M -15.6 -83 Q 0 -92 15.6 -83 L 64.1 -55 Q 79.7 -46 79.7 -28 L 79.7 28 Q 79.7 46 64.1 55 L 15.6 83 Q 0 92 -15.6 83 L -64.1 55 Q -79.7 46 -79.7 28 L -79.7 -28 Q -79.7 -46 -64.1 -55 Z"
+      fill="url(#bodyGrad)"
+      stroke="url(#bevelGrad)"
+      stroke-width="3"
+    />
+    <!-- Subtle top specular sheen -->
+    <path
+      d="M -13.9 -74 Q 0 -82 13.9 -74 L 57.1 -49 Q 71 -41 71 -25 L 71 25 Q 71 41 57.1 49 L 13.9 74 Q 0 82 -13.9 74 L -57.1 49 Q -71 41 -71 25 L -71 -25 Q -71 -41 -57.1 -49 Z"
+      fill="url(#topSheen)"
+    />
+    <!-- Luminous violet/lavender inner rim (soft halo + crisp core stroke) -->
+    <path
+      d="M -13.9 -74 Q 0 -82 13.9 -74 L 57.1 -49 Q 71 -41 71 -25 L 71 25 Q 71 41 57.1 49 L 13.9 74 Q 0 82 -13.9 74 L -57.1 49 Q -71 41 -71 25 L -71 -25 Q -71 -41 -57.1 -49 Z"
+      fill="none"
+      stroke="#8B5CF6"
+      stroke-opacity="0.32"
+      stroke-width="11"
+    />
+    <path
+      d="M -13.9 -74 Q 0 -82 13.9 -74 L 57.1 -49 Q 71 -41 71 -25 L 71 25 Q 71 41 57.1 49 L 13.9 74 Q 0 82 -13.9 74 L -57.1 49 Q -71 41 -71 25 L -71 -25 Q -71 -41 -57.1 -49 Z"
+      fill="none"
+      stroke="url(#rimGrad)"
+      stroke-width="4.8"
+    />
+
+    <!-- Soft eye halos -->
+    <ellipse cx="-24" cy="0" rx="22" ry="30" fill="url(#eyeGlow)" />
+    <ellipse cx="24" cy="0" rx="22" ry="30" fill="url(#eyeGlow)" />
+
+    <!-- Friendly vertical lavender-white pill eyes -->
+    <rect x="-32.5" y="-17.5" width="17" height="35" rx="8.5" fill="url(#eyeFill)" />
+    <rect x="15.5" y="-17.5" width="17" height="35" rx="8.5" fill="url(#eyeFill)" />
+  </g>
+</svg>

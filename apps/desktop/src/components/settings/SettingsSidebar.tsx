@@ -52,6 +52,8 @@ export const SETTINGS_TABS = [
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]["id"];
 
 /** Plugins have their own place in the main navigation. */
+import { AetherBrandMark } from "../AetherBrandMark";
+
 const SIDEBAR_TABS = SETTINGS_TABS.filter((tab) => tab.id !== "plugins");
 
 interface SettingsSidebarProps {
@@ -84,6 +86,12 @@ export function SettingsSidebar({ active, health, onSelect }: SettingsSidebarPro
       aria-label="Kategorie ustawień"
       className="shrink-0 border-b border-edge @2xl:w-[176px] @4xl:w-[220px] @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0"
     >
+      <div className="hidden items-center gap-2 border-b border-edge px-3 py-2.5 @2xl:flex">
+        <AetherBrandMark size={20} />
+        <span data-no-i18n className="text-xs font-semibold tracking-wide text-fg/90">
+          AETHER 1.0
+        </span>
+      </div>
       <div
         role="tablist"
         aria-label="Ustawienia"

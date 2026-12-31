@@ -212,4 +212,38 @@ describe("FloatingGlassOrb interactions", () => {
     update({ state: "thinking" });
     expect(sphere).toHaveStyle({ opacity: "1" });
   });
+
+  it("renders rounded obsidian hexagon geometry across idle, listening, speaking and muted (MIC MUTED) states without storage writes", () => {
+    const localSpy = vi.spyOn(Storage.prototype, "setItem");
+    const { update } = renderOrb({ state: "idle", label: "Czuwanie" });
+
+    const geom = () => screen.getByTestId("orb-geometry");
+    expect(geom()).toHaveAttribute("data-orb-shape", "hexagon");
+    expect(geom()).toHaveAttribute("data-orb-visual-state", "idle");
+    expect(screen.getByTestId("orb-hex-body")).toBeInTheDocument();
+    expect(screen.queryByTestId("orb-mute-slash")).not.toBeInTheDocument();
+
+    update({ state: "listening", label: "Nasłuchiwanie" });
+    expect(geom()).toHaveAttribute("data-orb-visual-state", "listening");
+    expect(screen.getByTestId("orb-listening-halo")).toBeInTheDocument();
+
+    update({ state: "speaking", label: "Mówienie" });
+    expect(geom()).toHaveAttribute("data-orb-visual-state", "speaking");
+    expect(screen.getByTestId("orb-speaking-wave")).toBeInTheDocument();
+
+    update({
+      state: "idle",
+      label: "Wyciszony",
+      microphone: { muted: true, hardware: true, device: null, message: "Mikrofon wyciszony.", note: null },
+    });
+    expect(geom()).toHaveAttribute("data-orb-visual-state", "muted");
+    expect(geom()).toHaveAttribute("data-orb-muted", "true");
+    expect(screen.getByTestId("orb-mute-slash")).toBeInTheDocument();
+    expect(screen.getByText("MIC MUTED")).toBeInTheDocument();
+
+    expect(localSpy).not.toHaveBeenCalled();
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    localSpy.mockRestore();
+  });
 });
