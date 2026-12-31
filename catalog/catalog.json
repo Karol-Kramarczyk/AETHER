@@ -436,7 +436,7 @@
       "name": "XTTS-v2 Local Bridge",
       "version": "1.0.0",
       "category": "ai_media",
-      "description": "Lekki mostek statusu i konfiguracji do zewnętrznego serwera klonu głosu (C:\\Users\\Dinoz\\aether-voice-clone\\ na 127.0.0.1:8770). Zero torch i XTTS w rdzeniu Basic.",
+      "description": "Lekki mostek statusu i konfiguracji do zewnętrznego serwera klonu głosu (%USERPROFILE%\\aether-voice-clone\\ na 127.0.0.1:8770). Zero torch i XTTS w rdzeniu Basic.",
       "min_aether_version": "1.0.0",
       "max_risk": "R0",
       "permissions": [
@@ -458,7 +458,6 @@
       "external_bridge": {
         "kind": "xtts_local",
         "default_url": "http://127.0.0.1:8770",
-        "external_path": "C:\\Users\\Dinoz\\aether-voice-clone",
         "settings_tab": "voice"
       },
       "name_en": "XTTS-v2 Local Bridge",

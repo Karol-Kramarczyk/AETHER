@@ -386,4 +386,40 @@ def test_status_and_settings_over_the_api(tmp_path: Path) -> None:
         )  # fmt: skip
         saved = client.post("/api/v1/voice/settings", json={"stt_language": "auto"}, headers=AUTH).json()
         assert saved["settings"]["stt_language"] == "auto" and saved["stt"]["language"] == "auto"
+        assert saved["settings"]["fast_wake_stt"] is True and saved["stt"]["fast_wake_stt"] is True
+        toggled = client.post("/api/v1/voice/settings", json={"fast_wake_stt": False}, headers=AUTH).json()
+        assert toggled["settings"]["fast_wake_stt"] is False and toggled["stt"]["fast_wake_stt"] is False
         assert client.post("/api/v1/voice/settings", json={"stt_language": "de"}, headers=AUTH).status_code == 422
+
+
+def test_two_stage_stt_routes_wake_to_lightweight_model_and_commands_to_small(tmp_path: Path) -> None:
+    files = _files(tmp_path, b"model", b"model")
+    files.download()
+    command_model = Whisper({"pl": [("Otwórz notatnik", 0.0, -0.1)]})
+    wake_model = Whisper({"pl": [("Hej Aether", 0.0, -0.1)]})
+    engine = FasterWhisperSTTEngine(
+        files,
+        factory=lambda _folder: command_model,
+        wake_factory=lambda _folder: wake_model,
+    )
+
+    assert engine.details()["wake_model"] == "tiny"
+    assert engine.details()["wake_beam_size"] == 1
+    assert engine.details()["wake_ready"] is True
+
+    # Wake phrase with fast_wake=True uses the lightweight wake model with beam_size=1.
+    wake_res = engine.transcribe(WAV, language="pl", wake_prompt="Hej Aether", fast_wake=True)
+    assert wake_res.transcript == "Hej Aether"
+    assert len(wake_model.calls) == 1 and wake_model.calls[0]["beam_size"] == 1
+    assert len(command_model.calls) == 0
+
+    # Active command always uses the multilingual small model with beam_size=5.
+    cmd_res = engine.transcribe(WAV, language="pl")
+    assert cmd_res.transcript == "Otwórz notatnik"
+    assert len(command_model.calls) == 1 and command_model.calls[0]["beam_size"] == 5
+
+    # When fast_wake=False, wake_prompt uses the primary small model directly.
+    single_res = engine.transcribe(WAV, language="pl", wake_prompt="Hej Aether", fast_wake=False)
+    assert single_res.transcript == "Otwórz notatnik"
+    assert len(command_model.calls) == 2 and command_model.calls[1]["beam_size"] == 5
+

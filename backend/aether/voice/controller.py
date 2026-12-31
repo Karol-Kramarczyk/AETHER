@@ -75,6 +75,7 @@ SETTING_MIC_SOUNDS = "voice.mic_sounds"
 SETTING_NORMALIZE_SPEECH = "voice.normalize_speech"
 SETTING_PRONUNCIATION_MAP = "voice.pronunciation_map"
 SETTING_STT_LANGUAGE = "voice.stt_language"
+SETTING_FAST_WAKE_STT = "voice.fast_wake_stt"
 STT_LANGUAGES: tuple[SttLanguage, ...] = get_args(SttLanguage)
 
 MICROPHONE_MUTED = "Mikrofon jest wyciszony. Włącz go przyciskiem mikrofonu, skrótem albo komendą /mute off."
@@ -364,6 +365,7 @@ class VoiceEngine:
             normalize_speech=self._store.get_setting(SETTING_NORMALIZE_SPEECH, "true") != "false",
             pronunciation_map=_pronunciations(self._store.get_setting(SETTING_PRONUNCIATION_MAP)),
             stt_language=stt_language if stt_language in STT_LANGUAGES else "app",
+            fast_wake_stt=self._store.get_setting(SETTING_FAST_WAKE_STT, "true") != "false",
         )
 
     # -- speech recognition --------------------------------------------------------------------
@@ -391,6 +393,7 @@ class VoiceEngine:
         details = describe() if callable(describe) else {"engine": self._stt_engine.name}
         return SttStatus(
             **details, language=self.stt_language(), last_language=self._last_language,
+            fast_wake_stt=self._load_settings().fast_wake_stt,
             sample_rate=getattr(self._audio_input, "source_rate", None),
         )  # fmt: skip
 
@@ -488,6 +491,7 @@ class VoiceEngine:
         normalize_speech: bool | None = None,
         pronunciation_map: dict[str, str] | None = None,
         stt_language: SttLanguage | None = None,
+        fast_wake_stt: bool | None = None,
     ) -> dict[str, Any]:
         """Validate and persist non-secret Voice Engine preferences in SQLite."""
         if stt_language is not None and stt_language not in STT_LANGUAGES:
@@ -578,7 +582,11 @@ class VoiceEngine:
                 self._store.set_setting(SETTING_AUTO_SPEAK, "true" if auto_speak_replies else "false")
             if standby_autostart is not None:
                 self._store.set_setting(SETTING_STANDBY_AUTOSTART, "true" if standby_autostart else "false")
-            for key, switch in ((SETTING_MIC_SOUNDS, mic_sounds), (SETTING_NORMALIZE_SPEECH, normalize_speech)):
+            for key, switch in (
+                (SETTING_MIC_SOUNDS, mic_sounds),
+                (SETTING_NORMALIZE_SPEECH, normalize_speech),
+                (SETTING_FAST_WAKE_STT, fast_wake_stt),
+            ):
                 if switch is not None:
                     self._store.set_setting(key, "true" if switch else "false")
             if stt_language is not None:
@@ -987,11 +995,14 @@ class VoiceEngine:
         language = self.stt_language()
         if language == "auto":
             language = self._preferred_language()  # two words are too little to recognize a language
+        options: dict[str, Any] = {"wake_prompt": WAKE_PROMPTS.get(language, WAKE_PROMPT)}
+        if isinstance(self._stt_engine, FasterWhisperSTTEngine):
+            options["fast_wake"] = self._load_settings().fast_wake_stt
         return self._stt_engine.transcribe(
             pcm16_to_wav(pcm),
             mime_type="audio/wav",
             language=language,
-            wake_prompt=WAKE_PROMPTS.get(language, WAKE_PROMPT),
+            **options,
         ).transcript
 
     def _on_standby_phrase(self, phrase: HeardPhrase) -> None:

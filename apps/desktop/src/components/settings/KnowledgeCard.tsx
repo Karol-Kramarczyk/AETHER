@@ -94,7 +94,7 @@ export function KnowledgeCard({ transport }: { transport: AetherTransport }) {
         <input
           aria-label="Ścieżka folderu"
           required
-          placeholder="C:\Users\…\Dokumenty\Szkoła"
+          placeholder="%USERPROFILE%\Dokumenty\Szkoła"
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
           className={`${FIELD} min-w-52 flex-1`}

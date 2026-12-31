@@ -395,7 +395,11 @@ def _moves(preview: dict[str, Any]) -> list[str]:
 
 def _plan_organize(args: BatchArgs, ctx: ToolExecutionContext) -> ScopeAssessment:
     if args.action == "organize_undo":
-        held = services(ctx).held("undo", "")
+        pc = services(ctx)
+        persisted = pc.latest_files_undo()
+        if persisted is not None:
+            return allow("Przeniesienie plików z powrotem na ich miejsca.", str(persisted["target"]))
+        held = pc.held("undo", "")
         return allow("Przeniesienie plików z powrotem na ich miejsca.", held[0]) if held else deny(
             "Nie ma przeniesienia, które można cofnąć."
         )
@@ -417,10 +421,13 @@ def _organize_preview(args: BatchArgs, ctx: ToolExecutionContext) -> dict[str, A
 
 def _organize(args: BatchArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     folder = locate(args.path, ctx, write=True)
-    organizer, ref, count = services(ctx).take("organize", str(folder))
+    pc = services(ctx)
+    organizer, ref, count = pc.take("organize", str(folder))
     result = organizer.move(ref)
     if result["undo"]:
-        services(ctx).hold("undo", "", (str(folder), organizer, result["undo"]))
+        pc.hold("undo", "", (str(folder), organizer, result["undo"]))
+        if payload := organizer.export_undo(result["undo"]):
+            pc.save_files_undo(str(folder), payload)
     failed = f" Pominięte zmienione lub zajęte: {len(result['failed'])}." if result["failed"] else ""
     return report(f"Uporządkowano folder {folder.name}. Przeniesione pliki: {result['moved']}.{failed}", moved=result["moved"],
                   failed=len(result["failed"]), planned=count)  # fmt: skip
@@ -431,7 +438,15 @@ def _check_organize(_args: BatchArgs, output: dict[str, Any], _ctx: ToolExecutio
 
 
 def _undo(_args: BatchArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
-    folder, organizer, ref = services(ctx).take("undo", "")
+    pc = services(ctx)
+    persisted = pc.latest_files_undo()
+    if persisted is not None:
+        organizer = _organizer(ctx)
+        result = organizer.undo_from_payload(persisted["payload"])
+        pc.clear_files_undo(persisted["id"])
+        folder = str(persisted["target"])
+        return report(f"Cofnięto porządki w folderze {Path(folder).name}. Przywrócone pliki: {result['moved']}.")
+    folder, organizer, ref = pc.take("undo", "")
     result = organizer.undo(ref)
     return report(f"Cofnięto porządki w folderze {Path(folder).name}. Przywrócone pliki: {result['moved']}.")
 

@@ -19,7 +19,7 @@ from aether.core.autostart import (
 
 TOKEN = "aether_autostart_test_token_012345"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
-DEBUG_ENTRY = r"C:\Users\x\AETHER\apps\desktop\src-tauri\target\debug\aether-desktop-shell.exe --background"
+DEBUG_ENTRY = r"C:\AETHER\apps\desktop\src-tauri\target\debug\aether-desktop-shell.exe --background"
 
 
 @pytest.fixture

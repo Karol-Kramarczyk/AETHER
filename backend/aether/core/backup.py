@@ -61,6 +61,7 @@ _SETTINGS: dict[str, Callable[[str], bool]] = {
     "voice.wake_alias_enabled": _BOOL.__contains__,
     "voice.mic_sounds": _BOOL.__contains__,
     "voice.stt_language": ("app", "pl", "en", "auto").__contains__,
+    "voice.fast_wake_stt": _BOOL.__contains__,
     "voice.normalize_speech": _BOOL.__contains__,
     "voice.pronunciation_map": lambda v: _pronunciation_map(v),
     "watchers.config": lambda v: _watchers(v),

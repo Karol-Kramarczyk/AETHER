@@ -516,6 +516,7 @@ pub struct OrbAttention {
 }
 
 /// Distance from a point to a rectangle `(x, y, w, h)`; 0 inside.
+#[cfg(any(target_os = "windows", test))]
 fn distance_to(point: (i32, i32), rect: (i32, i32, i32, i32)) -> f64 {
     let gap = |value: i32, start: i32, len: i32| (start - value).max(value - (start + len)).max(0) as f64;
     gap(point.0, rect.0, rect.2).hypot(gap(point.1, rect.1, rect.3))

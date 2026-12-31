@@ -51,6 +51,7 @@ class UpdateVoiceSettingsRequest(BaseModel):
     normalize_speech: bool | None = None
     pronunciation_map: dict[str, str] | None = Field(default=None, max_length=200)
     stt_language: SttLanguage | None = None
+    fast_wake_stt: bool | None = None
 
 
 class StandbyRequest(BaseModel):
@@ -230,6 +231,7 @@ def update_voice_settings(
             normalize_speech=payload.normalize_speech,
             pronunciation_map=payload.pronunciation_map,
             stt_language=payload.stt_language,
+            fast_wake_stt=payload.fast_wake_stt,
         )
     except ValueError as exc:
         raise HTTPException(

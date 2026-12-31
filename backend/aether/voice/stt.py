@@ -11,12 +11,19 @@ from typing import Any, Literal, Protocol
 
 from aether.voice.models import STTResult, VoiceEngineCapability
 from aether.voice.stt_text import PROMPTS, is_hallucination
-from aether.voice.whisper_model import MODEL_MB, MODEL_NAME, WhisperModelFiles
+from aether.voice.whisper_model import (
+    MODEL_MB,
+    MODEL_NAME,
+    WAKE_MODEL_NAME,
+    WakeWhisperModelFiles,
+    WhisperModelFiles,
+)
 
 SpokenLanguage = Literal["pl", "en", "auto"]
 LANGUAGES = ("pl", "en")
 COMPUTE_TYPE = "int8"
 BEAM_SIZE = 5
+WAKE_BEAM_SIZE = 1
 _WAKE_MAX_TOKENS = 32
 _WHISPER_SAMPLE_RATE = 16000
 _VAD = {"min_silence_duration_ms": 500, "speech_pad_ms": 300}
@@ -68,14 +75,25 @@ def polish_or_english(probabilities: dict[str, float], preferred: str = "pl") ->
 
 
 class FasterWhisperSTTEngine:
-    """Whisper "small": the smallest size that writes Polish without mangling it. Loaded on first use."""
+    """Two-stage local CPU Whisper engine: lightweight wake profile + multilingual "small" for commands."""
 
-    def __init__(self, files: WhisperModelFiles | None = None, *, factory: Any = None) -> None:
+    def __init__(
+        self,
+        files: WhisperModelFiles | None = None,
+        *,
+        factory: Any = None,
+        wake_files: WakeWhisperModelFiles | None = None,
+        wake_factory: Any = None,
+    ) -> None:
         self.files = files or WhisperModelFiles()
+        self.wake_files = wake_files or WakeWhisperModelFiles()
         self._factory = factory
+        self._wake_factory = wake_factory
         self._lock = threading.Lock()
+        self._wake_lock = threading.Lock()
         self._busy = threading.Lock()
         self._model: Any = None
+        self._wake_model: Any = None
 
     @property
     def name(self) -> str:
@@ -86,6 +104,9 @@ class FasterWhisperSTTEngine:
 
     def _ready(self) -> bool:
         return self._model is not None or self.files.path() is not None
+
+    def _wake_ready(self) -> bool:
+        return self._wake_model is not None or self._wake_factory is not None or self.wake_files.path() is not None
 
     def capability(self) -> VoiceEngineCapability:
         if not self._installed():
@@ -104,6 +125,7 @@ class FasterWhisperSTTEngine:
         """For the diagnostics in Settings."""
         return {
             "engine": self.name, "model": MODEL_NAME, "compute_type": COMPUTE_TYPE, "beam_size": BEAM_SIZE,
+            "wake_model": WAKE_MODEL_NAME, "wake_beam_size": WAKE_BEAM_SIZE, "wake_ready": self._wake_ready(),
             "installed": self._installed(), **self.files.status(),
         }  # fmt: skip
 
@@ -126,8 +148,30 @@ class FasterWhisperSTTEngine:
                 )
             return self._model
 
+    def _ensure_wake_model(self) -> Any | None:
+        """Load the lightweight wake-word model when available on disk; otherwise return None to fall back cleanly."""
+        with self._wake_lock:
+            if self._wake_model is not None:
+                return self._wake_model
+            folder = self.wake_files.path()
+            if self._wake_factory is not None:
+                self._wake_model = self._wake_factory(str(folder or WAKE_MODEL_NAME))
+                return self._wake_model
+            if folder is None or not self._installed():
+                return None
+            try:
+                from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+
+                self._wake_model = WhisperModel(
+                    str(folder), device="cpu", compute_type=COMPUTE_TYPE, cpu_threads=_threads(), local_files_only=True
+                )
+                return self._wake_model
+            except Exception:
+                return None
+
     def preload(self) -> None:
-        """Load the model in advance, so the first phrase in standby is not missed."""
+        """Load the wake and command models in advance, so the first phrase in standby is not missed."""
+        self._ensure_wake_model()
         self._ensure_model()
 
     def transcribe(
@@ -138,12 +182,16 @@ class FasterWhisperSTTEngine:
         language: str = "pl",
         wake_prompt: str | None = None,
         preferred: str = "pl",
+        fast_wake: bool = True,
     ) -> STTResult:
-        """Transcribe speech; ``wake_prompt`` hints at a short expected phrase and skips the slow search."""
+        """Transcribe speech; two-stage wake detection uses the lightweight wake profile when ``fast_wake`` is enabled."""
         if not audio_bytes:
             raise ValueError("Przekazany bufor audio jest pusty.")
+        use_fast_wake = bool(wake_prompt) and fast_wake
         try:
-            model = self._ensure_model()
+            model = self._ensure_wake_model() if use_fast_wake else None
+            if model is None:
+                model = self._ensure_model()
         except STTUnavailableError:
             raise
         except Exception as exc:
@@ -169,12 +217,12 @@ class FasterWhisperSTTEngine:
             segments, info = model.transcribe(
                 source,
                 language=spoken,
-                beam_size=1 if wake_prompt else BEAM_SIZE,
-                vad_filter=True,
+                beam_size=WAKE_BEAM_SIZE if use_fast_wake else BEAM_SIZE,
+                vad_filter=not use_fast_wake,
                 vad_parameters=dict(_VAD),
                 condition_on_previous_text=False,
                 initial_prompt=wake_prompt or PROMPTS[spoken],
-                max_new_tokens=_WAKE_MAX_TOKENS if wake_prompt else None,
+                max_new_tokens=_WAKE_MAX_TOKENS if use_fast_wake else None,
                 no_speech_threshold=0.6,
             )
             segments = list(segments)

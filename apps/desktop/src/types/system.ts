@@ -769,6 +769,10 @@ export interface SttStatus {
   model: string | null;
   compute_type: string | null;
   beam_size: number | null;
+  wake_model?: string | null;
+  wake_beam_size?: number | null;
+  wake_ready?: boolean;
+  fast_wake_stt?: boolean;
   installed: boolean;
   ready: boolean;
   size_mb: number | null;
@@ -783,6 +787,7 @@ export interface SttStatus {
 
 export interface VoiceSettings {
   stt_language?: SttLanguage;
+  fast_wake_stt?: boolean;
   voice_enabled: boolean;
   default_voice_id: string;
   speech_rate: number;
@@ -821,6 +826,7 @@ export interface InputLevel {
 
 export interface VoiceSettingsUpdatePayload {
   stt_language?: SttLanguage;
+  fast_wake_stt?: boolean;
   voice_enabled?: boolean;
   default_voice_id?: string;
   speech_rate?: number;

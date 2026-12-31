@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn debug_folder_is_a_development_build() {
         assert!(is_development_build(Path::new(
-            r"C:\Users\x\AETHER\src-tauri\Target\Debug\aether-desktop-shell.exe"
+            r"C:\AETHER\src-tauri\Target\Debug\aether-desktop-shell.exe"
         )));
     }
 

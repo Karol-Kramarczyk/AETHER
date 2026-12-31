@@ -367,7 +367,11 @@ def create_app(
     # Outside Windows, and in contexts without these services, the Windows tools report that they are unavailable.
     pc_services = (
         PcServices(
-            pc_system, protected=(resolved_settings.data_dir,), clipboard_history=clipboard_history, language=language.current
+            pc_system,
+            protected=(resolved_settings.data_dir,),
+            clipboard_history=clipboard_history,
+            language=language.current,
+            store=store,
         )
         if pc_system is not None or Win32Backend.available()
         else None

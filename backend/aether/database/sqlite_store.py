@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 13
+CURRENT_SCHEMA_VERSION = 14
+MAX_UNDO_ENTRIES = 20
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -116,6 +117,8 @@ class SQLiteStore:
                 self._migrate_to_v12(conn)
             if version < 13:
                 self._migrate_to_v13(conn)
+            if version < 14:
+                self._migrate_to_v14(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -659,6 +662,94 @@ class SQLiteStore:
             """,
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
+
+    def _migrate_to_v14(self, conn: sqlite3.Connection) -> None:
+        """Persistent undo metadata for Audit Center (file moves and window layouts, max 20 entries)."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS undo_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL CHECK(kind IN ('files', 'layout')),
+                target TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_undo_entries_kind_id ON undo_entries(kind, id DESC);
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
+        )
+
+    # -- persistent undo entries (Audit Center) ----------------------------------------------
+
+    def push_undo_entry(self, kind: str, target: str, payload: dict[str, Any]) -> int:
+        if kind not in {"files", "layout"}:
+            raise ValueError(f"Unsupported undo kind: {kind}")
+        serialized = json.dumps(payload, ensure_ascii=False)
+        now = _utc_now_iso()
+        with self.transaction() as conn:
+            cursor = conn.execute(
+                "INSERT INTO undo_entries (kind, target, payload_json, created_at) VALUES (?, ?, ?, ?);",
+                (kind, str(target), serialized, now),
+            )
+            entry_id = int(cursor.lastrowid)
+            conn.execute(
+                "DELETE FROM undo_entries WHERE id NOT IN (SELECT id FROM undo_entries ORDER BY id DESC LIMIT ?);",
+                (MAX_UNDO_ENTRIES,),
+            )
+        return entry_id
+
+    def latest_undo_entry(self, kind: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT id, kind, target, payload_json, created_at FROM undo_entries WHERE kind = ? ORDER BY id DESC LIMIT 1;",
+                (kind,),
+            ).fetchone()
+        if row is None:
+            return None
+        parsed = _parse_json_field(row["payload_json"])
+        if parsed is None:
+            self.delete_undo_entry(int(row["id"]))
+            return None
+        return {
+            "id": int(row["id"]),
+            "kind": str(row["kind"]),
+            "target": str(row["target"]),
+            "payload": parsed,
+            "created_at": str(row["created_at"]),
+        }
+
+    def delete_undo_entry(self, entry_id: int) -> None:
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM undo_entries WHERE id = ?;", (int(entry_id),))
+
+    def list_undo_entries(self, limit: int = MAX_UNDO_ENTRIES) -> list[dict[str, Any]]:
+        capped = max(1, min(int(limit), MAX_UNDO_ENTRIES))
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT id, kind, target, payload_json, created_at FROM undo_entries ORDER BY id DESC LIMIT ?;",
+                (capped,),
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            parsed = _parse_json_field(row["payload_json"])
+            if parsed is not None:
+                items.append({
+                    "id": int(row["id"]),
+                    "kind": str(row["kind"]),
+                    "target": str(row["target"]),
+                    "payload": parsed,
+                    "created_at": str(row["created_at"]),
+                })
+        return items
 
     # -- installed extensions & catalog sources ----------------------------------------------
 

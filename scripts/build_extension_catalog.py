@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import os
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -478,7 +480,18 @@ def _package_sandbox_html(
     }
 
 
-def build_catalog() -> None:
+def build_catalog(voice_clone_dir: str | None = None) -> None:
+    resolved_voice_clone_dir = (
+        voice_clone_dir if voice_clone_dir is not None else os.environ.get("AETHER_VOICE_CLONE_DIR", "")
+    ).strip()
+    xtts_external_bridge: dict[str, Any] = {
+        "kind": "xtts_local",
+        "default_url": "http://127.0.0.1:8770",
+        "settings_tab": "voice",
+    }
+    if resolved_voice_clone_dir:
+        xtts_external_bridge["external_path"] = resolved_voice_clone_dir
+
     extensions: list[dict[str, Any]] = [
         # Stage 1 real installable .aext packages
         _package_from_plugin(
@@ -611,17 +624,12 @@ def build_catalog() -> None:
             ext_id="xtts-local-bridge",
             name="XTTS-v2 Local Bridge",
             category="ai_media",
-            description="Lekki mostek statusu i konfiguracji do zewnętrznego serwera klonu głosu (C:\\Users\\Dinoz\\aether-voice-clone\\ na 127.0.0.1:8770). Zero torch i XTTS w rdzeniu Basic.",
+            description="Lekki mostek statusu i konfiguracji do zewnętrznego serwera klonu głosu (%USERPROFILE%\\aether-voice-clone\\ na 127.0.0.1:8770). Zero torch i XTTS w rdzeniu Basic.",
             max_risk="R0",
             permissions=["gpu_optional"],
             heavy=True,
             heavy_label="Zewnętrzny serwer XTTS-v2 (0 MB w Core)",
-            external_bridge={
-                "kind": "xtts_local",
-                "default_url": "http://127.0.0.1:8770",
-                "external_path": r"C:\Users\Dinoz\aether-voice-clone",
-                "settings_tab": "voice",
-            },
+            external_bridge=xtts_external_bridge,
         ),
         # Heavy AR module (lazy-loaded, disabled from Basic startup)
         _lazy_builtin_entry(
@@ -798,5 +806,16 @@ def build_catalog() -> None:
     print(f"Built {len(extensions)} catalog entries ({sum(1 for e in extensions if e['installable'])} .aext packages).")
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build AETHER Extension Store catalog and .aext packages.")
+    parser.add_argument(
+        "--voice-clone-dir",
+        default=None,
+        help="Optional local path to external XTTS-v2 voice clone server (falls back to AETHER_VOICE_CLONE_DIR).",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    build_catalog()
+    args = _parse_args()
+    build_catalog(voice_clone_dir=args.voice_clone_dir)

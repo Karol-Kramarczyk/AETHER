@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <code>Windows 11</code> · <code>Tauri 2</code> · <code>React 19</code> · <code>FastAPI</code> · <code>Python 3.13</code> · <code>SQLite v13</code> · <code>Local-First</code> · <code>R0–R4 Security</code>
+  <code>Windows 11</code> · <code>Tauri 2</code> · <code>React 19</code> · <code>FastAPI</code> · <code>Python 3.13</code> · <code>SQLite v14</code> · <code>Local-First</code> · <code>R0–R4 Security</code>
 </p>
 
 ---
@@ -18,10 +18,10 @@
 |---|---|
 | **Smoked Optical Glass & Senny Orb** | Bezramkowy, przeciągalny Floating Orb w System Tray, dwa motywy (*Obsidian Glass* i bezblurowy *Obsidian Matte* dla 4 GB VRAM), senny tryb nocny/bezczynności oraz automatyczne **auto-DND** podczas pełnoekranowych gier i aplikacji. |
 | **AETHER Basic + Extension Store (`.aext`)** | Ultralekki rdzeń (**< 500 kB JS**) z leniwym ładowaniem `/pick` (Color Picker & Linijka), Scratchpadem (`/karteczka`), Skarbcem Notatek (`/note`), Web Audio Ambientem, Personami i XP — rozbudowywany o 15 paczek `.aext`, w tym 4 rozszerzenia **Ultra** odblokowywane za XP (izolowane `sandbox_html` lub panele ładowane na żądanie, weryfikacja SHA-256, instalacja zbiorcza). |
-| **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), rozpoznawanie mowy **`faster-whisper small`** po polsku i angielsku, przerywanie AETHER-owi w pół zdania, domyślny darmowy głos lokalny **Supertonic 3** (`M1`, bez internetu i limitów; zapasowo Windows SAPI5), opcjonalnie Gemini TTS oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). Wybór mikrofonu z miernikiem poziomu na żywo. |
+| **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), **dwustopniowe rozpoznawanie mowy** (szybki profil wybudzania `tiny`/`beam 1` + wielojęzyczny **`faster-whisper small`** do aktywnych komend po polsku i angielsku), przerywanie AETHER-owi w pół zdania, domyślny darmowy głos lokalny **Supertonic 3** (`M1`, bez internetu i limitów; zapasowo Windows SAPI5), opcjonalnie Gemini TTS oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). Wybór mikrofonu z miernikiem poziomu na żywo. |
 | **Polski i angielski** | Język z wyboru w Ustawieniach, z instalatora albo z Windows. Angielski słownik ładuje się tylko wtedy, gdy jest potrzebny. |
 | **Osobowość „Protokół” i 13 narzędzi Windows 11** | Domyślny, formalny styl meldunku (do zmiany w *Ustawienia → AI*). Programy po nazwie, okna i dwa monitory, dźwięk programów, zasilanie, porty, ZIP, porządki w folderze i czyszczenie TEMP — każde polecenie przez bramkę R0–R4. |
-| **Paski Orba, timery, notatki, HUD i audyt** | Przy poleceniach o głośności, timerach czy muzyce obok Orba na chwilę wysuwa się wąski pasek, który znika, gdy zajmiesz się czym innym. Do tego Pomodoro, notatki z wyszukiwaniem pełnotekstowym, stan komputera na żywo i historia działań z cofaniem. |
+| **Paski Orba, timery, notatki, HUD i audyt** | Przy poleceniach o głośności, timerach czy muzyce obok Orba na chwilę wysuwa się wąski pasek, który znika, gdy zajmiesz się czym innym. Do tego Pomodoro, notatki z wyszukiwaniem pełnotekstowym, stan komputera na żywo i historia działań z **trwałym cofaniem w SQLite** (działa także po restarcie). |
 | **Prywatność Local-First & Bramka R0–R4** | `session_token` wyłącznie w pamięci Rusta, **puste `localStorage`**, obowiązkowe `redact_text` przed wysłaniem tekstu do Gemini, twarda blokada **R4** okien wrażliwych i procesów Windows oraz globalny Kill-Switch **`Ctrl+Alt+F9`**. |
 
 ---
@@ -92,12 +92,13 @@ npm.cmd --prefix apps\desktop run build
 cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 ```
 
-Ostatni pełny przebieg (Windows 11, grudzień 2026): `pytest` 1436 zaliczonych i 4 pominięte, `vitest` 571 zaliczonych, główny plik JS 414 kB.
+Ostatni pełny przebieg (1.0.0 RC, grudzień 2026): `vitest` **572/572** zaliczonych, główny plik JS **414.02 kB**, `cargo check` **0 błędów i 0 ostrzeżeń**, `pytest` (środowisko Linux CI bez pakietów wyłącznie Windows/Supertonic): **1369 zaliczonych**, 4 pominięte (13 testów specyficznych dla Windows/Supertonic wymaga uruchomienia na Windows 11).
 
 ---
 
 <p align="center">
   <strong>Dokumentacja:</strong>
+  <a href="CHANGELOG.md">Changelog 1.0.0</a> ·
   <a href="docs/DOCUMENTATION.md">Pełna dokumentacja</a> ·
   <a href="docs/EXTENSIONS.md">Sklep rozszerzeń (.aext)</a> ·
   <a href="docs/PLUGINS.md">Plugin SDK</a> ·
