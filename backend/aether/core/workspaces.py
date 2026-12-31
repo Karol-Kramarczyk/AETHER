@@ -173,28 +173,73 @@ class WorkspaceService:
 
     # -- undoing -----------------------------------------------------------------------------
 
+    @staticmethod
+    def _parse_layout_snapshot(payload: dict[str, Any]) -> list[tuple[int, str, tuple[int, int, int, int], str]]:
+        raw = payload.get("windows")
+        if not isinstance(raw, list):
+            return []
+        parsed: list[tuple[int, str, tuple[int, int, int, int], str]] = []
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            hwnd, key, rect, state = entry.get("hwnd"), entry.get("key"), entry.get("rect"), entry.get("state")
+            if (
+                isinstance(hwnd, int)
+                and not isinstance(hwnd, bool)
+                and isinstance(key, str)
+                and key
+                and isinstance(rect, list)
+                and len(rect) == 4
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in rect)
+                and state in {"normal", "minimized", "maximized"}
+            ):
+                parsed.append((hwnd, key, (rect[0], rect[1], rect[2], rect[3]), state))
+        return parsed
+
     def remember(self) -> None:
-        """Called right before AETHER moves windows, so that the change can be undone."""
+        """Called right before AETHER moves windows, so that the change can be undone even after restart."""
         self._before = [
             (item.window.hwnd, key, tuple(item.window.rect), item.state)
             for key, items in self._open_windows().items()
             for item in items
         ]
+        if self._before:
+            self._store.push_undo_entry(
+                "layout",
+                str(len(self._before)),
+                {
+                    "windows": [
+                        {"hwnd": hwnd, "key": key, "rect": list(rect), "state": state}
+                        for hwnd, key, rect, state in self._before
+                    ]
+                },
+            )
 
     def can_undo(self) -> int:
-        return len(self._before)
+        if self._before:
+            return len(self._before)
+        entry = self._store.latest_undo_entry("layout")
+        if entry is None:
+            return 0
+        return len(self._parse_layout_snapshot(entry["payload"]))
 
     def undo(self) -> dict[str, Any]:
         """Put back the windows that are still open; a handle taken over by another program is left alone."""
-        if self._backend is None or not self._before:
+        persisted = self._store.latest_undo_entry("layout")
+        snapshot = list(self._before) if self._before else (
+            self._parse_layout_snapshot(persisted["payload"]) if persisted is not None else []
+        )
+        if self._backend is None or not snapshot:
             raise ToolExecutionError("Nie ma zmiany układu okien, którą można cofnąć.")
         opened = {(item.window.hwnd, key) for key, items in self._open_windows().items() for item in items}
         placed = 0
-        for hwnd, key, rect, state in self._before:
+        for hwnd, key, rect, state in snapshot:
             if (hwnd, key) in opened:
                 self._backend.place(hwnd, rect, state)
                 placed += 1
         self._before = []
+        if persisted is not None:
+            self._store.delete_undo_entry(persisted["id"])
         return {"placed": placed}
 
     # -- restoring ---------------------------------------------------------------------------

@@ -315,6 +315,7 @@ export function OrbitalContextBars({
       aria-label="Pasek kontekstowy Orba"
       data-testid="orbital-bar"
       data-kind={widget.kind}
+      data-side={side}
       data-closing={closing}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}

@@ -14,6 +14,7 @@ import {
   PopOutIcon,
   SpeakerIcon,
 } from "./icons";
+import { AetherBrandMark } from "./AetherBrandMark";
 import { useNearest } from "./OrbWidget";
 import { runningName } from "./RemindersPanel";
 
@@ -130,6 +131,7 @@ export function AppHeader({
   return (
     <header className="relative z-30 grid h-13 shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b border-edge px-3 sm:px-4">
       <div className="flex items-center gap-2.5">
+        <AetherBrandMark size={22} />
         <p data-testid="workspace-title" className="text-sm font-semibold whitespace-nowrap">
           {TITLES[view]}
         </p>

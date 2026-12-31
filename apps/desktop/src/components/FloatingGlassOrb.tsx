@@ -147,10 +147,10 @@ export interface FloatingGlassOrbProps {
 const ORB_BUTTON =
   "pointer-events-auto absolute bottom-[33px] flex h-7 w-7 items-center justify-center rounded-full border border-edge bg-solid";
 const DRAG_THRESHOLD_PX = 5;
-/** Diameter of the drawn sphere; its cell (the collapsed window) is 180 px wide. */
+/** Diameter of the drawn hexagon Orb; its cell (the collapsed window) is 180 px wide. */
 const SPHERE_PX = 114;
-/** The micro-pill starts under the edge of the sphere and ends before the 380 px window does. */
-const SIDE_OFFSET_PX = 134;
+/** Anchored flush beside the flat vertical edge of the hexagon (90 + 57 * 0.797 ≈ 135.4 px). */
+const SIDE_OFFSET_PX = 138;
 /** How often a resting Orb checks that the screen under it has not changed. */
 const SCREEN_CHECK_MS = 5000;
 const RESULT_MS = 10_000;
@@ -586,6 +586,7 @@ export function FloatingGlassOrb({
     <div
       data-testid="floating-glass-orb-container"
       data-orb-state={state}
+      data-orb-muted={microphone?.muted ? "true" : undefined}
       style={native ? undefined : { transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
       className={`select-none ${native ? "fixed inset-0" : "relative h-[180px] w-[180px]"}`}
       onPointerDown={(e) => {
@@ -607,6 +608,7 @@ export function FloatingGlassOrb({
         >
           <OrbGeometry
             state={state}
+            muted={Boolean(microphone?.muted)}
             eyes={eyesEnabled ? { asleep: dnd || standby === true, hovered, feeling } : null}
           />
         </span>

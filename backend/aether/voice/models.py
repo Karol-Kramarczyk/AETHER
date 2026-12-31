@@ -60,6 +60,7 @@ class VoiceSettingsModel(BaseModel):
     normalize_speech: bool = True
     pronunciation_map: dict[str, str] = Field(default_factory=dict)
     stt_language: SttLanguage = "app"
+    fast_wake_stt: bool = True
 
 
 class StandbyStatus(BaseModel):
@@ -100,6 +101,10 @@ class SttStatus(BaseModel):
     model: str | None = None
     compute_type: str | None = None
     beam_size: int | None = None
+    wake_model: str | None = None
+    wake_beam_size: int | None = None
+    wake_ready: bool = False
+    fast_wake_stt: bool = True
     installed: bool = True
     ready: bool = True
     size_mb: int | None = None

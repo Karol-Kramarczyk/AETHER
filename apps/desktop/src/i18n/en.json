@@ -5050,5 +5050,10 @@
  "Powrót okien na miejsca sprzed ostatniej zmiany.": "Windows go back to where they were before the last change.",
  "Cofnięto zmianę układu. Okna na dawnych miejscach: {0}.": "Layout change undone. Windows back in place: {0}.",
  "Cofnięcie układu okien": "Undo window layout",
- "Meldunek: stan komputera, timery, mikrofon, porty i git": "Report: computer, timers, microphone, ports and git"
+ "Meldunek: stan komputera, timery, mikrofon, porty i git": "Report: computer, timers, microphone, ports and git",
+ "Szybkie wybudzanie (dwustopniowy STT)": "Fast wake (two-stage STT)",
+ "Lekki profil do wykrywania „Hej AETHER” (beam 1) i pełny model small do komend.": "Light profile for detecting \"Hey AETHER\" (beam 1) and full small model for commands.",
+ "Model wybudzania": "Wake model",
+ "Model komend": "Command model",
+ "%USERPROFILE%\\Dokumenty\\Szkoła": "%USERPROFILE%\\Documents\\School"
 }

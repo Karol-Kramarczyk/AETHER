@@ -769,10 +769,8 @@ pub fn run() {
 
     let exit_child = Arc::clone(&child_arc);
 
-    #[allow(unused_mut)] // the release build adds a plugin
     let mut builder = tauri::Builder::default();
-    #[cfg(not(debug_assertions))]
-    {
+    if !cfg!(debug_assertions) {
         // AETHER started with Windows already waits in the tray; a second copy could not use its backend.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)));
     }

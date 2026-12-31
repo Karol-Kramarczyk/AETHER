@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import { errorText } from "../../services/errors";
 import type { SttLanguage, VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
-import { Badge, Card, FIELD, PRIMARY_BUTTON, Row } from "./ui";
+import { Badge, Card, FIELD, PRIMARY_BUTTON, Row, ToggleRow } from "./ui";
 
 const POLL_MS = 1000;
 const LANGUAGES: Array<{ value: SttLanguage; label: string }> = [
@@ -54,6 +54,19 @@ export function SpeechRecognitionCard({
     }
   };
   const details = [stt.engine, stt.model, stt.compute_type, stt.beam_size && `beam ${stt.beam_size}`].filter(Boolean).join(" · ");
+  const fastWake = voiceStatus.settings.fast_wake_stt ?? stt.fast_wake_stt ?? true;
+  const wakeModelName = stt.wake_model ?? "tiny";
+  const wakeBeam = stt.wake_beam_size ?? 1;
+  const wakeModelDetails = fastWake
+    ? [
+        stt.engine,
+        stt.wake_ready ? wakeModelName : `${wakeModelName} → ${stt.model ?? "small"}`,
+        stt.compute_type,
+        `beam ${wakeBeam}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : details;
   const problem = error ?? stt.error;
   return (
     <Card
@@ -117,9 +130,21 @@ export function SpeechRecognitionCard({
           ))}
         </select>
       </Row>
+      <ToggleRow
+        label="Szybkie wybudzanie (dwustopniowy STT)"
+        description="Lekki profil do wykrywania „Hej AETHER” (beam 1) i pełny model small do komend."
+        checked={fastWake}
+        disabled={locked}
+        testId="fast-wake-stt-toggle"
+        onChange={(fast_wake_stt) => void onUpdate?.({ fast_wake_stt })}
+      />
       <dl data-testid="stt-details" className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
         <dt className="text-muted">Silnik i model</dt>
         <dd data-no-i18n className="text-right">{details}</dd>
+        <dt className="text-muted">Model wybudzania</dt>
+        <dd data-no-i18n data-testid="stt-wake-model" className="text-right">{wakeModelDetails}</dd>
+        <dt className="text-muted">Model komend</dt>
+        <dd data-no-i18n data-testid="stt-command-model" className="text-right">{details}</dd>
         <dt className="text-muted">Język w użyciu</dt>
         <dd className="text-right">{IN_USE[stt.language]}</dd>
         <dt className="text-muted">Częstotliwość mikrofonu</dt>

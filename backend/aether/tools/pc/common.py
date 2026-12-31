@@ -41,12 +41,14 @@ class PcServices:
         clipboard_history: Any | None = None,
         language: Callable[[], str] = lambda: "pl",
         clock: Callable[[], float] = time.monotonic,
+        store: Any | None = None,
     ) -> None:
         self.system = system or PcSystem()
         self.catalog = AppCatalog(self.system)
         self.protected = protected
         self.clipboard_history = clipboard_history
         self.language = language
+        self.store = store
         self.power_timer: threading.Timer | None = None
         self.muted_programs: set[str] = set()  # silenced by "mute_background", so that only they come back
         self._clock = clock
@@ -77,6 +79,22 @@ class PcServices:
         if value is None:
             raise ToolExecutionError("Podgląd wygasł. Powtórz polecenie.")
         return value
+
+    def save_files_undo(self, folder: str, payload: dict[str, Any]) -> int | None:
+        if self.store is not None:
+            return self.store.push_undo_entry("files", folder, payload)
+        return None
+
+    def latest_files_undo(self) -> dict[str, Any] | None:
+        if self.store is not None:
+            return self.store.latest_undo_entry("files")
+        return None
+
+    def clear_files_undo(self, entry_id: int | None = None) -> None:
+        with self._lock:
+            self._held.pop(("undo", ""), None)
+        if self.store is not None and entry_id is not None:
+            self.store.delete_undo_entry(entry_id)
 
 
 @dataclass(frozen=True, slots=True)

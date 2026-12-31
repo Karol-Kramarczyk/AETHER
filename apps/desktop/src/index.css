@@ -318,33 +318,13 @@ html.aether-floating .aether-float {
   inset: -14% !important;
   background: radial-gradient(
     circle closest-side,
-    transparent 58%,
-    color-mix(in srgb, var(--orb) 34%, transparent) 72%,
-    color-mix(in srgb, var(--orb) 9%, transparent) 84%,
+    transparent 56%,
+    color-mix(in srgb, var(--orb) 28%, transparent) 72%,
+    color-mix(in srgb, var(--orb) 8%, transparent) 86%,
     transparent 100%
   );
-  opacity: 0.55;
-}
-
-.orb-glass {
-  inset: 4% !important;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle closest-side,
-    var(--orb-1, #030912) 0 46%,
-    var(--orb-2, #050d19) 62%,
-    var(--orb-3, #0a1829) 80%,
-    var(--orb-4, #16304a) 94%,
-    var(--orb-5, #2c5575) 100%
-  );
-}
-
-.orb-depth {
-  inset: 5% !important;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 74% 84%, color-mix(in srgb, var(--orb) 42%, transparent), transparent 36%),
-    radial-gradient(circle at 14% 70%, color-mix(in srgb, var(--accent-secondary) 34%, transparent), transparent 32%);
+  opacity: 0.45;
+  transition: opacity 240ms ease, transform 240ms ease;
 }
 
 .orb-gyro {
@@ -355,21 +335,20 @@ html.aether-floating .aether-float {
   stroke: var(--orb);
 }
 
-.orb-halo {
-  inset: 17% !important;
-  background: radial-gradient(
-    circle closest-side,
-    transparent 78%,
-    color-mix(in srgb, var(--orb) 28%, transparent) 86%,
-    color-mix(in srgb, var(--orb) 92%, white) 91% 93%,
-    color-mix(in srgb, var(--orb) 30%, transparent) 96%,
-    transparent 100%
-  );
+.orb-hex-halo {
+  inset: -4% !important;
   opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.orb-hex-wave {
+  inset: -5% !important;
+  opacity: 0;
+  transition: opacity 220ms ease;
 }
 
 .aether-orb[data-orb-motion="working"] .orb-gyro {
-  opacity: 0.85;
+  opacity: 0.82;
 }
 
 .aether-orb[data-orb-motion="working"] .orb-gyro svg {
@@ -381,28 +360,46 @@ html.aether-floating .aether-float {
   animation-direction: reverse;
 }
 
-:is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > :is(.orb-halo, .orb-aura) {
+.aether-orb[data-orb-visual-state="listening"] > :is(.orb-hex-halo, .orb-aura) {
   opacity: 1;
 }
 
-.aether-orb[data-orb-motion="listening"] .orb-halo {
-  animation: orb-halo 2.4s ease-in-out infinite;
+.aether-orb[data-orb-visual-state="listening"] .orb-hex-halo {
+  animation: orb-halo 2.2s ease-in-out infinite;
 }
 
-.aether-orb[data-orb-motion="speaking"] .orb-halo {
-  animation: orb-halo 1.3s ease-in-out infinite;
+.aether-orb[data-orb-visual-state="speaking"] > :is(.orb-hex-wave, .orb-aura) {
+  opacity: 1;
 }
 
-/* Real loudness of the speech or the microphone, see OrbRings. Without it the halo breathes by itself. */
-[data-orb-light="live"] :is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > .orb-halo {
+.aether-orb[data-orb-visual-state="speaking"] .orb-hex-wave {
+  animation: orb-wave-pulse 1.35s ease-in-out infinite;
+}
+
+.aether-orb[data-orb-muted="true"] .orb-aura {
+  opacity: 0;
+}
+
+.aether-orb[data-orb-muted="true"] .orb-eyes {
+  opacity: 0.36;
+}
+
+/* Real loudness of the speech or the microphone, see OrbRings. Without it the halo/wave breathes by itself. */
+[data-orb-light="live"] .aether-orb[data-orb-visual-state="listening"] > .orb-hex-halo {
   animation: none;
-  transform: scale(calc(0.97 + var(--orb-audio-level, 0) * 0.09));
-  opacity: calc(0.5 + var(--orb-audio-level, 0) * 0.5);
+  transform: scale(calc(0.98 + var(--orb-audio-level, 0) * 0.08));
+  opacity: calc(0.55 + var(--orb-audio-level, 0) * 0.45);
 }
 
-[data-orb-light="live"] :is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > .orb-aura {
+[data-orb-light="live"] .aether-orb[data-orb-visual-state="speaking"] > .orb-hex-wave {
+  animation: none;
+  transform: scale(calc(0.97 + var(--orb-audio-level, 0) * 0.1));
+  opacity: calc(0.55 + var(--orb-audio-level, 0) * 0.45);
+}
+
+[data-orb-light="live"] :is([data-orb-visual-state="listening"], [data-orb-visual-state="speaking"]) > .orb-aura {
   transform: scale(calc(0.96 + var(--orb-audio-level, 0) * 0.1));
-  opacity: calc(0.45 + var(--orb-audio-level, 0) * 0.55);
+  opacity: calc(0.42 + var(--orb-audio-level, 0) * 0.55);
 }
 
 @keyframes orb-orbit {
@@ -413,19 +410,32 @@ html.aether-floating .aether-float {
 
 @keyframes orb-halo {
   50% {
-    transform: scale(1.03);
+    transform: scale(1.045);
+    opacity: 0.65;
+  }
+}
+
+@keyframes orb-wave-pulse {
+  0%,
+  100% {
+    transform: scale(0.99) rotate(0deg);
     opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.04) rotate(2.5deg);
+    opacity: 1;
   }
 }
 
 /*
- * Eyes, inside the glass: under the reflections, above the dark core. Each wrapper owns one movement:
+ * Eyes, inside the obsidian hexagon: under the rim, above the dark core. Each wrapper owns one movement:
  * gaze (follows the cursor), mood, lid (blink) and voice. The glow is a still gradient, not a filter.
  */
 .orb-eyes {
-  --eye-pearl: #f0f8ff;
-  --eye-shade: #bfe3fa;
-  --eye-glow: #38bdf8;
+  --eye-pearl: #f5f0ff;
+  --eye-shade: #e4d4ff;
+  --eye-glow: #9d7bff;
+  transition: opacity 200ms ease;
 }
 
 /*
@@ -763,14 +773,24 @@ html.aether-floating .aether-float {
   }
 }
 
-/* Bars that slide out beside the floating Orb: matte, thin-edged, never blurred. */
+/* Bars that slide out beside the floating hexagonal Orb: matte, thin-edged, never blurred. */
 .aether-orbital-bar {
   padding: 2px 8px;
-  border: 1px solid rgba(146, 117, 232, 0.45);
-  border-radius: 14px;
-  background: linear-gradient(120deg, rgba(123, 63, 228, 0.16), transparent 55%), #0a0f1a;
+  border: 1px solid rgba(157, 123, 255, 0.42);
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(123, 63, 228, 0.16), transparent 55%), #14131b;
+}
+
+.aether-orbital-bar[data-side="right"] {
+  border-radius: 6px 12px 12px 6px;
+  border-left: 2px solid rgba(157, 123, 255, 0.72);
+}
+
+.aether-orbital-bar[data-side="left"] {
+  border-radius: 12px 6px 6px 12px;
+  border-right: 2px solid rgba(157, 123, 255, 0.72);
 }
 
 .aether-orbital-fill {
-  background: #9275e8;
+  background: #9d7bff;
 }

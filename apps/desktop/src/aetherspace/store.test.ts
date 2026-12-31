@@ -237,10 +237,11 @@ describe("ArStore", () => {
   });
 
   it("never writes to browser storage", () => {
-    const write = vi.spyOn(window.localStorage, "setItem");
+    const write = vi.spyOn(Storage.prototype, "setItem");
     store.open("board");
     store.setNote("tajne");
     expect(write).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
+    write.mockRestore();
   });
 });

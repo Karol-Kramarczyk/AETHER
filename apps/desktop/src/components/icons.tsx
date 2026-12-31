@@ -82,7 +82,7 @@ export const PlugIcon = () => (
 
 export const OrbIcon = () => (
   <Icon>
-    <path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM7.8 8.5v2.5M12.2 8.5v2.5" />
+    <path d="M10 2.5 16 6v8l-6 3.5L4 14V6l6-3.5ZM7.9 8.4v3.2M12.1 8.4v3.2" />
   </Icon>
 );
 

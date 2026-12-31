@@ -102,4 +102,15 @@ describe("speech recognition settings", () => {
     show({ ready: false, downloading: true, percent: 42 }, { downloadSpeechModel });
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
   });
+
+  it("shows wake and command models and toggles two-stage fast wake STT", () => {
+    const onUpdate = vi.fn();
+    show({ wake_model: "tiny", wake_beam_size: 1, wake_ready: true, fast_wake_stt: true }, { onUpdate });
+    expect(screen.getByTestId("stt-wake-model")).toHaveTextContent("faster-whisper · tiny · int8 · beam 1");
+    expect(screen.getByTestId("stt-command-model")).toHaveTextContent("faster-whisper · small · int8 · beam 5");
+    const toggle = screen.getByTestId("fast-wake-stt-toggle");
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(onUpdate).toHaveBeenCalledWith({ fast_wake_stt: false });
+  });
 });

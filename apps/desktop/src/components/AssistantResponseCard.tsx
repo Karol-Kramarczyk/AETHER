@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { AIStatusResponse, ConversationMessage } from "../types/system";
+import { AetherBrandMark } from "./AetherBrandMark";
 import { PenIcon } from "./icons";
 import { ReplyText } from "./ReplyText";
 
@@ -80,25 +81,31 @@ export function AssistantResponseCard({
               </p>
             </div>
           ) : (
-            <div key={msg.id} data-message-role={msg.role} className="group space-y-2.5">
-              <ReplyText text={msg.content} />
-              {msg.role === "assistant" &&
-                renderActions?.(
-                  msg,
-                  messages[firstVisible + index - 1]?.role === "user" ? messages[firstVisible + index - 1].content : null,
-                  !streaming && firstVisible + index === messages.length - 1
-                )}
+            <div key={msg.id} data-message-role={msg.role} className="group flex items-start gap-2.5">
+              {msg.role === "assistant" && <AetherBrandMark size={20} className="mt-0.5" />}
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <ReplyText text={msg.content} />
+                {msg.role === "assistant" &&
+                  renderActions?.(
+                    msg,
+                    messages[firstVisible + index - 1]?.role === "user" ? messages[firstVisible + index - 1].content : null,
+                    !streaming && firstVisible + index === messages.length - 1
+                  )}
+              </div>
             </div>
           )
         )}
 
         {streaming && (
-          <div data-testid="ai-streaming-bubble">
-            {streamingText ? (
-              <ReplyText text={streamingText} />
-            ) : (
-              <p className="text-muted">AETHER pisze odpowiedź…</p>
-            )}
+          <div data-testid="ai-streaming-bubble" className="flex items-start gap-2.5">
+            <AetherBrandMark size={20} state="speaking" className="mt-0.5" />
+            <div className="min-w-0 flex-1">
+              {streamingText ? (
+                <ReplyText text={streamingText} />
+              ) : (
+                <p className="text-muted">AETHER pisze odpowiedź…</p>
+              )}
+            </div>
           </div>
         )}
       </div>

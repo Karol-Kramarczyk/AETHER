@@ -13,7 +13,9 @@ from typing import Any
 import httpx
 
 MODEL_NAME = "small"
+WAKE_MODEL_NAME = "tiny"
 _REPOSITORY = "Systran/faster-whisper-small"
+_WAKE_REPOSITORY = "Systran/faster-whisper-tiny"
 _REVISION = "536b0662742c02347bc0e980a01041f333bce120"
 _BASE_URL = f"https://huggingface.co/{_REPOSITORY}/resolve/{_REVISION}"
 # Pinned size and SHA-256 of every file of the multilingual model.
@@ -23,6 +25,7 @@ MODEL_FILES: dict[str, tuple[int, str]] = {
     "vocabulary.txt": (459_861, "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"),
     "model.bin": (483_546_902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
 }
+_REQUIRED_MODEL_FILENAMES: tuple[str, ...] = ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
 MODEL_BYTES = sum(size for size, _ in MODEL_FILES.values())
 MODEL_MB = round(MODEL_BYTES / 1_000_000)
 _FREE_SPACE_MARGIN = 200 * 1024 * 1024
@@ -34,10 +37,48 @@ def default_model_dir() -> Path:
     return (Path(base) if base else Path.home() / ".local" / "share") / "AETHER" / "models" / "whisper" / MODEL_NAME
 
 
+def default_wake_model_dir() -> Path:
+    override = (os.environ.get("AETHER_WAKE_WHISPER_DIR") or "").strip()
+    if override:
+        return Path(override)
+    base = os.environ.get("LOCALAPPDATA")
+    return (Path(base) if base else Path.home() / ".local" / "share") / "AETHER" / "models" / "whisper" / WAKE_MODEL_NAME
+
+
 def hugging_face_copies() -> tuple[Path, ...]:
     """A complete copy that another program already downloaded is used instead of a second one."""
     hub = os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub"
     return (Path(hub) / f"models--{_REPOSITORY.replace('/', '--')}" / "snapshots" / _REVISION,)
+
+
+def hugging_face_wake_copies() -> tuple[Path, ...]:
+    """Existing local snapshots of faster-whisper-tiny in the Hugging Face cache, if any."""
+    hub = os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub"
+    snapshots = Path(hub) / f"models--{_WAKE_REPOSITORY.replace('/', '--')}" / "snapshots"
+    if not snapshots.is_dir():
+        return ()
+    return tuple(sorted((p for p in snapshots.iterdir() if p.is_dir()), reverse=True))
+
+
+class WakeWhisperModelFiles:
+    """Locates an optional lightweight local faster-whisper-tiny model for two-stage wake detection."""
+
+    def __init__(self, folder: Path | None = None, *, copies: tuple[Path, ...] | None = None) -> None:
+        self._folder = folder or default_wake_model_dir()
+        self._copies = hugging_face_wake_copies() if copies is None else copies
+        self._found: Path | None = None
+
+    @staticmethod
+    def _complete(folder: Path) -> bool:
+        try:
+            return all((folder / name).is_file() and (folder / name).stat().st_size > 0 for name in _REQUIRED_MODEL_FILENAMES)
+        except OSError:
+            return False
+
+    def path(self) -> Path | None:
+        if self._found is None or not self._complete(self._found):
+            self._found = next((folder for folder in (self._folder, *self._copies) if self._complete(folder)), None)
+        return self._found
 
 
 class WhisperModelError(RuntimeError):

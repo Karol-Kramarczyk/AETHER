@@ -197,7 +197,7 @@ def test_index_follows_changes_and_removed_folders(base: KnowledgeBase, docs: Pa
 
 def test_forbidden_folders(base: KnowledgeBase, docs: Path) -> None:
     for folder in (os.environ.get("SystemRoot", "C:/Windows"), str(docs / ".ssh"), str(Path.home()), Path.home().anchor, "dokumenty",
-                   os.environ.get("APPDATA", "C:/Users/x/AppData/Roaming"), r"\\serwer\pliki"):  # fmt: skip
+                   os.environ.get("APPDATA", "C:/Users/Test/AppData/Roaming"), r"\\serwer\pliki"):  # fmt: skip
         with pytest.raises(KnowledgeError):
             base.set_folders([folder])
     assert base.folders() == []

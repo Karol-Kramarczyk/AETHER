@@ -56,10 +56,15 @@ def counts(store: SQLiteStore) -> dict[str, Any]:
 
 
 def undoable(ctx: ToolExecutionContext) -> list[dict[str, str]]:
-    """Only operations of this run: after a restart nothing is known for certain about where the files are."""
+    """Persisted in SQLite (survives restarts) with fallback to in-memory undo state."""
     found = []
-    if ctx.pc is not None and (held := ctx.pc.held("undo", "")):
-        found.append({"id": "files", "risk": "R2", "target": redact_text(str(held[0]).replace("\\", "/").rsplit("/", 1)[-1])})
+    if ctx.pc is not None:
+        persisted = ctx.pc.latest_files_undo() if hasattr(ctx.pc, "latest_files_undo") else None
+        if persisted is not None:
+            target = redact_text(str(persisted["target"]).replace("\\", "/").rsplit("/", 1)[-1])
+            found.append({"id": "files", "risk": "R2", "target": target})
+        elif held := ctx.pc.held("undo", ""):
+            found.append({"id": "files", "risk": "R2", "target": redact_text(str(held[0]).replace("\\", "/").rsplit("/", 1)[-1])})
     if ctx.workspaces is not None and (count := ctx.workspaces.can_undo()):
         found.append({"id": "layout", "risk": "R1", "target": str(count)})
     return found

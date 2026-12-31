@@ -229,6 +229,64 @@ class FileOrganizer:
             raise ToolExecutionError("Tego przeniesienia nie można już cofnąć.")
         return f"Przeniesienie {len(held[1].moves)} plików z powrotem do folderu {held[1].folder}."
 
+    def export_undo(self, ref: str) -> dict[str, Any] | None:
+        """Return a serializable snapshot of the latest move for SQLite persistence."""
+        with self._lock:
+            held = self._undo
+        if held is None or held[0] != ref:
+            return None
+        plan = held[1]
+        return {
+            "folder": str(plan.folder),
+            "moves": [
+                {
+                    "source": str(item.source),
+                    "target": str(item.target),
+                    "size": int(item.size),
+                    "mtime_ns": int(item.mtime_ns),
+                }
+                for item in plan.moves
+            ],
+        }
+
+    def undo_from_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Validate a persisted undo payload against disk state and restore intact files."""
+        folder_raw = payload.get("folder")
+        moves_raw = payload.get("moves")
+        if not isinstance(folder_raw, str) or not folder_raw.strip() or not isinstance(moves_raw, list) or not moves_raw:
+            raise ToolExecutionError("Zapisane dane cofania są nieprawidłowe lub puste.")
+        if problem := self.problem(folder_raw):
+            raise ToolExecutionError(f"Nie można cofnąć porządków: {problem}.")
+        folder = Path(folder_raw).resolve()
+        moves: list[Move] = []
+        for entry in moves_raw:
+            if not isinstance(entry, dict):
+                raise ToolExecutionError("Zapisane dane cofania są uszkodzone.")
+            src_raw, dst_raw = entry.get("source"), entry.get("target")
+            size, mtime_ns = entry.get("size"), entry.get("mtime_ns")
+            if (
+                not isinstance(src_raw, str)
+                or not isinstance(dst_raw, str)
+                or not isinstance(size, int)
+                or isinstance(size, bool)
+                or size < 0
+                or not isinstance(mtime_ns, int)
+                or isinstance(mtime_ns, bool)
+            ):
+                raise ToolExecutionError("Zapisane dane cofania są uszkodzone.")
+            src = Path(src_raw)
+            dst = Path(dst_raw)
+            if not src.resolve().is_relative_to(folder) or not dst.resolve().is_relative_to(folder):
+                raise ToolExecutionError("Zapisana ścieżka cofania wychodzi poza dozwolony folder.")
+            moves.append(Move(src, dst, size, mtime_ns))
+        done, failed = self._carry_out(Plan(folder, tuple(moves)))
+        with self._lock:
+            self._undo = None
+        if not done and failed:
+            raise ToolExecutionError("Pliki zostały zmienione lub przeniesione — nie można bezpiecznie cofnąć porządków.")
+        text = f"Przywrócono {len(done)} plików." + (f" Nie udało się przywrócić {len(failed)}." if failed else "")
+        return {"moved": len(done), "failed": failed[:50], "undo": None, "summary": text}
+
     def undo(self, ref: str) -> dict[str, Any]:
         self.describe_undo(ref)
         with self._lock:
