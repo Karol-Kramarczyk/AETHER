@@ -1,5 +1,5 @@
 /**
- * Safe bridge to the Tauri 2 native runtime (window, tray, IPC proxy, autostart, Kill-Switch).
+ * Safe bridge to the Tauri 2 native runtime (window, tray, IPC proxy, Kill-Switch).
  *
  * Security invariant: session tokens stay strictly inside Rust memory (`BackendState`)
  * and are NEVER exposed to WebView2 JavaScript, localStorage, or bundles.
@@ -66,17 +66,6 @@ export async function setNativeOrbWindowMode(
     });
   } catch {
     // Graceful no-op outside native window permissions.
-  }
-}
-
-export async function setNativeAutostart(enabled: boolean): Promise<boolean | null> {
-  if (!isTauriRuntime()) {
-    return null;
-  }
-  try {
-    return await invokeTauri<boolean>("set_windows_autostart", { enabled });
-  } catch {
-    return null;
   }
 }
 
@@ -239,6 +228,24 @@ export function getNativeOrbPlacement(): Promise<NativeOrbPlacement | null> {
   return invokeOptional("get_orb_placement");
 }
 
+/** What the pointer and the keyboard do around the Orb. Never says which key was pressed. */
+export interface NativeOrbAttention {
+  x: number;
+  y: number;
+  /** Logical pixels from the Orb window; 0 inside. */
+  distance: number;
+  button_down: boolean;
+  /** The active window belongs to another program. */
+  external: boolean;
+  foreground_changes: number;
+  /** Tick of the last input of any kind. */
+  last_input: number;
+}
+
+export function getNativeOrbAttention(): Promise<NativeOrbAttention | null> {
+  return invokeOptional("get_orb_attention");
+}
+
 /** Resize the Orb window for a panel of the given CSS height (0 = sphere only). */
 export function setNativeOrbPanel(
   panelHeight: number,
@@ -264,9 +271,42 @@ export async function setNativeCommandBarShortcut(preset: string): Promise<void>
   }
 }
 
+export interface ActionShortcuts {
+  mic: string;
+  scene: string;
+  context: string;
+}
+
+/** Register the microphone, scene and quick context shortcuts; the error names the one that another program owns. */
+export async function setNativeActionShortcuts(shortcuts: ActionShortcuts): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  try {
+    await invokeTauri("set_action_shortcuts", { ...shortcuts });
+  } catch (err) {
+    throw new Error(typeof err === "string" ? err : "Nie udało się ustawić skrótu globalnego.");
+  }
+}
+
 /** Forget the saved Orb position and return it to the default screen corner. */
 export async function resetNativeOrbPosition(): Promise<void> {
   await invokeOptional("reset_orb_position");
+}
+
+/** The tray menu is drawn by the shell, so it has to be told the language. */
+export async function setNativeLanguage(language: "pl" | "en"): Promise<void> {
+  await invokeOptional("set_shell_language", { language });
+}
+
+export interface NativeShellStatus {
+  kill_switch: boolean;
+  push_to_talk: boolean;
+}
+
+/** Which global shortcuts Windows really gave to AETHER; null outside the desktop app. */
+export function getNativeShellStatus(): Promise<NativeShellStatus | null> {
+  return invokeOptional("get_shell_status");
 }
 
 export async function hideNativeToTray(): Promise<void> {

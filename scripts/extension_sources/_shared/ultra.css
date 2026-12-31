@@ -1,0 +1,42 @@
+    :root {
+      color-scheme: dark; scrollbar-color: rgba(186, 230, 253, 0.24) transparent;
+      --surface: rgba(13, 23, 40, 0.8); --raised: rgba(255, 255, 255, 0.045);
+      --border: rgba(255, 255, 255, 0.09); --border-strong: rgba(186, 230, 253, 0.24);
+      --fg: #f0f6fc; --muted: #93a6bb; --accent: #38bdf8; --violet: #a78bfa; --gold: #e3c07a;
+      --danger: #fca5a5; --ok: #86e8c0;
+    }
+    [data-theme="obsidian-matte"] { --surface: #0b1322; --raised: #111b2d; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; padding: 14px; min-height: 100vh; background: #050a13; color: var(--fg);
+      font: 13px/1.5 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; gap: 12px;
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 16px; font-weight: 600; }
+    h2 { font-size: 13px; font-weight: 600; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; min-width: 0; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .grow { flex: 1; min-width: 0; }
+    button, input, select { font: inherit; color: inherit; }
+    button {
+      min-height: 32px; padding: 5px 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--raised); cursor: pointer; transition: opacity 0.15s, transform 0.15s;
+    }
+    button:hover { border-color: var(--border-strong); }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button.primary { border-color: rgba(227, 192, 122, 0.5); background: linear-gradient(120deg, #6d4fd0, #8a6bd6); font-weight: 600; }
+    button.icon { min-width: 32px; padding: 0; }
+    input:not([type="checkbox"]), select {
+      min-height: 32px; min-width: 0; padding: 4px 10px; border-radius: 9px; border: 1px solid var(--border); background: #0a1220;
+    }
+    input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--violet); }
+    label { display: flex; align-items: center; gap: 8px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #status { min-height: 18px; }
+    #status[data-kind="error"] { color: var(--danger); }
+    #status[data-kind="ok"] { color: var(--ok); }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

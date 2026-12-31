@@ -15,7 +15,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from aether.config.settings import load_settings  # noqa: E402
 from aether.camera.adapter import HAND_MODEL_FILENAME  # noqa: E402
-from aether.voice.stt import resolve_stt_model_size  # noqa: E402
+from aether.voice.whisper_model import MODEL_NAME, WhisperModelFiles  # noqa: E402
 
 HAND_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
@@ -45,11 +45,10 @@ def setup_wake_word() -> str:
 
 
 def setup_stt() -> str:
-    from faster_whisper import download_model
-
-    size = resolve_stt_model_size()
-    download_model(size)
-    return f"gotowy (faster-whisper {size})"
+    files = WhisperModelFiles()
+    if files.path() is None:
+        files.download()
+    return f"gotowy (faster-whisper {MODEL_NAME})"
 
 
 def main() -> int:

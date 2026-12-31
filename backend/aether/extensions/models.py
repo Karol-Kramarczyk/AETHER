@@ -59,6 +59,8 @@ class ExtensionManifest(BaseModel):
     version: str = Field(..., min_length=1, max_length=40)
     category: ExtensionCategory
     description: str = Field(..., min_length=4, max_length=600)
+    name_en: str | None = Field(default=None, min_length=2, max_length=120)
+    description_en: str | None = Field(default=None, min_length=4, max_length=600)
     min_aether_version: str = Field(default="1.0.0", min_length=1, max_length=40)
     max_risk: ExtensionRiskLevel = "R0"
     permissions: list[ExtensionPermission] = Field(default_factory=list)
@@ -70,6 +72,8 @@ class ExtensionManifest(BaseModel):
     entry_ui: str | None = Field(default=None, max_length=120)
     heavy: bool = False
     heavy_label: str | None = Field(default=None, max_length=80)
+    heavy_label_en: str | None = Field(default=None, max_length=80)
+    xp_cost: int = Field(default=0, ge=0, le=10_000)
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
     size_bytes: int = Field(default=0, ge=0)
     tools: list[dict[str, Any]] = Field(default_factory=list)
@@ -98,6 +102,8 @@ class CatalogEntry(BaseModel):
     version: str = Field(..., min_length=1, max_length=40)
     category: ExtensionCategory
     description: str = Field(..., min_length=4, max_length=600)
+    name_en: str | None = Field(default=None, min_length=2, max_length=120)
+    description_en: str | None = Field(default=None, min_length=4, max_length=600)
     min_aether_version: str = Field(default="1.0.0", min_length=1, max_length=40)
     max_risk: ExtensionRiskLevel = "R0"
     permissions: list[ExtensionPermission] = Field(default_factory=list)
@@ -109,6 +115,8 @@ class CatalogEntry(BaseModel):
     entry_ui: str | None = Field(default=None, max_length=120)
     heavy: bool = False
     heavy_label: str | None = Field(default=None, max_length=80)
+    heavy_label_en: str | None = Field(default=None, max_length=80)
+    xp_cost: int = Field(default=0, ge=0, le=10_000)
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
     size_bytes: int = Field(default=0, ge=0)
     package_file: str | None = Field(default=None, max_length=300)
@@ -193,5 +201,6 @@ class InstalledExtensionRecord(BaseModel):
     heavy: bool = False
     heavy_label: str | None = None
     python_deps: list[str] = Field(default_factory=list)
+    xp_cost: int = 0
     update_available: bool = False
     latest_version: str | None = None

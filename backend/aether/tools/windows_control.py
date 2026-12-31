@@ -44,8 +44,8 @@ class LaunchAppArgs(BaseModel):
         ...,
         min_length=1,
         max_length=64,
-        description="Identyfikator zatwierdzonej aplikacji z allowlisty: notepad, calc, explorer, browser, code lub wt.",
-        json_schema_extra={"router_hint": "notepad|calc|explorer|browser|code|wt"},
+        description="Nazwa programu: notepad, calc, explorer, browser, code, wt albo zainstalowany program, np. 'discord'.",
+        json_schema_extra={"router_hint": "notepad|calc|explorer|browser|code|wt|<nazwa programu>"},
     )
 
 
@@ -169,6 +169,7 @@ APPROVED_WINDOWS_APPS: dict[str, dict[str, Any]] = {
         ),
     },
 }
+_BROWSER_NAMES = frozenset({"chrome", "firefox", "edge"})  # the default browser, when the asked one is not installed
 _BROWSER_PROG_IDS = {"ChromeHTML": "chrome.exe", "FirefoxURL": "firefox.exe", "MSEdgeHTM": "msedge.exe"}
 
 
@@ -362,9 +363,30 @@ def _resolve_executable_for_context(app_id: str, ctx: ToolExecutionContext) -> P
     return None
 
 
+def _installed_app(name: str, ctx: ToolExecutionContext) -> Any | None:
+    """A program from the Start menu or App Paths that goes by this name."""
+    found = ctx.pc.catalog.find(name) if ctx.pc is not None else None
+    return found[0] if found else None
+
+
 def _launch_app_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
     assert isinstance(args, LaunchAppArgs)
+    from aether.tools.pc.catalog import BLOCKED_PROGRAMS, block_reason
+
     app_id = args.app_id.strip().lower()
+    if app_id not in APPROVED_WINDOWS_APPS and app_id.removesuffix(".exe") not in BLOCKED_PROGRAMS:
+        app = _installed_app(app_id, ctx)
+        if app is not None:
+            reason = block_reason(app.source)
+            return ScopeAssessment(
+                allowed=reason is None,
+                scope_path="windows:apps",
+                target_resources=(app.target,),
+                expected_effect=f"Uruchomienie programu: {app.name}.",
+                denial_reason=reason and f"Nie można uruchomić programu {app.name}: {reason}.",
+            )
+        if app_id in _BROWSER_NAMES:
+            app_id = "browser"
     if app_id not in APPROVED_WINDOWS_APPS:
         allowed_list = ", ".join(sorted(APPROVED_WINDOWS_APPS))
         return ScopeAssessment(
@@ -373,8 +395,8 @@ def _launch_app_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssess
             target_resources=(args.app_id,),
             expected_effect="Zablokowana próba uruchomienia niezatwierdzonej aplikacji.",
             denial_reason=(
-                f"Aplikacja '{args.app_id}' nie znajduje się na zatwierdzonej allowliście "
-                f"({allowed_list})."
+                f"Aplikacja '{args.app_id}' nie jest zainstalowanym programem i nie znajduje się na "
+                f"zatwierdzonej allowliście ({allowed_list})."
             ),
         )
     exe = _resolve_executable_for_context(app_id, ctx)
@@ -397,7 +419,21 @@ def _launch_app_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssess
 
 def _launch_app_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, Any]:
     assert isinstance(args, LaunchAppArgs)
+    from aether.tools.pc.catalog import block_reason
+
     app_id = args.app_id.strip().lower()
+    if app_id not in APPROVED_WINDOWS_APPS:
+        app = _installed_app(app_id, ctx)
+        if app is not None:
+            if reason := block_reason(app.source):  # the list may have been read again since the plan
+                raise ToolExecutionError(f"Nie można uruchomić programu {app.name}: {reason}.")
+            pid = ctx.pc.system.start_program(app.source)
+            exit_code = ctx.pc.system.exit_code(pid, 0.4)
+            return {
+                "app_id": app_id, "display_name": app.name, "executable": app.target, "pid": pid, "exit_code": exit_code,
+                "process_verified": pid > 0 and exit_code in (None, 0), "summary": f"Uruchomiono program {app.name}.",
+            }  # fmt: skip
+        app_id = "browser" if app_id in _BROWSER_NAMES else app_id
     exe = _resolve_executable_for_context(app_id, ctx)
     if exe is None:
         raise ToolExecutionError(f"Nie odnaleziono pliku wykonywalnego dla '{app_id}'.")
@@ -806,6 +842,7 @@ def _terminal_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, A
     try:
         completed = subprocess.run(
             argv,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             cwd=str(cwd),
             shell=False,
             capture_output=True,
@@ -878,15 +915,20 @@ def build_windows_control_tools() -> tuple[ToolSpec, ...]:
         ),
         ToolSpec(
             name="windows.launch_app",
-            title="Uruchomienie zatwierdzonej aplikacji",
-            description="Uruchamia wyłącznie aplikację z jawnej allowlisty (notepad, calc, explorer, code, wt).",
-            short_description="Uruchamia zatwierdzoną aplikację.",
+            title="Uruchomienie programu",
+            description=(
+                "Uruchamia program zainstalowany w systemie po nazwie (menu Start, App Paths). Powłoki, narzędzia "
+                "administracyjne i programy wymagające uprawnień administratora są zablokowane."
+            ),
+            short_description="Uruchamia zainstalowany program po nazwie.",
             examples=(
                 "włącz notatnik",
                 "odpal notatnik",
                 "włącz kalkulator",
                 "otwórz vs code",
                 "włącz eksplorator plików",
+                "odpal discorda",
+                "open spotify",
             ),
             tags=("uruchom", "wlacz", "odpal", "otworz", "aplikacja", "program", "notatnik", "notepad", "kalkulator", "calc", "eksplorator", "vscode", "terminal"),
             risk_level=RiskLevel.R1,

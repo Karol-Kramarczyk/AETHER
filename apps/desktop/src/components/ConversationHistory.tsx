@@ -138,7 +138,7 @@ export function ConversationHistory({
                 }
                 className="min-w-0 flex-1 text-left transition hover:text-fg disabled:opacity-60"
               >
-                <span className="block truncate font-medium">{item.title}</span>
+                <span className="block truncate font-medium" data-no-i18n>{item.title}</span>
                 <span className="text-[11px] text-muted tabular-nums">
                   {new Date(item.updated_at).toLocaleString("pl-PL", {
                     dateStyle: "short",

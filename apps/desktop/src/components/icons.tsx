@@ -17,6 +17,21 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
+export const ChevronIcon = ({ className }: { className?: string }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 20 20"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <path d="m5 7.5 5 5 5-5" />
+  </svg>
+);
+
 export const SpeakerIcon = () => (
   <Icon>
     <path d="M3 8v4h3l4 3.5v-11L6 8H3ZM13 7.5a3.5 3.5 0 0 1 0 5M15.2 5a7 7 0 0 1 0 10" />
@@ -26,6 +41,12 @@ export const SpeakerIcon = () => (
 export const MicIcon = () => (
   <Icon>
     <path d="M10 2.8A2.7 2.7 0 0 0 7.3 5.5V9.5a2.7 2.7 0 0 0 5.4 0v-4A2.7 2.7 0 0 0 10 2.8ZM4.8 9.3a5.2 5.2 0 0 0 10.4 0M10 14.5v2.7" />
+  </Icon>
+);
+
+export const WaveIcon = () => (
+  <Icon>
+    <path d="M3.5 8.5v3M6.8 6v8M10 3.5v13M13.2 6v8M16.5 8.5v3" />
   </Icon>
 );
 

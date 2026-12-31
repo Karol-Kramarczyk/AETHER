@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 12
+CURRENT_SCHEMA_VERSION = 13
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
 _CURRENT_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval", "paused")
@@ -114,6 +114,8 @@ class SQLiteStore:
                 self._migrate_to_v11(conn)
             if version < 12:
                 self._migrate_to_v12(conn)
+            if version < 13:
+                self._migrate_to_v13(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -624,6 +626,40 @@ class SQLiteStore:
             (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
         )
 
+    def _migrate_to_v13(self, conn: sqlite3.Connection) -> None:
+        """Pausing and Pomodoro rounds for timers; the vault of notes with full-text search."""
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(reminders);")}
+        for column, kind in (("total_seconds", "REAL"), ("paused_left", "REAL"), ("cycle_json", "TEXT")):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE reminders ADD COLUMN {column} {kind};")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS vault_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL CHECK(kind IN ('note', 'checklist', 'snippet')),
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS vault_notes_fts USING fts5(
+                title, content, tags, tokenize = 'unicode61'
+            );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
+        )
+
     # -- installed extensions & catalog sources ----------------------------------------------
 
     def list_installed_extensions(self) -> list[dict[str, Any]]:
@@ -785,20 +821,45 @@ class SQLiteStore:
 
     # -- reminders and timers ----------------------------------------------------------------
 
-    def insert_reminder(self, *, reminder_id: str, kind: str, text: str, created_at: float, due_at: float) -> None:
+    def insert_reminder(
+        self, *, reminder_id: str, kind: str, text: str, created_at: float, due_at: float,
+        cycle: dict[str, Any] | None = None,
+    ) -> None:  # fmt: skip
         with closing(self._connect()) as conn, conn:
             conn.execute(
-                "INSERT INTO reminders (id, kind, text, created_at, due_at, status) VALUES (?, ?, ?, ?, ?, 'active');",
-                (reminder_id, kind, text, created_at, due_at),
+                "INSERT INTO reminders (id, kind, text, created_at, due_at, status, total_seconds, cycle_json) "
+                "VALUES (?, ?, ?, ?, ?, 'active', ?, ?);",
+                (reminder_id, kind, text, created_at, due_at, round(due_at - created_at, 1), json.dumps(cycle) if cycle else None),
             )
 
     def list_reminders(self, status: str) -> list[dict[str, Any]]:
-        """Reminders with status 'active', 'due' (waiting to be dismissed) or 'done', nearest first."""
+        """Reminders with status 'active', 'paused', 'due' (waiting to be dismissed) or 'done', nearest first."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT * FROM reminders WHERE status = ? ORDER BY due_at LIMIT 200;", (status,)
             ).fetchall()
-        return [{**dict(row), "late": bool(row["late"])} for row in rows]
+        return [
+            {**{key: row[key] for key in row.keys() if key != "cycle_json"}, "late": bool(row["late"]),
+             "cycle": _parse_json_field(row["cycle_json"])}
+            for row in rows
+        ]  # fmt: skip
+
+    def pause_reminder(self, reminder_id: str, now: float) -> bool:
+        """Keep only the time that is left; a paused timer has no due time that could fire."""
+        with closing(self._connect()) as conn, conn:
+            return conn.execute(
+                "UPDATE reminders SET status = 'paused', paused_left = due_at - ? "
+                "WHERE id = ? AND status = 'active' AND due_at > ?;",
+                (now, reminder_id, now),
+            ).rowcount > 0
+
+    def resume_reminder(self, reminder_id: str, now: float) -> bool:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute(
+                "UPDATE reminders SET status = 'active', due_at = ? + paused_left, paused_left = NULL "
+                "WHERE id = ? AND status = 'paused';",
+                (now, reminder_id),
+            ).rowcount > 0
 
     def move_reminder(self, reminder_id: str, *, from_status: str, to_status: str, late: bool = False) -> bool:
         """Change the status once; False when it was already changed elsewhere."""

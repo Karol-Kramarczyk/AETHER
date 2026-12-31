@@ -114,6 +114,8 @@ class SentinelMonitor:
     ) -> None:
         self._config = config
         self._muted = muted
+        # Watchers from Settings warn about the same things, so only one of the two speaks.
+        self.superseded: Callable[[], bool] = lambda: False
         self.on_alert: Callable[[str], object] = lambda _text: None
         self._clock = clock
         self._over_since: dict[str, float] = {}
@@ -193,7 +195,7 @@ class SentinelMonitor:
         while not self._stop.wait(SAMPLE_SECONDS):
             try:
                 config = self._config()
-                if config is None:
+                if config is None or self.superseded():
                     self.clear()
                     continue
                 if self._clock() - slow_at >= SLOW_SAMPLE_SECONDS:

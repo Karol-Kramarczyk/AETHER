@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import type { XPSource } from "../../types/system";
+import type { HostActionPreview, OrbEyeStyle, OrbSkin, TaskRecord } from "../../types/system";
+import { getLanguage, onLanguageChange } from "../../services/i18n";
+import { isTauriRuntime } from "../../services/tauriBridge";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../settings/ui";
 
 const ALLOWED_MESSAGE_TYPES = new Set([
@@ -13,7 +16,27 @@ const ALLOWED_MESSAGE_TYPES = new Set([
   "aether:ext:send_to_chat",
   "aether:ext:export_file",
   "aether:ext:award_xp",
+  "aether:ext:host_action",
 ]);
+
+/** Which extension may ask for what; the backend checks its manifest and the consent once more. */
+const HOST_ACTIONS: Record<string, readonly string[]> = {
+  "ultra-orb-forge": ["orb_style"],
+  "ultra-command-center": ["metrics", "run_steps"],
+  "ultra-second-brain": ["knowledge_graph"],
+  "ultra-macro-studio": ["run_steps"],
+};
+/** Reading the load and changing the colours of the Orb need no question. */
+const SILENT_ACTIONS = new Set(["metrics", "orb_style"]);
+
+/** The same policy as `extension_frame.rs` sends in the desktop app: inline code only, no network. */
+const FRAME_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'";
+
+function withPolicy(html: string): string {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + meta) : meta + html;
+}
 
 const HIGH_RISK_TOOLS = new Set(["terminate_process", "kill_process"]);
 const SAFE_EXPORT_EXT = /\.(md|html|svg|txt|json)$/i;
@@ -32,6 +55,18 @@ interface PendingToolConsent {
   risk: "R2" | "R3";
 }
 
+interface PendingHostAction {
+  requestId: unknown;
+  action: string;
+  args: Record<string, unknown>;
+  preview: HostActionPreview;
+}
+
+export interface OrbStyle {
+  skin: OrbSkin;
+  eyes: OrbEyeStyle;
+}
+
 interface SandboxHtmlHostProps {
   extensionId: string;
   name: string;
@@ -40,6 +75,9 @@ interface SandboxHtmlHostProps {
   transport?: AetherTransport;
   onSendToChat?: (prompt: string) => void;
   onXPAwarded?: (source: XPSource) => void;
+  onTaskStarted?: (task: TaskRecord) => void;
+  orbStyle?: OrbStyle;
+  onOrbStyle?: (style: OrbStyle) => void;
   onClose?: () => void;
 }
 
@@ -59,6 +97,9 @@ export function SandboxHtmlHost({
   transport,
   onSendToChat,
   onXPAwarded,
+  onTaskStarted,
+  orbStyle,
+  onOrbStyle,
   onClose,
 }: SandboxHtmlHostProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -66,10 +107,102 @@ export function SandboxHtmlHost({
   const [lastNotice, setLastNotice] = useState<string | null>(null);
   const [pendingConsent, setPendingConsent] = useState<PendingToolConsent | null>(null);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingHostAction | null>(null);
+  // One question at a time; a page cannot stack them until the user clicks through.
+  const askingRef = useRef(false);
+  const latest = useRef({ orbStyle, onOrbStyle, onTaskStarted });
+  latest.current = { orbStyle, onOrbStyle, onTaskStarted };
 
   const postToFrame = (msg: Record<string, unknown>) => {
     iframeRef.current?.contentWindow?.postMessage(msg, "*");
   };
+
+  const answerAction = (requestId: unknown, answer: { result: unknown } | { error: string }) =>
+    postToFrame({ type: "aether:host:action_result", requestId: requestId ?? null, ok: "result" in answer, ...answer });
+
+  const failAction = (requestId: unknown, err: unknown) =>
+    answerAction(requestId, { error: err instanceof Error ? err.message : "Akcja się nie powiodła." });
+
+  const runHostAction = async (
+    requestId: unknown,
+    action: string,
+    args: Record<string, unknown>,
+    confirmedRisk?: "R2" | "R3"
+  ) => {
+    try {
+      const { result, task } = await transport!.runHostAction!(extensionId, action, args, confirmedRisk);
+      if (action === "orb_style") {
+        latest.current.onOrbStyle?.(result as unknown as OrbStyle);
+      }
+      if (typeof result.sound === "string") {
+        const { ambientAudio } = await import("../../services/ambientAudio");
+        if (result.sound === "stop") {
+          ambientAudio.stop();
+        } else {
+          ambientAudio.start(result.sound as "rain" | "brown" | "pink" | "drone");
+        }
+      }
+      answerAction(requestId, { result });
+      if (task) {
+        latest.current.onTaskStarted?.(task);
+      }
+    } catch (err) {
+      failAction(requestId, err);
+    }
+  };
+
+  /** AETHER first says what would happen; only then can the user agree. */
+  const askForAction = async (requestId: unknown, action: string, args: Record<string, unknown>) => {
+    if (askingRef.current) {
+      answerAction(requestId, { error: "Najpierw odpowiedz na poprzednie pytanie." });
+      return;
+    }
+    askingRef.current = true;
+    try {
+      const preview = await transport!.previewHostAction!(extensionId, action, args);
+      setPendingAction({ requestId, action, args, preview });
+    } catch (err) {
+      askingRef.current = false;
+      failAction(requestId, err);
+    }
+  };
+
+  const decideAction = (agreed: boolean) => {
+    const pending = pendingAction!;
+    setPendingAction(null);
+    askingRef.current = false;
+    if (agreed) {
+      void runHostAction(pending.requestId, pending.action, pending.args, pending.preview.risk === "R3" ? "R3" : "R2");
+    } else {
+      answerAction(pending.requestId, { error: "Nie wyrażono zgody." });
+    }
+  };
+
+  const sendInit = async () => {
+    const saved = await transport?.getExtensionState?.(extensionId).catch(() => null);
+    postToFrame({
+      type: "aether:host:init",
+      extensionId,
+      lang: getLanguage(),
+      theme: document.documentElement.dataset.theme ?? "",
+      state: saved?.state ?? {},
+      orb: latest.current.orbStyle,
+    });
+  };
+  const initRef = useRef(sendInit);
+  initRef.current = sendInit;
+  const actionsRef = useRef({ runHostAction, askForAction });
+  actionsRef.current = { runHostAction, askForAction };
+  const connectedRef = useRef(false);
+  useEffect(
+    () =>
+      onLanguageChange(() => {
+        if (connectedRef.current) {
+          void initRef.current();
+        }
+      }),
+    []
+  );
 
   const executeHostTool = (
     tool: string,
@@ -121,6 +254,25 @@ export function SandboxHtmlHost({
 
       if (msgType === "aether:ext:ready") {
         setBridgeStatus("Połączono z izolowaną ramką (bez dostępu do session_token)");
+        connectedRef.current = true;
+        void initRef.current();
+        return;
+      }
+      if (msgType === "aether:ext:host_action") {
+        const payload = data.payload as { action?: unknown; args?: unknown } | undefined;
+        const action = typeof payload?.action === "string" ? payload.action : "";
+        const args =
+          payload?.args && typeof payload.args === "object" && !Array.isArray(payload.args)
+            ? (payload.args as Record<string, unknown>)
+            : {};
+        if (!HOST_ACTIONS[extensionId]?.includes(action) || !transport?.runHostAction || !transport.previewHostAction) {
+          return;
+        }
+        if (SILENT_ACTIONS.has(action)) {
+          void actionsRef.current.runHostAction(data.requestId ?? null, action, args);
+        } else {
+          void actionsRef.current.askForAction(data.requestId ?? null, action, args);
+        }
         return;
       }
       if (msgType === "aether:ext:ping") {
@@ -269,11 +421,12 @@ export function SandboxHtmlHost({
       )}
 
       {pendingConsent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4">
         <div
           role="alertdialog"
           aria-modal="true"
           data-testid="sandbox-tool-consent-modal"
-          className="aether-float aether-tile-enter space-y-2.5 rounded-xl p-3.5 text-xs"
+          className="aether-float aether-tile-enter w-full max-w-md space-y-2.5 rounded-xl p-5 text-xs"
         >
           <p className="font-semibold text-danger-text">
             Wymagane potwierdzenie {pendingConsent.risk}: {pendingConsent.tool}
@@ -305,6 +458,54 @@ export function SandboxHtmlHost({
             </button>
           </div>
         </div>
+        </div>
+      )}
+
+      {pendingAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4">
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`Zgoda ${pendingAction.preview.risk}`}
+          data-testid="host-action-consent"
+          className="aether-float aether-tile-enter w-full max-w-md space-y-3 rounded-xl p-5 text-xs"
+        >
+          <p className={`font-semibold ${pendingAction.preview.risk === "R3" ? "text-danger-text" : "text-warn-text"}`}>
+            Zgoda {pendingAction.preview.risk}: {name}
+          </p>
+          {pendingAction.action === "knowledge_graph" ? (
+            <p className="leading-relaxed text-muted">
+              Rozszerzenie odczyta początki Twoich notatek, karteczki i rozmów, aby narysować powiązania. Zostają na tym
+              komputerze, a treści wyglądające na hasła są pomijane.
+            </p>
+          ) : (
+            <>
+              <p className="text-muted">Po zatwierdzeniu AETHER wykona:</p>
+              <ol data-testid="host-action-steps" className="max-h-56 list-decimal space-y-1 overflow-y-auto pl-5">
+                {pendingAction.preview.steps.map((step, index) => (
+                  <li key={index}>
+                    <span className="break-words">{step.title}</span>{" "}
+                    <span className="text-[10px] text-muted">{step.risk}</span>
+                  </li>
+                ))}
+              </ol>
+              {pendingAction.preview.risk === "R3" && (
+                <p className="text-warn-text">
+                  Zamknięcie programu może skasować niezapisaną pracę, więc o każdy zapytamy jeszcze osobno.
+                </p>
+              )}
+            </>
+          )}
+          <div className="flex gap-2">
+            <button type="button" data-testid="host-action-confirm" onClick={() => decideAction(true)} className={PRIMARY_BUTTON}>
+              Zatwierdź ({pendingAction.preview.risk})
+            </button>
+            <button type="button" data-testid="host-action-cancel" onClick={() => decideAction(false)} className={SECONDARY_BUTTON}>
+              Odrzuć
+            </button>
+          </div>
+        </div>
+        </div>
       )}
 
       <iframe
@@ -312,9 +513,11 @@ export function SandboxHtmlHost({
         title={`${name} (sandbox)`}
         data-testid={`sandbox-iframe-${extensionId}`}
         sandbox="allow-scripts"
-        srcDoc={html}
+        {...(isTauriRuntime()
+          ? { src: `http://aether-ext.localhost/${extensionId}` }
+          : { srcDoc: withPolicy(html) })}
         referrerPolicy="no-referrer"
-        className="h-[480px] w-full rounded-xl border border-edge bg-canvas"
+        className={`w-full ${HOST_ACTIONS[extensionId] ? "h-[clamp(480px,72vh,780px)]" : "h-[480px]"} rounded-xl border border-edge bg-canvas`}
       />
     </section>
   );

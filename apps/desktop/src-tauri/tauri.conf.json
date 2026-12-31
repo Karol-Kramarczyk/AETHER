@@ -23,11 +23,12 @@
         "decorations": true,
         "shadow": false,
         "dragDropEnabled": false,
-        "center": true
+        "center": true,
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:8765; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8765"
+      "csp": "default-src 'self' http://127.0.0.1:8765; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8765; frame-src http://aether-ext.localhost; object-src 'none'"
     }
   },
   "bundle": {
@@ -39,6 +40,13 @@
       "icons/128x128@2x.png",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["Polish", "English"],
+        "displayLanguageSelector": true,
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   }
 }

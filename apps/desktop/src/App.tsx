@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ArContext } from "./aetherspace/registry";
 import type { ArStore } from "./aetherspace/store";
 import type { QuickAction } from "./components/ActionRow";
@@ -8,6 +8,8 @@ import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar"
 import { CommandInput } from "./components/CommandInput";
 import type { PaletteView } from "./components/CommandPalette";
 import type { OrbPanel } from "./components/FloatingGlassOrb";
+import type { OrbitalRequest } from "./components/orbital/useOrbitalBar";
+import type { QuickContextView } from "./components/QuickContextBubble";
 import { FileDropZone } from "./components/FileDropZone";
 import type { HistorySection } from "./components/HistoryView";
 import { ClipboardIcon, CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon, StopIcon } from "./components/icons";
@@ -27,6 +29,8 @@ import { UndoPill } from "./components/UndoPill";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
 import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64, type DropIntent } from "./services/documentFile";
+import type { DemoView } from "./demo/director";
+import { demoRequest, parseDemoTrigger, type DemoRequest } from "./services/demoTrigger";
 import { createDraft } from "./services/draft";
 import {
   findByName,
@@ -41,13 +45,17 @@ import {
   isTauriRuntime,
   onNativeEvent,
   resetNativeOrbPosition,
-  setNativeAutostart,
+  setNativeLanguage,
+  setNativeActionShortcuts,
   setNativeCommandBarShortcut,
   setNativeOrbWindowMode,
   yieldFocusForVision,
 } from "./services/tauriBridge";
+import { setLanguage, t } from "./services/i18n";
 import { ESC, useEscapeLayer } from "./services/useEscapeLayer";
 import { useElapsed, useMedia } from "./services/useDisplay";
+import { DEFAULT_MIC_KEYS, pressed } from "./services/shortcuts";
+import { useMicrophone } from "./services/useMicrophone";
 import { useReminders } from "./services/useReminders";
 import type {
   AetherSpaceSettings,
@@ -72,9 +80,10 @@ import type {
   HandSteeringStatus,
   MemoryCategory,
   MemoryListResponse,
+  OrbSkin,
   OrbState,
   PermissionsStatusResponse,
-  PersonaId,
+  PersonaMode,
   PlaybookListResponse,
   PluginCandidateListResponse,
   PluginFactoryGeneratePayload,
@@ -255,6 +264,13 @@ const ScratchpadPanel = lazy(async () => ({
 const AmbientAudioPopover = lazy(async () => ({
   default: (await import("./components/AmbientAudioPopover")).AmbientAudioPopover,
 }));
+const QuickContextBubble = lazy(async () => ({
+  default: (await import("./components/QuickContextBubble")).QuickContextBubble,
+}));
+const HudView = lazy(async () => ({ default: (await import("./components/operations/HudView")).HudView }));
+const AuditView = lazy(async () => ({ default: (await import("./components/operations/AuditView")).AuditView }));
+const VaultView = lazy(async () => ({ default: (await import("./components/operations/VaultView")).VaultView }));
+const DemoStage = lazy(() => import("./demo/DemoStage"));
 const STEERING_POLL_MS = 500;
 const NO_REMINDERS: ReminderItem[] = [];
 const NO_NOTICES: PillItem[] = [];
@@ -280,7 +296,7 @@ const VISION_FOCUS_ERROR =
   "Nie udało się przywrócić okna sprzed kliknięcia Orba, więc blokada R4 nie mogłaby go sprawdzić. Kliknij okno, które chcesz opisać, i spróbuj ponownie.";
 
 /** The tray reports a failed request as "HTTP 400: {json}". */
-function standbyErrorText(raw: string): string {
+function shellErrorText(raw: string, fallback: string): string {
   try {
     const detail = (JSON.parse(raw.slice(raw.indexOf("{"))) as { detail?: unknown }).detail;
     if (typeof detail === "string") {
@@ -289,7 +305,15 @@ function standbyErrorText(raw: string): string {
   } catch {
     // Not a backend answer: fall through to the general message.
   }
-  return "Nie udało się przełączyć trybu uśpienia.";
+  return fallback;
+}
+
+function actionShortcuts(settings: Partial<DesktopSettings>) {
+  return {
+    mic: settings.mic_shortcut ?? DEFAULT_MIC_KEYS,
+    scene: settings.scene_shortcut ?? "disabled",
+    context: settings.context_shortcut ?? "disabled",
+  };
 }
 
 function isTaskActive(task: TaskRecord | null): boolean {
@@ -491,11 +515,27 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [voiceNoteKey, setVoiceNoteKey] = useState<string | null>(null);
   const [noteRecording, setNoteRecording] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Lives only in this window: nothing about it is sent to the backend or saved.
+  const [demo, setDemo] = useState<DemoRequest | null>(null);
+  const [demoLive, setDemoLive] = useState(false);
+  const [demoOrb, setDemoOrb] = useState<{ state: OrbState; label?: string } | null>(null);
+  const [demoSkin, setDemoSkin] = useState<OrbSkin | null>(null);
+  const demoMemory = useRef<DemoView | null>(null);
+  /** `/clear` emptied the screen, but the conversation in the database is not empty. */
+  const viewClearedRef = useRef(false);
+  const endDemo = useCallback(() => {
+    setDemoLive(false);
+    setDemoOrb(null);
+    setDemoSkin(null);
+  }, []);
   const [pickOpen, setPickOpen] = useState(false);
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [vaultQuery, setVaultQuery] = useState("");
   const [scratchpadAppend, setScratchpadAppend] = useState<string | null>(null);
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [ambientPlaying, setAmbientPlaying] = useState(false);
+  const [contextView, setContextView] = useState<QuickContextView | null>(null);
+  const [contextTask, setContextTask] = useState<TaskRecord | null>(null);
   const [xpStats, setXpStats] = useState<XPStats | null>(null);
   const [sleepyIdle, setSleepyIdle] = useState(() => {
     const h = new Date().getHours();
@@ -528,10 +568,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, []);
 
   const speakText = useCallback(
-    async (text: string) => {
+    async (text: string, reply = true) => {
       const resp = await transport.speakVoice({
-        text: text.slice(0, MAX_SPOKEN_CHARS),
+        text: t(text).slice(0, MAX_SPOKEN_CHARS),
         wait: false,
+        reply,
       });
       setVoiceStatus(resp.status);
       if (resp.fallback_to_browser_tts && !resp.interrupted) {
@@ -783,6 +824,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         loadAIUsage(),
       ]);
       setBackendOnline(true);
+      // The backend answers again: leave "Błąd systemu" from an earlier failed attempt.
+      setConnectionError(null);
+      if (!startedRef.current) {
+        void refreshCore();
+      } else {
+        setOrbState((prev) => (prev === "error" ? "idle" : prev));
+      }
       setStatusData(status);
       setDiagnosticsData(diagnostics);
       setAIStatus(aiState);
@@ -803,6 +851,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     loadAIUsage,
     loadPlaybooks,
     loadPluginCandidates,
+    refreshCore,
     safeOptional,
     transport,
     memoryFilter.category,
@@ -918,9 +967,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }
       setDesktopSettings(ds);
       if (ds.command_bar_shortcut) {
-        setNativeCommandBarShortcut(ds.command_bar_shortcut).catch((err: Error) =>
-          setCommandError(err.message)
-        );
+        setNativeCommandBarShortcut(ds.command_bar_shortcut)
+          .then(() => setNativeActionShortcuts(actionShortcuts(ds)))
+          .catch((err: Error) => setCommandError(err.message));
       }
       if (windowMode === "floating" && !ds.floating_orb_always_on_top) {
         void setNativeOrbWindowMode(true, false);
@@ -933,10 +982,24 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
   const theme = desktopSettings?.theme ?? "obsidian-glass";
   const accent = desktopSettings?.accent ?? "theme";
+  const orbSkin = demoSkin ?? desktopSettings?.orb_skin ?? "default";
+  const orbEyeStyle = desktopSettings?.orb_eye_style ?? "classic";
+  const orbStyle = useMemo(() => ({ skin: orbSkin, eyes: orbEyeStyle }), [orbSkin, orbEyeStyle]);
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.accent = accent;
-  }, [theme, accent]);
+    Object.assign(document.documentElement.dataset, { theme, accent, orbSkin, orbEyes: orbEyeStyle });
+  }, [theme, accent, orbSkin, orbEyeStyle]);
+
+  useEffect(() => {
+    if (!backendOnline || !transport.getLanguage) {
+      return;
+    }
+    void safeOptional(transport.getLanguage()).then((found) => {
+      if (found) {
+        void setLanguage(found.language);
+        void setNativeLanguage(found.language);
+      }
+    });
+  }, [backendOnline, safeOptional, transport]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -960,6 +1023,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, [windowMode]);
 
   const resetAfterKillSwitch = useCallback(() => {
+    endDemo();
     streamAbortRef.current?.abort();
     stopBrowserRecognition();
     stopLocalSpeech();
@@ -972,7 +1036,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setCommandError(null);
     // The backend has already thrown the recording away.
     setVoiceNoteKey(null);
-  }, [stopBrowserRecognition, stopLocalSpeech]);
+  }, [endDemo, stopBrowserRecognition, stopLocalSpeech]);
 
   const handleTriggerKillSwitch = useCallback(async () => {
     resetAfterKillSwitch();
@@ -1156,7 +1220,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     () =>
       onNativeEvent<string | null>("aether://standby-changed", (error) => {
         if (error) {
-          setCommandError(standbyErrorText(error));
+          setCommandError(shellErrorText(error, "Nie udało się przełączyć trybu uśpienia."));
         }
         void refreshVoice();
       }),
@@ -1201,18 +1265,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       setUpdatingDesktopSettings(true);
       setSettingsError(null);
       try {
-        if (payload.autostart_enabled !== undefined) {
-          await setNativeAutostart(payload.autostart_enabled);
-        }
         const previousShortcut = desktopSettings?.command_bar_shortcut;
-        if (payload.command_bar_shortcut) {
-          await setNativeCommandBarShortcut(payload.command_bar_shortcut);
-        }
+        const actionsChange = Boolean(payload.mic_shortcut || payload.scene_shortcut || payload.context_shortcut);
         try {
+          if (payload.command_bar_shortcut) {
+            await setNativeCommandBarShortcut(payload.command_bar_shortcut);
+          }
+          if (actionsChange) {
+            await setNativeActionShortcuts(actionShortcuts({ ...desktopSettings, ...payload }));
+          }
           setDesktopSettings(await transport.updateDesktopSettings(payload));
         } catch (err) {
           if (payload.command_bar_shortcut && previousShortcut) {
             await setNativeCommandBarShortcut(previousShortcut).catch(() => undefined);
+          }
+          if (actionsChange && desktopSettings) {
+            await setNativeActionShortcuts(actionShortcuts(desktopSettings)).catch(() => undefined);
           }
           throw err;
         }
@@ -1224,7 +1292,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setUpdatingDesktopSettings(false);
       }
     },
-    [desktopSettings?.command_bar_shortcut, transport]
+    [desktopSettings, transport]
   );
 
   const runCameraUpdate = useCallback(async (update: () => Promise<void>) => {
@@ -1402,7 +1470,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   /** Everything except commands that simply stand for an ordinary sentence. */
-  const runSlashAction = async (action: Exclude<SlashAction, { type: "command" }>) => {
+  const runSlashAction = async (action: Exclude<SlashAction, { type: "command" | "clear" | "mute" }>) => {
     switch (action.type) {
       case "error":
         setCommandError(action.message);
@@ -1412,7 +1480,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setView("assistant");
         setPickOpen(true);
         return;
-      case "note":
+      case "hud":
+      case "audit":
+        await openFullView(action.type);
+        return;
+      case "note": {
+        if (action.mode === "add" && transport.saveVaultNote) {
+          // Straight to the vault, so the text does not stay in the conversation.
+          const { result, task } = await transport.saveVaultNote({ content: action.text });
+          if (task) {
+            showTask(task);
+          } else {
+            setCommandNotice(typeof result?.summary === "string" ? result.summary : "Zapisano w skarbcu.");
+          }
+          return;
+        }
+        setVaultQuery(action.text);
+        await openFullView("vault");
+        return;
+      }
+      case "scratchpad":
         playUiSound("clickAction");
         setScratchpadAppend(action.text || null);
         setScratchpadOpen(true);
@@ -1431,7 +1518,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         window.setTimeout(() => setCoinflip(false), 620);
         void awardXP("mode");
         const coinChoice = action.options[Math.floor(Math.random() * action.options.length)];
-        const prompt = `Porównaj opcje: ${action.options.join(" | ")}. Podaj macierz plusów/minusów, ukryte ryzyka i jednoznaczny werdykt (rzut monetą Orba przy remisie: „${coinChoice}”).`;
+        const prompt = t(`Porównaj opcje: ${action.options.join(" | ")}. Podaj macierz plusów/minusów, ukryte ryzyka i jednoznaczny werdykt (rzut monetą Orba przy remisie: „${coinChoice}”).`);
         if (!isGeminiKeyConfigured) {
           setCommandNotice(
             `Werdykt rzutu monetą Orba (${action.options.join(" vs ")}): ${coinChoice}. Skonfiguruj klucz Gemini, aby otrzymać pełną macierz plusów/minusów.`
@@ -1495,7 +1582,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         await handleNewConversation();
         return;
       case "export": {
-        const id = messages.length > 0 ? (await transport.listConversations?.())?.current_id : null;
+        const id = messages.length > 0 || viewClearedRef.current ? (await transport.listConversations?.())?.current_id : null;
         if (!id || !transport.exportConversation) {
           setCommandError("Bieżąca rozmowa jest pusta, więc nie ma czego zapisać.");
           return;
@@ -1546,6 +1633,27 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   };
 
+  const startDemo = async (request: DemoRequest) => {
+    setQuickReply(null);
+    quickTaskRef.current = null;
+    setCommandError(null);
+    setCommandNotice(null);
+    setCommandHistory((prev) => [request.command, ...prev.filter((item) => item !== request.command)].slice(0, PROMPT_HISTORY));
+    if (windowModeRef.current === "floating") {
+      await handleToggleWindowMode("full");
+    }
+    setView("assistant");
+    setAssistantPanelMode("chat");
+    demoMemory.current = null;
+    setDemo(request);
+    setDemoLive(true);
+  };
+  const clearDemo = () => {
+    endDemo();
+    setDemo(null);
+    demoMemory.current = null;
+  };
+
   /** `direct` continues the conversation without looking for a command in the text. Returns a finished reply. */
   const handleSubmitCommand = async (
     typed: string,
@@ -1553,6 +1661,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     direct = false,
     chatMode: ChatModeId | null = null
   ): Promise<string | void> => {
+    const live = fromVoice || direct ? null : parseDemoTrigger(typed);
+    if (live) {
+      await startDemo(live);
+      return;
+    }
+    const slash = fromVoice || direct ? null : parseSlash(typed);
+    if (slash?.type === "clear") {
+      clearView();
+      return;
+    }
+    if (slash?.type === "mute") {
+      setCommandError(null);
+      await setMicrophoneMuted(slash.muted);
+      return;
+    }
+    clearDemo();
     setQuickReply(null);
     quickTaskRef.current = null;
     let command = typed;
@@ -1561,7 +1685,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     lastCommandSpokenRef.current = fromVoice;
     setCommandHistory((prev) => [typed, ...prev.filter((item) => item !== typed)].slice(0, PROMPT_HISTORY));
 
-    const slash = fromVoice || direct ? null : parseSlash(typed);
     if (slash?.type === "command") {
       command = slash.command;
     } else if (slash) {
@@ -1629,6 +1752,15 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       return;
     }
 
+    // Nothing to open was named: a short question instead of a guess, without asking the model.
+    if (routeResponse.source === "clarify" && routeResponse.reason) {
+      setCommandNotice(routeResponse.reason);
+      setOrbState("idle");
+      setSubmitting(false);
+      void speakReplyIfWanted(routeResponse.reason);
+      return routeResponse.reason;
+    }
+
     // Surface hard R4/SSRF security rejections directly instead of falling through to chat.
     if (
       routeResponse.source === "llm_rejected" &&
@@ -1690,6 +1822,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         chatMode
       );
 
+      // The model has finished: only the voice may still be busy, and a new command interrupts it.
+      setStreamingAI(false);
+      setSubmitting(false);
       if (!streamCompleted) {
         if (provisionalUserMsgId) {
           const rollbackId = provisionalUserMsgId;
@@ -1843,10 +1978,34 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   };
 
   const resetChatView = () => {
+    clearDemo();
+    viewClearedRef.current = false;
     setStreamingText("");
     setStreamModel(null);
     setStreamWarning(null);
     setChatDismissed(false);
+  };
+
+  /** `/clear`: empties the screen only. The conversation, memory, XP and settings stay in the database. */
+  const clearView = () => {
+    if (speaking) {
+      void handleInterruptVoice();
+    }
+    viewClearedRef.current ||= messages.length > 0;
+    const cleared = viewClearedRef.current;
+    resetChatView();
+    viewClearedRef.current = cleared;
+    setMessages([]);
+    setCurrentTask((prev) => (isTaskActive(prev) || prev?.status === "paused" ? prev : null)); // it may wait for consent
+    setAssistantPanelMode("chat");
+    setVisionResult(null);
+    setClipboardOffer(null);
+    setQuickReply(null);
+    quickTaskRef.current = null;
+    setCommandError(null);
+    setCommandNotice(null);
+    setOrbState("idle");
+    composerRef.current?.focus();
   };
 
   const handleClearConversation = async () => {
@@ -2309,6 +2468,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [stopLocalSpeech, transport]);
 
+  // Leaving the conversation ends the presentation; one press of Esc does the same.
+  useEffect(() => {
+    if (demoLive && (view !== "assistant" || windowMode === "floating")) {
+      endDemo();
+    }
+  }, [demoLive, endDemo, view, windowMode]);
+  useEscapeLayer(demoLive, ESC.recording, endDemo);
+
   const speaking =
     browserSpeaking || Boolean(voiceStatus?.speaking || voiceStatus?.state === "speaking");
 
@@ -2351,7 +2518,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const transcriptSeq = voiceStatus?.transcript_seq;
   const handledTranscriptRef = useRef<number | null>(null);
   const commandBusy =
-    submitting || streamingAI || isTaskActive(currentTask) || currentTask?.status === "paused";
+    demoLive || submitting || streamingAI || isTaskActive(currentTask) || currentTask?.status === "paused";
+  // Waiting for the user is not work in progress, so it gets a sentence of its own.
+  const waitsForUser = currentTask?.status === "waiting_for_approval" || currentTask?.status === "paused";
+  const waitsForUserRef = useRef(waitsForUser);
+  waitsForUserRef.current = waitsForUser;
   const commandBusyRef = useRef(commandBusy);
   const voiceNoteSeqRef = useRef(0);
   commandBusyRef.current = commandBusy;
@@ -2367,14 +2538,97 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
     if (commandBusyRef.current) {
       setCommandError(
-        `Usłyszałem „${transcript}”, ale poprzednie polecenie jeszcze trwa. Powtórz po jego zakończeniu.`
+        waitsForUserRef.current
+          ? `Usłyszałem „${transcript}”, ale zadanie czeka na Twoją decyzję. Zatwierdź je, wznów albo anuluj.`
+          : `Usłyszałem „${transcript}”, ale poprzednie polecenie jeszcze trwa. Powtórz po jego zakończeniu.`
       );
     } else {
+      // Speech is not work: the new command silences it and goes on.
+      stopLocalSpeech();
+      if (voiceStatusRef.current?.speaking || voiceStatusRef.current?.state === "speaking") {
+        void safeOptional(transport.interruptVoice());
+      }
       void submitCommandRef.current(transcript, true);
     }
-  }, [transcriptSeq]);
+  }, [safeOptional, stopLocalSpeech, transcriptSeq, transport]);
 
-  const { reminders, removeReminder, dismissAlert } = useReminders(
+  const {
+    microphone,
+    notice: microphoneNotice,
+    setMuted: setMicrophoneMuted,
+  } = useMicrophone(transport, backendOnline, desktopSettings?.mic_shortcut, setCommandError);
+  const toggleMicrophone = transport.toggleMicrophone ? () => void setMicrophoneMuted() : undefined;
+
+  // The verdict on the clipboard. Its task is the ordinary one, so consent and Kill-Switch work as everywhere.
+  const runQuickContext = async () => {
+    if (!transport.quickContext || contextView?.busy) {
+      return;
+    }
+    setContextTask(null);
+    setContextView({ busy: true, result: null, error: null });
+    if (windowModeRef.current === "floating") {
+      setOrbPanelRequest((prev) => ({ panel: "context", seq: (prev?.seq ?? 0) + 1 }));
+    }
+    try {
+      const result = await transport.quickContext();
+      setContextView({ busy: false, result, error: null });
+      if (result.task) {
+        setContextTask(result.task);
+        setCurrentTask(result.task);
+      }
+    } catch (err) {
+      setContextView({
+        busy: false,
+        result: null,
+        error: err instanceof ApiClientError ? err.message : "Nie udało się odczytać schowka.",
+      });
+    }
+  };
+  useEffect(() => {
+    if (currentTask) {
+      setContextTask((prev) => (prev?.id === currentTask.id ? currentTask : prev));
+    }
+  }, [currentTask]);
+  const runShortcutScene = async () => {
+    try {
+      showTask(await transport.runSceneShortcut!());
+    } catch (err) {
+      setCommandError(err instanceof ApiClientError ? err.message : "Nie udało się uruchomić sceny.");
+    }
+  };
+  const shortcutRuns = useRef({ runQuickContext, runShortcutScene });
+  shortcutRuns.current = { runQuickContext, runShortcutScene };
+  const { scene_shortcut: sceneKeys, context_shortcut: contextKeys } = desktopSettings ?? {};
+  useEffect(() => {
+    const stopContext = onNativeEvent("aether://quick-context", () => void shortcutRuns.current.runQuickContext());
+    const stopScene = onNativeEvent<{ task?: TaskRecord; error?: string }>("aether://scene-shortcut", (payload) => {
+      if (payload.task) {
+        showTask(payload.task);
+      } else {
+        setCommandError(shellErrorText(payload.error ?? "", "Nie udało się uruchomić sceny."));
+      }
+    });
+    // Without the shell, or when another program owns the keys, they still work inside the window.
+    const onKeyDown = (event: KeyboardEvent) => {
+      const run = pressed(event, sceneKeys)
+        ? shortcutRuns.current.runShortcutScene
+        : pressed(event, contextKeys)
+          ? shortcutRuns.current.runQuickContext
+          : null;
+      if (run && !event.repeat) {
+        event.preventDefault();
+        void run();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      stopContext();
+      stopScene();
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [contextKeys, sceneKeys, showTask]);
+
+  const { reminders, removeReminder, pauseReminder, dismissAlert } = useReminders(
     transport,
     backendOnline,
     `${currentTask?.id}:${currentTask?.status}`
@@ -2389,6 +2643,26 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setUnread(nextUnread);
     setDndStatus(nextDnd);
   }, []);
+  // A scene may ask for the focus sounds; what was asked before this window opened is not repeated.
+  const ambience = reminders?.ambience;
+  const ambienceSeq = useRef<number | null>(null);
+  useEffect(() => {
+    if (!ambience) {
+      return;
+    }
+    const known = ambienceSeq.current;
+    ambienceSeq.current = ambience.seq;
+    if (known !== null && ambience.seq > known) {
+      void import("./services/ambientAudio").then(({ ambientAudio }) => {
+        if (ambience.playing) {
+          ambientAudio.start(ambientAudio.getState().preset);
+        } else {
+          ambientAudio.stop();
+        }
+        setAmbientPlaying(ambientAudio.getState().playing);
+      });
+    }
+  }, [ambience]);
   const dueReminders = reminders?.due ?? [];
   const systemAlerts = reminders?.alerts ?? [];
   const lastRoutineAt = Math.max(0, ...systemAlerts.filter((item) => item.kind === "routine").map((item) => item.at));
@@ -2460,7 +2734,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setSettingsError(null);
     setVoiceFeedback(null);
     try {
-      const resp = await speakText("Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.");
+      const resp = await speakText("Cześć, tutaj AETHER. System głosowy jest gotowy do pracy.", false);
       setVoiceFeedback(
         resp.fallback_to_browser_tts
           ? `Przekazano próbkę głosu (${resp.voice_id}, ${resp.speech_rate.toFixed(1)}x) do syntezy przeglądarkowej.`
@@ -2805,8 +3079,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     [safeOptional, transport]
   );
 
-  // Global Push-to-Talk shortcut (Ctrl+Shift+Space), ignoring password inputs.
+  // Global Push-to-Talk shortcut (Ctrl+Shift+Space): the shell sends it from any program, the window handles it
+  // itself in the browser or when another program took the shortcut. Password inputs are ignored.
   useEffect(() => {
+    const toggle = () => {
+      if (!backendOnline || voiceBusy || voiceStatusRef.current?.settings.voice_enabled === false) {
+        return false;
+      }
+      handleToggleVoiceSession();
+      return true;
+    };
+    const stopNative = onNativeEvent("aether://push-to-talk", toggle);
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || !event.shiftKey) {
         return;
@@ -2821,24 +3104,22 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       ) {
         return;
       }
-      if (!backendOnline || voiceBusy) {
-        return;
+      if (toggle()) {
+        event.preventDefault();
       }
-      if (voiceStatusRef.current && !voiceStatusRef.current.settings.voice_enabled) {
-        return;
-      }
-      event.preventDefault();
-      handleToggleVoiceSession();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      stopNative();
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [backendOnline, voiceBusy, handleToggleVoiceSession]);
 
   const voiceSessionActive = Boolean(voiceStatus?.session_active);
   const voiceDisabled =
     !backendOnline || (voiceStatus !== null && !voiceStatus.settings.voice_enabled);
   const effectiveOrbState: OrbState =
-    speaking &&
+    demoOrb ? demoOrb.state : speaking &&
     (orbState === "idle" || orbState === "completed") &&
     !streamingAI &&
     !isTaskActive(currentTask)
@@ -2846,7 +3127,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       : voiceSessionActive && orbState === "idle" && !streamingAI && !isTaskActive(currentTask)
       ? "listening"
       : orbState;
-  const orbLabel = getOrbLabel(
+  const orbLabel = demoOrb?.label ?? getOrbLabel(
     effectiveOrbState,
     backendOnline,
     currentTask,
@@ -2886,6 +3167,24 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const hasChatContent = messages.length > 0 || streamingAI;
   const showTaskInHud = assistantPanelMode === "task" && currentTask !== null;
   const showChatInHud = assistantPanelMode === "chat" && hasChatContent && !chatDismissed;
+  const demoHost = {
+    orb: (state: OrbState | null, label?: string) => setDemoOrb(state && { state, label }),
+    skin: setDemoSkin,
+    sound: playUiSound,
+  };
+  const demoStage = demo && (
+    <DemoStage
+      key="demo"
+      request={demo}
+      live={demoLive}
+      memory={demoMemory}
+      transport={transport}
+      host={demoHost}
+      voice={Boolean(voiceStatus?.settings.voice_enabled)}
+      orbSide={desktopSettings?.orb_panel_side ?? "right"}
+      onEnd={endDemo}
+    />
+  );
   // The newest message, or the consent waiting for a decision, is what the user wants to see.
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const followedCount = messages.length + (currentTask ? 1 : 0);
@@ -3123,7 +3422,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const orbRings = (size: number | string) => (
     <OrbRings
       transport={transport}
-      audioActive={backendOnline && (speaking || voiceSessionActive)}
+      audioActive={backendOnline && (speaking || voiceSessionActive || demoOrb?.state === "speaking")}
       reminders={reminders?.active ?? NO_REMINDERS}
       size={size}
     />
@@ -3276,6 +3575,20 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     }
   }, [backendOnline, installedExtSummary, pluginsKnown, safeOptional, transport, xpStats]);
 
+  // Bars beside the floating Orb: the last command first, then a warning about the computer.
+  const countdowns = [...(reminders?.active ?? NO_REMINDERS), ...(reminders?.paused ?? NO_REMINDERS)];
+  const orbital: OrbitalRequest[] = [];
+  if (desktopSettings?.orb_context_bars_enabled ?? true) {
+    if (currentTask?.orbital_widget) {
+      orbital.push({ key: `${currentTask.id}:${currentTask.orbital_widget.kind}`, widget: currentTask.orbital_widget });
+    }
+    for (const alert of dnd?.active ? [] : systemAlerts) {
+      if (alert.orbital_widget) {
+        orbital.push({ key: `alert:${alert.id}`, widget: alert.orbital_widget });
+      }
+    }
+  }
+
   const widgetOn = Boolean(desktopSettings?.orb_widget_enabled && transport.getOrbWidget);
 
   const eyesEnabled = desktopSettings?.orb_eyes_enabled ?? true;
@@ -3299,6 +3612,23 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }}
     />
   );
+
+  const contextPanel = (close?: () => void) =>
+    contextView && (
+      <Suspense fallback={<p role="status">Wczytuję…</p>}>
+        <QuickContextBubble
+          view={contextView}
+          task={contextTask}
+          deciding={decidingApproval}
+          onApprove={(id) => void handleDecideApproval(id, true)}
+          onDeny={(id) => void handleDecideApproval(id, false)}
+          onClose={() => {
+            setContextView(null);
+            close?.();
+          }}
+        />
+      </Suspense>
+    );
 
   if (windowMode === "floating") {
     return (
@@ -3324,6 +3654,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           feeling={feeling}
           onBoop={handleBoop}
           onOpenPlugins={() => void openFullView("plugins")}
+          orbital={orbital}
+          timers={countdowns}
+          onPauseTimer={transport.pauseReminder ? (id, paused) => void pauseReminder(id, paused) : undefined}
+          onCancelTimer={(id) => void removeReminder(id)}
+          onOrbitalTask={showTask}
           helpPanel={
             <Suspense fallback={<p role="status">Wczytuję…</p>}>
               <HelpSheet />
@@ -3380,6 +3715,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           listening={voiceSessionActive}
           voiceDisabled={voiceDisabled || voiceBusy}
           visionDisabled={!backendOnline || submitting || streamingAI || isTaskActive(currentTask)}
+          microphone={microphone}
+          microphoneShortcut={desktopSettings?.mic_shortcut ?? DEFAULT_MIC_KEYS}
+          microphoneNotice={microphoneNotice}
+          onToggleMicrophone={toggleMicrophone}
+          onQuickContext={transport.quickContext && backendOnline ? () => void runQuickContext() : undefined}
+          contextPanel={contextPanel}
           clipboardPanel={
             clipboardOffer ? (
               <ClipboardQuickActionsBar
@@ -3394,7 +3735,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }
           timersPanel={
             transport.getReminders ? (
-              <RemindersPanel reminders={reminders} onRemove={(id) => void removeReminder(id)} />
+              <RemindersPanel
+                reminders={reminders}
+                onRemove={(id) => void removeReminder(id)}
+                onPause={transport.pauseReminder ? (id, paused) => void pauseReminder(id, paused) : undefined}
+              />
             ) : null
           }
           timerCount={reminders?.active.length ?? 0}
@@ -3438,7 +3783,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     );
   }
 
-  const hasContent = showTaskInHud || showChatInHud;
+  const hasContent = showTaskInHud || showChatInHud || demo !== null;
   const openTask = () => {
     setAssistantPanelMode("task");
     setView("assistant");
@@ -3522,7 +3867,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       }),
     },
     {
-      label: "Karteczka (/note)",
+      label: "Karteczka (/karteczka)",
       icon: <ClipboardIcon />,
       run: fromDock(() => {
         playUiSound("clickAction");
@@ -3555,7 +3900,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       timers={reminders?.active}
       onCancelTimer={(id) => void removeReminder(id)}
       playing={
-        speaking ? (
+        speaking && !demoLive ? (
           <PlayingPill
             text={!xttsChosen ? `Czyta: ${voiceName}` : xtts?.online === false ? "Czyta głos zastępczy" : `XTTS-v2 — ${voiceName}`}
             buttonLabel="Przerwij mowę"
@@ -3572,6 +3917,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         history: commandHistory,
         actions: orbActions,
         disabled: !backendOnline || commandBusy,
+        clearOnly: demoLive,
         waiting,
         onStop: stopOutput,
         transport,
@@ -3611,14 +3957,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         dnd={dnd}
         eyesEnabled={eyesEnabled}
         orbOpen={drawerOpen}
-        persona={aiStatus?.persona ?? "konkret"}
+        personaMode={aiStatus?.persona_mode}
         xpStats={xpStats}
         scratchpadOpen={scratchpadOpen}
         ambientOpen={ambientOpen}
         ambientPlaying={ambientPlaying}
-        onSelectPersona={(nextPersona: PersonaId) => {
+        timers={reminders?.active}
+        onOpenTimers={() => void openFullView(transport.getHud ? "hud" : "assistant")}
+        onSelectPersonaMode={(next: PersonaMode) => {
           playUiSound("clickAction");
-          void handleUpdateAIConfig({ persona: nextPersona });
+          void handleUpdateAIConfig({ persona_mode: next });
         }}
         onToggleScratchpad={() => {
           playUiSound("clickAction");
@@ -3683,6 +4031,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       {!orbDock && sparePills.length > 0 && (
         <div className="relative z-20 flex shrink-0 justify-end px-4 pt-3">
           <PillStack items={sparePills} />
+        </div>
+      )}
+
+      {contextView && (
+        <div className="aether-tile-enter absolute top-16 right-4 z-30 w-80 rounded-2xl border border-edge bg-solid p-3">
+          {contextPanel()}
         </div>
       )}
 
@@ -3808,8 +4162,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 ) : null
               }
               chatTile={
-                showChatInHud ? (
-                  <AssistantResponseCard
+                showChatInHud || demoStage ? (
+                  <>
+                  {showChatInHud && <AssistantResponseCard
                     messages={messages}
                     streamingText={streamingText}
                     streaming={streamingAI}
@@ -3818,7 +4173,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                     streamWarning={streamWarning}
                     renderActions={replyActions}
                     onEdit={handleEditMessage}
-                  />
+                  />}
+                  {demoStage && <div className={showChatInHud ? "pt-6" : ""}>{demoStage}</div>}
+                  </>
                 ) : null
               }
             />
@@ -3881,9 +4238,13 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               />
             )}
 
-            {(reminders?.active.length ?? 0) > 0 && (
+            {countdowns.length > 0 && (
               <div className="aether-card w-full bg-surface p-4">
-                <RemindersPanel reminders={reminders} onRemove={(id) => void removeReminder(id)} />
+                <RemindersPanel
+                reminders={reminders}
+                onRemove={(id) => void removeReminder(id)}
+                onPause={transport.pauseReminder ? (id, paused) => void pauseReminder(id, paused) : undefined}
+              />
               </div>
             )}
 
@@ -3917,7 +4278,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           </div>
           <div className="shrink-0 px-4 pt-2 pb-3">
           <div className="mx-auto flex w-full max-w-[clamp(42rem,72%,64rem)] flex-col items-center gap-2">
-            {speaking && !voiceSessionActive && (
+            {speaking && !voiceSessionActive && !demoLive && (
               <button
                 type="button"
                 data-testid="stop-speaking-btn"
@@ -3931,6 +4292,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             <CommandInput
               onSubmit={async (command) => void (await handleSubmitCommand(command))}
+              onSubmitLive={(command, interactive) => void startDemo(demoRequest(command, interactive ? "interactive" : "full"))}
               onAttachFile={attachFile}
               searchFiles={searchFiles}
               onToggleSearchFiles={transport.askKnowledge ? () => setSearchFiles((prev) => !prev) : undefined}
@@ -3938,10 +4300,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
                 !backendOnline ||
                 isTaskActive(currentTask) ||
                 currentTask?.status === "paused" ||
-                streamingAI
+                streamingAI ||
+                demoLive
               }
               submitting={submitting}
-              onStop={streamingAI ? () => streamAbortRef.current?.abort() : undefined}
+              clearOnly={demoLive}
+              onStop={demoLive ? endDemo : streamingAI ? () => streamAbortRef.current?.abort() : undefined}
               waiting={waiting}
               draft={drafts.composer}
               inputRef={composerRef}
@@ -3952,7 +4316,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               onOpenAISettings={() => openSettingsTab("ai")}
               commandHistory={commandHistory}
               errorMessage={commandError}
-              noticeMessage={commandNotice}
+              noticeMessage={microphoneNotice ?? commandNotice}
+              microphone={microphone}
+              microphoneShortcut={desktopSettings?.mic_shortcut ?? DEFAULT_MIC_KEYS}
+              onToggleMicrophone={toggleMicrophone}
               transport={transport}
               geminiReady={isGeminiReady}
               geminiModel={aiStatus?.selected_model ?? aiStatus?.configured_model ?? null}
@@ -4033,6 +4400,12 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               setComposerFocus((prev) => prev + 1);
             }}
             onXPAwarded={(source) => void awardXP(source)}
+            xpStats={xpStats}
+            onXPChanged={setXpStats}
+            orbStyle={orbStyle}
+            onOrbStyle={({ skin, eyes }) =>
+              setDesktopSettings((prev) => prev && { ...prev, orb_skin: skin, orb_eye_style: eyes })
+            }
             onOpenSettingsTab={(tabId) => {
               setSettingsTab(tabId);
               setView("settings");
@@ -4055,8 +4428,34 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           />
         )}
 
+        {view === "hud" && transport.getHud && (
+          <HudView transport={transport} onToggleMicrophone={toggleMicrophone && (() => setMicrophoneMuted())} />
+        )}
+
+        {view === "audit" && transport.getAudit && (
+          <AuditView
+            transport={transport}
+            onTask={(task) => {
+              showTask(task);
+              setView("assistant");
+            }}
+          />
+        )}
+
+        {view === "vault" && transport.getVault && (
+          <VaultView
+            transport={transport}
+            initialQuery={vaultQuery}
+            onTask={(task) => {
+              showTask(task);
+              setView("assistant");
+            }}
+          />
+        )}
+
         {view === "settings" && (
           <SettingsView
+            onOpenAudit={transport.getAudit ? () => setView("audit") : undefined}
             transport={transport}
             reminders={reminders}
             onRemoveReminder={(id) => void removeReminder(id)}

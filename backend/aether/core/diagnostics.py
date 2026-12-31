@@ -147,7 +147,7 @@ def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
         state = ("włączony" if enabled else "wyłączony") if ready else None
         return ToolCheck(name=name, available=ready, version=state, details=details)
 
-    wake = status.get("wake_word_engine") or {}
+    standby = status.get("standby") or {}
     paused = status.get("wake_monitor_reason")
     return [
         ToolCheck(
@@ -168,9 +168,9 @@ def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
         engine_check("voice_stt", status.get("stt_engine")),
         opt_in_check(
             "wake_word",
-            ready=bool(wake.get("available")) and mic_ok,
-            enabled=bool(status.get("wake_word_enabled")),
-            details=paused or (wake.get("reason") if mic_ok or not wake.get("available") else "Brak mikrofonu"),
+            ready=bool(standby.get("available")) and mic_ok,
+            enabled=bool(standby.get("enabled")),
+            details=paused or standby.get("reason") or (None if mic_ok else "Brak mikrofonu"),
         ),
         opt_in_check(
             "double_clap",

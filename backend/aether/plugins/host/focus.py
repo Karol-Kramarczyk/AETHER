@@ -81,17 +81,18 @@ class FocusService:
         self._reminders.cancel(row["reminder_id"])
         return self.stats() | {"summary": f"Zakończono skupienie po {round((now - row['started_at']) / 60)} min."}
 
-    def on_timer(self, reminder: dict[str, Any]) -> None:
-        """Called when any timer fires: closes the session and starts the break the user asked for."""
+    def on_timer(self, reminder: dict[str, Any]) -> bool:
+        """Called when any timer fires: closes the session and starts the break; True when a session was completed."""
         with self._store.transaction() as conn:
             row = conn.execute(
                 "SELECT * FROM focus_sessions WHERE reminder_id = ?;", (reminder["id"],)
             ).fetchone()
         if row is None:
-            return
+            return False
         self._finish(row["id"], row["started_at"] + row["planned_seconds"], "completed")
         if row["break_seconds"] and not reminder.get("late"):
             self._reminders.create("reminder", "Koniec przerwy", self._clock() + row["break_seconds"])
+        return True
 
     def stats(self) -> dict[str, Any]:
         active = self._settle()

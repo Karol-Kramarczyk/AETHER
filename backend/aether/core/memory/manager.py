@@ -284,6 +284,7 @@ class MemoryManager:
         try:
             res = subprocess.run(
                 [git_exe, *args],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 cwd=str(self._project_root),
                 shell=False,
                 capture_output=True,

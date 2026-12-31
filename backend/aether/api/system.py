@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sys
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Callable, Literal, Protocol, get_args
+from typing import Any, Callable, Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,8 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from aether.api.security import require_session_token
 from aether.browser.adapter import abort_active_browser_sessions
 from aether.config.logging_setup import redact_text
+from aether.core.autostart import AutostartError, AutostartService
 from aether.core.clipboard_history import ClipboardHistory
-from aether.core.xp_stats import XPSource
+from aether.core.language import LanguageChoice
+from aether.core.xp_stats import ClientXPSource
+from aether.extensions.host_bridge import SETTING_ORB_EYE_STYLE, SETTING_ORB_SKIN, OrbEyeStyle, OrbSkin
+from aether.core.quick_context import classify
 from aether.core.tasks.computer_commands import single_step_plan
 from aether.core.tasks.manager import TaskConflictError
 from aether.core.tasks.models import TaskPlan
@@ -39,6 +41,7 @@ SETTING_CLIPBOARD_HISTORY = "desktop.clipboard_history_enabled"
 SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
 SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
 SETTING_ORB_EYES = "desktop.orb_eyes_enabled"
+SETTING_ORB_CONTEXT_BARS = "desktop.orb_context_bars_enabled"
 SETTING_UI_SOUNDS = "desktop.ui_sounds_enabled"
 SETTING_AUTO_DND_FULLSCREEN = "desktop.auto_dnd_fullscreen"
 SETTING_ORB_SIDE = "desktop.orb_panel_side"
@@ -49,54 +52,18 @@ Theme = Literal["obsidian-glass", "obsidian-matte"]
 DEFAULT_THEME: Theme = "obsidian-glass"  # also replaces the themes of older versions
 OrbPanelSide = Literal["right", "left"]
 Accent = Literal["theme", "violet", "ice", "emerald", "graphite"]
+SETTING_MIC_SHORTCUT = "desktop.mic_shortcut"
+SETTING_SCENE_SHORTCUT = "desktop.scene_shortcut"
+SETTING_CONTEXT_SHORTCUT = "desktop.context_shortcut"
+# The shell registers only these, so the interface can never take an arbitrary key away from Windows.
+GlobalShortcut = Literal[
+    "Ctrl+Shift+M", "Ctrl+Alt+M", "Ctrl+Alt+N", "Ctrl+Alt+E", "Ctrl+Alt+G", "Ctrl+Alt+Q", "Ctrl+Shift+E", "Ctrl+Alt+F8", "F8",
+    "disabled",
+]
+DEFAULT_MIC_SHORTCUT: GlobalShortcut = "Ctrl+Shift+M"
+FIXED_SHORTCUTS = {"Ctrl+Alt+F9": "Kill-Switch", "Ctrl+Shift+Space": "Push-to-Talk"}
 CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
 DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
-
-class AutostartAdapter(Protocol):
-    """Injectable adapter for Windows Startup registration."""
-
-    def set_enabled(self, enabled: bool) -> bool: ...
-
-
-class NoOpAutostartAdapter:
-    """Safe default adapter used in dev/tests (never touches Windows Registry)."""
-
-    def __init__(self) -> None:
-        self.last_enabled: bool | None = None
-
-    def set_enabled(self, enabled: bool) -> bool:
-        self.last_enabled = bool(enabled)
-        return self.last_enabled
-
-
-class Win32RegistryAutostartAdapter:
-    """Windows HKCU\\...\\Run autostart manager for packaged desktop builds."""
-
-    RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-    VALUE_NAME = "AETHER"
-
-    def __init__(self, executable_path: Path | None = None) -> None:
-        self._executable = executable_path or Path(sys.executable)
-
-    def set_enabled(self, enabled: bool) -> bool:
-        if os.name != "nt":
-            return False
-        import winreg
-
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            self.RUN_KEY,
-            0,
-            winreg.KEY_SET_VALUE,
-        ) as key:
-            if enabled:
-                winreg.SetValueEx(key, self.VALUE_NAME, 0, winreg.REG_SZ, f'"{self._executable}"')
-            else:
-                try:
-                    winreg.DeleteValue(key, self.VALUE_NAME)
-                except FileNotFoundError:
-                    pass
-        return bool(enabled)
 
 
 class DesktopSettingsModel(BaseModel):
@@ -113,11 +80,18 @@ class DesktopSettingsModel(BaseModel):
     clipboard_private_log: bool = False
     orb_widget_enabled: bool = False
     orb_eyes_enabled: bool = True
+    orb_context_bars_enabled: bool = True
     ui_sounds_enabled: bool = True
     auto_dnd_fullscreen: bool = True
+    mic_shortcut: GlobalShortcut = DEFAULT_MIC_SHORTCUT
+    scene_shortcut: GlobalShortcut = "disabled"
+    context_shortcut: GlobalShortcut = "disabled"
     orb_panel_side: OrbPanelSide = "right"
     theme: Theme = DEFAULT_THEME
     accent: Accent = "theme"
+    # Read-only here: changed by the Orb Forge extension.
+    orb_skin: OrbSkin = "default"
+    orb_eye_style: OrbEyeStyle = "classic"
 
 
 class DesktopSettingsUpdateRequest(BaseModel):
@@ -134,8 +108,12 @@ class DesktopSettingsUpdateRequest(BaseModel):
     clipboard_private_log: bool | None = None
     orb_widget_enabled: bool | None = None
     orb_eyes_enabled: bool | None = None
+    orb_context_bars_enabled: bool | None = None
     ui_sounds_enabled: bool | None = None
     auto_dnd_fullscreen: bool | None = None
+    mic_shortcut: GlobalShortcut | None = None
+    scene_shortcut: GlobalShortcut | None = None
+    context_shortcut: GlobalShortcut | None = None
     orb_panel_side: OrbPanelSide | None = None
     theme: Theme | None = None
     accent: Accent | None = None
@@ -185,6 +163,42 @@ def _read_bool_setting(store: Any, key: str, default: bool) -> bool:
     return str(raw).strip().lower() == "true"
 
 
+def _push_to_talk(store: Any) -> str:
+    return (store.get_setting("voice.push_to_talk_shortcut", "") or "").strip()
+
+
+def shortcut_owners(store: Any, command_bar: str, mic: str, scene: str, context: str) -> list[tuple[str, str]]:
+    """Every global shortcut with the name of its action, the most important first."""
+    owners = [
+        *FIXED_SHORTCUTS.items(), (_push_to_talk(store), "Push-to-Talk"), (command_bar, "Pasek poleceń Orba"),
+        (mic, "Wyciszenie mikrofonu"), (scene, "Scena"), (context, "Szybka akcja kontekstowa"),
+    ]  # fmt: skip
+    return [(keys, name) for keys, name in owners if keys and keys != "disabled"]
+
+
+def shortcut_collision(owners: list[tuple[str, str]]) -> str | None:
+    seen: dict[str, str] = {}
+    for keys, name in owners:
+        other = seen.setdefault(keys.replace(" ", "").lower(), name)
+        if other != name:
+            return f"Skrót {keys} jest już zajęty: {other}. Wybierz inny."
+    return None
+
+
+def _global_shortcuts(store: Any, command_bar: str) -> dict[str, Any]:
+    """Saved shortcuts; one that repeats an earlier one (e.g. from an old backup) stays unassigned."""
+    chosen: dict[str, Any] = {}
+    for field, key, default in (
+        ("mic", SETTING_MIC_SHORTCUT, DEFAULT_MIC_SHORTCUT), ("scene", SETTING_SCENE_SHORTCUT, "disabled"),
+        ("context", SETTING_CONTEXT_SHORTCUT, "disabled"),
+    ):  # fmt: skip
+        saved = store.get_setting(key, default)
+        saved = saved if saved in get_args(GlobalShortcut) else default
+        attempt = {"mic": "disabled", "scene": "disabled", "context": "disabled"} | chosen | {field: saved}
+        chosen[field] = "disabled" if shortcut_collision(shortcut_owners(store, command_bar, **attempt)) else saved
+    return {f"{field}_shortcut": keys for field, keys in chosen.items()}
+
+
 def load_desktop_settings(store: Any) -> DesktopSettingsModel:
     shortcut = store.get_setting(SETTING_COMMAND_BAR_SHORTCUT, DEFAULT_COMMAND_BAR_SHORTCUT)
     if shortcut not in get_args(CommandBarShortcut):
@@ -192,6 +206,8 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
     theme = store.get_setting(SETTING_THEME)
     accent = store.get_setting(SETTING_ACCENT, "theme")
     side = store.get_setting(SETTING_ORB_SIDE, "right")
+    skin = store.get_setting(SETTING_ORB_SKIN, "default")
+    eyes = store.get_setting(SETTING_ORB_EYE_STYLE, "classic")
     if theme is None and accent == "violet":
         accent = "theme"  # saved before themes existed, when violet was simply the default look
     return DesktopSettingsModel(
@@ -204,15 +220,19 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         ),
         minimize_to_tray=_read_bool_setting(store, SETTING_MINIMIZE_TO_TRAY, True),
         command_bar_shortcut=shortcut,
+        **_global_shortcuts(store, shortcut),
         clipboard_history_enabled=_read_bool_setting(store, SETTING_CLIPBOARD_HISTORY, False),
         clipboard_private_log=_read_bool_setting(store, SETTING_CLIPBOARD_PRIVATE_LOG, False),
         orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
         orb_eyes_enabled=_read_bool_setting(store, SETTING_ORB_EYES, True),
+        orb_context_bars_enabled=_read_bool_setting(store, SETTING_ORB_CONTEXT_BARS, True),
         ui_sounds_enabled=_read_bool_setting(store, SETTING_UI_SOUNDS, True),
         auto_dnd_fullscreen=_read_bool_setting(store, SETTING_AUTO_DND_FULLSCREEN, True),
         orb_panel_side=side if side in get_args(OrbPanelSide) else "right",
         theme=theme if theme in get_args(Theme) else DEFAULT_THEME,
         accent=accent if accent in get_args(Accent) else "theme",
+        orb_skin=skin if skin in get_args(OrbSkin) else "default",
+        orb_eye_style=eyes if eyes in get_args(OrbEyeStyle) else "classic",
     )
 
 
@@ -266,6 +286,7 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
         reason="Globalny Kill-Switch (Ctrl+Alt+F9)"
     )
     killed_sandbox = terminate_active_sandbox_processes()
+    request.app.state.dev_operator.stop()
     browser_adapter = getattr(tool_ctx, "browser_adapter", None) if tool_ctx is not None else None
     aborted_browsers = abort_active_browser_sessions(browser_adapter)
 
@@ -351,11 +372,26 @@ def update_desktop_settings(
 ) -> dict[str, Any]:
     """Update desktop/tray/Floating Orb/Clipboard preferences."""
     store = request.app.state.store
+    shortcuts = {
+        "command_bar": payload.command_bar_shortcut, "mic": payload.mic_shortcut, "scene": payload.scene_shortcut,
+        "context": payload.context_shortcut,
+    }  # fmt: skip
+    if any(shortcuts.values()):
+        saved = load_desktop_settings(store)
+        wanted = {name: keys or getattr(saved, f"{name}_shortcut") for name, keys in shortcuts.items()}
+        if problem := shortcut_collision(shortcut_owners(store, **wanted)):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
+        for key, keys in (
+            (SETTING_MIC_SHORTCUT, payload.mic_shortcut), (SETTING_SCENE_SHORTCUT, payload.scene_shortcut),
+            (SETTING_CONTEXT_SHORTCUT, payload.context_shortcut),
+        ):  # fmt: skip
+            if keys is not None:
+                store.set_setting(key, keys)
     if payload.autostart_enabled is not None:
-        adapter: AutostartAdapter = getattr(
-            request.app.state, "autostart_adapter", NoOpAutostartAdapter()
-        )
-        adapter.set_enabled(payload.autostart_enabled)
+        try:
+            _autostart(request).set_enabled(payload.autostart_enabled)
+        except AutostartError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         store.set_setting(SETTING_AUTOSTART, "true" if payload.autostart_enabled else "false")
     if payload.clipboard_quick_actions_enabled is not None:
         store.set_setting(
@@ -378,6 +414,7 @@ def update_desktop_settings(
         (SETTING_CLIPBOARD_PRIVATE_LOG, payload.clipboard_private_log),
         (SETTING_ORB_WIDGET, payload.orb_widget_enabled),
         (SETTING_ORB_EYES, payload.orb_eyes_enabled),
+        (SETTING_ORB_CONTEXT_BARS, payload.orb_context_bars_enabled),
         (SETTING_UI_SOUNDS, payload.ui_sounds_enabled),
         (SETTING_AUTO_DND_FULLSCREEN, payload.auto_dnd_fullscreen),
     ):
@@ -404,6 +441,43 @@ def update_desktop_settings(
         session_id=sid if sid and sid != "uninitialized" else None,
     )
     return load_desktop_settings(store).model_dump()
+
+
+def _autostart(request: Request) -> AutostartService:
+    return request.app.state.autostart
+
+
+class AutostartRepairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed_risk: Literal["R2"] | None = None
+
+
+@router.get("/autostart")
+def get_autostart_status(request: Request) -> dict[str, Any]:
+    """What Windows will really start, including broken entries left by older versions."""
+    return _autostart(request).status()
+
+
+@router.post("/autostart/repair")
+def repair_autostart(payload: AutostartRepairRequest, request: Request) -> dict[str, Any]:
+    """Remove broken AETHER entries and the old JARVIS ones; every other program is left alone."""
+    store = request.app.state.store
+    service = _autostart(request)
+    confirmed = payload.confirmed_risk == "R2"
+    removed = service.repair() if confirmed else []
+    sid = request.app.state.session_id
+    store.record_security_event(
+        session_id=sid if sid != "uninitialized" else None,
+        tool_name="system.autostart_repair",
+        risk_level="R2",
+        decision="allowed" if confirmed else "denied",
+        reason=f"Usunięte wpisy autostartu: {', '.join(removed) or 'brak'}." if confirmed else "Brak potwierdzenia R2.",
+    )
+    if not confirmed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ta zmiana wymaga potwierdzenia R2.")
+    store.set_setting(SETTING_AUTOSTART, "true" if service.status()["enabled"] else "false")
+    return {**service.status(), "removed": removed}
 
 
 @router.get("/clipboard/monitor", response_model=ClipboardMonitorResponse)
@@ -495,11 +569,31 @@ def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: 
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
+@router.post("/quick-context", status_code=status.HTTP_201_CREATED)
+def start_quick_context(request: Request) -> dict[str, Any]:
+    """A local verdict on the clipboard at once; the answer of Gemini comes as a task, after the usual consent."""
+    state = request.app.state
+    raw = _read_local_clipboard_text(request).strip()
+    if not raw:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Schowek nie zawiera tekstu do przetworzenia.")
+    masked = state.ai_engine.redact_for_cloud(raw[:MAX_CLIPBOARD_CHARS])
+    verdict = classify(masked, state.language.current())
+    task, note = None, None
+    if state.ai_engine.is_api_key_configured():
+        plan = plan_clipboard_action(state, "context", masked)
+        try:
+            task = state.task_manager.submit_command(plan.title, resolved_plan=plan)
+        except TaskConflictError as exc:
+            note = str(exc)
+    else:
+        note = "Pełna analiza wymaga klucza Google Gemini."
+    return {"kind": verdict.kind, "title": verdict.title, "detail": verdict.detail, "task": task, "note": note}
+
+
 class XPAwardRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source: XPSource
-    points: int | None = Field(default=None, ge=1, le=100)
+    source: ClientXPSource
 
 
 @router.get("/xp")
@@ -511,4 +605,21 @@ def get_xp_stats(request: Request) -> dict[str, Any]:
 @router.post("/xp/award")
 def award_xp_stats(payload: XPAwardRequest, request: Request) -> dict[str, Any]:
     """Award local XP for completed focus/blitz/mode sessions."""
-    return request.app.state.xp_service.award(payload.source, points=payload.points)
+    return request.app.state.xp_service.award(payload.source)
+
+
+class LanguageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    choice: LanguageChoice
+
+
+@router.get("/language")
+def get_language(request: Request) -> dict[str, Any]:
+    """The language in use and where it comes from: the user, the installer or Windows."""
+    return request.app.state.language.snapshot()
+
+
+@router.put("/language")
+def set_language(payload: LanguageRequest, request: Request) -> dict[str, Any]:
+    return request.app.state.language.choose(payload.choice)

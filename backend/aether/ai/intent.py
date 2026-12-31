@@ -19,7 +19,7 @@ from aether.ai.tool_retriever import (
     retrieve_top_k_tools,
 )
 from aether.config.logging_setup import redact_text
-from aether.core.tasks.computer_commands import bind_launched_app
+from aether.core.tasks.computer_commands import bind_launched_app, wants_browser
 from aether.core.tasks.models import PlannedStep, TaskPlan
 from aether.tools.models import RiskLevel, ToolExecutionContext, UnknownToolError, max_risk_level
 from aether.tools.registry import ToolRegistry
@@ -53,9 +53,6 @@ _APP_SYNONYMS: dict[str, str] = {
     "przeglądarkę": "browser",
     "przegladarka": "browser",
     "przegladarke": "browser",
-    "chrome": "browser",
-    "edge": "browser",
-    "firefox": "browser",
     "windows terminal": "wt",
     "terminal": "wt",
     "terminala": "wt",
@@ -150,6 +147,7 @@ _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
 _LEADING_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
 _TRAILING_FENCE_RE = re.compile(r"\s*```$")
 _CACHE_TTL_SECONDS = 60.0
+_OPEN_URL = "computer.open_url"
 _CACHE_MAX_ENTRIES = 32
 _MAX_LLM_PLAN_STEPS = 6
 
@@ -270,6 +268,11 @@ def build_intent_system_prompt(
     if playbook_hints and playbook_hints.strip():
         lines.append("")
         lines.append(playbook_hints.strip())
+    if selected_names is None or _OPEN_URL in selected_names:
+        lines += [
+            '"open the GitHub page" -> {"intent":"tool","tool_name":"computer.open_url","arguments":{"url":"https://github.com"}}',
+            '"wyszukaj w przeglądarce kurs euro" -> {"intent":"tool","tool_name":"computer.open_url","arguments":{"url":"https://www.google.com/search?q=kurs+euro"}}',
+        ]
     lines.extend(
         [
             "",
@@ -278,6 +281,15 @@ def build_intent_system_prompt(
         ]
     )
     return "\n".join(lines)
+
+
+def _with_browser(command: str, names: tuple[str, ...], registry: ToolRegistry, ctx: ToolExecutionContext) -> tuple[str, ...]:
+    """The ranking may miss the tool that opens a page; a command about the web always gets it when it is available."""
+    if _OPEN_URL in names or not wants_browser(command):
+        return names
+    if all(spec.name != _OPEN_URL for spec in registry.get_eligible_specs(ctx, include_r4=False, include_unavailable=False)):
+        return names
+    return (_OPEN_URL, *names[: MAX_ROUTER_TOP_K - 1])
 
 
 def _resolve_tool_alias(
@@ -608,6 +620,7 @@ def evaluate_llm_intent(
                 status="rejected",
                 rejected_tool=tool_name,
                 reason=f"Odrzucono nieznane narzędzie '{tool_name}' (brak w Tool Registry).",
+                error_detail="unknown_tool",
             )
 
         # Reject any attempt by the LLM to alter/lower the tool's true risk level.
@@ -639,6 +652,7 @@ def evaluate_llm_intent(
                 status="rejected",
                 rejected_tool=spec.name,
                 reason=avail_reason or f"Narzędzie '{spec.name}' jest obecnie niedostępne.",
+                error_detail="unavailable",
             )
 
         opt_fields = frozenset(
@@ -815,16 +829,17 @@ class HybridIntentPlanner:
             include_r4=False,
             include_unavailable=False,
         )
+        selected = _with_browser(cleaned, retrieval.selected_names, self._registry, self._ctx)
         system_prompt = build_intent_system_prompt(
             self._registry,
             self._ctx,
-            allowed_tool_names=retrieval.selected_names,
+            allowed_tool_names=selected,
             playbook_hints=playbook_hints,
         )
         completion = await self._ai_engine.generate_intent_completion_detailed(system_prompt, cleaned)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         provider_used = completion.provider
-        tools_considered = len(retrieval.selected_names)
+        tools_considered = len(selected)
 
         if completion.content is None:
             self.discard_cached_plan(cleaned)
@@ -846,7 +861,7 @@ class HybridIntentPlanner:
                 provider=provider_used,
                 tools_considered=tools_considered,
                 total_tools=retrieval.total_eligible,
-                selected_tools=retrieval.selected_names,
+                selected_tools=selected,
             )
 
         evaluated = evaluate_llm_intent(completion.content, cleaned, self._registry, self._ctx)
@@ -859,7 +874,7 @@ class HybridIntentPlanner:
             provider=provider_used,
             tools_considered=tools_considered,
             total_tools=retrieval.total_eligible,
-            selected_tools=retrieval.selected_names,
+            selected_tools=selected,
         )
         if outcome.status == "tool_plan" and outcome.plan is not None:
             self._cache_plan(cleaned, outcome.plan)

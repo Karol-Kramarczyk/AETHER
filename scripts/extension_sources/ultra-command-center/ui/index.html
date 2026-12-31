@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PC Command Center — AETHER Ultra</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (min-width: 860px) { .charts { grid-template-columns: repeat(4, 1fr); } }
+    @media (max-width: 420px) { .charts { grid-template-columns: 1fr; } }
+    .value { font-size: 24px; font-weight: 600; }
+    .plot { position: relative; height: 74px; margin-top: 6px; touch-action: none; }
+    .plot svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .plot .tip {
+      position: absolute; top: -8px; padding: 2px 8px; border-radius: 8px; background: #0a1220; border: 1px solid var(--border-strong);
+      font-size: 12px; white-space: nowrap; pointer-events: none; transform: translateX(-50%);
+    }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--border); font-weight: 400; }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { color: var(--muted); font-size: 12px; }
+    .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+    .modes .card { display: flex; flex-direction: column; gap: 10px; }
+    .modes label { justify-content: space-between; }
+    .modes label > :last-child:not([type="checkbox"]) { width: 128px; }
+    .modes label.wide { flex-direction: column; align-items: stretch; gap: 4px; }
+    .modes label.wide > :last-child { width: 100%; }
+    .modes .primary { margin-top: auto; }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <div class="grow"><h1 data-t="title"></h1><p class="muted" data-t="intro"></p></div>
+    <button id="view"></button>
+  </header>
+  <section class="charts" id="charts"></section>
+  <section class="card" id="table" hidden></section>
+  <h2 data-t="modes"></h2>
+  <section class="modes" id="modes"></section>
+  <p id="status" class="muted" role="status"></p>
+  <script>
+    const EXTENSION_ID = "ultra-command-center";
+    const TEXT = {
+      pl: {
+        title: "Centrum Dowodzenia PC", intro: "Obciążenie komputera z ostatnich 2 minut. Pomiar trwa tylko, gdy to okno jest otwarte.",
+        table: "Pokaż tabelę", chart: "Pokaż wykresy", cpu: "Procesor", ram: "Pamięć RAM", gpu: "Karta graficzna", disk: "Dysk",
+        now: "Teraz", average: "Średnio", peak: "Najwięcej", measure: "Pomiar", none: "brak danych", noGpu: "Potrzebna karta NVIDIA ze sterownikiem",
+        used: "{0} z {1} GB", vram: "VRAM {0} z {1} GB · {2}°C", io: "odczyt i zapis", ago: "{0} s temu",
+        modes: "Tryby", focus: "Skupienie", game: "Gra", work: "Praca", focusInfo: "Cisza i sesja skupienia; ukończona daje XP.",
+        gameInfo: "Bez powiadomień, z głośnością do gry.", workInfo: "Powiadomienia wracają, a potrzebny program się otwiera.",
+        minutes: "Minuty", sound: "Dźwięk", volume: "Głośność (%)", app: "Program", dnd: "Nie przeszkadzać",
+        close: "Zamknij programy (R3)", closeHint: "np. Discord.exe, Spotify.exe", start: "Uruchom tryb", noApp: "Żaden", keep: "bez zmian",
+        silent: "Cisza", rain: "Deszcz", brown: "Szum brązowy", pink: "Szum różowy", drone: "Ciepły ton",
+        done: "Tryb „{0}” uruchomiony.", failed: "Nie udało się uruchomić trybu.", tooMany: "Podaj najwyżej 5 programów.",
+        notepad: "Notatnik", calc: "Kalkulator", explorer: "Eksplorator plików", browser: "Przeglądarka",
+      },
+      en: {
+        title: "PC Command Center", intro: "Computer load over the last 2 minutes. It is measured only while this window is open.",
+        table: "Show table", chart: "Show charts", cpu: "Processor", ram: "Memory", gpu: "Graphics card", disk: "Disk",
+        now: "Now", average: "Average", peak: "Highest", measure: "Reading", none: "no data", noGpu: "Needs an NVIDIA card with its driver",
+        used: "{0} of {1} GB", vram: "VRAM {0} of {1} GB · {2}°C", io: "read and write", ago: "{0} s ago",
+        modes: "Modes", focus: "Focus", game: "Game", work: "Work", focusInfo: "Quiet and a focus session; finishing it earns XP.",
+        gameInfo: "No notifications, with the volume set for a game.", workInfo: "Notifications are back and the program you need opens.",
+        minutes: "Minutes", sound: "Sound", volume: "Volume (%)", app: "Program", dnd: "Do Not Disturb",
+        close: "Close programs (R3)", closeHint: "e.g. Discord.exe, Spotify.exe", start: "Start mode", noApp: "None", keep: "unchanged",
+        silent: "Silence", rain: "Rain", brown: "Brown noise", pink: "Pink noise", drone: "Warm drone",
+        done: "“{0}” mode is on.", failed: "The mode could not be started.", tooMany: "Name at most 5 programs.",
+        notepad: "Notepad", calc: "Calculator", explorer: "File Explorer", browser: "Web browser",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    const NS = "http://www.w3.org/2000/svg";
+    const EVERY = 2000, KEEP = 60, W = 240, H = 74;
+    const CHARTS = {
+      cpu: { read: (m) => m.cpu_percent, unit: "%", max: 100, note: () => "" },
+      ram: { read: (m) => m.ram_percent, unit: "%", max: 100, note: (m) => t("used", number(m.ram_used_gb), number(m.ram_total_gb)) },
+      gpu: {
+        read: (m) => m.gpu?.utilization_percent ?? null, unit: "%", max: 100,
+        note: (m) => (m.gpu ? t("vram", number(m.gpu.vram_used_mb / 1024), number(m.gpu.vram_total_mb / 1024), m.gpu.temperature_c) : t("noGpu")),
+      },
+      disk: { read: (m) => m.disk_mb_s, unit: " MB/s", note: () => t("io") },
+    };
+    const readings = [];
+    let asTable = false;
+    let modes = {
+      focus: { dnd: true, minutes: 25, sound: "rain" },
+      game: { dnd: true, volume: 70, close: "" },
+      work: { dnd: false, app: "code", close: "" },
+    };
+    const number = (value) => value.toLocaleString(lang, { maximumFractionDigits: value >= 100 ? 0 : 1 });
+    const shown = (key, value) => (value === null || value === undefined ? "—" : `${number(value)}${CHARTS[key].unit}`);
+    const series = (key) => readings.map(CHARTS[key].read);
+    const svg = (tag, attributes) => {
+      const node = document.createElementNS(NS, tag);
+      Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+      return node;
+    };
+
+    function card(key) {
+      const plot = el("div", { className: "plot" });
+      const box = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img" });
+      const still = { "vector-effect": "non-scaling-stroke" };
+      box.append(
+        ...[0, H / 2, H].map((y) => svg("line", { x1: 0, x2: W, y1: y, y2: y, stroke: "rgba(255,255,255,0.07)", ...still })),
+        svg("path", { class: "area", fill: "#3987e5", "fill-opacity": 0.12 }),
+        svg("path", { class: "line", fill: "none", stroke: "#3987e5", "stroke-width": 2, "stroke-linejoin": "round", ...still }),
+        svg("line", { class: "cross", y1: 0, y2: H, stroke: "rgba(255,255,255,0.45)", visibility: "hidden", ...still }),
+      );
+      const tip = el("span", { className: "tip", hidden: true });
+      plot.append(box, tip);
+      plot.onpointermove = (event) => {
+        const area = plot.getBoundingClientRect();
+        const back = Math.round((1 - (event.clientX - area.left) / area.width) * (KEEP - 1));
+        const index = readings.length - 1 - back;
+        const value = readings[index] && CHARTS[key].read(readings[index]);
+        const ok = value !== null && value !== undefined && value !== false;
+        const x = (1 - back / (KEEP - 1)) * 100;
+        tip.hidden = !ok;
+        tip.style.left = `clamp(52px, ${x}%, calc(100% - 52px))`;
+        if (ok) tip.textContent = `${shown(key, value)} · ${t("ago", (back * EVERY) / 1000)}`;
+        const cross = box.querySelector(".cross");
+        cross.setAttribute("visibility", ok ? "visible" : "hidden");
+        cross.setAttribute("x1", (x / 100) * W);
+        cross.setAttribute("x2", (x / 100) * W);
+      };
+      plot.onpointerleave = () => {
+        tip.hidden = true;
+        box.querySelector(".cross").setAttribute("visibility", "hidden");
+      };
+      const node = el("article", { className: "card" }, el("h2", { textContent: t(key) }), el("div", { className: "value" }), el("p", { className: "muted note" }), plot);
+      node.dataset.chart = key;
+      return node;
+    }
+    function drawCharts() {
+      const last = readings.at(-1);
+      if (!last) return;
+      for (const [key, chart] of Object.entries(CHARTS)) {
+        const node = document.querySelector(`[data-chart="${key}"]`);
+        const values = series(key);
+        const top = chart.max || Math.max(10, ...values.map((value) => value || 0)) * 1.1;
+        node.querySelector(".value").textContent = shown(key, chart.read(last));
+        node.querySelector(".note").textContent = chart.note(last) || "\u00a0";
+        node.querySelector("svg").setAttribute("aria-label", `${t(key)}: ${shown(key, chart.read(last))}`);
+        let line = "", area = "", from = null, x = 0;
+        values.forEach((value, index) => {
+          if (value === null || value === undefined) { from = null; return; }
+          x = ((KEEP - values.length + index) / (KEEP - 1)) * W;
+          const y = H - (Math.min(value, top) / top) * H;
+          if (from === null) { line += `M${x} ${y}`; area += `M${x} ${H}L${x} ${y}`; from = x; }
+          else { line += `L${x} ${y}`; area += `L${x} ${y}`; }
+          if (index === values.length - 1 || values[index + 1] == null) area += `L${x} ${H}Z`;
+        });
+        node.querySelector(".line").setAttribute("d", line);
+        node.querySelector(".area").setAttribute("d", area);
+      }
+      if (asTable) drawTable();
+    }
+    function drawTable() {
+      const head = el("tr", {}, ...["measure", "now", "average", "peak"].map((key) => el("th", { textContent: t(key), scope: "col" })));
+      const rows = Object.keys(CHARTS).map((key) => {
+        const known = series(key).filter((value) => value !== null && value !== undefined);
+        const cells = known.length ? [CHARTS[key].read(readings.at(-1)), known.reduce((a, b) => a + b, 0) / known.length, Math.max(...known)] : [null, null, null];
+        return el("tr", {}, el("th", { textContent: t(key), scope: "row" }), ...cells.map((value) => el("td", { textContent: shown(key, value) })));
+      });
+      $("table").replaceChildren(el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows)));
+    }
+    function drawView() {
+      $("charts").hidden = asTable;
+      $("table").hidden = !asTable;
+      $("view").textContent = t(asTable ? "chart" : "table");
+      if (asTable) drawTable();
+    }
+
+    const field = (mode, key, label, input, wide = false) => {
+      input.dataset.field = `${mode}.${key}`;
+      if (input.type === "checkbox") input.checked = modes[mode][key];
+      else input.value = modes[mode][key];
+      input.onchange = () => {
+        modes[mode][key] = input.type === "checkbox" ? input.checked : input.type === "number" ? Math.min(+input.max, Math.max(+input.min, Math.round(+input.value) || 0)) : input.value;
+        if (input.type === "number") input.value = modes[mode][key];
+        aether.save({ modes });
+      };
+      return el("label", { className: wide ? "wide" : "" }, el("span", { textContent: t(label) }), input);
+    };
+    const pick = (options) => el("select", {}, ...options.map(([value, text]) => el("option", { value, textContent: text })));
+    const sounds = () => pick([["stop", t("silent")], ...["rain", "brown", "pink", "drone"].map((id) => [id, t(id)])]);
+    const apps = () => pick([["", t("noApp")], ["code", "Visual Studio Code"], ["wt", "Windows Terminal"], ...["browser", "explorer", "notepad", "calc"].map((id) => [id, t(id)])]);
+    const closing = (mode) => field(mode, "close", "close", el("input", { type: "text", maxLength: 300, placeholder: t("closeHint") }), true);
+    const minutes = () => el("input", { type: "number", min: 5, max: 180 });
+    const volume = () => el("input", { type: "number", min: 0, max: 100 });
+
+    async function run(mode) {
+      const chosen = modes[mode];
+      const names = [...new Set((chosen.close || "").split(/[,;\n]+/).map((name) => name.trim()).filter(Boolean))];
+      if (names.length > 5) return say(t("tooMany"), "error");
+      const steps = [{ kind: "dnd", enabled: chosen.dnd }];
+      if (mode === "focus") steps.push({ kind: "focus", minutes: chosen.minutes }, { kind: "sound", preset: chosen.sound });
+      else steps.push({ kind: "sound", preset: "stop" });
+      if (mode === "game") steps.push({ kind: "volume", volume: chosen.volume });
+      if (chosen.app) steps.push({ kind: "app", app: chosen.app });
+      steps.push(...names.map((process) => ({ kind: "close", process })));
+      try {
+        await aether.act("run_steps", { title: t(mode), steps });
+        say(t("done", t(mode)), "ok");
+      } catch (error) {
+        say(error.message, "error");
+      }
+    }
+    function drawModes() {
+      const dnd = (mode) => field(mode, "dnd", "dnd", el("input", { type: "checkbox" }));
+      const fields = {
+        focus: () => [dnd("focus"), field("focus", "minutes", "minutes", minutes()), field("focus", "sound", "sound", sounds())],
+        game: () => [dnd("game"), field("game", "volume", "volume", volume()), closing("game")],
+        work: () => [dnd("work"), field("work", "app", "app", apps()), closing("work")],
+      };
+      $("modes").replaceChildren(...Object.keys(fields).map((mode) => {
+        const button = el("button", { className: "primary", textContent: t("start"), onclick: () => run(mode) });
+        button.dataset.run = mode;
+        return el("article", { className: "card" }, el("div", {}, el("h2", { textContent: t(mode) }), el("p", { className: "muted", textContent: t(`${mode}Info`) })), ...fields[mode](), button);
+      }));
+    }
+    async function measure() {
+      if (!document.hidden) {
+        try {
+          readings.push(await aether.act("metrics"));
+          if (readings.length > KEEP) readings.shift();
+          drawCharts();
+        } catch (error) {
+          say(error.message, "error");
+        }
+      }
+      setTimeout(measure, EVERY);
+    }
+    let started = false;
+    function start(state) {
+      for (const mode of Object.keys(modes)) modes[mode] = { ...modes[mode], ...(state.modes?.[mode] || {}) };
+      $("charts").replaceChildren(...Object.keys(CHARTS).map(card));
+      $("view").onclick = () => { asTable = !asTable; drawView(); };
+      drawView();
+      drawModes();
+      drawCharts();
+      if (!started) { started = true; measure(); }
+    }
+    aether.ready();
+  </script>
+</body>
+</html>

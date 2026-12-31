@@ -126,7 +126,7 @@ export function AetherOrb({ state, label, rings, eyes, sleepy = false, coinflip 
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
-      <div role="img" aria-label={`Kula AETHER — stan: ${label}`} data-orb-state={state} className="absolute inset-0">
+      <div role="img" aria-label={`Kula AETHER — stan: ${label}`} data-orb-state={state} data-orb-light="" className="absolute inset-0">
         <OrbGeometry
           state={state}
           sleepy={sleepy && !hovered}

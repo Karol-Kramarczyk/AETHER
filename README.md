@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <code>Windows 11</code> · <code>Tauri 2</code> · <code>React 19</code> · <code>FastAPI</code> · <code>Python 3.13</code> · <code>SQLite v12</code> · <code>Local-First</code> · <code>R0–R4 Security</code>
+  <code>Windows 11</code> · <code>Tauri 2</code> · <code>React 19</code> · <code>FastAPI</code> · <code>Python 3.13</code> · <code>SQLite v13</code> · <code>Local-First</code> · <code>R0–R4 Security</code>
 </p>
 
 ---
@@ -17,8 +17,11 @@
 | Filar | Co dostajesz od razu |
 |---|---|
 | **Smoked Optical Glass & Senny Orb** | Bezramkowy, przeciągalny Floating Orb w System Tray, dwa motywy (*Obsidian Glass* i bezblurowy *Obsidian Matte* dla 4 GB VRAM), senny tryb nocny/bezczynności oraz automatyczne **auto-DND** podczas pełnoekranowych gier i aplikacji. |
-| **AETHER Basic + Extension Store (`.aext`)** | Ultralekki rdzeń (**< 500 kB JS**) z leniwym ładowaniem `/pick` (Color Picker & Linijka), Scratchpadem (`/note`), Web Audio Ambientem, Personami i XP — rozbudowywany o 11 paczek `.aext` (izolowane `sandbox_html` lub panele ładowane na żądanie, weryfikacja SHA-256, instalacja zbiorcza). |
-| **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), domyślny głos Basic (Gemini TTS + Windows SAPI5 offline) oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). |
+| **AETHER Basic + Extension Store (`.aext`)** | Ultralekki rdzeń (**< 500 kB JS**) z leniwym ładowaniem `/pick` (Color Picker & Linijka), Scratchpadem (`/karteczka`), Skarbcem Notatek (`/note`), Web Audio Ambientem, Personami i XP — rozbudowywany o 15 paczek `.aext`, w tym 4 rozszerzenia **Ultra** odblokowywane za XP (izolowane `sandbox_html` lub panele ładowane na żądanie, weryfikacja SHA-256, instalacja zbiorcza). |
+| **Głos „Hej AETHER” & Dźwięki szkła** | Lokalne wybudzanie na CPU (**„Hej AETHER”** + krótki alias **„AETHER”**, Double Clap, `Ctrl+Shift+Space`), rozpoznawanie mowy **`faster-whisper small`** po polsku i angielsku, przerywanie AETHER-owi w pół zdania, domyślny darmowy głos lokalny **Supertonic 3** (`M1`, bez internetu i limitów; zapasowo Windows SAPI5), opcjonalnie Gemini TTS oraz opcjonalny zewnętrzny mostek XTTS-v2 (0 MB VRAM w rdzeniu). Wybór mikrofonu z miernikiem poziomu na żywo. |
+| **Polski i angielski** | Język z wyboru w Ustawieniach, z instalatora albo z Windows. Angielski słownik ładuje się tylko wtedy, gdy jest potrzebny. |
+| **Osobowość „Protokół” i 13 narzędzi Windows 11** | Domyślny, formalny styl meldunku (do zmiany w *Ustawienia → AI*). Programy po nazwie, okna i dwa monitory, dźwięk programów, zasilanie, porty, ZIP, porządki w folderze i czyszczenie TEMP — każde polecenie przez bramkę R0–R4. |
+| **Paski Orba, timery, notatki, HUD i audyt** | Przy poleceniach o głośności, timerach czy muzyce obok Orba na chwilę wysuwa się wąski pasek, który znika, gdy zajmiesz się czym innym. Do tego Pomodoro, notatki z wyszukiwaniem pełnotekstowym, stan komputera na żywo i historia działań z cofaniem. |
 | **Prywatność Local-First & Bramka R0–R4** | `session_token` wyłącznie w pamięci Rusta, **puste `localStorage`**, obowiązkowe `redact_text` przed wysłaniem tekstu do Gemini, twarda blokada **R4** okien wrażliwych i procesów Windows oraz globalny Kill-Switch **`Ctrl+Alt+F9`**. |
 
 ---
@@ -48,7 +51,7 @@ scripts\dev.cmd
 
 | Warstwa | Zawartość | Koszt w bundlu Core / VRAM |
 |---|---|---|
-| **AETHER Basic (Core)** | Czat (Gemini + porównanie z Ollamą), Floating Orb, tryby `/rubberduck`, `/roast-code`, `/decide`, `/persona`, `/pick`, Scratchpad `/note`, Ambient Audio, Rutyny, `Ctrl+K`, uprawnienia R0–R4 | **< 500 kB JS** · **0 MB VRAM** |
+| **AETHER Basic (Core)** | Czat (Gemini + porównanie z Ollamą), Floating Orb, tryby `/rubberduck`, `/roast-code`, `/decide`, `/persona`, `/pick`, Scratchpad `/karteczka`, Skarbiec `/note`, `/timer`, `/hud`, `/briefing`, `/audit`, Ambient Audio, Rutyny, `Ctrl+K`, uprawnienia R0–R4 | **< 500 kB JS** · **0 MB VRAM** |
 | **Sklep rozszerzeń (`.aext`)** | `dev-monitor` (R3), `offline-inspector`, `regex-cron-lab`, `arcade-timer`, `ear-circle`, `maker-calc`, `blitz-notes`, `reflex-pulse`, `duplicate-finder`, `git-scribe`, `study-pdf` — suma kontrolna **SHA-256**, instalacja pojedyncza lub zbiorcza (*Zaznacz wszystkie*) | **0 kB w Core JS** (osobna ramka lub leniwy chunk) |
 
 ---
@@ -58,10 +61,15 @@ scripts\dev.cmd
 | Wpisz lub zrób | Co się stanie |
 |---|---|
 | Klik / dwuklik na Orbie | Pasek szybkich poleceń / pełny czat |
-| `/timer 10m herbata` | Timer z odliczaniem przy Orbie |
+| `/timer 10m herbata` · `/timer pomodoro` | Timer z odliczaniem przy Orbie i w górnym pasku · praca 25 min, przerwa 5 min |
+| `/note dodaj <tekst>` · `/note szukaj <słowo>` | Zapis w lokalnym Skarbcu Notatek · wyszukiwanie |
+| `/hud` · `/briefing` · `/audit` | Zasoby na żywo · krótki meldunek · historia narzędzi i cofanie |
 | `/pick` | Kolor piksela (`#HEX`, `RGB`, `HSL`) i pomiar odległości w pikselach |
 | `/decide React \| Vue \| Svelte` | Plusy, minusy, ryzyka i werdykt |
 | `/rubberduck <problem>` | Pytania naprowadzające zamiast gotowej odpowiedzi |
+| *raport systemu* · *odpal discorda* · *uporządkuj pobrane* | Odczyt (R0), uruchomienie (R1), plan przeniesień do zatwierdzenia (R2) |
+| `/mute` · `Ctrl+Shift+M` | Wycisza mikrofon w całym Windows i nasłuch AETHER-a |
+| *tryb gry* · *tryb nocny* · *powrót do normy* | Scena z kilkoma krokami i jedną zgodą na całość |
 | `Ctrl+K` · `/help` | Szukanie wszędzie · ściąga ze skrótami i komendami |
 | `Ctrl+Alt+F9` | Kill-Switch: zatrzymuje zadania, głos i kamerę |
 
@@ -70,8 +78,8 @@ scripts\dev.cmd
 | Poziom | Przykład | Zasada |
 |---|---|---|
 | **R0–R1** | Odczyt stanu, timer, głośność | Automatycznie |
-| **R2** | Zapis pliku, wysłanie zrzutu do Gemini | Twoja zgoda |
-| **R3** | Zakończenie procesu, zależności Pythona | Zawsze osobne, ręczne potwierdzenie |
+| **R2** | Zapis pliku, blokada komputera, zwolnienie portu | Twoja zgoda |
+| **R3** | Wyłączenie komputera, czyszczenie TEMP | Zawsze osobne, ręczne potwierdzenie |
 | **R4** | Procesy Windows, okna banków i menedżerów haseł | Zawsze zablokowane |
 
 ### Testy
@@ -81,7 +89,10 @@ backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 npm.cmd --prefix apps\desktop run typecheck
 npm.cmd --prefix apps\desktop test -- --run
 npm.cmd --prefix apps\desktop run build
+cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 ```
+
+Ostatni pełny przebieg (Windows 11, grudzień 2026): `pytest` 1436 zaliczonych i 4 pominięte, `vitest` 571 zaliczonych, główny plik JS 414 kB.
 
 ---
 

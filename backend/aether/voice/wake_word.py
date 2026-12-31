@@ -76,7 +76,7 @@ class OpenWakeWordAdapter:
                     return candidate
         return None
 
-    def _has_own_model(self) -> bool:
+    def has_own_model(self) -> bool:
         return self._resolve_model_target() != _BUNDLED_OPENWAKEWORD_MODEL
 
     def _resolve_model_target(self) -> str:
@@ -118,7 +118,7 @@ class OpenWakeWordAdapter:
                 ),
             )
         phrase = WAKE_PHRASES.get(self._model_name, WAKE_DISPLAY_PHRASE)
-        if self._has_own_model():
+        if self.has_own_model():
             reason = f"Lokalny detektor CPU (własny model .onnx), 0 MB VRAM. Fraza: „{phrase}”."
         else:
             reason = (

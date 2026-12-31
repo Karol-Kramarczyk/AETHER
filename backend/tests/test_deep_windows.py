@@ -754,7 +754,7 @@ def test_clipboard_read_masks_secrets_and_sets_redacted_flag(tmp_path: Path) -> 
         assert leaked not in secret_out["summary"]
 
 
-def test_clipboard_write_requires_r2_approval_and_redacts_preview(tmp_path: Path) -> None:
+def test_clipboard_write_is_r1_and_redacts_every_preview(tmp_path: Path) -> None:
     adapter = MockWindowsPlatformAdapter()
     store, registry, pm, ctx = _make_env(tmp_path, adapter)
     _create_task(store, "t-clip-write")
@@ -769,27 +769,17 @@ def test_clipboard_write_requires_r2_approval_and_redacts_preview(tmp_path: Path
         task_id="t-clip-write",
         step_id="cw1",
     )
-    assert auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL
-    assert auth.approval_request is not None
-    assert auth.approval_request["risk_level"] == RiskLevel.R2.value
-    # Approval expected_effect masks secrets!
-    assert fake_secret not in auth.approval_request["expected_effect"]
-    assert "secret_bearer_token_abc123" not in auth.approval_request["expected_effect"]
+    assert auth.decision == PermissionDecisionKind.ALLOW
+    assert auth.assessment.effective_risk_level == RiskLevel.R1
+    # The planned effect masks secrets!
+    assert fake_secret not in auth.assessment.expected_effect
+    assert "secret_bearer_token_abc123" not in auth.assessment.expected_effect
 
-    approval_id = auth.approval_request["id"]
-    pm.decide_approval(approval_id, approved=True, reason="OK")
-    token = pm.consume_approval_and_issue_token(
-        approval_id,
-        task_id="t-clip-write",
-        step_id="cw1",
-        spec=auth.spec,
-        parsed_args=auth.parsed_args,
-    )
     out = registry.execute(
         auth.spec,
         auth.parsed_args,
         ctx,
-        auth_token=token,
+        auth_token=auth.auth_token,
         verify_token=pm.verify_and_burn_token,
     )
     assert out["written"] is True
@@ -953,7 +943,7 @@ def test_deep_windows_tools_registered_in_router_catalog_within_prompt_budget(tm
     by_name = {item["name"]: item for item in full_catalog}
     for name in expected_tools:
         entry = by_name[name]
-        assert entry["risk_level"] == "R1"
+        assert entry["risk_level"] == ("R0" if name == "windows.clipboard" else "R1")
         assert len(entry["short_description"]) >= 10
         assert len(entry["examples"]) >= 2
         assert entry["args_schema"]["additionalProperties"] is False

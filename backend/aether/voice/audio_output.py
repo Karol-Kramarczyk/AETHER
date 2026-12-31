@@ -8,7 +8,13 @@ import threading
 import time
 from typing import Any, Protocol
 
-from aether.voice.audio_devices import PORTAUDIO_LOCK, find_default_device
+from aether.voice.audio_devices import (
+    PORTAUDIO_LOCK,
+    device_scan,
+    find_default_device,
+    stream_closed,
+    stream_opened,
+)
 from aether.voice.dsp import VoiceProcessor, loudness
 from aether.voice.level import LevelMeter
 
@@ -72,15 +78,18 @@ class LocalAudioOutput:
         self.meter = LevelMeter()
         self._current_cancel: threading.Event | None = None
         self._probe: tuple[float, int | None, str | None, str | None] | None = None
+        self._probe_scan = 0
         self._last_error: str | None = None
 
     def _probe_hardware(self) -> tuple[int | None, str | None, str | None]:
         with self._lock:
             cached = self._probe
-        if cached is not None and time.monotonic() - cached[0] < _PROBE_TTL_SECONDS:
+        scan = device_scan()
+        if cached is not None and scan == self._probe_scan and time.monotonic() - cached[0] < _PROBE_TTL_SECONDS:
             return cached[1], cached[2], cached[3]
         index, name, error = find_default_device("output")
         with self._lock:
+            self._probe_scan = scan
             self._probe = (time.monotonic(), index, name, error)
         return index, name, error
 
@@ -128,6 +137,7 @@ class LocalAudioOutput:
                 samplerate=sample_rate, channels=1, dtype="int16", device=device, latency=0.12
             )
             stream.start()
+            stream_opened()
             return stream
 
     def play(
@@ -201,6 +211,7 @@ class LocalAudioOutput:
                             stream.close()
                         except Exception:
                             pass
+                        stream_closed()
                 with self._lock:
                     self._playing = False
                     self._released = True

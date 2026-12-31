@@ -36,7 +36,6 @@ _GROUPS = {
     "Druk 3D": "stl 3mf obj gcode step stp f3d",
     "Kod": "py js ts tsx jsx html css json xml yaml yml toml ini rs cpp c h cs java go sql sh ps1",
 }
-_FOLDER_OF = {suffix: name for name, suffixes in _GROUPS.items() for suffix in suffixes.split()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,8 +75,12 @@ def _free_name(target: Path, taken: set[str]) -> Path:
 
 
 class FileOrganizer:
-    def __init__(self, protected: tuple[Path, ...]) -> None:
+    def __init__(
+        self, protected: tuple[Path, ...], *, groups: dict[str, str] = _GROUPS, leave: frozenset[str] = frozenset()
+    ) -> None:
         self._protected = protected
+        self._leave = _UNFINISHED | leave
+        self._folder_of = {suffix: name for name, suffixes in groups.items() for suffix in suffixes.split()}
         self._lock = threading.Lock()
         self._plans: OrderedDict[str, Plan] = OrderedDict()
         self._undo: tuple[str, Plan] | None = None
@@ -104,7 +107,7 @@ class FileOrganizer:
             if not stat.S_ISREG(info.st_mode):
                 continue
             hidden = getattr(info, "st_file_attributes", 0) & (stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM)
-            if hidden or path.name.startswith((".", "~$")) or path.suffix.lower() in _UNFINISHED or looks_secret(path):
+            if hidden or path.name.startswith((".", "~$")) or path.suffix.lower() in self._leave or looks_secret(path):
                 skipped += 1
                 continue
             found.append((path, info))
@@ -132,7 +135,7 @@ class FileOrganizer:
             groups += [paths for paths in same_content.values() if len(paths) > 1]
         return groups, complete
 
-    def preview(self, configured: list[str], folder: str, by: GroupBy, collect_duplicates: bool) -> dict[str, Any]:
+    def preview(self, configured: list[str], folder: str, by: GroupBy, collect_duplicates: bool, *, compare: bool = True) -> dict[str, Any]:
         """Dry run: nothing on the disk changes."""
         if not folder:
             text = f"Foldery w ustawieniach: {len(configured)}." if configured else "Najpierw dodaj folder w ustawieniach wtyczki."
@@ -144,7 +147,7 @@ class FileOrganizer:
         root = resolve_local(folder)
         assert root is not None
         files, skipped = self._scan(root)
-        groups, complete = self._duplicates(files)
+        groups, complete = self._duplicates(files) if compare else ([], True)
         copies = {path for group in groups for path in group[1:]} if collect_duplicates else set()
         taken: set[str] = set()
         moves = []
@@ -154,7 +157,7 @@ class FileOrganizer:
             elif by == "date":
                 name = f"{datetime.fromtimestamp(info.st_mtime):%Y-%m}"
             else:
-                name = _FOLDER_OF.get(path.suffix.lower().lstrip("."), "Inne")
+                name = self._folder_of.get(path.suffix.lower().lstrip("."), "Inne")
             moves.append(Move(path, _free_name(root / name / path.name, taken), info.st_size, info.st_mtime_ns))
         ref = self._hold(Plan(root, tuple(moves))) if moves else None
         targets = Counter(move.target.parent.name for move in moves)

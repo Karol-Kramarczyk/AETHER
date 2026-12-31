@@ -16,22 +16,33 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from aether.ai.custom_prompt import MAX_INSTRUCTIONS
 from aether.config.secret_scan import looks_like_secret
 from aether.core.memory.playbooks import PlaybookService, PlaybookValidationError
 from aether.core.scenes import SceneError, SceneInput, SceneService
 from aether.core.tasks.computer_commands import fold
+from aether.core.watchers import WatcherConfig
 from aether.core.window_context import ContextRule, ContextRules, WindowContext
 from aether.core.workspaces import MAX_WINDOWS, MAX_WORKSPACES
 from aether.database.sqlite_store import SQLiteStore
 from aether.plugins.host import HostServices
 from aether.tools.models import ToolExecutionError
+from aether.voice.dsp import VOICE_EFFECTS
+from aether.voice.text_normalizer import checked_pronunciations
 
 VERSION = 1
 # Appearance and comfort only; each value is checked again when it is imported.
 _BOOL = frozenset({"true", "false"})
+# The same list as in the desktop settings and in the shell; importing it from the API would be circular.
+_SHORTCUTS = frozenset(
+    {"Ctrl+Shift+M", "Ctrl+Alt+M", "Ctrl+Alt+N", "Ctrl+Alt+E", "Ctrl+Alt+G", "Ctrl+Alt+Q", "Ctrl+Shift+E", "Ctrl+Alt+F8", "F8",
+     "disabled"}
+)  # fmt: skip
 _SETTINGS: dict[str, Callable[[str], bool]] = {
     "ai.response_style": lambda v: v in {"short", "normal", "detailed"},
     "ai.persona": lambda v: v in {"konkret", "nauczyciel", "senior_dev", "minimal"},
+    "ai.persona_mode": lambda v: v in {"protocol", "concise", "natural"},
+    "ai.custom_instructions": lambda v: len(v) <= MAX_INSTRUCTIONS and _safe(v),
     # The last two come from older versions and load as the default theme.
     "desktop.theme": lambda v: v in {"obsidian-glass", "obsidian-matte", "legacy-slate", "blueprint-midnight"},
     "desktop.accent": lambda v: v in {"theme", "violet", "ice", "emerald", "graphite"},
@@ -39,15 +50,38 @@ _SETTINGS: dict[str, Callable[[str], bool]] = {
     "desktop.minimize_to_tray": _BOOL.__contains__,
     "desktop.orb_widget_enabled": _BOOL.__contains__,
     "desktop.orb_eyes_enabled": _BOOL.__contains__,
+    "desktop.orb_context_bars_enabled": _BOOL.__contains__,
     "desktop.ui_sounds_enabled": _BOOL.__contains__,
     "desktop.auto_dnd_fullscreen": _BOOL.__contains__,
     "desktop.orb_panel_side": lambda v: v in {"right", "left"},
     "desktop.command_bar_shortcut": lambda v: v in {"Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"},
     "voice.speech_rate": lambda v: _number(v, 0.5, 2.0),
     "voice.volume": lambda v: _number(v, 0.0, 1.0),
-    "voice.effect": lambda v: v in {"natural", "assistant", "robot", "radio"},
+    "voice.effect": VOICE_EFFECTS.__contains__,
     "voice.wake_alias_enabled": _BOOL.__contains__,
+    "voice.mic_sounds": _BOOL.__contains__,
+    "voice.stt_language": ("app", "pl", "en", "auto").__contains__,
+    "voice.normalize_speech": _BOOL.__contains__,
+    "voice.pronunciation_map": lambda v: _pronunciation_map(v),
+    "watchers.config": lambda v: _watchers(v),
+    "desktop.mic_shortcut": _SHORTCUTS.__contains__,
+    "desktop.scene_shortcut": _SHORTCUTS.__contains__,
+    "desktop.context_shortcut": _SHORTCUTS.__contains__,
 }
+
+
+def _pronunciation_map(value: str) -> bool:
+    try:
+        return _safe(value) and checked_pronunciations(json.loads(value)) is not None
+    except (ValueError, AttributeError):
+        return False
+
+
+def _watchers(value: str) -> bool:
+    try:
+        return WatcherConfig.model_validate_json(value) is not None
+    except ValueError:
+        return False
 
 
 def _number(value: str, low: float, high: float) -> bool:

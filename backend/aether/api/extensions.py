@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.api.security import require_session_token
+from aether.core.tasks.manager import TaskConflictError
+from aether.core.xp_stats import XPError
 from aether.extensions.installer import (
     ExtensionArchiveSecurityError,
     ExtensionInstallError,
@@ -65,6 +67,15 @@ class ExtensionRunToolRequest(BaseModel):
 
     tool: str = Field(..., pattern=r"^[a-z][a-z0-9_]{1,48}$")
     args: dict[str, Any] = Field(default_factory=dict)
+    confirmed_risk: Literal["R2", "R3"] | None = None
+
+
+class ExtensionHostActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(..., pattern=r"^[a-z][a-z_]{1,30}$")
+    args: dict[str, Any] = Field(default_factory=dict)
+    preview: bool = False
     confirmed_risk: Literal["R2", "R3"] | None = None
 
 
@@ -248,6 +259,37 @@ def save_extension_state(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ExtensionPolicyError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
+@router.post("/{extension_id}/unlock")
+def unlock_extension(
+    extension_id: str,
+    manager: ExtensionManager = Depends(_get_extension_manager),
+) -> dict[str, Any]:
+    """Pay for an Ultra extension with XP; installing it still needs the usual consent."""
+    try:
+        return manager.unlock_extension(extension_id)
+    except ExtensionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except XPError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ExtensionPolicyError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/{extension_id}/host-action")
+def run_host_action(extension_id: str, payload: ExtensionHostActionRequest, request: Request) -> dict[str, Any]:
+    """Preview or run one of the few things an extension may ask AETHER to do."""
+    try:
+        return request.app.state.host_bridge.run(
+            extension_id, payload.action, payload.args, confirmed_risk=payload.confirmed_risk, preview=payload.preview
+        )
+    except ExtensionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ExtensionPolicyError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.post("/{extension_id}/run")

@@ -111,6 +111,8 @@ class WorkspaceService:
         self._read_preferences = read_preferences
         self._apply_preferences = apply_preferences
         self._sleep = sleep
+        # Where the windows were before the last change by AETHER; in memory only, without titles.
+        self._before: list[tuple[int, str, Rect, str]] = []
 
     def _load(self) -> list[dict[str, Any]]:
         with self._store.transaction() as conn:
@@ -169,6 +171,32 @@ class WorkspaceService:
     def _find(self, workspace_id: str) -> dict[str, Any] | None:
         return next((item for item in self._load() if item["id"] == workspace_id), None)
 
+    # -- undoing -----------------------------------------------------------------------------
+
+    def remember(self) -> None:
+        """Called right before AETHER moves windows, so that the change can be undone."""
+        self._before = [
+            (item.window.hwnd, key, tuple(item.window.rect), item.state)
+            for key, items in self._open_windows().items()
+            for item in items
+        ]
+
+    def can_undo(self) -> int:
+        return len(self._before)
+
+    def undo(self) -> dict[str, Any]:
+        """Put back the windows that are still open; a handle taken over by another program is left alone."""
+        if self._backend is None or not self._before:
+            raise ToolExecutionError("Nie ma zmiany układu okien, którą można cofnąć.")
+        opened = {(item.window.hwnd, key) for key, items in self._open_windows().items() for item in items}
+        placed = 0
+        for hwnd, key, rect, state in self._before:
+            if (hwnd, key) in opened:
+                self._backend.place(hwnd, rect, state)
+                placed += 1
+        self._before = []
+        return {"placed": placed}
+
     # -- restoring ---------------------------------------------------------------------------
 
     def _open_windows(self) -> dict[str, list[AppWindow]]:
@@ -204,7 +232,8 @@ class WorkspaceService:
         wanted = " ".join(words[2:]).removeprefix("okien ")
         return next((self.plan(item["id"]) for item in self._load() if fold(item["name"]) == wanted), None)
 
-    def restore(self, workspace_id: str) -> dict[str, Any]:
+    def restore(self, workspace_id: str, *, wait: bool = True) -> dict[str, Any]:
+        """``wait`` gives programs started a moment ago time to show their windows."""
         item = self._find(workspace_id)
         if item is None or self._backend is None:
             raise ToolExecutionError("Nie ma takiego układu.")
@@ -214,10 +243,11 @@ class WorkspaceService:
         opened = self._open_windows()
         waited = 0.0
         # Programs that were just started need a moment to show their window.
-        while waited < _LAUNCH_WAIT_SECONDS and any(_app(key) and key not in opened for key in wanted):
+        while wait and waited < _LAUNCH_WAIT_SECONDS and any(_app(key) and key not in opened for key in wanted):
             self._sleep(0.4)
             waited += 0.4
             opened = self._open_windows()
+        self.remember()
         monitors, placed, missing = self._backend.monitors(), 0, []
         for key, targets in wanted.items():
             windows = opened.get(key, [])

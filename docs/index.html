@@ -104,6 +104,8 @@ code, kbd, pre { font-family: var(--mono); font-size: 0.9em; letter-spacing: -0.
 ::selection { background: rgba(56, 189, 248, 0.35); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
+/* HTML jest po polsku: angielska strona czeka z malowaniem na podmianę tekstów. */
+:root[lang="en"]:not([data-ready]) body { visibility: hidden; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: var(--accent); color: var(--on-accent); transform: translateY(-200%); }
@@ -187,6 +189,7 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 .links a { padding: 8px 12px; border-radius: 9px; color: var(--text-muted); font-size: 0.9375rem; text-decoration: none; }
 .links a:hover { color: var(--text); background: rgba(219, 234, 254, 0.06); }
 .top-end { display: flex; align-items: center; gap: 10px; }
+.menu-lang { display: none; }
 .menu-btn { display: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 11px; place-items: center; }
 @media (max-width: 1020px) {
   .menu-btn { display: grid; }
@@ -195,9 +198,10 @@ h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
   .links { position: absolute; top: 100%; left: 0; right: 0; display: none; flex-direction: column; padding: 8px var(--pad) 16px; background: var(--menu); border-bottom: 1px solid var(--border-strong); }
   .links.open { display: flex; }
   .links a { padding: 12px 8px; font-size: 1rem; color: var(--text); }
+  .menu-lang { display: flex; align-items: center; justify-content: space-between; padding: 8px; }
 }
 .links .only-small { display: none; }
-@media (max-width: 560px) { .top .btn { display: none; } .links .only-small { display: block; } .seg.theme button { padding: 0 10px; } }
+@media (max-width: 560px) { .top .btn, .top-end .lang { display: none; } .links .only-small { display: block; } .seg.theme button { padding: 0 10px; } }
 @media (max-width: 380px) { .brand span span { display: none; } }
 
 /* Hero */
@@ -332,7 +336,7 @@ main { overflow-x: clip; }
 .chain div { display: grid; grid-template-columns: 116px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .chain dt { color: var(--text-muted); }
 .scale { display: grid; grid-template-columns: 2fr 2fr 1fr; gap: 6px; font-size: 0.875rem; }
-.scale div { display: grid; gap: 8px; color: var(--text-muted); }
+.scale div { display: grid; align-content: start; gap: 8px; color: var(--text-muted); }
 .scale span { display: flex; gap: 6px; }
 .scale b { flex: 1; padding: 9px 0; border-radius: 8px; font: 400 0.875rem/1.2 var(--mono); text-align: center; border: 1px solid currentColor; }
 .r0 { color: var(--ok-text); } .r1 { color: var(--accent-text); } .r2 { color: var(--warn-text); } .r3 { color: #fdba74; } .r4 { color: var(--danger-text); }
@@ -565,9 +569,288 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 </style>
+<script>
+/* Teksty w obu językach. Polskie teksty elementów z data-t i data-t-* są w HTML i trafiają do T.pl przy starcie;
+   tu stoją tylko te, które wstawia skrypt. Brakujący klucz zgłasza konsola. */
+const T = {
+  pl: {
+    "orb.ready": "Gotowy", "orb.asleep": "Drzemie", "orb.listening": "Słucham", "orb.thinking": "Myślę",
+    "orb.playing": (name) => `Gra: ${name}`,
+    "glass.on": "Dźwięk szkła: włączony", "glass.off": "Dźwięk szkła: wyłączony",
+    commands: {
+      "/decide": "Plusy, minusy i werdykt.",
+      "/brief": "Twój dzień w skrócie.",
+      "/pick": "Kolor z ekranu.",
+      "/ocr": "Tekst z obrazka.",
+      "/note": "Skarbiec notatek i kodu.",
+      "/timer": "Odliczanie i Pomodoro.",
+      "/hud": "Komputer na żywo.",
+      "/briefing": "Krótki meldunek.",
+      "/audit": "Co zrobiły narzędzia.",
+      "/voice-note": "Notatka nagrana głosem.",
+      "/persona": "Zmienia styl odpowiedzi.",
+      "/mood boop": "Szturcha Orba.",
+      "/help": "Ściągawka.",
+    },
+    replies: {
+      "/brief": "Raport „Twój Dzień” zbiera najważniejsze sprawy w jednym miejscu. Zobaczysz go po uruchomieniu AETHER.",
+      "/pick": "Wskazujesz dowolny punkt ekranu, a AETHER podaje jego kolor. Zmierzy też odległość, jak linijka.",
+      "/ocr": "Zaznaczasz fragment ekranu, a AETHER zamienia go w zwykły tekst.",
+      "/note": "Notatki, listy i fragmenty kodu trafiają do lokalnego skarbca. Potem znajdziesz je po jednym słowie.",
+      "/timer": "Wpisujesz /timer 25m nauka albo /timer pomodoro, a czas odlicza się przy Orbie.",
+      "/hud": "Procesor, pamięć, temperatura karty, procesy, porty i timery w jednym widoku, na żywo.",
+      "/briefing": "Dostajesz krótki meldunek: stan komputera, timery, mikrofon, porty i repozytorium.",
+      "/audit": "Widzisz, co zrobiły narzędzia i co zostało zablokowane. Ostatnie zmiany możesz cofnąć.",
+      "/voice-note": "Mówisz, a AETHER zapisuje. Dobre na pomysły w biegu.",
+      "/help": "Na początek wypróbuj /decide, /brief, /pick albo /ocr. Pełna ściągawka czeka w aplikacji.",
+    },
+    "reply.command": "Tę komendę sprawdzisz w aplikacji. Tutaj spróbuj /decide kawa | herbata.",
+    "reply.talk": "Na dłuższą rozmowę zapraszam do aplikacji. Tutaj spróbuj /decide kawa | herbata.",
+    "note.cmd": "Zmień personę albo rozstrzygnij remis.",
+    "note.snd": "Wybierz dźwięk, a Orb zacznie słuchać.",
+    "note.chat": "Usuń wpis z historii. Masz 5 sekund na zmianę zdania.",
+    "note.ring": "Pierścień rośnie z głośnością dźwięku.",
+    "note.landed": (name) => `Wypadło: ${name}.`,
+    personas: ["Konkret", "Nauczyciel", "Senior Dev", "Minimal"],
+    asks: [
+      { q: "Dlaczego niebo jest niebieskie?", a: [
+        "Powietrze rozprasza światło niebieskie dużo mocniej niż czerwone. Niebieski dociera więc do oka z każdej strony nieba. O zachodzie droga światła jest dłuższa i zostaje głównie czerwień.",
+        "Wyobraź sobie, że światło słoneczne to mieszanka kulek w różnych kolorach. Powietrze jest jak gęsty las: czerwone kulki przelatują prosto, a niebieskie odbijają się od drzew na wszystkie strony. Dlatego widzisz je wszędzie. Jak myślisz, co się stanie wieczorem, gdy las zrobi się dłuższy?",
+        "To nie błąd, to rozpraszanie Rayleigha. Im krótsza fala, tym mocniej się rozprasza, więc niebieski wygrywa. Fiolet rozprasza się jeszcze bardziej, ale oko słabiej go widzi. Zachód słońca to przypadek brzegowy: dłuższa droga, zostaje czerwień.",
+        "Powietrze najmocniej rozprasza niebieskie światło." ] },
+      { q: "Jak przestać odkładać na później?", a: [
+        "Wybierz jedno zadanie i zrób pierwsze 10 minut. Telefon odłóż do innego pokoju. Po 10 minutach zdecyduj, czy kończysz. Zwykle nie kończysz.",
+        "Odkładamy najczęściej to, co jest zbyt duże albo niejasne. „Napisać pracę” brzmi jak góra, a „otworzyć plik i dopisać trzy zdania” jak schodek. Spróbuj zamienić swoje zadanie na taki schodek. Jaki byłby pierwszy?",
+        "Potnij zadanie na kawałki, które zamkniesz w pół godziny. Zacznij od najbardziej ryzykownego, bo to ono blokuje resztę. Wyłącz powiadomienia. Działająca wersja dziś jest lepsza niż idealna za tydzień.",
+        "Zacznij od 10 minut. Teraz." ] },
+    ],
+    /* nazwa, dwa plusy, minus */
+    topics: {
+      mountains: ["Góry", "Cisza i widoki", "Dużo ruchu", "Kapryśna pogoda"],
+      coffee: ["Kawa", "Szybko stawia na nogi", "Ten zapach o poranku", "Późna psuje sen"],
+      tea: ["Herbata", "Pobudza łagodniej", "Smak na każdy nastrój", "Stygnie, gdy o niej zapomnisz"],
+      sea: ["Morze", "Długie spacery plażą", "Łatwo nic nie robić", "Tłumy w sezonie"],
+    },
+    anything: ["", "Mam na to ochotę", "Łatwo się wycofam", "Sporo niewiadomych"],
+    "decide.few": "Podaj od dwóch do czterech opcji i rozdziel je znakiem |, na przykład: kawa | herbata.",
+    "decide.first": (max, all) => `Porównuję pierwsze ${max} z ${all} opcji.`,
+    "decide.flip": "Rzuć monetą", "decide.again": "Rzuć jeszcze raz",
+    "decide.air": "Moneta w powietrzu…",
+    "decide.coin": (name) => `Moneta wskazała: ${name}.`,
+    "decide.verdict": (name) => `Werdykt: ${name}.`,
+    "decide.tie": (names) => `Remis: ${names.slice(0, -1).join(", ")} i ${names.at(-1)}.`,
+    days: { pin: "Przypnięte", today: "Dzisiaj", yesterday: "Wczoraj", older: "Starsze" },
+    chats: {
+      plan: { title: "Plan na sobotę", q: "Mam wolną sobotę. Pomóż mi ją zaplanować, ale bez przesady.", a: "Rano jedna rzecz, która czeka od tygodnia. Po południu coś na świeżym powietrzu. Wieczór zostaw pusty. Jeśli plan się posypie, uratuj samo popołudnie.", alt: "Zaplanuj tylko dwie rzeczy: jedną pożyteczną do południa i jedną przyjemną po nim. Reszta dnia niech wydarzy się sama." },
+      photos: { title: "Porządek w zdjęciach", q: "Napisz skrypt, który ułoży zdjęcia w folderach według miesięcy.", a: "Gotowe. Skrypt tylko kopiuje, więc oryginały zostają na miejscu.", alt: "Najpierw wypróbuj go na małym folderze. Kopiuje zdjęcia, a oryginałów nie rusza." },
+      dinner: { title: "Kolacja z resztek", q: "Mam ryż, jajka i pół papryki. Co z tego zrobić?", a: "Smażony ryż. Podsmaż paprykę, dorzuć ryż, zrób miejsce na środku i wbij jajka. Wymieszaj, gdy zaczną się ścinać.", alt: "Omlet z papryką, a ryż obok. Dziesięć minut i jedna patelnia." },
+      deadline: { title: "Prośba o termin", q: "Napisz krótką prośbę o dwa dni więcej na projekt.", a: "Dzień dobry, czy mogę oddać projekt w piątek zamiast w środę? Dwa dni pozwolą mi dopracować ostatnią część. Dziękuję i pozdrawiam.", alt: "Cześć, potrzebuję dwóch dni więcej na projekt. Czy piątek będzie w porządku?" },
+      gift: { title: "Pomysł na prezent", q: "Co kupić komuś, kto wszystko ma?", a: "Coś do zrobienia razem: warsztaty, koncert albo kolację, którą ugotujesz. Nie zajmie miejsca na półce.", alt: "Czas zamiast rzeczy. Wspólne wyjście pamięta się dłużej niż kolejny gadżet." },
+    },
+    folders: ["zdjecia", "posortowane"],
+    "chat.pin": (title) => `Przypnij: ${title}`, "chat.remove": (title) => `Usuń: ${title}`, "chat.removed": (title) => `Usunięto: ${title}`,
+    "chat.none": "Historia jest pusta.", "chat.restore": "Przywróć przykłady", "chat.choose": "Wybierz rozmowę z historii.",
+    "chat.thinking": "Myślę…", "chat.code": "Kod", "chat.fold": "Zwiń",
+    "chat.unfold": (n) => `Rozwiń (${n} ${form(n, "linia", "linie", "linii")})`,
+    "chat.copy": "Kopiuj", "chat.retry": "Ponów",
+    "copy.ok": "Skopiowano", "copy.fail": "Użyj Ctrl+C", "copy.failLong": "Nie udało się skopiować. Zaznacz tekst i użyj Ctrl+C.",
+    cats: { all: "Wszystkie", learn: "Nauka", hobby: "Hobby", tools: "Narzędzia" },
+    needs: { read: "Odczyt plików", write: "Zapis plików", package: "Dodatkowy pakiet", close: "Zamykanie programów" },
+    exts: {
+      pdf: { name: "Karta powtórek PDF", text: "Zamienia notatki w jedną stronę A4. Gotową do druku.", extra: "Wymaga zgody na dodatkowy pakiet", words: "druk egzamin szkoła" },
+      blitz: { name: "Blitz z notatek", text: "60 sekund i tyle pojęć, ile zdążysz. Błędy wracają, aż je zapamiętasz.", words: "fiszki egzamin szkoła" },
+      timer: { name: "Mini-stoper + orb-arcade", text: "Precyzyjny stoper ze średnimi. Na przerwę minigra w szkle.", words: "gra czas" },
+      ear: { name: "Trener słuchu", text: "Interwały, akordy i interaktywne koło kwintowe. Słuchasz, zgadujesz, słyszysz więcej.", words: "muzyka" },
+      dup: { name: "Duplicate Finder", text: "Wyłapuje kopie plików i odkłada je na bok. Oryginałów nie rusza.", words: "pliki duplikaty porządek" },
+      monitor: { name: "Dev Monitor", text: "Porty, procesy i zasoby na jednym widoku. Zbędny proces zamkniesz bezpiecznie.", extra: "Może zamykać programy", words: "pamięć kod" },
+    },
+    "ext.count": (n) => `${n} ${form(n, "rozszerzenie", "rozszerzenia", "rozszerzeń")}`,
+    "ext.pick": (name) => `Zaznacz: ${name}`, "ext.all": "Zaznacz wszystkie", "ext.noneOf": "Odznacz wszystkie",
+    "risk.R2": "Instalacja wymaga Twojej zgody", "risk.R3": "Instalacja wymaga dodatkowego potwierdzenia",
+    "card.intro": (count) => `Wybrane: ${count}. Każde zostanie sprawdzone, zanim się zainstaluje.`,
+    "card.needs": "O co proszą", "card.nothing": "O nic więcej. Te rozszerzenia nie sięgają do Twoich plików ani do sieci.",
+    "card.consent": "Wymagana zgoda", "card.confirm": (list) => `Potwierdzam osobno: ${list}.`,
+    "card.waiting": "czeka", "card.checking": "sprawdzam", "card.done": "gotowe", "card.finished": "Gotowe", "card.again": "Pokaż jeszcze raz",
+  },
+  en: {
+    title: "AETHER: the AI assistant for Windows that asks first",
+    description: "An open-source AI assistant for Windows 11. Light, private, and it always asks before doing anything risky. You extend it only with what you need.",
+    skip: "Skip to content",
+    "nav.label": "Page sections", "nav.demo": "Demo", "nav.exts": "Extensions", "nav.privacy": "Privacy", "nav.start": "Get started", "nav.menu": "Section menu",
+    "theme.label": "Page theme", "lang.label": "Page language", "lang.name": "Language",
+    "hero.title": 'An assistant that <span class="pearl">asks first.</span>',
+    "hero.lead": "AETHER is an open-source AI assistant for Windows 11. It answers, tidies up and keeps track of your day, and it won’t do anything risky without your consent.",
+    download: "Download for Windows", "hero.demo": "See the demo",
+    "orb.label": "AETHER Orb: command bar",
+    "orb.hint": '<span class="mouse"><b>Click</b> opens the bar, <b>double-click</b> opens chat, <b>Shift&nbsp;+&nbsp;click</b> is a boop.</span><span class="touch"><b>Tap</b> to open the bar. <b>Tap twice</b>: chat. <b>Press and hold</b>: boop.</span>',
+    "bar.label": "Mini command bar", "bar.input": "Quick command for AETHER", "bar.placeholder": "Message AETHER or type /…",
+    "tool.note": "Notes",
+    send: "Send", "send.title": "Send (Enter)", "bar.commands": "Commands",
+    "tool.voice": "Voice note", "tool.ocr": "Text from screen", "tool.pick": "Color Picker and Ruler", "tool.brief": "Your Day", "tool.briefLong": "Your Day report",
+    "pillars.title": "Helps when you want it. Disappears when you don’t.",
+    "calm.title": "Calm by nature",
+    "calm.text": "The glass Orb looks around, blinks and waits at the side. No flashy windows. When you play a game or watch a movie in full screen, it goes quiet by itself.",
+    "calm.layers": "Layers of the Orb", "calm.glass": "glass", "calm.depth": "depth", "calm.gaze": "gaze", "calm.shine": "shine",
+    "light.title": "Light on any computer",
+    "light.text": "Designed to run smoothly on older hardware too. It goes easy on memory and the graphics card, and you install add-ons only when you need them.",
+    "light.slots": "A light core and optional add-ons", "light.learn": "Study", "light.hobby": "Hobby", "light.files": "Files", "light.more": "and more",
+    "voice.title": "Just say “Hey AETHER”",
+    "voice.text": "Call it without taking your hands off your work. Listening for the phrase happens on your computer.",
+    "voice.wake": "You wake it", "voice.wakeBy": "by voice, shortcut or clap", "voice.answers": "It answers", "voice.answersBy": "in a natural voice", "voice.offline": "Offline", "voice.offlineBy": "with the voice built into Windows",
+    "say.title": "You have the final say",
+    "say.text": "It handles small things right away. It asks about important ones. Some things it will never do, even if you ask.",
+    "say.now": "acts right away", "say.asks": "asks for consent", "say.blocked": "blocked",
+    "demo.title": "Try it in a minute", "demo.badge": "Interactive preview",
+    "demo.lead": "Change the answer style, turn on rain in the background or let the Orb flip a coin.",
+    "demo.tabs": "Feature preview", "tab.cmd": "Commands", "tab.snd": "Sounds", "tab.chat": "Chat",
+    "persona.title": "One question, four personas", "persona.label": "Answer persona", "persona.asks": "Sample question",
+    "decide.title": "Can’t decide?", "decide.text": "Uncheck whatever doesn’t convince you. If it’s a tie, the Orb will flip a coin.",
+    "decide.sample": "Mountains | Sea", "decide.send": "Compare options", "decide.help": "Enter two to four options separated by a vertical bar.",
+    "snd.title": "Focus sounds", "snd.text": "Four backgrounds for work and study, generated live. Put on your headphones and try them.",
+    "snd.rain": "Rain", "snd.rainText": "Soft noise with single drops",
+    "snd.brown": "Brown noise", "snd.brownText": "Low and soft, like distant wind",
+    "snd.pink": "Pink noise", "snd.pinkText": "Even, masks background chatter",
+    "snd.drone": "Ambient drone", "snd.droneText": "A slow chord that ebbs and flows",
+    "snd.volume": "Volume", "snd.stop": "Stop",
+    "chat.history": "Chat history", "chat.log": "Conversation", "chat.input": "Message", "chat.placeholder": "Write or type a command, e.g. /decide",
+    "orb.poke": "Poke the Orb", undo: "Undo",
+    "cmds.title": "Type <code>/</code> and you’re set",
+    "cmds.decide": "Pros, cons and a verdict when you don’t know what to choose.", "cmds.brief": "Your day in one short report.",
+    "cmds.pick": "Any color on the screen, in one click.", "cmds.ocr": "Text from an image, ready to paste.",
+    "exts.title": "Add only what you need",
+    "exts.lead": "Study, music, tidying up. Select a few extensions and see what they will ask for before anything is installed.",
+    "exts.search": "Search, e.g. study, music, files", "exts.searchLabel": "Search extensions", "exts.cats": "Category",
+    "exts.r2": "Your consent", "exts.r3": "consent and an extra confirmation",
+    "exts.none": "Nothing matches the filters.", "exts.reset": "Clear filters",
+    "exts.rest": "…and more in a growing catalog.", "exts.more": "See more extensions",
+    "pick.count": "Selected", "pick.level": "Consent level", "pick.clear": "Clear", "pick.open": "Check permissions",
+    "priv.title": "Your computer. Your rules.", "priv.lead": "Privacy isn’t an option in the settings here. It’s the starting point.",
+    "priv.data": "Your data stays with you", "priv.dataText": "History and notes stay on your disk. You send screen context only on request, and instead of Gemini you can choose a model that runs locally.",
+    "priv.track": "Zero tracking", "priv.trackText": "No telemetry. AETHER doesn’t collect statistics about what you do.",
+    "priv.kill": "One shortcut stops everything", "priv.killText": "<kbd>Ctrl+Alt+F9</kbd> is the Kill-Switch. It immediately stops tasks, voice and the camera.",
+    "priv.glass": "Extensions behind glass", "priv.glassText": "Each one is checked before installation and runs in an isolated space.",
+    "gates.title": "The higher the risk, the harder it is to get through",
+    "r0.title": "Only looks", "r0.text": "Right away.", "r0.ex": "AETHER checks something for you and changes nothing.",
+    "r1.title": "A small change", "r1.text": "Right away, with 5 seconds to “Undo”.", "r1.ex": "A timer, the volume, a deleted history entry.",
+    "r2.title": "Your consent", "r2.text": "Starts when you say “yes”.", "r2.ex": "Saving a file, moving duplicates, a new extension.",
+    "r3.title": "Extra confirmation", "r3.text": "Always separate and always manual.", "r3.ex": "Closing a program or agreeing to an extra package.",
+    "r4.title": "Blocked", "r4.text": "There is no “I agree” button here.", "r4.ex": "Bank windows, password managers and key Windows processes.",
+    "priv.more": "Read more about security",
+    "start.title": "Get started with AETHER", "start.lead": "Say hello to the Orb and decide what you allow it to do. The code is open, so you can always look inside.", "start.docs": "Read the documentation",
+    "foot.text": "An open-source project for Windows 11. This page uses no cookies and tracks no one.",
+    "foot.docs": "Documentation", "foot.makers": "For developers", "foot.security": "Security",
+    "card.title": "Your consent card", close: "Close", "card.run": "Show the installation steps",
+
+    "orb.ready": "Ready", "orb.asleep": "Napping", "orb.listening": "Listening", "orb.thinking": "Thinking",
+    "orb.playing": (name) => `Playing: ${name}`,
+    "glass.on": "Glass sound: on", "glass.off": "Glass sound: off",
+    commands: {
+      "/decide": "Pros, cons and a verdict.",
+      "/brief": "Your day in short.",
+      "/pick": "A color from the screen.",
+      "/ocr": "Text from an image.",
+      "/note": "A vault for notes and code.",
+      "/timer": "Countdown and Pomodoro.",
+      "/hud": "Your computer, live.",
+      "/briefing": "A short report.",
+      "/audit": "What the tools did.",
+      "/voice-note": "A note recorded by voice.",
+      "/persona": "Changes the answer style.",
+      "/mood boop": "Pokes the Orb.",
+      "/help": "Cheat sheet.",
+    },
+    replies: {
+      "/brief": "The “Your Day” report gathers the most important things in one place. You’ll see it once you run AETHER.",
+      "/pick": "Point at any spot on the screen and AETHER gives you its color. It also measures distance, like a ruler.",
+      "/ocr": "Select part of the screen and AETHER turns it into plain text.",
+      "/note": "Notes, lists and code snippets go to a local vault. Later you find them by a single word.",
+      "/timer": "Type /timer 25m study or /timer pomodoro and the time counts down by the Orb.",
+      "/hud": "CPU, memory, GPU temperature, processes, ports and timers in one live view.",
+      "/briefing": "You get a short report: the computer, timers, microphone, ports and repository.",
+      "/audit": "See what the tools did and what was blocked. The latest changes can be undone.",
+      "/voice-note": "You talk, AETHER writes it down. Good for ideas on the go.",
+      "/help": "To start, try /decide, /brief, /pick or /ocr. The full cheat sheet is in the app.",
+    },
+    "reply.command": "You can try this command in the app. Here, try /decide coffee | tea.",
+    "reply.talk": "For a longer chat, head to the app. Here, try /decide coffee | tea.",
+    "note.cmd": "Change the persona or settle a tie.",
+    "note.snd": "Pick a sound and the Orb will start listening.",
+    "note.chat": "Delete a history entry. You have 5 seconds to change your mind.",
+    "note.ring": "The ring grows with the volume of the sound.",
+    "note.landed": (name) => `It landed on: ${name}.`,
+    personas: ["Direct", "Teacher", "Senior Dev", "Minimal"],
+    asks: [
+      { q: "Why is the sky blue?", a: [
+        "Air scatters blue light much more strongly than red. That’s why blue reaches your eye from every part of the sky. At sunset the light travels a longer path and mostly red is left.",
+        "Imagine that sunlight is a mix of little balls in different colors. The air is like a dense forest: the red balls fly straight through, and the blue ones bounce off the trees in every direction. That’s why you see them everywhere. What do you think happens in the evening, when the forest gets longer?",
+        "It’s not a bug, it’s Rayleigh scattering. The shorter the wave, the more it scatters, so blue wins. Violet scatters even more, but the eye sees it less well. Sunset is an edge case: a longer path, red remains.",
+        "Air scatters blue light the most." ] },
+      { q: "How do I stop putting things off?", a: [
+        "Pick one task and do the first 10 minutes. Put your phone in another room. After 10 minutes, decide whether to stop. Usually you won’t.",
+        "We mostly put off things that are too big or unclear. “Write the thesis” sounds like a mountain, while “open the file and add three sentences” sounds like a step. Try turning your task into a step like that. What would the first one be?",
+        "Cut the task into pieces you can close in half an hour. Start with the riskiest one, because it blocks the rest. Turn off notifications. A working version today beats a perfect one next week.",
+        "Start with 10 minutes. Now." ] },
+    ],
+    topics: {
+      mountains: ["Mountains", "Quiet and views", "Plenty of exercise", "Fickle weather"],
+      coffee: ["Coffee", "Gets you going fast", "That smell in the morning", "Ruins sleep if it’s late"],
+      tea: ["Tea", "A gentler lift", "A flavor for every mood", "Goes cold if you forget it"],
+      sea: ["Sea", "Long walks on the beach", "Easy to do nothing", "Crowds in high season"],
+    },
+    anything: ["", "I feel like it", "Easy to back out of", "Many unknowns"],
+    "decide.few": "Enter two to four options separated by |, for example: coffee | tea.",
+    "decide.first": (max, all) => `Comparing the first ${max} of ${all} options.`,
+    "decide.flip": "Flip a coin", "decide.again": "Flip again",
+    "decide.air": "The coin is in the air…",
+    "decide.coin": (name) => `The coin chose: ${name}.`,
+    "decide.verdict": (name) => `Verdict: ${name}.`,
+    "decide.tie": (names) => `Tie: ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`,
+    days: { pin: "Pinned", today: "Today", yesterday: "Yesterday", older: "Older" },
+    chats: {
+      plan: { title: "Plan for Saturday", q: "I have a free Saturday. Help me plan it, but don’t overdo it.", a: "In the morning, one thing that has been waiting all week. In the afternoon, something outdoors. Leave the evening empty. If the plan falls apart, save just the afternoon.", alt: "Plan only two things: a useful one before noon and a pleasant one after. Let the rest of the day happen by itself." },
+      photos: { title: "Sorting photos", q: "Write a script that sorts photos into folders by month.", a: "Done. The script only copies, so the originals stay where they are.", alt: "Try it on a small folder first. It copies the photos and leaves the originals alone." },
+      dinner: { title: "Dinner from leftovers", q: "I have rice, eggs and half a bell pepper. What can I make?", a: "Fried rice. Fry the pepper, add the rice, make room in the middle and crack in the eggs. Stir when they begin to set.", alt: "A pepper omelet with rice on the side. Ten minutes and one pan." },
+      deadline: { title: "Asking for more time", q: "Write a short request for two more days on a project.", a: "Hello, may I hand in the project on Friday instead of Wednesday? Two days will let me polish the last part. Thank you and best regards.", alt: "Hi, I need two more days for the project. Would Friday be all right?" },
+      gift: { title: "Gift idea", q: "What do I buy for someone who has everything?", a: "Something to do together: a workshop, a concert or a dinner you cook. It won’t take up shelf space.", alt: "Time instead of things. An outing together is remembered longer than another gadget." },
+    },
+    folders: ["photos", "sorted"],
+    "chat.pin": (title) => `Pin: ${title}`, "chat.remove": (title) => `Delete: ${title}`, "chat.removed": (title) => `Deleted: ${title}`,
+    "chat.none": "The history is empty.", "chat.restore": "Restore the samples", "chat.choose": "Choose a conversation from the history.",
+    "chat.thinking": "Thinking…", "chat.code": "Code", "chat.fold": "Collapse",
+    "chat.unfold": (n) => `Expand (${n} ${n === 1 ? "line" : "lines"})`,
+    "chat.copy": "Copy", "chat.retry": "Retry",
+    "copy.ok": "Copied", "copy.fail": "Use Ctrl+C", "copy.failLong": "Couldn’t copy. Select the text and use Ctrl+C.",
+    cats: { all: "All", learn: "Study", hobby: "Hobby", tools: "Tools" },
+    needs: { read: "Reading files", write: "Writing files", package: "Extra package", close: "Closing programs" },
+    exts: {
+      pdf: { name: "PDF study sheet", text: "Turns your notes into a single A4 page. Ready to print.", extra: "Needs consent for an extra package", words: "print exam school" },
+      blitz: { name: "Notes blitz", text: "60 seconds and as many terms as you can manage. Mistakes come back until you remember them.", words: "flashcards exam school" },
+      timer: { name: "Mini stopwatch + orb-arcade", text: "A precise stopwatch with averages. For breaks, a minigame in glass.", words: "game time" },
+      ear: { name: "Ear trainer", text: "Intervals, chords and an interactive circle of fifths. You listen, you guess, you hear more.", words: "music" },
+      dup: { name: "Duplicate Finder", text: "Finds copies of files and sets them aside. Leaves the originals alone.", words: "files duplicates tidying" },
+      monitor: { name: "Dev Monitor", text: "Ports, processes and resources in one view. Close an unneeded process safely.", extra: "Can close programs", words: "memory code" },
+    },
+    "ext.count": (n) => `${n} ${n === 1 ? "extension" : "extensions"}`,
+    "ext.pick": (name) => `Select: ${name}`, "ext.all": "Select all", "ext.noneOf": "Deselect all",
+    "risk.R2": "Installation needs your consent", "risk.R3": "Installation needs an extra confirmation",
+    "card.intro": (count) => `Selected: ${count}. Each one will be checked before it is installed.`,
+    "card.needs": "What they ask for", "card.nothing": "Nothing more. These extensions don’t reach your files or the network.",
+    "card.consent": "Consent needed", "card.confirm": (list) => `I confirm separately: ${list}.`,
+    "card.waiting": "waiting", "card.checking": "checking", "card.done": "done", "card.finished": "Done", "card.again": "Show again",
+  },
+};
+function form(n, one, few, many) { return n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many; }
+
+/* Język wybrany przed pierwszym malowaniem i nigdzie nie zapisany. */
+T.pl.title = document.title;
+if (!navigator.language.toLowerCase().startsWith("pl")) {
+  document.documentElement.lang = "en";
+  document.title = T.en.title;
+}
+</script>
 </head>
 <body>
-<a class="skip" href="#tresc">Przejdź do treści</a>
+<a data-t="skip" class="skip" href="#tresc">Przejdź do treści</a>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -621,20 +904,30 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
         <circle r="91" fill="none" stroke="url(#lg-c)" stroke-width="6"/></svg>
       <span>AETHER <span>1.0</span></span>
     </a>
-    <nav class="links" id="links" aria-label="Sekcje strony">
-      <a href="#demo">Demo</a>
-      <a href="#rozszerzenia">Rozszerzenia</a>
-      <a href="#prywatnosc">Prywatność</a>
-      <a href="#start">Jak zacząć</a>
+    <nav class="links" id="links" aria-label="Sekcje strony" data-t-label="nav.label">
+      <a data-t="nav.demo" href="#demo">Demo</a>
+      <a data-t="nav.exts" href="#rozszerzenia">Rozszerzenia</a>
+      <a data-t="nav.privacy" href="#prywatnosc">Prywatność</a>
+      <a data-t="nav.start" href="#start">Jak zacząć</a>
       <a class="only-small" href="https://github.com/Karol-Kramarczyk/AETHER">GitHub</a>
+      <div class="menu-lang"><span data-t="lang.name">Język</span>
+        <div class="seg lang" role="group" aria-label="Język strony" data-t-label="lang.label">
+          <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="true">PL</button>
+          <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="false">EN</button>
+        </div>
+      </div>
     </nav>
     <div class="top-end">
-      <div class="seg theme" role="group" aria-label="Motyw strony">
+      <div class="seg lang" role="group" aria-label="Język strony" data-t-label="lang.label">
+        <button type="button" data-set-lang="pl" lang="pl" title="Polski" aria-pressed="true">PL</button>
+        <button type="button" data-set-lang="en" lang="en" title="English" aria-pressed="false">EN</button>
+      </div>
+      <div class="seg theme" role="group" aria-label="Motyw strony" data-t-label="theme.label">
         <button type="button" data-set-theme="obsidian-glass" aria-pressed="true">Glass</button>
         <button type="button" data-set-theme="obsidian-matte" aria-pressed="false">Matte</button>
       </div>
       <a class="btn btn-s" href="https://github.com/Karol-Kramarczyk/AETHER"><svg class="i" aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
-      <button type="button" class="menu-btn" id="menu" aria-label="Menu sekcji" aria-expanded="false" aria-controls="links"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <button type="button" class="menu-btn" id="menu" aria-label="Menu sekcji" data-t-label="nav.menu" aria-expanded="false" aria-controls="links"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
   </div>
 </header>
@@ -643,38 +936,38 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   <section class="wrap hero" id="start-strony" aria-labelledby="h-hero">
     <div>
       <p class="tagline float">Windows 11 · Open Source</p>
-      <h1 id="h-hero">Asystent, który <span class="pearl">najpierw pyta.</span></h1>
-      <p class="lead">AETHER to otwarty asystent AI dla Windows 11. Odpowiada, porządkuje i pilnuje dnia, a nic ryzykownego nie zrobi bez Twojej zgody.</p>
+      <h1 data-t="hero.title" id="h-hero">Asystent, który <span class="pearl">najpierw pyta.</span></h1>
+      <p data-t="hero.lead" class="lead">AETHER to otwarty asystent AI dla Windows 11. Odpowiada, porządkuje i pilnuje dnia, a nic ryzykownego nie zrobi bez Twojej zgody.</p>
       <div class="cta">
         <!-- POBIERANIE: przycisk ożyje po wpisaniu adresu w DOWNLOAD_URL, na początku skryptu. -->
-        <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>Pobierz dla Windows</button>
-        <a class="btn" href="#demo">Zobacz demo</a>
+        <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Pobierz dla Windows</span></button>
+        <a data-t="hero.demo" class="btn" href="#demo">Zobacz demo</a>
       </div>
     </div>
 
     <div class="dock" id="dock">
       <div class="orb-box">
         <div data-orb="hero"></div>
-        <button type="button" class="orb-hit" id="orb" aria-label="Orb AETHER: pasek poleceń" aria-expanded="false" aria-controls="bar" aria-describedby="orb-hint"></button>
+        <button type="button" class="orb-hit" id="orb" aria-label="Orb AETHER: pasek poleceń" data-t-label="orb.label" aria-expanded="false" aria-controls="bar" aria-describedby="orb-hint"></button>
       </div>
       <p class="status" id="hero-status" role="status">Gotowy</p>
       <div class="under" id="under">
         <div class="hint">
-          <p id="orb-hint"><span class="mouse"><b>Klik</b> otwiera pasek, <b>dwuklik</b> czat, <b>Shift + klik</b> to boop.</span><span class="touch"><b>Dotknij</b>, by otworzyć pasek. <b>Dwa razy</b>: czat. <b>Przytrzymaj</b>: boop.</span></p>
+          <p data-t="orb.hint" id="orb-hint"><span class="mouse"><b>Klik</b> otwiera pasek, <b>dwuklik</b> czat, <b>Shift + klik</b> to boop.</span><span class="touch"><b>Dotknij</b>, by otworzyć pasek. <b>Dwa razy</b>: czat. <b>Przytrzymaj</b>: boop.</span></p>
           <button type="button" class="sound" id="glass-sound" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span>Dźwięk szkła: wyłączony</span></button>
         </div>
-        <div class="bar float" id="bar" role="group" aria-label="Mini-pasek poleceń" inert>
+        <div class="bar float" id="bar" role="group" aria-label="Mini-pasek poleceń" data-t-label="bar.label" inert>
           <form id="bar-form" autocomplete="off">
-            <input id="bar-in" type="text" aria-label="Szybkie polecenie dla AETHER" placeholder="Napisz do AETHER lub wpisz /…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="slash" aria-autocomplete="list" maxlength="200">
-            <button class="send" type="submit" aria-label="Wyślij" title="Wyślij (Enter)" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <input id="bar-in" type="text" aria-label="Szybkie polecenie dla AETHER" data-t-label="bar.input" placeholder="Napisz do AETHER lub wpisz /…" data-t-placeholder="bar.placeholder" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="slash" aria-autocomplete="list" maxlength="200">
+            <button class="send" type="submit" aria-label="Wyślij" data-t-label="send" title="Wyślij (Enter)" data-t-title="send.title" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
           </form>
-          <ul class="slash" id="slash" role="listbox" aria-label="Komendy" hidden></ul>
+          <ul class="slash" id="slash" role="listbox" aria-label="Komendy" data-t-label="bar.commands" hidden></ul>
           <div class="row5">
-            <button type="button" data-cmd="/voice-note" data-tip="Notatka głosowa" aria-label="Notatka głosowa"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
-            <button type="button" data-cmd="/ocr" data-tip="Tekst z ekranu" aria-label="Tekst z ekranu"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg></button>
-            <button type="button" data-cmd="/pick" data-tip="Color Picker" aria-label="Color Picker i Linijka"><svg class="i" aria-hidden="true"><use href="#i-pick"/></svg></button>
-            <button type="button" data-cmd="/note" data-tip="Scratchpad" aria-label="Scratchpad"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
-            <button type="button" data-cmd="/brief" data-tip="Twój Dzień" aria-label="Raport Twój Dzień"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+            <button type="button" data-cmd="/voice-note" data-tip="Notatka głosowa" data-t-tip="tool.voice" aria-label="Notatka głosowa" data-t-label="tool.voice"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+            <button type="button" data-cmd="/ocr" data-tip="Tekst z ekranu" data-t-tip="tool.ocr" aria-label="Tekst z ekranu" data-t-label="tool.ocr"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg></button>
+            <button type="button" data-cmd="/pick" data-tip="Color Picker" aria-label="Color Picker i Linijka" data-t-label="tool.pick"><svg class="i" aria-hidden="true"><use href="#i-pick"/></svg></button>
+            <button type="button" data-cmd="/note" data-tip="Notatki" aria-label="Notatki" data-t-tip="tool.note" data-t-label="tool.note"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg></button>
+            <button type="button" data-cmd="/brief" data-tip="Twój Dzień" data-t-tip="tool.brief" aria-label="Raport Twój Dzień" data-t-label="tool.briefLong"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
           </div>
         </div>
         <p class="reply float" id="hero-reply" role="status" hidden></p>
@@ -683,41 +976,41 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   </section>
 
   <section class="wrap section" id="filary" aria-labelledby="h-filary">
-    <div class="head"><h2 id="h-filary">Pomaga, kiedy chcesz. Znika, kiedy nie.</h2></div>
+    <div class="head"><h2 data-t="pillars.title" id="h-filary">Pomaga, kiedy chcesz. Znika, kiedy nie.</h2></div>
     <div class="pillars">
       <article class="card pillar">
-        <h3>Spokojny z natury</h3>
-        <p>Szklany Orb patrzy, mruga i czeka z boku. Żadnych krzykliwych okien. Gdy grasz albo oglądasz film na pełnym ekranie, sam się wycisza.</p>
-        <ul class="layers show" aria-label="Warstwy Orba">
-          <li><div class="mini" data-orb="mini" data-l="1"></div>szkło</li>
-          <li><div class="mini" data-orb="mini" data-l="2"></div>głębia</li>
-          <li><div class="mini" data-orb="mini" data-l="3"></div>spojrzenie</li>
-          <li><div class="mini" data-orb="mini" data-l="4"></div>blask</li>
+        <h3 data-t="calm.title">Spokojny z natury</h3>
+        <p data-t="calm.text">Szklany Orb patrzy, mruga i czeka z boku. Żadnych krzykliwych okien. Gdy grasz albo oglądasz film na pełnym ekranie, sam się wycisza.</p>
+        <ul class="layers show" aria-label="Warstwy Orba" data-t-label="calm.layers">
+          <li><div class="mini" data-orb="mini" data-l="1"></div><span data-t="calm.glass">szkło</span></li>
+          <li><div class="mini" data-orb="mini" data-l="2"></div><span data-t="calm.depth">głębia</span></li>
+          <li><div class="mini" data-orb="mini" data-l="3"></div><span data-t="calm.gaze">spojrzenie</span></li>
+          <li><div class="mini" data-orb="mini" data-l="4"></div><span data-t="calm.shine">blask</span></li>
         </ul>
       </article>
       <article class="card pillar">
-        <h3>Lekki dla każdego komputera</h3>
-        <p>Zaprojektowany tak, by działał płynnie także na starszym sprzęcie. Oszczędza pamięć i kartę graficzną, a dodatki instalujesz tylko wtedy, gdy ich potrzebujesz.</p>
-        <ul class="slots show" aria-label="Lekki rdzeń i dodatki do wyboru">
-          <li class="core">AETHER</li><li>Nauka</li><li>Hobby</li><li>Pliki</li><li aria-label="i więcej">+</li>
+        <h3 data-t="light.title">Lekki dla każdego komputera</h3>
+        <p data-t="light.text">Zaprojektowany tak, by działał płynnie także na starszym sprzęcie. Oszczędza pamięć i kartę graficzną, a dodatki instalujesz tylko wtedy, gdy ich potrzebujesz.</p>
+        <ul class="slots show" aria-label="Lekki rdzeń i dodatki do wyboru" data-t-label="light.slots">
+          <li class="core">AETHER</li><li data-t="light.learn">Nauka</li><li data-t="light.hobby">Hobby</li><li data-t="light.files">Pliki</li><li aria-label="i więcej" data-t-label="light.more">+</li>
         </ul>
       </article>
       <article class="card pillar">
-        <h3>Wystarczy „Hej AETHER”</h3>
-        <p>Zawołaj go bez odrywania rąk od pracy. Nasłuch frazy odbywa się na Twoim komputerze.</p>
+        <h3 data-t="voice.title">Wystarczy „Hej AETHER”</h3>
+        <p data-t="voice.text">Zawołaj go bez odrywania rąk od pracy. Nasłuch frazy odbywa się na Twoim komputerze.</p>
         <dl class="chain show">
-          <div><dt>Budzisz go</dt><dd>głosem, skrótem lub klaśnięciem</dd></div>
-          <div><dt>Odpowiada</dt><dd>naturalnym głosem</dd></div>
-          <div><dt>Bez internetu</dt><dd>głosem wbudowanym w Windows</dd></div>
+          <div><dt data-t="voice.wake">Budzisz go</dt><dd data-t="voice.wakeBy">głosem, skrótem lub klaśnięciem</dd></div>
+          <div><dt data-t="voice.answers">Odpowiada</dt><dd data-t="voice.answersBy">naturalnym głosem</dd></div>
+          <div><dt data-t="voice.offline">Bez internetu</dt><dd data-t="voice.offlineBy">głosem wbudowanym w Windows</dd></div>
         </dl>
       </article>
       <article class="card pillar">
-        <h3>Ty masz ostatnie słowo</h3>
-        <p>Drobiazgi załatwia od razu. O ważne rzeczy pyta. Niektórych nie zrobi nigdy, nawet na prośbę.</p>
+        <h3 data-t="say.title">Ty masz ostatnie słowo</h3>
+        <p data-t="say.text">Drobiazgi załatwia od razu. O ważne rzeczy pyta. Niektórych nie zrobi nigdy, nawet na prośbę.</p>
         <div class="scale show">
-          <div><span><b class="r0">R0</b><b class="r1">R1</b></span>działa od razu</div>
-          <div><span><b class="r2">R2</b><b class="r3">R3</b></span>pyta o zgodę</div>
-          <div><span><b class="r4">R4</b></span>blokada</div>
+          <div><span><b class="r0">R0</b><b class="r1">R1</b></span><span data-t="say.now">działa od razu</span></div>
+          <div><span><b class="r2">R2</b><b class="r3">R3</b></span><span data-t="say.asks">pyta o zgodę</span></div>
+          <div><span><b class="r4">R4</b></span><span data-t="say.blocked">blokada</span></div>
         </div>
       </article>
     </div>
@@ -725,67 +1018,67 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
 
   <section class="wrap section" id="demo" aria-labelledby="h-demo">
     <div class="head">
-      <div class="title"><h2 id="h-demo">Sprawdź go w minutę</h2><span class="badge">Podgląd interaktywny</span></div>
-      <p class="lead">Zmień styl odpowiedzi, włącz deszcz w tle albo pozwól Orbowi rzucić monetą.</p>
+      <div class="title"><h2 data-t="demo.title" id="h-demo">Sprawdź go w minutę</h2><span data-t="demo.badge" class="badge">Podgląd interaktywny</span></div>
+      <p data-t="demo.lead" class="lead">Zmień styl odpowiedzi, włącz deszcz w tle albo pozwól Orbowi rzucić monetą.</p>
     </div>
 
     <div class="window" id="podglad">
       <div class="rail">
-        <div role="tablist" aria-label="Podgląd możliwości" id="tabs">
-          <button type="button" role="tab" id="t-cmd" aria-controls="p-cmd" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-slash"/></svg>Komendy</button>
-          <button type="button" role="tab" id="t-snd" aria-controls="p-snd" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg>Dźwięki</button>
-          <button type="button" role="tab" id="t-chat" aria-controls="p-chat" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Czat</button>
+        <div role="tablist" aria-label="Podgląd możliwości" data-t-label="demo.tabs" id="tabs">
+          <button type="button" role="tab" id="t-cmd" aria-controls="p-cmd" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-slash"/></svg><span data-t="tab.cmd">Komendy</span></button>
+          <button type="button" role="tab" id="t-snd" aria-controls="p-snd" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg><span data-t="tab.snd">Dźwięki</span></button>
+          <button type="button" role="tab" id="t-chat" aria-controls="p-chat" aria-selected="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span data-t="tab.chat">Czat</span></button>
         </div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-cmd" aria-labelledby="t-cmd">
         <div class="block">
           <div class="bar-row">
-            <h3>Jedno pytanie, cztery persony</h3>
-            <div class="seg persona" id="personas" role="group" aria-label="Persona odpowiedzi"></div>
+            <h3 data-t="persona.title">Jedno pytanie, cztery persony</h3>
+            <div class="seg persona" id="personas" role="group" aria-label="Persona odpowiedzi" data-t-label="persona.label"></div>
           </div>
-          <div class="asks" id="asks" role="group" aria-label="Przykładowe pytanie"></div>
+          <div class="asks" id="asks" role="group" aria-label="Przykładowe pytanie" data-t-label="persona.asks"></div>
           <p class="answer" id="answer" aria-live="polite"></p>
         </div>
         <div class="block" id="decyzja">
-          <h3>Nie możesz się zdecydować?</h3>
-          <p class="muted" style="margin-top:4px;font-size:.9375rem">Odznacz to, co Cię nie przekonuje. Przy remisie Orb rzuci monetą.</p>
+          <h3 data-t="decide.title">Nie możesz się zdecydować?</h3>
+          <p data-t="decide.text" class="muted" style="margin-top:4px;font-size:.9375rem">Odznacz to, co Cię nie przekonuje. Przy remisie Orb rzuci monetą.</p>
           <form class="dform" id="dform" autocomplete="off">
             <label for="din">/decide</label>
-            <input id="din" type="text" value="Góry | Morze" maxlength="200" aria-describedby="dhelp">
-            <button class="send" type="submit" aria-label="Porównaj opcje"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+            <input id="din" type="text" value="Góry | Morze" data-t-value="decide.sample" maxlength="200" aria-describedby="dhelp">
+            <button class="send" type="submit" aria-label="Porównaj opcje" data-t-label="decide.send"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
           </form>
-          <p class="sr" id="dhelp">Wpisz od dwóch do czterech opcji rozdzielone pionową kreską.</p>
+          <p data-t="decide.help" class="sr" id="dhelp">Wpisz od dwóch do czterech opcji rozdzielone pionową kreską.</p>
           <div class="matrix" id="matrix"></div>
           <div class="verdict"><p id="verdict" role="status"></p><button type="button" class="btn btn-s" id="coin">Rzuć monetą</button></div>
         </div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-snd" aria-labelledby="t-snd" hidden>
-        <h3>Dźwięki skupienia</h3>
-        <p class="muted" style="margin-top:4px;font-size:.9375rem;max-width:62ch">Cztery tła do pracy i nauki, tworzone na żywo. Załóż słuchawki i sprawdź.</p>
+        <h3 data-t="snd.title">Dźwięki skupienia</h3>
+        <p data-t="snd.text" class="muted" style="margin-top:4px;font-size:.9375rem;max-width:62ch">Cztery tła do pracy i nauki, tworzone na żywo. Załóż słuchawki i sprawdź.</p>
         <div class="sounds" id="sounds">
-          <button type="button" data-snd="rain" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-rain"/></svg><b>Deszcz</b><span>Szum z pojedynczymi kroplami</span></button>
-          <button type="button" data-snd="brown" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-brown"/></svg><b>Szum brązowy</b><span>Niski i miękki, jak daleki wiatr</span></button>
-          <button type="button" data-snd="pink" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-pink"/></svg><b>Szum różowy</b><span>Równy, maskuje rozmowy w tle</span></button>
-          <button type="button" data-snd="drone" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-drone"/></svg><b>Ambientowy dron</b><span>Powolny akord, który faluje</span></button>
+          <button type="button" data-snd="rain" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-rain"/></svg><b data-t="snd.rain">Deszcz</b><span data-t="snd.rainText">Szum z pojedynczymi kroplami</span></button>
+          <button type="button" data-snd="brown" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-brown"/></svg><b data-t="snd.brown">Szum brązowy</b><span data-t="snd.brownText">Niski i miękki, jak daleki wiatr</span></button>
+          <button type="button" data-snd="pink" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-pink"/></svg><b data-t="snd.pink">Szum różowy</b><span data-t="snd.pinkText">Równy, maskuje rozmowy w tle</span></button>
+          <button type="button" data-snd="drone" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-drone"/></svg><b data-t="snd.drone">Ambientowy dron</b><span data-t="snd.droneText">Powolny akord, który faluje</span></button>
         </div>
         <div class="mix">
-          <label for="vol">Głośność</label>
+          <label data-t="snd.volume" for="vol">Głośność</label>
           <input id="vol" type="range" min="0" max="100" value="45">
           <output id="vol-out" for="vol">45%</output>
-          <button type="button" class="btn btn-s" id="snd-stop" disabled>Stop</button>
+          <button data-t="snd.stop" type="button" class="btn btn-s" id="snd-stop" disabled>Stop</button>
         </div>
       </div>
 
       <div class="pane" role="tabpanel" id="p-chat" aria-labelledby="t-chat" hidden>
         <div class="chat">
-          <div class="hist" id="hist" role="group" aria-label="Historia rozmów"></div>
+          <div class="hist" id="hist" role="group" aria-label="Historia rozmów" data-t-label="chat.history"></div>
           <div class="talk">
-            <div class="scroll" id="scroll" tabindex="0" role="log" aria-label="Rozmowa"></div>
+            <div class="scroll" id="scroll" tabindex="0" role="log" aria-label="Rozmowa" data-t-label="chat.log"></div>
             <form class="composer" id="composer" autocomplete="off">
-              <input id="chat-in" type="text" aria-label="Wiadomość" placeholder="Napisz lub wpisz komendę, np. /decide" maxlength="400">
-              <button class="send" type="submit" aria-label="Wyślij" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+              <input id="chat-in" type="text" aria-label="Wiadomość" data-t-label="chat.input" placeholder="Napisz lub wpisz komendę, np. /decide" data-t-placeholder="chat.placeholder" maxlength="400">
+              <button class="send" type="submit" aria-label="Wyślij" data-t-label="send" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
             </form>
           </div>
         </div>
@@ -795,97 +1088,97 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
         <div class="orb-box">
           <div class="orb-ring" id="ring" aria-hidden="true"></div>
           <div data-orb="dock"></div>
-          <button type="button" class="orb-hit" id="orb2" aria-label="Szturchnij Orba"></button>
+          <button type="button" class="orb-hit" id="orb2" aria-label="Szturchnij Orba" data-t-label="orb.poke"></button>
         </div>
         <p class="status" id="side-status">Gotowy</p>
         <p class="note" id="side-note"></p>
-        <div class="pill float" id="pill" role="status" hidden><span></span><button type="button" class="btn btn-s">Cofnij</button><i aria-hidden="true"></i></div>
+        <div class="pill float" id="pill" role="status" hidden><span></span><button data-t="undo" type="button" class="btn btn-s">Cofnij</button><i aria-hidden="true"></i></div>
       </div>
     </div>
 
     <div class="cmds">
-      <h3>Wpisz <code>/</code> i gotowe</h3>
+      <h3 data-t="cmds.title">Wpisz <code>/</code> i gotowe</h3>
       <dl>
-        <div><dt>/decide</dt><dd>Plusy, minusy i werdykt, gdy nie wiesz, co wybrać.</dd></div>
-        <div><dt>/brief</dt><dd>Twój dzień w jednym krótkim raporcie.</dd></div>
-        <div><dt>/pick</dt><dd>Dowolny kolor z ekranu, jednym kliknięciem.</dd></div>
-        <div><dt>/ocr</dt><dd>Tekst z obrazka, gotowy do wklejenia.</dd></div>
+        <div><dt>/decide</dt><dd data-t="cmds.decide">Plusy, minusy i werdykt, gdy nie wiesz, co wybrać.</dd></div>
+        <div><dt>/brief</dt><dd data-t="cmds.brief">Twój dzień w jednym krótkim raporcie.</dd></div>
+        <div><dt>/pick</dt><dd data-t="cmds.pick">Dowolny kolor z ekranu, jednym kliknięciem.</dd></div>
+        <div><dt>/ocr</dt><dd data-t="cmds.ocr">Tekst z obrazka, gotowy do wklejenia.</dd></div>
       </dl>
     </div>
   </section>
 
   <section class="wrap section" id="rozszerzenia" aria-labelledby="h-ext">
     <div class="head">
-      <div class="title"><h2 id="h-ext">Dodaj tylko to, czego potrzebujesz</h2><span class="badge">Podgląd interaktywny</span></div>
-      <p class="lead">Nauka, muzyka, porządki. Zaznacz kilka rozszerzeń i zobacz, o co poproszą, zanim cokolwiek się zainstaluje.</p>
+      <div class="title"><h2 data-t="exts.title" id="h-ext">Dodaj tylko to, czego potrzebujesz</h2><span data-t="demo.badge" class="badge">Podgląd interaktywny</span></div>
+      <p data-t="exts.lead" class="lead">Nauka, muzyka, porządki. Zaznacz kilka rozszerzeń i zobacz, o co poproszą, zanim cokolwiek się zainstaluje.</p>
     </div>
 
     <div class="tools">
-      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg><input id="q" type="search" placeholder="Szukaj, np. nauka, muzyka, pliki" aria-label="Szukaj rozszerzeń" autocomplete="off"></div>
-      <div class="seg cats" id="cats" role="group" aria-label="Kategoria"></div>
+      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg><input id="q" type="search" placeholder="Szukaj, np. nauka, muzyka, pliki" data-t-placeholder="exts.search" aria-label="Szukaj rozszerzeń" data-t-label="exts.searchLabel" autocomplete="off"></div>
+      <div class="seg cats" id="cats" role="group" aria-label="Kategoria" data-t-label="exts.cats"></div>
       <button type="button" class="btn btn-all" id="all">Zaznacz wszystkie</button>
     </div>
-    <p class="legend"><span><span class="risk r2">R2</span> Twoja zgoda</span> <span><span class="risk r3">R3</span> zgoda i dodatkowe potwierdzenie</span></p>
+    <p class="legend"><span><span class="risk r2">R2</span> <span data-t="exts.r2">Twoja zgoda</span></span> <span><span class="risk r3">R3</span> <span data-t="exts.r3">zgoda i dodatkowe potwierdzenie</span></span></p>
     <div class="exts" id="exts"></div>
-    <p class="empty" id="none" hidden>Nic nie pasuje do filtrów.<br><button type="button" class="btn btn-s" id="reset">Wyczyść filtry</button></p>
-    <p class="rest">…i kolejne w rozwijanym katalogu. <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md">Zobacz więcej rozszerzeń</a></p>
+    <p class="empty" id="none" hidden><span data-t="exts.none">Nic nie pasuje do filtrów.</span><br><button data-t="exts.reset" type="button" class="btn btn-s" id="reset">Wyczyść filtry</button></p>
+    <p class="rest"><span data-t="exts.rest">…i kolejne w rozwijanym katalogu.</span> <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="exts.more">Zobacz więcej rozszerzeń</a></p>
 
     <div class="pick float" id="pick" hidden>
       <dl aria-live="polite">
-        <div><dt>Wybrane</dt><dd id="pk-n"></dd></div>
-        <div><dt>Poziom zgody</dt><dd id="pk-lv"></dd></div>
+        <div><dt data-t="pick.count">Wybrane</dt><dd id="pk-n"></dd></div>
+        <div><dt data-t="pick.level">Poziom zgody</dt><dd id="pk-lv"></dd></div>
       </dl>
-      <button type="button" class="btn btn-s" id="clear">Wyczyść</button>
-      <button type="button" class="btn btn-s btn-main" id="open-card">Sprawdź uprawnienia</button>
+      <button data-t="pick.clear" type="button" class="btn btn-s" id="clear">Wyczyść</button>
+      <button data-t="pick.open" type="button" class="btn btn-s btn-main" id="open-card">Sprawdź uprawnienia</button>
     </div>
   </section>
 
   <section class="wrap section" id="prywatnosc" aria-labelledby="h-priv">
     <div class="head">
-      <h2 id="h-priv">Twój komputer. Twoje zasady.</h2>
-      <p class="lead">Prywatność nie jest tu opcją w ustawieniach. Jest punktem wyjścia.</p>
+      <h2 data-t="priv.title" id="h-priv">Twój komputer. Twoje zasady.</h2>
+      <p data-t="priv.lead" class="lead">Prywatność nie jest tu opcją w ustawieniach. Jest punktem wyjścia.</p>
     </div>
     <dl class="points">
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span>Dane zostają u Ciebie</dt><dd>Historia i notatki zostają na Twoim dysku. Kontekst ekranu wysyłasz wyłącznie na żądanie, a zamiast Gemini możesz wybrać model działający lokalnie.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-unseen"/></svg></span>Zero śledzenia</dt><dd>Bez telemetrii. AETHER nie zbiera statystyk o tym, co robisz.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span>Jeden skrót zatrzymuje wszystko</dt><dd><kbd>Ctrl+Alt+F9</kbd> to wyłącznik awaryjny. Od razu przerywa zadania, głos i kamerę.</dd></div>
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-pane"/></svg></span>Rozszerzenia za szybą</dt><dd>Każde jest sprawdzane przed instalacją i działa w odizolowanej przestrzeni.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span data-t="priv.data">Dane zostają u Ciebie</span></dt><dd data-t="priv.dataText">Historia i notatki zostają na Twoim dysku. Kontekst ekranu wysyłasz wyłącznie na żądanie, a zamiast Gemini możesz wybrać model działający lokalnie.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-unseen"/></svg></span><span data-t="priv.track">Zero śledzenia</span></dt><dd data-t="priv.trackText">Bez telemetrii. AETHER nie zbiera statystyk o tym, co robisz.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span><span data-t="priv.kill">Jeden skrót zatrzymuje wszystko</span></dt><dd data-t="priv.killText"><kbd>Ctrl+Alt+F9</kbd> to wyłącznik awaryjny. Od razu przerywa zadania, głos i kamerę.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-pane"/></svg></span><span data-t="priv.glass">Rozszerzenia za szybą</span></dt><dd data-t="priv.glassText">Każde jest sprawdzane przed instalacją i działa w odizolowanej przestrzeni.</dd></div>
     </dl>
-    <h3 class="sub">Im większe ryzyko, tym trudniej przejść</h3>
+    <h3 data-t="gates.title" class="sub">Im większe ryzyko, tym trudniej przejść</h3>
     <ol class="gates">
       <li><span class="lv r0">R0</span>
         <svg class="r0" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H252M244 17l8 7-8 7"/></svg>
-        <div><h4>Tylko patrzy</h4><p>Od razu.</p></div>
-        <p class="ex">AETHER sprawdza coś dla Ciebie i niczego nie zmienia.</p></li>
+        <div><h4 data-t="r0.title">Tylko patrzy</h4><p data-t="r0.text">Od razu.</p></div>
+        <p data-t="r0.ex" class="ex">AETHER sprawdza coś dla Ciebie i niczego nie zmienia.</p></li>
       <li><span class="lv r1">R1</span>
         <svg class="r1" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H252M244 17l8 7-8 7"/><path d="M190 24v10a8 8 0 0 1-8 8H98a8 8 0 0 1-8-8v-4M84 35l6-7 6 7" stroke-opacity=".6"/></svg>
-        <div><h4>Drobna zmiana</h4><p>Od razu, z 5 sekundami na „Cofnij”.</p></div>
-        <p class="ex">Timer, głośność, usunięty wpis z historii.</p></li>
+        <div><h4 data-t="r1.title">Drobna zmiana</h4><p data-t="r1.text">Od razu, z 5 sekundami na „Cofnij”.</p></div>
+        <p data-t="r1.ex" class="ex">Timer, głośność, usunięty wpis z historii.</p></li>
       <li><span class="lv r2">R2</span>
         <svg class="r2" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H118"/><path d="M130 5v12M130 31v12" stroke-width="4"/><path d="M142 24H246" stroke-opacity=".5" stroke-dasharray="7 7"/><path d="M244 17l8 7-8 7" stroke-opacity=".5"/></svg>
-        <div><h4>Twoja zgoda</h4><p>Rusza, gdy powiesz „tak”.</p></div>
-        <p class="ex">Zapisanie pliku, przeniesienie duplikatów, nowe rozszerzenie.</p></li>
+        <div><h4 data-t="r2.title">Twoja zgoda</h4><p data-t="r2.text">Rusza, gdy powiesz „tak”.</p></div>
+        <p data-t="r2.ex" class="ex">Zapisanie pliku, przeniesienie duplikatów, nowe rozszerzenie.</p></li>
       <li><span class="lv r3">R3</span>
         <svg class="r3" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H88"/><path d="M100 5v12M100 31v12M160 5v12M160 31v12" stroke-width="4"/><path d="M112 24h36M172 24h74" stroke-opacity=".5" stroke-dasharray="7 7"/><path d="M244 17l8 7-8 7" stroke-opacity=".5"/></svg>
-        <div><h4>Dodatkowe potwierdzenie</h4><p>Zawsze osobno i zawsze ręcznie.</p></div>
-        <p class="ex">Zamknięcie programu albo zgoda na dodatkowy pakiet.</p></li>
+        <div><h4 data-t="r3.title">Dodatkowe potwierdzenie</h4><p data-t="r3.text">Zawsze osobno i zawsze ręcznie.</p></div>
+        <p data-t="r3.ex" class="ex">Zamknięcie programu albo zgoda na dodatkowy pakiet.</p></li>
       <li><span class="lv r4">R4</span>
         <svg class="r4" viewBox="0 0 260 48" aria-hidden="true"><path d="M6 24H116"/><path d="M130 4v40" stroke-width="7"/></svg>
-        <div><h4>Blokada</h4><p>Tu nie ma przycisku „zgadzam się”.</p></div>
-        <p class="ex">Okna banków, menedżery haseł i kluczowe procesy Windows.</p></li>
+        <div><h4 data-t="r4.title">Blokada</h4><p data-t="r4.text">Tu nie ma przycisku „zgadzam się”.</p></div>
+        <p data-t="r4.ex" class="ex">Okna banków, menedżery haseł i kluczowe procesy Windows.</p></li>
     </ol>
-    <p class="rest"><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md">Przeczytaj więcej o bezpieczeństwie</a></p>
+    <p class="rest"><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="priv.more">Przeczytaj więcej o bezpieczeństwie</a></p>
   </section>
 
   <section class="wrap section" id="start" aria-labelledby="h-start">
     <div class="card end">
       <div>
-        <h2 id="h-start">Zacznij z AETHER</h2>
-        <p class="lead">Przywitaj się z Orbem i zdecyduj, na co mu pozwalasz. Kod jest otwarty, więc zawsze możesz zajrzeć do środka.</p>
+        <h2 data-t="start.title" id="h-start">Zacznij z AETHER</h2>
+        <p data-t="start.lead" class="lead">Przywitaj się z Orbem i zdecyduj, na co mu pozwalasz. Kod jest otwarty, więc zawsze możesz zajrzeć do środka.</p>
         <div class="cta">
           <!-- POBIERANIE: przycisk ożyje po wpisaniu adresu w DOWNLOAD_URL, na początku skryptu. -->
-          <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>Pobierz dla Windows</button>
-          <a class="btn" href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md">Przeczytaj dokumentację</a>
+          <button type="button" class="btn btn-main btn-glow" data-download><svg class="i" aria-hidden="true"><use href="#i-down"/></svg><span data-t="download">Pobierz dla Windows</span></button>
+          <a class="btn" href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="start.docs">Przeczytaj dokumentację</a>
         </div>
       </div>
       <div class="end-orb" data-orb="end"></div>
@@ -897,22 +1190,22 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   <div class="wrap">
     <div>
       <b>AETHER 1.0</b>
-      <p>Otwarty projekt dla Windows 11. Ta strona nie używa cookies i nikogo nie śledzi.</p>
+      <p data-t="foot.text">Otwarty projekt dla Windows 11. Ta strona nie używa cookies i nikogo nie śledzi.</p>
     </div>
-    <nav aria-label="Dokumentacja"><ul>
+    <nav aria-label="Dokumentacja" data-t-label="foot.docs"><ul>
       <li><a href="https://github.com/Karol-Kramarczyk/AETHER">GitHub</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md">Dokumentacja</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md">Rozszerzenia</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/PLUGINS.md">Dla twórców</a></li>
-      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md">Bezpieczeństwo</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/DOCUMENTATION.md" data-t="foot.docs">Dokumentacja</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="nav.exts">Rozszerzenia</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/PLUGINS.md" data-t="foot.makers">Dla twórców</a></li>
+      <li><a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/SECURITY.md" data-t="foot.security">Bezpieczeństwo</a></li>
     </ul></nav>
   </div>
 </footer>
 
 <dialog id="card" aria-labelledby="card-title">
-  <div class="d-head"><h3 id="card-title" tabindex="-1">Twoja karta zgody</h3><button type="button" class="ib" data-close aria-label="Zamknij"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="d-head"><h3 data-t="card.title" id="card-title" tabindex="-1">Twoja karta zgody</h3><button type="button" class="ib" data-close aria-label="Zamknij" data-t-label="close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="d-body" id="card-body"></div>
-  <div class="d-foot"><span class="badge">Podgląd interaktywny</span><button type="button" class="btn btn-s btn-main" id="run-card">Pokaż przebieg instalacji</button></div>
+  <div class="d-foot"><span data-t="demo.badge" class="badge">Podgląd interaktywny</span><button data-t="card.run" type="button" class="btn btn-s btn-main" id="run-card">Pokaż przebieg instalacji</button></div>
 </dialog>
 <p class="sr" role="status" id="live"></p>
 
@@ -931,11 +1224,36 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   const rnd = (list) => list[Math.floor(Math.random() * list.length)];
 
   /* Jednoliterowe spójniki i przyimki nie zostają na końcu wiersza. */
-  const nb = (s) => s.replace(/(^|[\s(„])([aiouwzAIOUWZ])\s+(?=\S)/g, "$1$2\u00a0").replace(/(Windows|Python|Pythona) (?=\d)|(\d) (?=sekund|minut|kB|MB|GB)/g, "$1$2\u00a0");
+  const nb = (s) => s.replace(/(^|[\s(„“])([aiouwzAIOUWZ])\s+(?=\S)/g, "$1$2\u00a0").replace(/(Windows|Python|Pythona) (?=\d)|(\d) (?=sekund|second|minut|kB|MB|GB)/g, "$1$2\u00a0");
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node; (node = walker.nextNode()); ) {
     if (!node.parentElement.closest("script,style,pre,code")) node.data = nb(node.data);
   }
+
+  /* ---------- Język ---------- */
+  let lang = html.lang;
+  const t = (key, ...args) => { const value = T[lang][key]; return typeof value === "function" ? value(...args) : value; };
+  const metaText = $('meta[name="description"]');
+  const ATTRS = { tLabel: "aria-label", tPlaceholder: "placeholder", tTitle: "title", tTip: "data-tip", tValue: "value" };
+  const marked = $$("[data-t]"), labelled = Object.entries(ATTRS).flatMap(([key, name]) => $$(`[${name}]`).filter((node) => node.dataset[key]).map((node) => [node, name, node.dataset[key]]));
+  T.pl.description = metaText.content;
+  marked.forEach((node) => (T.pl[node.dataset.t] = node.innerHTML));
+  labelled.forEach(([node, name, key]) => (T.pl[key] = node.getAttribute(name)));
+  for (const [a, b] of [["pl", "en"], ["en", "pl"]]) for (const key in T[a]) if (!(key in T[b])) console.error(`Brak tekstu "${key}" w języku ${b}`);
+
+  /** Teksty, które zmienia skrypt: węzeł pamięta przepis, więc po zmianie języka powstaje z niego ten sam stan. */
+  const texts = new Map();
+  const put = (node, text) => { texts.set(node, text); node.textContent = nb(text()); };
+  function drawStatic() {
+    html.lang = lang;
+    document.title = t("title");
+    metaText.content = t("description");
+    marked.forEach((node) => (node.innerHTML = nb(t(node.dataset.t))));
+    labelled.forEach(([node, name, key]) => node.setAttribute(name, t(key)));
+    $$("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+  }
+  drawStatic();
+  html.dataset.ready = "";
 
   /** Mały konstruktor elementów; tekst zawsze trafia do textContent. */
   function el(tag, props = {}, ...kids) {
@@ -1014,11 +1332,12 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     </span>`;
   }
 
+  const READY = () => t("orb.ready");
   function createOrb(host, statusEl) {
     host.innerHTML = orbMarkup("orb" + ++seq);
     const root = host.firstElementChild;
     const eyes = $(".orb-eyes", root), gaze = $(".gaze", root), lid = $(".eye-lid", root);
-    let state = "idle", label = "Gotowy", happy = false, asleep = false, happyTimer = 0, seen = true;
+    let state = "idle", label = READY, happy = false, asleep = false, happyTimer = 0, seen = true;
 
     const paint = () => {
       const look = STATES[state];
@@ -1028,7 +1347,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
       root.toggleAttribute("data-orb-sleepy", false);
       if (resting) root.dataset.orbSleepy = "true";
       eyes.dataset.mood = happy ? "happy" : resting ? "rest" : look.mood;
-      const text = resting ? "Drzemie" : label;
+      const text = resting ? t("orb.asleep") : label();
       if (statusEl) statusEl.style.setProperty("--dot", resting ? "#5d6b7e" : state === "listening" ? "#38bdf8" : "#8b5cf0");
       if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
     };
@@ -1078,9 +1397,10 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     const smile = (ms) => { happy = true; paint(); clearTimeout(happyTimer); happyTimer = setTimeout(() => { happy = false; paint(); }, ms); };
     paint();
     return {
-      set(next, text = "Gotowy") { state = next; label = text; paint(); },
+      /* text to funkcja, żeby status dało się przetłumaczyć w trakcie */
+      set(next, text = READY) { state = next; label = text; paint(); },
       sleep(value) { if (asleep !== value) { asleep = value; paint(); } },
-      blink, smile,
+      blink, smile, paint,
       boop() { replay("orb-boop"); smile(BOOP_MS); },
       flip() { replay("orb-coinflip"); },
       get size() { return root.getBoundingClientRect().width; },
@@ -1123,11 +1443,12 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
       osc.stop(now + length + 0.05);
     });
   }
+  put($("#glass-sound span"), () => t(glassOn ? "glass.on" : "glass.off"));
   $("#glass-sound").addEventListener("click", (e) => {
     glassOn = !glassOn;
     const button = e.currentTarget;
     button.setAttribute("aria-pressed", String(glassOn));
-    $("span", button).textContent = "Dźwięk szkła: " + (glassOn ? "włączony" : "wyłączony");
+    put($("span", button), texts.get($("span", button)));
     $("use", button).setAttribute("href", glassOn ? "#i-bell" : "#i-mute");
     glass();
   });
@@ -1169,7 +1490,6 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     }
     return buffer;
   }
-  const NAMES = { rain: "Deszcz", brown: "Szum brązowy", pink: "Szum różowy", drone: "Ambientowy dron" };
   const player = { kind: null, voice: null, volume: null, meter: null, buffers: {} };
   const ring = $("#ring");
   const loudness = () => (Number($("#vol").value) / 100) ** 2 * 1.4;
@@ -1275,27 +1595,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   });
 
   /* ---------- Komendy ---------- */
-  const COMMANDS = [
-    ["/decide", "Plusy, minusy i werdykt."],
-    ["/brief", "Twój dzień w skrócie."],
-    ["/pick", "Kolor z ekranu."],
-    ["/ocr", "Tekst z obrazka."],
-    ["/note", "Szybka karteczka."],
-    ["/voice-note", "Notatka nagrana głosem."],
-    ["/persona", "Zmienia styl odpowiedzi."],
-    ["/mood boop", "Szturcha Orba."],
-    ["/help", "Ściągawka."],
-  ];
-  const REPLIES = {
-    "/brief": "Raport „Twój Dzień” zbiera najważniejsze sprawy w jednym miejscu. Zobaczysz go po uruchomieniu AETHER.",
-    "/pick": "Wskazujesz dowolny punkt ekranu, a AETHER podaje jego kolor. Zmierzy też odległość, jak linijka.",
-    "/ocr": "Zaznaczasz fragment ekranu, a AETHER zamienia go w zwykły tekst.",
-    "/note": "Karteczka pojawia się obok i czeka na myśl, której szkoda zgubić.",
-    "/voice-note": "Mówisz, a AETHER zapisuje. Dobre na pomysły w biegu.",
-    "/help": "Na początek wypróbuj /decide, /brief, /pick albo /ocr. Pełna ściągawka czeka w aplikacji.",
-  };
-  const demoAnswer = (text) => REPLIES[text.split(" ")[0].toLowerCase()]
-    || (text.startsWith("/") ? "Tę komendę sprawdzisz w aplikacji. Tutaj spróbuj /decide kawa | herbata." : "Na dłuższą rozmowę zapraszam do aplikacji. Tutaj spróbuj /decide kawa | herbata.");
+  const demoAnswer = (text) => text.startsWith("/") ? t("replies")[text.split(" ")[0].toLowerCase()] || t("reply.command") : t("reply.talk");
   /** Komendy, które ta strona potrafi wykonać. Zwraca true, gdy zajęła się poleceniem. */
   function runHere(text) {
     const [, command, rest] = text.match(/^(\/\S+)\s*(.*)$/s) || [];
@@ -1306,7 +1606,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
       return true;
     }
     if (command?.toLowerCase() === "/persona") {
-      const wanted = rest ? PERSONAS.findIndex((p) => p.toLowerCase().startsWith(rest.toLowerCase())) : -1;
+      const wanted = rest ? t("personas").findIndex((p) => p.toLowerCase().startsWith(rest.toLowerCase())) : -1;
       if (wanted >= 0) setPersona(wanted);
       showTab("cmd", true);
       return true;
@@ -1374,7 +1674,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   function closeSlash() { slash.hidden = true; slash.replaceChildren(); input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
   function matches() {
     const value = input.value.toLowerCase();
-    return value.startsWith("/") && !COMMANDS.some(([name]) => name === value.trimEnd()) ? COMMANDS.filter(([name]) => name.startsWith(value)).slice(0, 5) : [];
+    return value.startsWith("/") && !t("commands")[value.trimEnd()] ? Object.entries(t("commands")).filter(([name]) => name.startsWith(value)).slice(0, 5) : [];
   }
   function drawSlash() {
     const list = matches();
@@ -1410,14 +1710,14 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     orbs.hero.set("idle");
     if (text.startsWith("/mood")) { boop(); return; }
     if (runHere(text)) return;
-    if (text.startsWith("/voice-note")) orbs.hero.set("listening", "Słucham");
-    else orbs.hero.set("thinking", "Myślę");
+    if (text.startsWith("/voice-note")) orbs.hero.set("listening", () => t("orb.listening"));
+    else orbs.hero.set("thinking", () => t("orb.thinking"));
     setTimeout(() => {
       if (run !== busy) return;
       orbs.hero.set("idle");
       orbs.hero.smile(JOY_MS);
       if (bar.classList.contains("open")) return;
-      reply.textContent = nb(demoAnswer(text));
+      put(reply, () => demoAnswer(text));
       reply.hidden = false;
       under.classList.add("busy");
     }, 1300);
@@ -1425,12 +1725,11 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
 
   /* ---------- Zakładki okna ---------- */
   const TABS = ["cmd", "snd", "chat"];
-  let tab = "cmd", verdictNote = "";
-  const NOTES = { cmd: "Zmień personę albo rozstrzygnij remis.", snd: "Wybierz dźwięk, a Orb zacznie słuchać.", chat: "Usuń wpis z historii. Masz 5 sekund na zmianę zdania." };
+  let tab = "cmd";
   function dockState() {
-    if (player.kind) orbs.dock.set("listening", "Gra: " + NAMES[player.kind].toLowerCase());
+    if (player.kind) orbs.dock.set("listening", () => t("orb.playing", t("snd." + player.kind).toLowerCase()));
     else orbs.dock.set("idle");
-    $("#side-note").textContent = nb(tab === "cmd" && verdictNote ? verdictNote : tab === "snd" && player.kind ? "Pierścień rośnie z głośnością dźwięku." : NOTES[tab]);
+    put($("#side-note"), () => tab === "cmd" && winner ? t("note.landed", winner.name) : t(tab === "snd" && player.kind ? "note.ring" : "note." + tab));
   }
   function showTab(name, scroll = false, target = "#podglad") {
     tab = name;
@@ -1458,68 +1757,63 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   $("#orb2").addEventListener("click", () => { orbs.dock.boop(); glass(); });
 
   /* ---------- Persony ---------- */
-  const PERSONAS = ["Konkret", "Nauczyciel", "Senior Dev", "Minimal"];
-  const ASKS = [
-    { q: "Dlaczego niebo jest niebieskie?", a: [
-      "Powietrze rozprasza światło niebieskie dużo mocniej niż czerwone. Niebieski dociera więc do oka z każdej strony nieba. O zachodzie droga światła jest dłuższa i zostaje głównie czerwień.",
-      "Wyobraź sobie, że światło słoneczne to mieszanka kulek w różnych kolorach. Powietrze jest jak gęsty las: czerwone kulki przelatują prosto, a niebieskie odbijają się od drzew na wszystkie strony. Dlatego widzisz je wszędzie. Jak myślisz, co się stanie wieczorem, gdy las zrobi się dłuższy?",
-      "To nie błąd, to rozpraszanie Rayleigha. Im krótsza fala, tym mocniej się rozprasza, więc niebieski wygrywa. Fiolet rozprasza się jeszcze bardziej, ale oko słabiej go widzi. Zachód słońca to przypadek brzegowy: dłuższa droga, zostaje czerwień.",
-      "Powietrze najmocniej rozprasza niebieskie światło." ] },
-    { q: "Jak przestać odkładać na później?", a: [
-      "Wybierz jedno zadanie i zrób pierwsze 10 minut. Telefon odłóż do innego pokoju. Po 10 minutach zdecyduj, czy kończysz. Zwykle nie kończysz.",
-      "Odkładamy najczęściej to, co jest zbyt duże albo niejasne. „Napisać pracę” brzmi jak góra, a „otworzyć plik i dopisać trzy zdania” jak schodek. Spróbuj zamienić swoje zadanie na taki schodek. Jaki byłby pierwszy?",
-      "Potnij zadanie na kawałki, które zamkniesz w pół godziny. Zacznij od najbardziej ryzykownego, bo to ono blokuje resztę. Wyłącz powiadomienia. Działająca wersja dziś jest lepsza niż idealna za tydzień.",
-      "Zacznij od 10 minut. Teraz." ] },
-  ];
   let persona = 0, ask = 0;
   const drawAnswer = () => {
-    $("#answer").textContent = nb(ASKS[ask].a[persona]);
+    $("#answer").textContent = nb(t("asks")[ask].a[persona]);
     $$("#personas button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === persona)));
     $$("#asks button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === ask)));
   };
   function setPersona(i) { persona = i; drawAnswer(); }
-  $("#personas").append(...PERSONAS.map((name, i) => el("button", { type: "button", onclick: () => { setPersona(i); orbs.dock.blink(1); } }, name)));
-  $("#asks").append(...ASKS.map((item, i) => el("button", { type: "button", class: "chip", onclick: () => { ask = i; drawAnswer(); } }, nb(item.q))));
-  drawAnswer();
+  function drawPersonas() {
+    $("#personas").replaceChildren(...t("personas").map((name, i) => el("button", { type: "button", onclick: () => { setPersona(i); orbs.dock.blink(1); } }, name)));
+    $("#asks").replaceChildren(...t("asks").map((item, i) => el("button", { type: "button", class: "chip", onclick: () => { ask = i; drawAnswer(); } }, nb(item.q))));
+    drawAnswer();
+  }
+  drawPersonas();
 
   /* ---------- /decide ---------- */
-  const READY = {
-    góry: { plus: ["Cisza i widoki", "Dużo ruchu"], minus: ["Kapryśna pogoda"] },
-    kawa: { plus: ["Szybko stawia na nogi", "Ten zapach o poranku"], minus: ["Późna psuje sen"] },
-    herbata: { plus: ["Pobudza łagodniej", "Smak na każdy nastrój"], minus: ["Stygnie, gdy o niej zapomnisz"] },
-    morze: { plus: ["Długie spacery plażą", "Łatwo nic nie robić"], minus: ["Tłumy w sezonie"] },
-  };
-  const COMMON = { plus: ["Mam na to ochotę", "Łatwo się wycofam"], minus: ["Sporo niewiadomych"] };
-  const MAX_OPTIONS = 4;
+  const SIGNS = [1, 1, -1], MAX_OPTIONS = 4;
   const splitOptions = (text) => [...new Set(text.split("|").map((s) => s.trim()).filter(Boolean))];
+  const topicOf = (name, from = lang) => Object.keys(T[from].topics).find((id) => T[from].topics[id][0].toLowerCase() === name.trim().toLowerCase());
+  /** Przykładowe opcje zmieniają język razem ze stroną. Gdy choć jedna jest własna, całość zostaje, jak ją wpisano. */
+  function translateOptions(text, from) {
+    const parts = text.split("|"), topics = parts.map((part) => topicOf(part, from));
+    if (!topics.every(Boolean)) return text;
+    return parts.map((part, i) => part.replace(/\S.*\S|\S/, (name) => {
+      const next = t("topics")[topics[i]][0];
+      return name[0] === name[0].toLowerCase() ? next.toLowerCase() : next;
+    })).join("|");
+  }
   let options = [], winner = null, flip = 0;
   function loadDecision() {
     const all = splitOptions($("#din").value), names = all.slice(0, MAX_OPTIONS);
     winner = null;
     flip++;
-    verdictNote = "";
     if (names.length < 2) {
       options = [];
-      $("#matrix").replaceChildren();
+      drawMatrix();
       $("#coin").hidden = true;
-      $("#verdict").textContent = nb("Podaj od dwóch do czterech opcji i rozdziel je znakiem |, na przykład: kawa | herbata.");
+      put($("#verdict"), () => t("decide.few"));
       return;
     }
-    const ready = names.every((n) => Object.hasOwn(READY, n.toLowerCase()));
-    options = names.map((name) => {
-      const args = ready ? READY[name.toLowerCase()] : COMMON;
-      return { name, args: [...args.plus.map((text) => ({ text, sign: 1, on: true })), ...args.minus.map((text) => ({ text, sign: -1, on: true }))] };
-    });
+    const topics = names.map((name) => topicOf(name)), ready = topics.every(Boolean);
+    options = names.map((name, i) => ({ name, topic: ready ? topics[i] : null, args: SIGNS.map((sign) => ({ sign, on: true })) }));
+    drawMatrix();
+    judge();
+    const verdict = texts.get($("#verdict"));
+    if (all.length > MAX_OPTIONS) put($("#verdict"), () => t("decide.first", MAX_OPTIONS, all.length) + " " + verdict());
+  }
+  function drawMatrix() {
     $("#matrix").replaceChildren(...options.map((option) => el("div", { class: "opt", role: "group", "aria-label": option.name },
       el("h4", {}, option.name, el("span", {})),
-      ...option.args.map((arg) => {
-        const box = el("input", { type: "checkbox", checked: true, onchange: () => { arg.on = box.checked; winner = null; flip++; judge(); } });
-        return el("label", { class: arg.sign > 0 ? "plus" : "minus" }, box, el("em", { "aria-label": arg.sign > 0 ? "plus" : "minus" }, arg.sign > 0 ? "+" : "−"), nb(arg.text));
+      ...option.args.map((arg, i) => {
+        const box = el("input", { type: "checkbox", checked: arg.on, onchange: () => { arg.on = box.checked; winner = null; flip++; judge(); } });
+        const text = (option.topic ? t("topics")[option.topic] : t("anything"))[i + 1];
+        return el("label", { class: arg.sign > 0 ? "plus" : "minus" }, box, el("em", { "aria-label": arg.sign > 0 ? "plus" : "minus" }, arg.sign > 0 ? "+" : "−"), nb(text));
       }))));
-    judge();
-    if (all.length > MAX_OPTIONS) $("#verdict").textContent = nb(`Porównuję pierwsze ${MAX_OPTIONS} z ${all.length} opcji. ` + $("#verdict").textContent);
+    if (options.length) score();
   }
-  function judge() {
+  function score() {
     const scores = options.map((o) => o.args.reduce((sum, a) => sum + (a.on ? a.sign : 0), 0));
     const best = Math.max(...scores), top = options.filter((_, i) => scores[i] === best);
     const chosen = winner || (top.length === 1 ? top[0] : null);
@@ -1527,10 +1821,13 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
       node.classList.toggle("win", options[i] === chosen);
       $("h4 span", node).textContent = (scores[i] > 0 ? "+" : scores[i] < 0 ? "−" : "") + Math.abs(scores[i]);
     });
+    return { top, chosen };
+  }
+  function judge() {
+    const { top, chosen } = score(), key = winner ? "decide.coin" : "decide.verdict";
     $("#coin").hidden = top.length < 2;
-    $("#coin").textContent = winner ? "Rzuć jeszcze raz" : "Rzuć monetą";
-    $("#verdict").textContent = nb(winner ? `Moneta wskazała: ${winner.name}.` : chosen ? `Werdykt: ${chosen.name}.` : `Remis: ${top.slice(0, -1).map((o) => o.name).join(", ")} i ${top.at(-1).name}.`);
-    verdictNote = winner ? `Wypadło: ${winner.name}.` : "";
+    put($("#coin"), () => t(winner ? "decide.again" : "decide.flip"));
+    put($("#verdict"), () => chosen ? t(key, chosen.name) : t("decide.tie", top.map((o) => o.name)));
     dockState();
     return top;
   }
@@ -1539,7 +1836,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     winner = null;
     const top = judge(), mine = ++flip;
     $("#coin").disabled = true;
-    $("#verdict").textContent = "Moneta w powietrzu…";
+    put($("#verdict"), () => t("decide.air"));
     orbs.dock.flip();
     setTimeout(() => {
       $("#coin").disabled = false;
@@ -1553,28 +1850,25 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   loadDecision();
 
   /* ---------- Czat i historia ---------- */
-  const CODE = "import shutil\nfrom datetime import datetime\nfrom pathlib import Path\n\nSOURCE = Path(\"zdjecia\")\nTARGET = Path(\"posortowane\")\nEXTENSIONS = {\".jpg\", \".jpeg\", \".png\", \".heic\"}\n\n\ndef month_folder(file: Path) -> Path:\n    changed = datetime.fromtimestamp(file.stat().st_mtime)\n    return TARGET / f\"{changed:%Y-%m}\"\n\n\ndef free_name(path: Path) -> Path:\n    candidate, number = path, 1\n    while candidate.exists():\n        candidate = path.with_stem(f\"{path.stem}-{number}\")\n        number += 1\n    return candidate\n\n\ndef main() -> None:\n    files = sorted(\n        file\n        for file in SOURCE.rglob(\"*\")\n        if file.is_file() and file.suffix.lower() in EXTENSIONS\n    )\n    for file in files:\n        target = free_name(month_folder(file) / file.name)\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(file, target)\n        print(f\"{file} -> {target}\")\n\n\nif __name__ == \"__main__\":\n    main()";
-  const SEED = () => [
-    { id: 1, when: "Dzisiaj", title: "Plan na sobotę", log: [["Mam wolną sobotę. Pomóż mi ją zaplanować, ale bez przesady.", { text: "Rano jedna rzecz, która czeka od tygodnia. Po południu coś na świeżym powietrzu. Wieczór zostaw pusty. Jeśli plan się posypie, uratuj samo popołudnie.", alt: "Zaplanuj tylko dwie rzeczy: jedną pożyteczną do południa i jedną przyjemną po nim. Reszta dnia niech wydarzy się sama." }]] },
-    { id: 2, when: "Dzisiaj", title: "Porządek w zdjęciach", log: [["Napisz skrypt, który ułoży zdjęcia w folderach według miesięcy.", { text: "Gotowe. Skrypt tylko kopiuje, więc oryginały zostają na miejscu.", code: CODE, alt: "Najpierw wypróbuj go na małym folderze. Kopiuje zdjęcia, a oryginałów nie rusza." }]] },
-    { id: 3, when: "Wczoraj", title: "Kolacja z resztek", log: [["Mam ryż, jajka i pół papryki. Co z tego zrobić?", { text: "Smażony ryż. Podsmaż paprykę, dorzuć ryż, zrób miejsce na środku i wbij jajka. Wymieszaj, gdy zaczną się ścinać.", alt: "Omlet z papryką, a ryż obok. Dziesięć minut i jedna patelnia." }]] },
-    { id: 4, when: "Wczoraj", title: "Prośba o termin", log: [["Napisz krótką prośbę o dwa dni więcej na projekt.", { text: "Dzień dobry, czy mogę oddać projekt w piątek zamiast w środę? Dwa dni pozwolą mi dopracować ostatnią część. Dziękuję i pozdrawiam.", alt: "Cześć, potrzebuję dwóch dni więcej na projekt. Czy piątek będzie w porządku?" }]] },
-    { id: 5, when: "Starsze", title: "Pomysł na prezent", log: [["Co kupić komuś, kto wszystko ma?", { text: "Coś do zrobienia razem: warsztaty, koncert albo kolację, którą ugotujesz. Nie zajmie miejsca na półce.", alt: "Czas zamiast rzeczy. Wspólne wyjście pamięta się dłużej niż kolejny gadżet." }]] },
-  ];
-  let chats = SEED(), current = 1, pending = null, undoTimer = 0;
+  const code = () => "import shutil\nfrom datetime import datetime\nfrom pathlib import Path\n\nSOURCE = Path(\"" + t("folders")[0] + "\")\nTARGET = Path(\"" + t("folders")[1] + "\")\nEXTENSIONS = {\".jpg\", \".jpeg\", \".png\", \".heic\"}\n\n\ndef month_folder(file: Path) -> Path:\n    changed = datetime.fromtimestamp(file.stat().st_mtime)\n    return TARGET / f\"{changed:%Y-%m}\"\n\n\ndef free_name(path: Path) -> Path:\n    candidate, number = path, 1\n    while candidate.exists():\n        candidate = path.with_stem(f\"{path.stem}-{number}\")\n        number += 1\n    return candidate\n\n\ndef main() -> None:\n    files = sorted(\n        file\n        for file in SOURCE.rglob(\"*\")\n        if file.is_file() and file.suffix.lower() in EXTENSIONS\n    )\n    for file in files:\n        target = free_name(month_folder(file) / file.name)\n        target.parent.mkdir(parents=True, exist_ok=True)\n        shutil.copy2(file, target)\n        print(f\"{file} -> {target}\")\n\n\nif __name__ == \"__main__\":\n    main()";
+  const sample = (id) => t("chats")[id];
+  /* Pytania i odpowiedzi to funkcje: przykłady idą za językiem, a słowa wpisane przez gościa zostają bez zmian. */
+  const SEED = () => [["plan", "today"], ["photos", "today"], ["dinner", "yesterday"], ["deadline", "yesterday"], ["gift", "older"]].map(([id, when]) => (
+    { id, when, log: [[() => sample(id).q, { text: () => sample(id).a, alt: () => sample(id).alt, code: id === "photos" }]] }));
+  let chats = SEED(), current = "plan", pending = null, undoTimer = 0;
   const hist = $("#hist"), scroller = $("#scroll"), pill = $("#pill");
   const act = (name, label, run, pressed) => el("button", { type: "button", class: "ib", "aria-label": label, title: label.split(":")[0], onclick: run, "aria-pressed": pressed }, icon(name));
 
   function drawHistory() {
-    const groups = [["Przypnięte", (c) => c.pin], ...["Dzisiaj", "Wczoraj", "Starsze"].map((w) => [w, (c) => !c.pin && c.when === w])];
-    hist.replaceChildren(...groups.flatMap(([title, test]) => {
+    const groups = [["pin", (c) => c.pin], ...["today", "yesterday", "older"].map((w) => [w, (c) => !c.pin && c.when === w])];
+    hist.replaceChildren(...groups.flatMap(([group, test]) => {
       const list = chats.filter(test);
-      return list.length ? [el("h4", {}, title), el("ul", {}, ...list.map((c) => el("li", { class: c.id === current ? "on" : "" },
-        el("button", { type: "button", "aria-current": c.id === current ? "true" : undefined, title: c.title, onclick: () => { current = c.id; drawChat(); } }, c.title),
-        act("pin", "Przypnij: " + c.title, () => { c.pin = !c.pin; drawHistory(); }, String(Boolean(c.pin))),
-        act("bin", "Usuń: " + c.title, () => remove(c)))))] : [];
+      return list.length ? [el("h4", {}, t("days")[group]), el("ul", {}, ...list.map((c) => el("li", { class: c.id === current ? "on" : "" },
+        el("button", { type: "button", "aria-current": c.id === current ? "true" : undefined, title: sample(c.id).title, onclick: () => { current = c.id; drawChat(); } }, sample(c.id).title),
+        act("pin", t("chat.pin", sample(c.id).title), () => { c.pin = !c.pin; drawHistory(); }, String(Boolean(c.pin))),
+        act("bin", t("chat.remove", sample(c.id).title), () => remove(c)))))] : [];
     }));
-    if (!chats.length) hist.append(el("div", { class: "empty" }, "Historia jest pusta.", el("br"), el("button", { type: "button", class: "btn btn-s", onclick: () => { chats = SEED(); current = 1; hidePill(); drawChat(); } }, "Przywróć przykłady")));
+    if (!chats.length) hist.append(el("div", { class: "empty" }, t("chat.none"), el("br"), el("button", { type: "button", class: "btn btn-s", onclick: () => { chats = SEED(); current = "plan"; hidePill(); drawChat(); } }, t("chat.restore"))));
   }
   function hidePill() { clearTimeout(undoTimer); pending = null; pill.hidden = true; }
   function remove(chat) {
@@ -1584,7 +1878,7 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     pending = { chat, index };
     drawChat();
     pill.hidden = true;
-    $("span", pill).textContent = "Usunięto: " + chat.title;
+    put($("span", pill), () => t("chat.removed", sample(chat.id).title));
     void pill.offsetWidth;
     pill.hidden = false;
     clearTimeout(undoTimer);
@@ -1605,38 +1899,36 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     const count = code.split("\n").length;
     const more = el("button", { type: "button", "aria-expanded": "false", onclick: () => {
       const shut = box.classList.toggle("shut");
-      more.textContent = shut ? `Rozwiń (${lines(count)})` : "Zwiń";
+      more.textContent = shut ? t("chat.unfold", count) : t("chat.fold");
       more.setAttribute("aria-expanded", String(!shut));
-    } }, `Rozwiń (${lines(count)})`);
-    const box = el("div", { class: "code" + (count > 25 ? " shut" : "") }, el("pre", { tabindex: "0", "aria-label": "Kod" }, code), count > 25 && more);
+    } }, t("chat.unfold", count));
+    const box = el("div", { class: "code" + (count > 25 ? " shut" : "") }, el("pre", { tabindex: "0", "aria-label": t("chat.code") }, code), count > 25 && more);
     return box;
   }
-  const form = (n, one, few, many) => (n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
-  const lines = (n) => `${n} ${form(n, "linia", "linie", "linii")}`;
 
   function drawChat(toEnd = false) {
     drawHistory();
     const chat = chats.find((c) => c.id === current);
     $("#chat-in").disabled = !chat;
-    if (!chat) { scroller.replaceChildren(el("p", { class: "empty" }, "Wybierz rozmowę z historii.")); return; }
+    if (!chat) { scroller.replaceChildren(el("p", { class: "empty" }, t("chat.choose"))); return; }
     scroller.replaceChildren(...chat.log.flatMap(([question, answer], i) => {
       const last = i === chat.log.length - 1;
       const body = el("div", { class: "a" });
-      if (!answer) body.append(el("p", { class: "muted" }, "Myślę…"));
+      if (!answer) body.append(el("p", { class: "muted" }, t("chat.thinking")));
       else {
-        body.append(el("p", {}, nb(answer.text)));
-        if (answer.code) body.append(codeBlock(answer.code));
+        body.append(el("p", {}, nb(answer.text())));
+        if (answer.code) body.append(codeBlock(code()));
         if (last) body.append(el("div", { class: "acts" },
-          el("button", { type: "button", onclick: (e) => copy(answer.text + (answer.code ? "\n\n" + answer.code : ""), $("span", e.currentTarget)) }, icon("copy"), el("span", {}, "Kopiuj")),
-          answer.alt && el("button", { type: "button", onclick: () => again(chat, i) }, icon("again"), "Ponów")));
+          el("button", { type: "button", onclick: (e) => copy(answer.text() + (answer.code ? "\n\n" + code() : ""), $("span", e.currentTarget)) }, icon("copy"), el("span", {}, t("chat.copy"))),
+          answer.alt && el("button", { type: "button", onclick: () => again(chat, i) }, icon("again"), t("chat.retry"))));
       }
-      return [el("p", { class: "mine" }, nb(question)), body];
+      return [el("p", { class: "mine" }, nb(question())), body];
     }));
     scroller.scrollTop = toEnd ? scroller.scrollHeight : 0;
   }
   function think(chat, done) {
     drawChat(chat.log.length > 1);
-    orbs.dock.set("thinking", "Myślę");
+    orbs.dock.set("thinking", () => t("orb.thinking"));
     setTimeout(() => { done(); dockState(); orbs.dock.smile(JOY_MS); if (current === chat.id) drawChat(chat.log.length > 1); }, 1200);
   }
   function again(chat, i) {
@@ -1654,9 +1946,9 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     $("#composer .send").disabled = true;
     if (text.startsWith("/mood")) { orbs.dock.boop(); glass(); return; }
     if (runHere(text)) return;
-    const entry = [text, null];
+    const entry = [() => text, null];
     chat.log.push(entry);
-    think(chat, () => (entry[1] = { text: demoAnswer(text) }));
+    think(chat, () => (entry[1] = { text: () => demoAnswer(text) }));
   });
   drawChat();
 
@@ -1672,39 +1964,40 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
       ok = document.execCommand("copy");
       area.remove();
     }
-    say(ok ? "Skopiowano" : "Nie udało się skopiować. Zaznacz tekst i użyj Ctrl+C.");
-    if (label) { const before = label.textContent; label.textContent = ok ? "Skopiowano" : "Użyj Ctrl+C"; setTimeout(() => (label.textContent = before), 1600); }
+    say(t(ok ? "copy.ok" : "copy.failLong"));
+    if (label) { label.textContent = t(ok ? "copy.ok" : "copy.fail"); setTimeout(() => (label.textContent = t("chat.copy")), 1600); }
     return ok;
   }
   /* ---------- Rozszerzenia ---------- */
-  const CATS = [["all", "Wszystkie"], ["learn", "Nauka"], ["hobby", "Hobby"], ["tools", "Narzędzia"]];
+  const CATS = ["all", "learn", "hobby", "tools"];
   /* level: poziom zgody przy instalacji, ten sam na karcie, w pasku i w podglądzie uprawnień. */
   const EXTENSIONS = [
-    { id: "pdf", icon: "pdf", name: "Karta powtórek PDF", cat: "learn", level: "R3", text: "Zamienia notatki w jedną stronę A4. Gotową do druku.", needs: ["Odczyt plików", "Dodatkowy pakiet"], extra: "Wymaga zgody na dodatkowy pakiet", words: "druk egzamin szkoła" },
-    { id: "blitz", icon: "blitz", name: "Blitz z notatek", cat: "learn", level: "R2", text: "60 sekund i tyle pojęć, ile zdążysz. Błędy wracają, aż je zapamiętasz.", needs: [], words: "fiszki egzamin szkoła" },
-    { id: "timer", icon: "timer", name: "Mini-stoper + orb-arcade", cat: "hobby", level: "R2", text: "Precyzyjny stoper ze średnimi. Na przerwę minigra w szkle.", needs: [], words: "gra czas" },
-    { id: "ear", icon: "ear", name: "Trener słuchu", cat: "hobby", level: "R2", text: "Interwały, akordy i interaktywne koło kwintowe. Słuchasz, zgadujesz, słyszysz więcej.", needs: [], words: "muzyka" },
-    { id: "dup", icon: "dup", name: "Duplicate Finder", cat: "tools", level: "R2", text: "Wyłapuje kopie plików i odkłada je na bok. Oryginałów nie rusza.", needs: ["Odczyt plików", "Zapis plików"], words: "pliki duplikaty porządek" },
-    { id: "monitor", icon: "pulse", name: "Dev Monitor", cat: "tools", level: "R3", text: "Porty, procesy i zasoby na jednym widoku. Zbędny proces zamkniesz bezpiecznie.", needs: ["Zamykanie programów"], extra: "Może zamykać programy", words: "pamięć kod" },
+    { id: "pdf", icon: "pdf", cat: "learn", level: "R3", needs: ["read", "package"] },
+    { id: "blitz", icon: "blitz", cat: "learn", level: "R2", needs: [] },
+    { id: "timer", icon: "timer", cat: "hobby", level: "R2", needs: [] },
+    { id: "ear", icon: "ear", cat: "hobby", level: "R2", needs: [] },
+    { id: "dup", icon: "dup", cat: "tools", level: "R2", needs: ["read", "write"] },
+    { id: "monitor", icon: "pulse", cat: "tools", level: "R3", needs: ["close"] },
   ];
+  const nameOf = (x) => t("exts")[x.id].name;
   const chosen = new Set();
   let cat = "all";
-  const risk = (level) => el("span", { class: "risk " + level.toLowerCase(), title: level === "R3" ? "Instalacja wymaga dodatkowego potwierdzenia" : "Instalacja wymaga Twojej zgody" }, level);
-  const catName = (x) => CATS.find(([id]) => id === x.cat)[1];
+  const risk = (level) => el("span", { class: "risk " + level.toLowerCase(), title: t("risk." + level) }, level);
+  /* Szuka w obu językach, więc wpisane słowo działa także po przełączeniu. */
   const fits = (x) => {
-    const words = $("#q").value.trim().toLowerCase().split(/\s+/), text = [x.name, x.text, x.level, catName(x), x.words, ...x.needs].join(" ").toLowerCase();
+    const words = $("#q").value.trim().toLowerCase().split(/\s+/), text = [x.level, ...Object.values(T).flatMap((d) => [...Object.values(d.exts[x.id]), d.cats[x.cat], ...x.needs.map((need) => d.needs[need])])].join(" ").toLowerCase();
     return (cat === "all" || x.cat === cat) && words.every((word) => text.includes(word));
   };
-  const count = (n) => `${n} ${form(n, "rozszerzenie", "rozszerzenia", "rozszerzeń")}`;
   function drawStore() {
     const list = EXTENSIONS.filter(fits);
     $("#exts").replaceChildren(...list.map((x) => {
-      const box = el("input", { type: "checkbox", checked: chosen.has(x.id), "aria-label": "Zaznacz: " + x.name, onchange: () => { box.checked ? chosen.add(x.id) : chosen.delete(x.id); drawPick(); } });
+      const { name, text, extra } = t("exts")[x.id];
+      const box = el("input", { type: "checkbox", checked: chosen.has(x.id), "aria-label": t("ext.pick", nameOf(x)), onchange: () => { box.checked ? chosen.add(x.id) : chosen.delete(x.id); drawPick(); } });
       return el("label", { class: "card ext" },
         el("div", { class: "ext-top" }, el("span", { class: "tile" }, icon(x.icon)), risk(x.level), box),
-        el("span", { class: "ext-name" }, nb(x.name)),
-        el("p", {}, nb(x.text)),
-        el("div", { class: "tags" }, el("span", { class: "tag" }, catName(x)), x.extra && el("span", { class: "tag heavy" }, nb(x.extra))));
+        el("span", { class: "ext-name" }, nb(name)),
+        el("p", {}, nb(text)),
+        el("div", { class: "tags" }, el("span", { class: "tag" }, t("cats")[x.cat]), extra && el("span", { class: "tag heavy" }, nb(extra))));
     }));
     $("#none").hidden = list.length > 0;
     $("#all").disabled = !list.length;
@@ -1712,13 +2005,14 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
   }
   function drawPick() {
     const visible = EXTENSIONS.filter(fits), sel = EXTENSIONS.filter((x) => chosen.has(x.id));
-    $("#all").textContent = visible.length && visible.every((x) => chosen.has(x.id)) ? "Odznacz wszystkie" : "Zaznacz wszystkie";
+    $("#all").textContent = visible.length && visible.every((x) => chosen.has(x.id)) ? t("ext.noneOf") : t("ext.all");
     $("#pick").hidden = !sel.length;
     if (!sel.length) return;
-    $("#pk-n").textContent = count(sel.length);
+    $("#pk-n").textContent = t("ext.count", sel.length);
     $("#pk-lv").replaceChildren(risk(sel.some((x) => x.level === "R3") ? "R3" : "R2"));
   }
-  $("#cats").append(...CATS.map(([id, name]) => el("button", { type: "button", "aria-pressed": String(id === cat), onclick: (e) => { cat = id; $$("#cats button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); drawStore(); } }, nb(name))));
+  const drawCats = () => $("#cats").replaceChildren(...CATS.map((id) => el("button", { type: "button", "aria-pressed": String(id === cat), onclick: (e) => { cat = id; $$("#cats button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); drawStore(); } }, nb(t("cats")[id]))));
+  drawCats();
   $("#q").addEventListener("input", drawStore);
   $("#all").addEventListener("click", () => {
     const visible = EXTENSIONS.filter(fits), every = visible.every((x) => chosen.has(x.id));
@@ -1747,16 +2041,16 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     step++;
     const needs = [...new Set(sel.flatMap((x) => x.needs))].map((need) => [need, sel.filter((x) => x.needs.includes(need))]);
     $("#card-body").replaceChildren(
-      el("p", { class: "muted" }, nb(`Wybrane: ${count(sel.length)}. Każde zostanie sprawdzone, zanim się zainstaluje.`)),
-      el("h4", {}, "O co proszą"),
+      el("p", { class: "muted" }, nb(t("card.intro", t("ext.count", sel.length)))),
+      el("h4", {}, t("card.needs")),
       needs.length
-        ? el("ul", { class: "d-perm" }, ...needs.map(([need, who]) => el("li", {}, el("span", {}, need), el("span", {}, nb(who.map((x) => x.name).join(", "))))))
-        : el("p", { class: "muted" }, nb("O nic więcej. Te rozszerzenia nie sięgają do Twoich plików ani do sieci.")),
-      el("h4", {}, "Wymagana zgoda"),
-      el("ul", { class: "d-list" }, ...sel.map((x) => el("li", {}, el("span", {}, nb(x.name)), el("span", { class: "st", "data-st": x.id }, "czeka"), risk(x.level)))),
-      strict.length ? el("label", { class: "agree" }, el("input", { type: "checkbox", onchange: (e) => (run.disabled = !e.target.checked) }), el("span", {}, nb(`Potwierdzam osobno: ${strict.map((x) => `${x.name} (${x.needs.at(-1).toLowerCase()})`).join(", ")}.`))) : "");
+        ? el("ul", { class: "d-perm" }, ...needs.map(([need, who]) => el("li", {}, el("span", {}, t("needs")[need]), el("span", {}, nb(who.map(nameOf).join(", "))))))
+        : el("p", { class: "muted" }, nb(t("card.nothing"))),
+      el("h4", {}, t("card.consent")),
+      el("ul", { class: "d-list" }, ...sel.map((x) => el("li", {}, el("span", {}, nb(nameOf(x))), el("span", { class: "st", "data-st": x.id }, t("card.waiting")), risk(x.level)))),
+      strict.length ? el("label", { class: "agree" }, el("input", { type: "checkbox", onchange: (e) => (run.disabled = !e.target.checked) }), el("span", {}, nb(t("card.confirm", strict.map((x) => `${nameOf(x)} (${t("needs")[x.needs.at(-1)].toLowerCase()})`).join(", "))))) : "");
     run.disabled = strict.length > 0;
-    run.textContent = "Pokaż przebieg instalacji";
+    run.textContent = t("card.run");
     card.showModal();
     $("#card-title").focus();
   });
@@ -1764,19 +2058,43 @@ footer p { margin-top: 8px; text-wrap: pretty; color: var(--text-muted); max-wid
     const rows = $$("[data-st]", card), confirm = $(".agree input", card), mine = ++step;
     run.disabled = true;
     if (confirm) confirm.disabled = true;   // zgody R3 nie zmienia się w trakcie przebiegu
-    rows.forEach((r) => { r.textContent = "czeka"; r.classList.remove("ok"); });
+    rows.forEach((r) => { r.textContent = t("card.waiting"); r.classList.remove("ok"); });
     const next = (i) => {
       if (mine !== step) return;
-      if (i === rows.length) { run.disabled = false; if (confirm) confirm.disabled = false; run.textContent = "Pokaż jeszcze raz"; say("Gotowe"); return; }
+      if (i === rows.length) { run.disabled = false; if (confirm) confirm.disabled = false; run.textContent = t("card.again"); say(t("card.finished")); return; }
       rows[i].scrollIntoView({ block: "nearest" });
-      rows[i].textContent = "sprawdzam";
-      setTimeout(() => { if (mine !== step) return; rows[i].textContent = "gotowe"; rows[i].classList.add("ok"); next(i + 1); }, 420);
+      rows[i].textContent = t("card.checking");
+      setTimeout(() => { if (mine !== step) return; rows[i].textContent = t("card.done"); rows[i].classList.add("ok"); next(i + 1); }, 420);
     };
     next(0);
   });
   $("[data-close]", card).addEventListener("click", () => card.close());
   card.addEventListener("click", (e) => e.target === card && card.close());
   card.addEventListener("close", () => step++);
+
+  /* ---------- Zmiana języka ---------- */
+  /** Rysuje wszystko od nowa z tego samego stanu: wpisany tekst, trwające dema i wybory zostają. */
+  function setLang(next) {
+    if (next === lang) return;
+    const from = lang, top = scroller.scrollTop;
+    lang = next;
+    drawStatic();
+    $("#din").value = translateOptions($("#din").value, from);
+    const names = translateOptions(options.map((o) => o.name).join("|"), from).split("|");
+    options.forEach((o, i) => (o.name = names[i]));
+    texts.forEach((text, node) => (node.textContent = nb(text())));
+    $("#live").textContent = "";
+    orbs.hero.paint();
+    orbs.dock.paint();
+    if (!slash.hidden) drawSlash();
+    drawPersonas();
+    drawMatrix();
+    drawChat();
+    scroller.scrollTop = top;
+    drawCats();
+    drawStore();
+  }
+  $$("[data-set-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.setLang)));
 
   dockState();
   awake();

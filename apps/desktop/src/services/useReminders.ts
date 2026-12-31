@@ -45,6 +45,19 @@ export function useReminders(transport: AetherTransport, online: boolean, change
     [transport]
   );
 
+  /** Stops a countdown and keeps the remaining time, or lets it run on. */
+  const pauseReminder = useCallback(
+    async (id: string, paused: boolean) => {
+      const next = await (paused ? transport.pauseReminder?.(id) : transport.resumeReminder?.(id))?.catch(
+        () => transport.getReminders?.() ?? null
+      );
+      if (next) {
+        setReminders(next);
+      }
+    },
+    [transport]
+  );
+
   const dismissAlert = useCallback(
     async (id: string) => {
       const next = await transport.dismissAlert?.(id).catch(() => null);
@@ -55,5 +68,5 @@ export function useReminders(transport: AetherTransport, online: boolean, change
     [transport]
   );
 
-  return { reminders, removeReminder, dismissAlert };
+  return { reminders, removeReminder, pauseReminder, dismissAlert };
 }

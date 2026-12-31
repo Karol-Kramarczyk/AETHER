@@ -21,6 +21,7 @@ from aether.tools.models import (
     AuthorizationToken,
     RiskLevel,
     ScopeAssessment,
+    ToolError,
     ToolExecutionContext,
     ToolScopeViolationError,
     ToolSpec,
@@ -67,6 +68,13 @@ def canonical_args_sha256(parsed_args: BaseModel) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+SCENE_APPROVAL = "scenes.run"
+
+
+def _scene_sha256(arguments: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(arguments, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class AuthorizationResult:
     """Result returned by PermissionManager.evaluate_and_authorize."""
@@ -98,6 +106,8 @@ class PermissionManager:
         self._lock = threading.Lock()
         self._issued_tokens: dict[str, tuple[str, str]] = {}
         self._approval_waiters: dict[str, threading.Event] = {}
+        # (task, step) -> (tool, digest of arguments, approved risk); given by one consent for a whole scene.
+        self._scene_grants: dict[tuple[str, str], tuple[str, str, RiskLevel]] = {}
 
     def _current_session_id(self) -> str | None:
         sid = self._session_id_provider()
@@ -318,6 +328,31 @@ class PermissionManager:
                     auth_token=self._issue_token(spec.name, parsed_args),
                 )
 
+        # The user has already agreed to exactly this step on the consent card of a scene.
+        with self._lock:
+            grant = self._scene_grants.pop((task_id or "", step_id or ""), None)
+        if (
+            grant is not None
+            and grant[:2] == (spec.name, canonical_args_sha256(parsed_args))
+            and max_risk_level(risk, grant[2]) is grant[2]
+        ):
+            self._store.record_security_event(
+                decision="allowed_scene",
+                reason=f"Dozwolone zgodą na całą scenę ({risk.value}) dla '{spec.name}'.",
+                session_id=session_id,
+                task_id=task_id,
+                step_id=step_id,
+                tool_name=spec.name,
+                risk_level=risk.value,
+            )
+            return AuthorizationResult(
+                decision=PermissionDecisionKind.ALLOW,
+                spec=spec,
+                parsed_args=parsed_args,
+                assessment=assessment,
+                auth_token=self._issue_token(spec.name, parsed_args),
+            )
+
         # Explicit approval required: R3 (always), require_explicit_approval=True (always),
         # R2 (without matching trusted session), or R1 (when auto-allow disabled).
         approval_id = str(uuid.uuid4())
@@ -363,6 +398,100 @@ class PermissionManager:
             assessment=assessment,
             approval_request=approval,
         )
+
+    # -- one consent for a whole scene ---------------------------------------------------------
+
+    def request_scene_approval(
+        self, *, title: str, steps: Sequence[dict[str, Any]], ctx: ToolExecutionContext, task_id: str
+    ) -> dict[str, Any] | None:
+        """One approval that lists every step, or None when no step needs consent.
+
+        Only steps that are possible now are covered. An R4 step is never covered: it is refused when its turn comes.
+        """
+        covered: list[dict[str, Any]] = []
+        lines: list[str] = []
+        highest, reversible, external, needed = RiskLevel.R0, True, False, False
+        for step in steps:
+            try:
+                spec, args, found = self._registry.validate_and_assess(step["tool_name"], step["tool_args"], ctx)
+            except ToolError as exc:
+                lines.append(f"{step['title']} · pominięty: {exc}")
+                continue
+            risk = max_risk_level(spec.risk_level, found.effective_risk_level)
+            if risk is RiskLevel.R4:
+                lines.append(f"{step['title']} · R4, zablokowany")
+                continue
+            lines.append(f"{step['title']} · {risk.value}")
+            highest = max_risk_level(highest, risk)
+            reversible = reversible and (spec.reversible if found.reversible_override is None else found.reversible_override)
+            external = external or (
+                spec.sends_data_externally
+                if found.sends_data_externally_override is None else found.sends_data_externally_override
+            )  # fmt: skip
+            alone = not found.require_explicit_approval and (
+                risk is RiskLevel.R0
+                or (risk is RiskLevel.R1 and self.get_r1_auto_allow())
+                or (risk is RiskLevel.R2 and self._matches_active_trusted_session(spec.name, found.scope_path))
+            )
+            needed = needed or not alone
+            covered.append(
+                {"step_id": step["id"], "tool": spec.name, "arguments_sha256": canonical_args_sha256(args), "risk": risk.value}
+            )
+        if not needed:
+            return None
+        arguments = {"steps": covered}
+        approval = self._store.create_approval_request(
+            approval_id=str(uuid.uuid4()),
+            task_id=task_id,
+            step_id=steps[0]["id"],
+            tool_name=SCENE_APPROVAL,
+            operation_summary=title,
+            target_resources=lines,
+            expected_effect="Jedna zgoda na wszystkie kroki sceny. Krok, którego nie da się wykonać, zostanie pominięty.",
+            risk_level=highest.value,
+            reversible=reversible,
+            sends_data_externally=external,
+            arguments=arguments,
+            arguments_sha256=_scene_sha256(arguments),
+        )
+        self._store.record_security_event(
+            decision="approval_requested",
+            reason=f"Wymagana jedna zgoda ({highest.value}) na kroki sceny: {len(covered)}.",
+            session_id=self._current_session_id(),
+            task_id=task_id,
+            step_id=steps[0]["id"],
+            tool_name=SCENE_APPROVAL,
+            risk_level=highest.value,
+        )
+        return approval
+
+    def grant_scene_steps(self, approval_id: str, *, task_id: str) -> None:
+        """Use the consent up. Each step still gets its own single-use token, only for the approved arguments."""
+        consumed = self._store.consume_approval_request(approval_id)
+        if (
+            consumed is None
+            or consumed["task_id"] != task_id
+            or consumed["tool_name"] != SCENE_APPROVAL
+            or not hmac.compare_digest(consumed["arguments_sha256"], _scene_sha256(consumed["arguments"]))
+        ):
+            self._store.record_security_event(
+                decision="blocked_replay",
+                reason=f"Odrzucono próbę ponownego lub nieautoryzowanego użycia zgody na scenę '{approval_id}'.",
+                session_id=self._current_session_id(),
+                task_id=task_id,
+                tool_name=SCENE_APPROVAL,
+            )
+            raise ApprovalReplayError("Zgoda na scenę jest nieaktywna lub została już wykorzystana.")
+        with self._lock:
+            for step in consumed["arguments"]["steps"]:
+                self._scene_grants[task_id, step["step_id"]] = (
+                    step["tool"], step["arguments_sha256"], RiskLevel(step["risk"]),
+                )  # fmt: skip
+
+    def revoke_scene_grants(self, task_id: str) -> None:
+        """The scene has ended or was stopped: unused consent is worth nothing any more."""
+        with self._lock:
+            self._scene_grants = {key: value for key, value in self._scene_grants.items() if key[0] != task_id}
 
     def _matches_active_trusted_session(self, tool_name: str, scope_path: str) -> bool:
         now_iso = self._now_provider().isoformat()

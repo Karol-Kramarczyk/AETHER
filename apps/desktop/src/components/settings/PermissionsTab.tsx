@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import type { PermissionsStatusResponse, RegisteredToolInfo } from "../../types/system";
 import { ComputerControlCard } from "./ComputerControlCard";
-import { Badge, Card, DANGER_BUTTON, DataList, FIELD, PRIMARY_BUTTON, ToggleRow } from "./ui";
+import { Badge, Card, DANGER_BUTTON, DataList, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
 
 const TRUSTED_TOOLS = ["notes.save", "files.write", "terminal.run_allowed"];
 const TRUSTED_COMPUTER_TOOLS = ["computer.mouse", "computer.type_text", "computer.hotkey", "computer.files"];
@@ -23,6 +23,7 @@ interface PermissionsTabProps {
   onToggleR1AutoAllow: (enabled: boolean) => Promise<void> | void;
   onStartTrustedSession: (durationMinutes: number, allowedTools: string[]) => Promise<void> | void;
   onRevokeTrustedSession: () => Promise<void> | void;
+  onOpenAudit?: () => void;
 }
 
 export function PermissionsTab({
@@ -33,6 +34,7 @@ export function PermissionsTab({
   onToggleR1AutoAllow,
   onStartTrustedSession,
   onRevokeTrustedSession,
+  onOpenAudit,
 }: PermissionsTabProps) {
   const [minutes, setMinutes] = useState(15);
   const [withComputer, setWithComputer] = useState(false);
@@ -53,6 +55,13 @@ export function PermissionsTab({
             testId="r1-auto-allow-toggle"
             onChange={(next) => void onToggleR1AutoAllow(next)}
           />
+        )}
+        {onOpenAudit && (
+          <Row label="Centrum Audytu" description="Historia narzędzi z filtrem R0–R4, zablokowane próby R4 i cofanie ostatnich zmian.">
+            <button type="button" onClick={onOpenAudit} className={SECONDARY_BUTTON}>
+              Otwórz
+            </button>
+          </Row>
         )}
       </Card>
 

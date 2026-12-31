@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from aether.api.security import require_session_token
-from aether.core.reminders import ReminderService
 from aether.core.scenes import SceneError, SceneInput, SceneService
 from aether.core.tasks.manager import TaskConflictError
+from aether.core.timers import TimerService
+from aether.core.watchers import WatcherConfig
 from aether.core.workspaces import WorkspaceError, WorkspaceInput, WorkspaceService
 
 router = APIRouter(prefix="/api/v1", tags=["daily"], dependencies=[Depends(require_session_token)])
 
 
-def _reminders(request: Request) -> ReminderService:
+def _reminders(request: Request) -> TimerService:
     return request.app.state.reminder_service
 
 
@@ -25,30 +27,32 @@ def _scenes(request: Request) -> SceneService:
 
 
 @router.get("/reminders")
-def list_reminders(request: Request, service: ReminderService = Depends(_reminders)) -> dict[str, Any]:
+def list_reminders(request: Request, service: TimerService = Depends(_reminders)) -> dict[str, Any]:
     """Running timers, fired ones that still wait to be dismissed and warnings from the system monitor."""
     context = request.app.state.window_context
     alerts = request.app.state.host_services.monitor.alerts() + context.alerts()
-    alerts += request.app.state.routines.alerts()
+    alerts += request.app.state.routines.alerts() + request.app.state.watchers.alerts()
     return {
-        "now": time.time(), "active": service.active(), "due": service.due(), "alerts": alerts,
+        "now": time.time(), "active": service.active(), "paused": service.paused(), "due": service.due(), "alerts": alerts,
         "unread": request.app.state.notifications.unread(), "dnd": context.dnd(),
+        "ambience": request.app.state.environment.ambience(),
     }  # fmt: skip
 
 
 @router.delete("/alerts/{alert_id}")
 def dismiss_alert(
-    alert_id: str, request: Request, service: ReminderService = Depends(_reminders)
+    alert_id: str, request: Request, service: TimerService = Depends(_reminders)
 ) -> dict[str, Any]:
     request.app.state.host_services.monitor.dismiss(alert_id)
     request.app.state.window_context.dismiss(alert_id)
     request.app.state.routines.dismiss(alert_id)
+    request.app.state.watchers.dismiss(alert_id)
     return list_reminders(request, service)
 
 
 @router.delete("/reminders/{reminder_id}")
 def remove_reminder(
-    reminder_id: str, request: Request, service: ReminderService = Depends(_reminders)
+    reminder_id: str, request: Request, service: TimerService = Depends(_reminders)
 ) -> dict[str, Any]:
     """Cancel an active reminder or dismiss a fired one."""
     if not service.cancel(reminder_id) and not service.dismiss(reminder_id):
@@ -56,9 +60,19 @@ def remove_reminder(
     return list_reminders(request, service)
 
 
+@router.post("/reminders/{reminder_id}/{change}")
+def change_timer(
+    reminder_id: str, change: Literal["pause", "resume"], request: Request, service: TimerService = Depends(_reminders)
+) -> dict[str, Any]:
+    """The pause button of the countdown."""
+    if not getattr(service, change)(reminder_id):
+        raise HTTPException(status_code=404, detail="Nie ma takiego timera.")
+    return list_reminders(request, service)
+
+
 @router.get("/scenes")
 def list_scenes(service: SceneService = Depends(_scenes)) -> dict[str, Any]:
-    return {"scenes": service.list()}
+    return {"scenes": service.list(), "shortcut_scene": service.shortcut_scene()}
 
 
 def _save(service: SceneService, payload: SceneInput, scene_id: str | None = None) -> dict[str, Any]:
@@ -86,6 +100,47 @@ def delete_scene(scene_id: str, service: SceneService = Depends(_scenes)) -> dic
     if not service.delete(scene_id):
         raise HTTPException(status_code=404, detail="Nie ma takiej sceny.")
     return list_scenes(service)
+
+
+class ShortcutSceneRequest(BaseModel):
+    scene_id: str | None = Field(default=None, max_length=64)
+
+
+@router.put("/scene-shortcut")
+def choose_shortcut_scene(payload: ShortcutSceneRequest, service: SceneService = Depends(_scenes)) -> dict[str, Any]:
+    """Which scene the global shortcut starts; the keys themselves are a desktop setting."""
+    try:
+        service.set_shortcut_scene(payload.scene_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Nie ma takiej sceny.") from exc
+    return list_scenes(service)
+
+
+@router.post("/scene-shortcut/run", status_code=201)
+def run_shortcut_scene(request: Request, service: SceneService = Depends(_scenes)) -> dict[str, Any]:
+    """Pressed anywhere in Windows. Consent for R2 and R3 steps is still asked on the card."""
+    scene_id = service.shortcut_scene()
+    if scene_id is None:
+        raise HTTPException(status_code=409, detail="Wybierz scenę dla skrótu w Ustawienia → Automatyzacja.")
+    return run_scene(scene_id, request, service)
+
+
+@router.get("/watchers")
+def get_watchers(request: Request) -> dict[str, Any]:
+    watchers = request.app.state.watchers
+    return {"config": watchers.config().model_dump(), "processes": watchers.watched()}
+
+
+@router.put("/watchers")
+def save_watchers(payload: WatcherConfig, request: Request) -> dict[str, Any]:
+    request.app.state.watchers.save(payload)
+    return get_watchers(request)
+
+
+@router.delete("/watchers/processes/{watch_id}")
+def stop_watching(watch_id: str, request: Request) -> dict[str, Any]:
+    request.app.state.watchers.unwatch(watch_id)
+    return get_watchers(request)
 
 
 @router.post("/scenes/{scene_id}/run", status_code=201)

@@ -7,12 +7,28 @@ import threading
 import time
 from typing import Any, Callable, Protocol
 
-from aether.voice.audio_devices import PORTAUDIO_LOCK, find_default_device
+from aether.voice.audio_devices import (
+    PORTAUDIO_LOCK,
+    find_default_device,
+    input_candidates,
+    list_input_devices,
+    microphone_blocked_by_windows,
+    refresh_devices,
+    stream_closed,
+    stream_opened,
+)
+from aether.voice.resample import StreamResampler, is_clipped
 
 INPUT_SAMPLE_RATE = 16000
 INPUT_BLOCK_SAMPLES = 1280  # 80 ms: native frame size of openWakeWord
 _PROBE_TTL_SECONDS = 15.0
 _QUEUE_BLOCKS = 250  # ~20 s in RAM, enough to cover one transcription
+_STALLED_SECONDS = 3.0
+_CLIPPING_SHOWN_SECONDS = 1.5
+MICROPHONE_BLOCKED = (
+    "Windows blokuje mikrofon dla programów. Włącz go w Ustawieniach Windows → Prywatność i zabezpieczenia → "
+    "Mikrofon („Zezwalaj aplikacjom klasycznym na dostęp do mikrofonu”)."
+)
 
 AudioChunkConsumer = Callable[[bytes], None]
 
@@ -39,7 +55,11 @@ class AudioInputAdapter(Protocol):
 
 
 class LocalAudioInput:
-    """Default-microphone adapter. Audio lives only in a bounded RAM queue and is never written to disk."""
+    """Microphone chosen by the user, or the Windows default one.
+
+    Whatever the device supports is converted to 16 kHz mono. Audio lives only in a bounded RAM queue
+    and is never written to disk.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -49,6 +69,46 @@ class LocalAudioInput:
         self._consumer: AudioChunkConsumer | None = None
         self._probe: tuple[float, int | None, str | None, str | None] | None = None
         self._open_error: str | None = None
+        self._device_name: str | None = None
+        self._last_block_at = 0.0
+        self._sound_seen = False
+        self._clipped_at = float("-inf")
+        self.source_rate: int | None = None
+
+    def set_device(self, name: str | None) -> None:
+        """Use this microphone from the next opening; None follows the Windows default."""
+        with self._lock:
+            self._device_name = name or None
+            self._probe = None
+            self._open_error = None
+
+    @staticmethod
+    def list_devices() -> list[dict[str, Any]]:
+        return list_input_devices()
+
+    def rescan(self) -> None:
+        """Look for microphones connected since the start."""
+        if refresh_devices():
+            with self._lock:
+                self._probe = None
+
+    @property
+    def stalled(self) -> bool:
+        """True when an open microphone stopped sending audio, e.g. because it was unplugged."""
+        with self._lock:
+            return self._active and time.monotonic() - self._last_block_at > _STALLED_SECONDS
+
+    @property
+    def silent(self) -> bool:
+        """True when only digital zeros have arrived since opening: muted, or blocked by Windows."""
+        with self._lock:
+            return self._active and not self._sound_seen
+
+    @property
+    def clipping(self) -> bool:
+        """True for a moment after the microphone reached the end of its scale."""
+        with self._lock:
+            return self._active and time.monotonic() - self._clipped_at < _CLIPPING_SHOWN_SECONDS
 
     def set_consumer(self, consumer: AudioChunkConsumer | None) -> None:
         """Register the callback receiving PCM16 mono 16 kHz blocks on a worker thread."""
@@ -61,6 +121,12 @@ class LocalAudioInput:
         if cached is not None and time.monotonic() - cached[0] < _PROBE_TTL_SECONDS:
             return cached[1], cached[2], cached[3]
         index, name, error = find_default_device("input")
+        chosen = self._device_name
+        if chosen and index is not None:
+            if any(device["name"] == chosen for device in list_input_devices()):
+                name = chosen
+            else:
+                index, error = None, f"Wybrany mikrofon „{chosen}” nie jest podłączony. Podłącz go lub wybierz inny."
         with self._lock:
             self._probe = (time.monotonic(), index, name, error)
         return index, name, error
@@ -105,43 +171,72 @@ class LocalAudioInput:
                     # One bad frame must not silently kill the listener.
                     continue
 
+    def _open_stream(self, blocks: queue.Queue[bytes | None]) -> Any:
+        """Try every driver of the device at its own rate: our filter is cleaner than the one of an old driver."""
+        import sounddevice as sd  # type: ignore[import-not-found]
+
+        problem: Exception = RuntimeError("nie znaleziono urządzenia")
+        for index, native_rate, channels in input_candidates(self._device_name):
+            for rate, width in dict.fromkeys(
+                [(native_rate, 1), (native_rate, channels), (INPUT_SAMPLE_RATE, 1), (48000, channels), (44100, channels)]
+            ):
+                try:
+                    return self._open_format(sd, blocks, index, rate, width)
+                except Exception as exc:
+                    problem = exc
+        raise problem
+
+    def _open_format(self, sd: Any, blocks: queue.Queue[bytes | None], index: int, rate: int, channels: int) -> Any:
+        convert = StreamResampler(rate, channels).process
+
+        def on_audio(indata: Any, _frames: int, _time: Any, _status: Any) -> None:
+            block = bytes(indata)
+            self._last_block_at = time.monotonic()
+            if not self._sound_seen and block.count(0) != len(block):
+                self._sound_seen = True
+            if is_clipped(block):
+                self._clipped_at = self._last_block_at
+            try:
+                blocks.put_nowait(convert(block))
+            except queue.Full:
+                pass
+
+        with PORTAUDIO_LOCK:
+            stream = sd.RawInputStream(
+                samplerate=rate,
+                blocksize=round(INPUT_BLOCK_SAMPLES * rate / INPUT_SAMPLE_RATE),
+                channels=channels,
+                dtype="int16",
+                device=index,
+                callback=on_audio,
+            )
+            try:
+                stream.start()
+            except Exception:
+                stream.close()
+                raise
+            stream_opened()
+        self.source_rate = rate
+        return stream
+
     def start(self) -> bool:
-        """Open the default microphone. Returns False (with a reason) when it cannot be opened."""
+        """Open the microphone. Returns False (with a reason) when it cannot be opened."""
         with self._lock:
             if self._active:
                 return True
-            device = self._probe_hardware()[0]
-            if device is None:
+            if self._probe_hardware()[0] is None:
+                return False
+            if microphone_blocked_by_windows():
+                self._open_error = MICROPHONE_BLOCKED
                 return False
             blocks: queue.Queue[bytes | None] = queue.Queue(maxsize=_QUEUE_BLOCKS)
 
-            def on_audio(indata: Any, _frames: int, _time: Any, _status: Any) -> None:
-                try:
-                    blocks.put_nowait(bytes(indata))
-                except queue.Full:
-                    pass
-
             try:
-                import sounddevice as sd  # type: ignore[import-not-found]
-
-                with PORTAUDIO_LOCK:
-                    stream = sd.RawInputStream(
-                        samplerate=INPUT_SAMPLE_RATE,
-                        blocksize=INPUT_BLOCK_SAMPLES,
-                        channels=1,
-                        dtype="int16",
-                        device=device,
-                        callback=on_audio,
-                    )
-                    try:
-                        stream.start()
-                    except Exception:
-                        stream.close()
-                        raise
+                stream = self._open_stream(blocks)
             except Exception as exc:
                 self._open_error = (
-                    "Nie udało się otworzyć mikrofonu (może być zajęty lub zablokowany w "
-                    f"Ustawieniach Windows → Prywatność → Mikrofon): {exc}"
+                    "Nie udało się otworzyć mikrofonu. Może go używać inny program: zamknij go, wybierz inny "
+                    f"mikrofon w Ustawieniach → Głos albo podłącz go ponownie. ({exc})"
                 )
                 self._probe = None
                 return False
@@ -150,6 +245,8 @@ class LocalAudioInput:
             self._stream = stream
             self._queue = blocks
             self._active = True
+            self._sound_seen = False
+            self._last_block_at = time.monotonic()
             threading.Thread(target=self._worker, args=(blocks,), name="aether-mic", daemon=True).start()
             return True
 
@@ -184,3 +281,4 @@ class LocalAudioInput:
                     stream.close()
                 except Exception:
                     pass
+                stream_closed()

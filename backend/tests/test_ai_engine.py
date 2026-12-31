@@ -157,7 +157,7 @@ def test_ai_model_config_and_streaming_context_persist_in_sqlite(tmp_path: Path)
     with _make_client(tmp_path, provider=provider, configure_key=True) as client:
         cfg = client.post(
             "/api/v1/ai/config",
-            json={"model": "gemini-2.5-pro"},
+            json={"model": "gemini-2.5-pro", "persona_mode": "natural"},
             headers=AUTH_HEADERS,
         )
         assert cfg.status_code == 200

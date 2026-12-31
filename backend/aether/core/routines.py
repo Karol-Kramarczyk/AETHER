@@ -127,6 +127,7 @@ class RoutineService:
         quiet: Callable[[], bool] = lambda: False,
         notify: Callable[[str], object] = lambda _text: None,
         speak: Callable[[str], object] = lambda _text: None,
+        language: Callable[[], str] = lambda: "pl",
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._store = store
@@ -134,6 +135,7 @@ class RoutineService:
         self._quiet = quiet
         self._notify = notify
         self._speak = speak
+        self._language = language
         self._clock = clock
         self._lock = threading.RLock()
         self._running: set[str] = set()
@@ -269,7 +271,8 @@ class RoutineService:
             with self._lock:
                 self._alerts[routine_id] = {"id": f"routine-{routine_id}", "kind": "routine", "text": text, "at": now}
             if item["speak"] and outcome["ok"] and not self._quiet():
-                self._speak(outcome["spoken"])
+                # Results are written in Polish; an English voice only says that they are ready.
+                self._speak(f"Your routine “{item['name']}” is ready." if self._language() == "en" else outcome["spoken"])
         return item
 
     def run_due(self) -> None:
@@ -311,8 +314,11 @@ class RoutineService:
             if self._store.get_setting(SETTING_GREETED) == now.date().isoformat():
                 return None
             self._store.set_setting(SETTING_GREETED, now.date().isoformat())
-        hello = "Dzień dobry." if 4 <= now.hour < 18 else "Dobry wieczór."
-        text = f"{hello} {details()}".strip()
+        day = 4 <= now.hour < 18
+        if self._language() == "en":
+            text = f"{'Hello' if day else 'Good evening'}. Good to see you."
+        else:
+            text = f"{'Dzień dobry' if day else 'Dobry wieczór'}. {details()}".strip()
         self._speak(text)
         return text
 

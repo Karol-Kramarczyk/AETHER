@@ -26,6 +26,7 @@ class Window:
     class_name: str = ""
     elevated: bool = False
     rect: Rect = (0, 0, 800, 600)
+    pid: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +109,11 @@ _PRIVATE_FORMATS = ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard V
 _PER_MONITOR_AWARE_V2 = -4
 _TOKEN_QUERY, _TOKEN_ELEVATION = 0x0008, 20
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def browser_dry_run() -> bool:
+    """Automated runs go through the whole path, but no tab opens on the user's screen."""
+    return "PYTEST_CURRENT_TEST" in os.environ or os.environ.get("AETHER_BROWSER_DRY_RUN") == "1"
 
 
 class Win32Backend:
@@ -198,6 +204,8 @@ class Win32Backend:
         info = info or _read_window(int(hwnd))
         rect = wintypes.RECT()
         user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
         return Window(
             hwnd=int(hwnd),
             title=info.title or "",
@@ -205,6 +213,7 @@ class Win32Backend:
             class_name=info.class_name,
             elevated=self._elevated(user32, int(hwnd)),
             rect=(rect.left, rect.top, rect.right, rect.bottom),
+            pid=int(pid.value),
         )
 
     def active_window(self) -> Window | None:
@@ -442,4 +451,6 @@ class Win32Backend:
 
     def open_url(self, url: str) -> None:
         self._user32()
+        if browser_dry_run():
+            return
         os.startfile(url)  # type: ignore[attr-defined]  # http(s) only, checked by the tool

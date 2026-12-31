@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+from aether.ai.protocol import refusal, styled_result
+from aether.config.secret_scan import mask_secrets
+from aether.core import orbital
 from aether.core.permissions.manager import (
     ApprovalReplayError,
     PermissionDecisionKind,
@@ -55,6 +58,7 @@ from aether.tools.registry import ToolRegistry
 logger = logging.getLogger("aether.tasks")
 
 SETTING_DRY_RUN = "computer.dry_run"
+SCENE_TASK = "scene"
 
 
 def _utc_now_iso() -> str:
@@ -79,6 +83,22 @@ def _classify_exception(exc: Exception) -> str:
     if isinstance(exc, ToolExecutionError):
         return "execution_error"
     return "unexpected_error"
+
+
+def _scene_result(steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a scene did, with every step that could not be done and why."""
+    done = [step for step in steps if step["status"] == StepStatus.COMPLETED]
+    lines = [
+        f"{step['title']}: {(step.get('result') or {}).get('summary') or step['title']}"
+        if step["status"] == StepStatus.COMPLETED else f"Pominięto: {step['title']}: {step.get('error') or 'brak powodu'}"
+        for step in steps
+    ]  # fmt: skip
+    skipped = len(steps) - len(done)
+    summary = f"Wykonano kroki sceny: {len(done)} z {len(steps)}."
+    return {
+        "summary": f"{summary} Pominięto: {skipped}." if skipped else summary, "completed_steps": len(done),
+        "skipped_steps": skipped, "content": "\n".join(lines),
+    }  # fmt: skip
 
 
 def _wait_interruptible(
@@ -131,6 +151,7 @@ class TaskManager:
         on_task_finished: Callable[[dict[str, Any]], None] | None = None,
         task_guard: Callable[[list[str]], AbstractContextManager[None]] | None = None,
         on_cancel: Callable[[], None] | None = None,
+        formal: Callable[[], bool] = lambda: False,
     ) -> None:
         self._store = store
         self._host = host
@@ -142,6 +163,7 @@ class TaskManager:
         self._planner: TaskPlanner = planner or RuleBasedTaskPlanner()
         self._step_delay_seconds = max(0.0, step_delay_seconds)
         self._on_task_finished = on_task_finished
+        self._formal = formal  # results and refusals in the "Protocol" manner
         self._task_guard = task_guard or (lambda _tools: nullcontext())
         self._on_cancel = on_cancel or (lambda: None)
         self._lock = threading.Lock()
@@ -199,7 +221,7 @@ class TaskManager:
             self._store.create_task(
                 task_id=task_id,
                 session_id=resolved_session,
-                command=cleaned,
+                command=mask_secrets(cleaned)[0],
                 title="Analiza polecenia...",
                 task_type="pending",
                 status=TaskStatus.PLANNING,
@@ -328,6 +350,70 @@ class TaskManager:
             return refreshed["steps"] if refreshed else steps
         return steps
 
+    def _refresh_status(self, task_id: str, steps: list[dict[str, Any]], **fields: Any) -> None:
+        refreshed = self._store.get_task(task_id)
+        self._store.update_task(task_id, status=derive_task_status(refreshed["steps"] if refreshed else steps), **fields)
+
+    def _await_decision(
+        self,
+        task_id: str,
+        step_id: str,
+        step_index: int,
+        approval_id: str,
+        steps: list[dict[str, Any]],
+        cancel_event: threading.Event,
+        pause_event: threading.Event,
+    ) -> tuple[Literal["approved", "denied", "cancel", "pause"], str | None]:
+        """Show the consent card and wait for the user, a pause or a stop."""
+        waiter = self._permission_manager.register_approval_waiter(approval_id)
+        try:
+            self._store.update_task_step(step_id, status=StepStatus.WAITING_FOR_APPROVAL)
+            self._refresh_status(task_id, steps, current_step_index=step_index)
+            while not waiter.is_set():
+                if cancel_event.is_set():
+                    self._store.cancel_pending_approvals_for_task(task_id, "Zadanie zostało zatrzymane przez użytkownika.")
+                    return "cancel", None
+                if pause_event.is_set():
+                    self._store.cancel_pending_approvals_for_task(task_id, "Zadanie zostało wstrzymane przez użytkownika.")
+                    return "pause", None
+                waiter.wait(timeout=0.04)
+            record = self._store.get_approval_request(approval_id)
+            if record is None or record["status"] != "approved":
+                return "denied", record.get("decision_reason") if record else None
+            return "approved", None
+        finally:
+            self._permission_manager.unregister_approval_waiter(approval_id)
+
+    def _scene_consent(
+        self,
+        task: dict[str, Any],
+        steps: list[dict[str, Any]],
+        cancel_event: threading.Event,
+        pause_event: threading.Event,
+    ) -> tuple[Literal["approved", "denied", "cancel", "pause"], str | None]:
+        """One consent card with every step that is still to do, before the first of them starts."""
+        waiting = [step for step in steps if step["status"] in {StepStatus.READY, StepStatus.PENDING}]
+        if not waiting or self._store.get_setting(SETTING_DRY_RUN, "false") == "true":
+            return "approved", None
+        approval = self._permission_manager.request_scene_approval(
+            title=str(task["title"]), steps=waiting, ctx=self._tool_context, task_id=task["id"]
+        )
+        if approval is None:
+            return "approved", None
+        first = waiting[0]
+        decision, reason = self._await_decision(
+            task["id"], first["id"], first["step_index"], approval["id"], steps, cancel_event, pause_event
+        )
+        if decision != "approved":
+            return decision, reason
+        try:
+            self._permission_manager.grant_scene_steps(approval["id"], task_id=task["id"])
+        except PermissionDeniedError as exc:
+            return "denied", str(exc)
+        self._store.update_task_step(first["id"], status=StepStatus.READY)
+        self._refresh_status(task["id"], steps)
+        return "approved", None
+
     def _invoke_tool_once(
         self,
         *,
@@ -356,64 +442,33 @@ class TaskManager:
                 step_id=step_id,
             )
         except (PermissionDeniedError, ToolError) as exc:
-            return None, str(exc), _classify_exception(exc), "ok"
+            message = refusal(str(exc)) if self._formal() else str(exc)
+            return None, message, _classify_exception(exc), "ok"
 
         token = auth.auth_token
         if auth.decision == PermissionDecisionKind.REQUIRE_APPROVAL:
             assert auth.approval_request is not None
             approval_id = auth.approval_request["id"]
-            waiter = self._permission_manager.register_approval_waiter(approval_id)
+            decision, reason = self._await_decision(
+                task_id, step_id, step_index, approval_id, steps, cancel_event, pause_event
+            )
+            if decision in {"cancel", "pause"}:
+                return None, None, None, decision
+            if decision == "denied":
+                reason = reason or f"Operacja '{auth.spec.title}' została odrzucona przez użytkownika."
+                return None, reason, "approval_denied", "ok"
             try:
-                self._store.update_task_step(step_id, status=StepStatus.WAITING_FOR_APPROVAL)
-                refreshed = self._store.get_task(task_id)
-                derived = derive_task_status(refreshed["steps"] if refreshed else steps)
-                self._store.update_task(
-                    task_id,
-                    status=derived,
-                    current_step_index=step_index,
+                token = self._permission_manager.consume_approval_and_issue_token(
+                    approval_id,
+                    task_id=task_id,
+                    step_id=step_id,
+                    spec=auth.spec,
+                    parsed_args=auth.parsed_args,
                 )
-
-                while not waiter.is_set():
-                    if cancel_event.is_set():
-                        self._store.cancel_pending_approvals_for_task(
-                            task_id, "Zadanie zostało zatrzymane przez użytkownika."
-                        )
-                        return None, None, None, "cancel"
-                    if pause_event.is_set():
-                        self._store.cancel_pending_approvals_for_task(
-                            task_id, "Zadanie zostało wstrzymane przez użytkownika."
-                        )
-                        return None, None, None, "pause"
-                    waiter.wait(timeout=0.04)
-
-                decision_record = self._store.get_approval_request(approval_id)
-                if decision_record is None or decision_record["status"] != "approved":
-                    reason = (
-                        decision_record.get("decision_reason")
-                        if decision_record and decision_record.get("decision_reason")
-                        else f"Operacja '{auth.spec.title}' została odrzucona przez użytkownika."
-                    )
-                    return None, reason, "approval_denied", "ok"
-
-                try:
-                    token = self._permission_manager.consume_approval_and_issue_token(
-                        approval_id,
-                        task_id=task_id,
-                        step_id=step_id,
-                        spec=auth.spec,
-                        parsed_args=auth.parsed_args,
-                    )
-                except (ApprovalReplayError, PermissionDeniedError) as exc:
-                    return None, str(exc), _classify_exception(exc), "ok"
-
-                self._store.update_task_step(step_id, status=StepStatus.RUNNING)
-                refreshed = self._store.get_task(task_id)
-                self._store.update_task(
-                    task_id,
-                    status=derive_task_status(refreshed["steps"] if refreshed else steps),
-                )
-            finally:
-                self._permission_manager.unregister_approval_waiter(approval_id)
+            except (ApprovalReplayError, PermissionDeniedError) as exc:
+                return None, str(exc), _classify_exception(exc), "ok"
+            self._store.update_task_step(step_id, status=StepStatus.RUNNING)
+            self._refresh_status(task_id, steps)
 
         assert token is not None
         if cancel_event.is_set():
@@ -788,6 +843,8 @@ class TaskManager:
                 "dry_run": True,
                 "step_summaries": previews,
             }
+        if task.get("task_type") == SCENE_TASK:
+            return _scene_result(steps)
         last_output = context.get("last_step_output")
         if not isinstance(last_output, dict) and steps:
             last_output = steps[-1].get("result")
@@ -830,6 +887,26 @@ class TaskManager:
                 return
 
             steps = self._refresh_step_readiness(task_id)
+            is_scene = task["task_type"] == SCENE_TASK
+            if is_scene:
+                decision, reason = self._scene_consent(task, steps, cancel_event, pause_event)
+                first = next(
+                    (step for step in steps if step["status"] in {StepStatus.READY, StepStatus.PENDING}), steps[0]
+                )
+                if decision == "cancel":
+                    self._finalize_cancelled(task_id, steps, first["step_index"], session_id, context)
+                    return
+                if decision == "pause":
+                    self._store.update_task_step(first["id"], status=StepStatus.READY, started_at=None)
+                    self._finalize_paused(task_id, first["step_index"], context, session_id)
+                    return
+                if decision == "denied":
+                    self._handle_step_failure(
+                        task_id=task_id, steps=steps, step=first, error_kind="approval_denied", verification=None,
+                        error_message=reason or "Scena została odrzucona przez użytkownika. Żaden krok nie został wykonany.",
+                        repair=None, context=context, session_id=session_id,
+                    )  # fmt: skip
+                    return
             for step in steps:
                 step_index = step["step_index"]
                 step_id = step["id"]
@@ -943,6 +1020,17 @@ class TaskManager:
                             outcome.error = outcome.verification.details
                             outcome.error_kind = "verification_failed"
 
+                if not outcome.success and is_scene and outcome.error_kind != "approval_denied":
+                    # The steps of a scene are independent: a missing program or headphones must not stop the rest.
+                    self._store.update_task_step(
+                        step_id,
+                        status=StepStatus.SKIPPED,
+                        error=outcome.error or "Krok zakończył się błędem.",
+                        completed_at=_utc_now_iso(),
+                    )
+                    steps = self._refresh_step_readiness(task_id)
+                    continue
+
                 if not outcome.success:
                     self._handle_step_failure(
                         task_id=task_id,
@@ -1011,6 +1099,9 @@ class TaskManager:
             now = _utc_now_iso()
             if derived_final == TaskStatus.COMPLETED:
                 result_payload = self._build_final_result(final_task, context)
+                if self._formal():
+                    changed = any(step.get("mutates_state") for step in final_task["steps"])
+                    result_payload = styled_result(result_payload, changed=changed)
                 self._store.update_task(
                     task_id,
                     status=TaskStatus.COMPLETED,
@@ -1034,13 +1125,14 @@ class TaskManager:
                         except Exception:
                             pass
             else:
+                skipped = _scene_result(final_task["steps"])["summary"] if is_scene else None
                 self._store.update_task(
                     task_id,
                     status=TaskStatus.FAILED,
                     current_step_index=None,
                     completed_at=now,
                     execution_context=context,
-                    error="Nie wszystkie kroki zostały niezależnie zweryfikowane jako ukończone.",
+                    error=skipped or "Nie wszystkie kroki zostały niezależnie zweryfikowane jako ukończone.",
                 )
         except Exception as exc:
             logger.error("Unexpected error in task %s: %s", task_id, type(exc).__name__)
@@ -1058,6 +1150,7 @@ class TaskManager:
                 session_id=session_id,
             )
         finally:
+            self._permission_manager.revoke_scene_grants(task_id)
             with self._lock:
                 self._cancel_events.pop(task_id, None)
                 self._pause_events.pop(task_id, None)
@@ -1143,7 +1236,12 @@ class TaskManager:
 
     def get_current_task(self) -> dict[str, Any] | None:
         """Return the active/paused task if any, otherwise the most recent task."""
-        return self._store.get_current_task()
+        return self._with_bar(self._store.get_current_task())
+
+    @staticmethod
+    def _with_bar(task: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Adds ``orbital_widget``: what the Orb should slide out for this task, usually nothing."""
+        return task and {**task, "orbital_widget": orbital.for_task(task)}
 
     def list_tasks(self, *, limit: int = 30, status: str | None = None) -> list[dict[str, Any]]:
         """Return persisted tasks ordered newest first."""
@@ -1151,7 +1249,7 @@ class TaskManager:
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         """Return a task by ID."""
-        return self._store.get_task(task_id)
+        return self._with_bar(self._store.get_task(task_id))
 
     def pause_task(self, task_id: str) -> dict[str, Any]:
         """Request a safe-point pause of a running or waiting_for_approval task."""

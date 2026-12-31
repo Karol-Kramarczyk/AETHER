@@ -331,11 +331,11 @@ html.aether-floating .aether-float {
   border-radius: 50%;
   background: radial-gradient(
     circle closest-side,
-    #030912 0 46%,
-    #050d19 62%,
-    #0a1829 80%,
-    #16304a 94%,
-    #2c5575 100%
+    var(--orb-1, #030912) 0 46%,
+    var(--orb-2, #050d19) 62%,
+    var(--orb-3, #0a1829) 80%,
+    var(--orb-4, #16304a) 94%,
+    var(--orb-5, #2c5575) 100%
   );
 }
 
@@ -393,6 +393,18 @@ html.aether-floating .aether-float {
   animation: orb-halo 1.3s ease-in-out infinite;
 }
 
+/* Real loudness of the speech or the microphone, see OrbRings. Without it the halo breathes by itself. */
+[data-orb-light="live"] :is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > .orb-halo {
+  animation: none;
+  transform: scale(calc(0.97 + var(--orb-audio-level, 0) * 0.09));
+  opacity: calc(0.5 + var(--orb-audio-level, 0) * 0.5);
+}
+
+[data-orb-light="live"] :is([data-orb-motion="listening"], [data-orb-motion="speaking"]) > .orb-aura {
+  transform: scale(calc(0.96 + var(--orb-audio-level, 0) * 0.1));
+  opacity: calc(0.45 + var(--orb-audio-level, 0) * 0.55);
+}
+
 @keyframes orb-orbit {
   to {
     transform: rotate(360deg);
@@ -414,6 +426,126 @@ html.aether-floating .aether-float {
   --eye-pearl: #f0f8ff;
   --eye-shade: #bfe3fa;
   --eye-glow: #38bdf8;
+}
+
+/*
+ * Skins from Orb Forge: the same layers in other colours. Warnings, errors and other states keep their meaning,
+ * because only the accent of the sphere changes.
+ */
+[data-orb-skin="obsidian-eclipse"] .aether-orb {
+  --accent: #f5d08a;
+  --accent-secondary: #6b4a1f;
+  --orb-1: #000000;
+  --orb-2: #050505;
+  --orb-3: #0e0c0a;
+  --orb-4: #241e15;
+  --orb-5: #66522f;
+}
+
+[data-orb-skin="obsidian-eclipse"] .orb-eyes {
+  --eye-pearl: #fff8e8;
+  --eye-shade: #f0d9a4;
+  --eye-glow: #f5c25b;
+}
+
+[data-orb-skin="cryo-prism"] .aether-orb {
+  --accent: #7ef0ff;
+  --accent-secondary: #4f7cff;
+  --orb-1: #021016;
+  --orb-2: #041c26;
+  --orb-3: #0a3342;
+  --orb-4: #155c70;
+  --orb-5: #5cc3d8;
+}
+
+[data-orb-skin="cryo-prism"] .orb-eyes {
+  --eye-pearl: #f4ffff;
+  --eye-shade: #bdf3fb;
+  --eye-glow: #5be7fb;
+}
+
+[data-orb-skin="solar-ember"] .aether-orb {
+  --accent: #ff8a3d;
+  --accent-secondary: #c2262e;
+  --orb-1: #0d0402;
+  --orb-2: #1a0804;
+  --orb-3: #361106;
+  --orb-4: #692208;
+  --orb-5: #b04d19;
+}
+
+[data-orb-skin="solar-ember"] .orb-eyes {
+  --eye-pearl: #fff4e6;
+  --eye-shade: #ffd0a1;
+  --eye-glow: #ff7a2b;
+}
+
+[data-orb-skin="ghost-violet"] .aether-orb {
+  --accent: #b79cff;
+  --accent-secondary: #e86bd0;
+  --orb-1: #08050f;
+  --orb-2: #110a20;
+  --orb-3: #21143c;
+  --orb-4: #402769;
+  --orb-5: #7857b0;
+}
+
+[data-orb-skin="ghost-violet"] .orb-eyes {
+  --eye-pearl: #faf5ff;
+  --eye-shade: #dccbff;
+  --eye-glow: #a67cff;
+}
+
+/* Eye styles from Orb Forge; the other expressions stay as they are. */
+[data-orb-eyes="round"] .eye-open rect {
+  x: -32px;
+  y: -13px;
+  width: 26px;
+  height: 26px;
+  rx: 13px;
+}
+
+[data-orb-eyes="narrow"] .eye-open rect {
+  x: -24.5px;
+  y: -18px;
+  width: 11px;
+  height: 36px;
+  rx: 5.5px;
+}
+
+[data-orb-eyes="soft"] .eye-open rect {
+  x: -31px;
+  y: -8px;
+  width: 24px;
+  height: 16px;
+  rx: 8px;
+}
+
+/* The Ultra shelf: a calm violet and gold edge on the same glass, without any blur. */
+.aether-ultra {
+  border: 1px solid color-mix(in srgb, #e3c07a 34%, transparent);
+  background-image: linear-gradient(135deg, rgba(139, 92, 240, 0.13), transparent 46%, rgba(227, 192, 122, 0.07));
+}
+
+.aether-ultra-badge {
+  border: 1px solid rgba(227, 192, 122, 0.45);
+  color: #ecd49e;
+}
+
+.aether-ultra-fill {
+  background: linear-gradient(90deg, #8b5cf0, #e3c07a);
+  transform-origin: left;
+  transition: transform 0.3s;
+}
+
+.aether-ultra-button {
+  border: 1px solid rgba(227, 192, 122, 0.5);
+  background: linear-gradient(120deg, #5f43c0, #7a5cd0);
+  color: #ffffff;
+}
+
+.aether-ultra-button:hover:not(:disabled) {
+  border-color: rgba(227, 192, 122, 0.85);
 }
 
 .orb-eyes[data-mood="think"] {
@@ -629,4 +761,16 @@ html.aether-floating .aether-float {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Bars that slide out beside the floating Orb: matte, thin-edged, never blurred. */
+.aether-orbital-bar {
+  padding: 2px 8px;
+  border: 1px solid rgba(146, 117, 232, 0.45);
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(123, 63, 228, 0.16), transparent 55%), #0a0f1a;
+}
+
+.aether-orbital-fill {
+  background: #9275e8;
 }

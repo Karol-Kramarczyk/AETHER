@@ -15,11 +15,13 @@ from aether.voice.models import TTSResult, VoiceEngineCapability, VoiceProfile
 from aether.voice.neural_tts import ENGINE_NAME as EDGE_ENGINE
 from aether.voice.neural_tts import NEURAL_SAMPLE_RATE, NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
-from aether.voice.tts import SpeechCancelled, TTSEngine
+from aether.voice.supertonic_tts import SupertonicError, SupertonicTTS
+from aether.voice.tts import DEFAULT_VOICE_ID, SPEECH_LANGUAGE, SpeechCancelled, TTSEngine
 from aether.voice.xtts_local import XttsLocalTTS
 
 _logger = logging.getLogger("aether.voice.tts_router")
-_LOCAL_VOICE = "pl-PL-aether-calm"
+_LOCAL_VOICES = {"pl": "pl-PL-aether-calm", "en": "en-US-aether-neutral"}
+_SUPERTONIC_PAUSE_SECONDS = 60.0
 
 EnginePrivacy = Literal["offline", "cloud"]
 
@@ -43,12 +45,16 @@ class TTSRouter:
         self,
         *,
         base: TTSEngine | None = None,
+        supertonic: SupertonicTTS | None = None,
         gemini: GeminiTTS | None = None,
         elevenlabs: ElevenLabsTTS | None = None,
         piper: PiperTTS | None = None,
         xtts: XttsLocalTTS | None = None,
+        language: Callable[[], str] = lambda: "pl",
     ) -> None:
+        self._language = language
         self._base: TTSEngine = base or NeuralTTSEngine()
+        self.supertonic = supertonic
         self.gemini = gemini
         self.elevenlabs = elevenlabs
         self.piper = piper
@@ -67,13 +73,17 @@ class TTSRouter:
         return self._base.name
 
     def capability(self) -> VoiceEngineCapability:
+        if self._supertonic_speaks():
+            return VoiceEngineCapability(
+                name=SupertonicTTS.id, available=True, reason="Lokalny głos Supertonic 3 (bez internetu)."
+            )
         base = self._base.capability()
         if base.available or not self.piper or not self.piper.first_installed():
             return base
         return VoiceEngineCapability(name=self.piper.id, available=True, reason="Lokalny głos Piper (bez internetu).")
 
     def list_voices(self) -> list[VoiceProfile]:
-        voices = self._base.list_voices()
+        voices = (self.supertonic.voices() if self.supertonic else []) + self._base.list_voices()
         for engine in (self.piper, self.xtts, self.gemini, self.elevenlabs):
             if engine:
                 voices += engine.voices()
@@ -93,7 +103,21 @@ class TTSRouter:
     def engines(self) -> list[TTSEngineInfo]:
         voices = self._base.list_voices()
         windows = [voice for voice in voices if voice.engine == "windows-sapi"]
-        rows = [
+        rows = []
+        if self.supertonic:
+            state = self.supertonic.status()
+            if not state["installed"]:
+                detail = "Pakiet supertonic nie jest zainstalowany."
+            elif not state["ready"]:
+                detail = "Pobierz głos poniżej. Do tego czasu czyta głos Windows."
+            else:
+                detail = self.problem("supertonic") or "Głos domyślny. Działa bez internetu i bez limitów."
+            rows.append(
+                TTSEngineInfo(
+                    id="supertonic", name="Supertonic 3", privacy="offline", ready=self._supertonic_speaks(), detail=detail
+                )
+            )
+        rows.append(
             TTSEngineInfo(
                 id="sapi",
                 name="Windows SAPI5",
@@ -101,7 +125,7 @@ class TTSRouter:
                 ready=bool(windows),
                 detail=", ".join(v.name.split(" (")[0] for v in windows) or "Brak polskiego głosu Windows.",
             )
-        ]
+        )
         if self.piper:
             ready = [voice["name"] for voice in self.piper.catalog() if voice["installed"]]
             installed = self.piper.package_installed()
@@ -142,6 +166,12 @@ class TTSRouter:
             )
         return rows
 
+    def _supertonic_speaks(self) -> bool:
+        return bool(self.supertonic and self.supertonic.ready()) and self.problem("supertonic") is None
+
+    def _spoken_language(self) -> str:
+        return SPEECH_LANGUAGE.get() or self._language()
+
     def _result(self, text: str, voice_id: str, rate: float, volume: float, **audio: Any) -> TTSResult:
         return TTSResult(
             text=text,
@@ -159,6 +189,10 @@ class TTSRouter:
         engine_id, separator, voice = voice_id.partition(":")
         if not separator:
             return self._base.synthesize(text, voice_id=voice_id, speech_rate=speech_rate, volume=volume)
+        if engine_id == SupertonicTTS.id:
+            return self._speak_supertonic(text, voice, speech_rate, volume) or self._speak_windows(
+                text, speech_rate, volume
+            )
         if engine_id == "piper":
             return self._speak_locally(text, voice, speech_rate, volume)
         engine: XttsLocalTTS | CloudTTS | None
@@ -189,7 +223,12 @@ class TTSRouter:
 
     def _speak_locally(self, text: str, voice: str | None, speech_rate: float, volume: float) -> TTSResult:
         """Never uses the network."""
-        chosen = voice or (self.piper.first_installed() if self.piper else None)
+        if voice is None:
+            spoken = self._speak_supertonic(text, DEFAULT_VOICE_ID.partition(":")[2], speech_rate, volume)
+            if spoken:
+                return spoken
+        polish = self._spoken_language() == "pl"
+        chosen = voice or (self.piper.first_installed() if self.piper and polish else None)
         if self.piper and chosen:
             try:
                 pcm, rate = self.piper.synthesize(text, chosen, speech_rate)
@@ -198,4 +237,31 @@ class TTSRouter:
                 )
             except Exception as exc:
                 _logger.warning("Piper: %s. Czyta głos Windows.", type(exc).__name__)
-        return self._base.synthesize(text, voice_id=_LOCAL_VOICE, speech_rate=speech_rate, volume=volume)
+        return self._speak_windows(text, speech_rate, volume)
+
+    def _speak_windows(self, text: str, speech_rate: float, volume: float) -> TTSResult:
+        voice = _LOCAL_VOICES[self._spoken_language()]
+        return self._base.synthesize(text, voice_id=voice, speech_rate=speech_rate, volume=volume)
+
+    def _speak_supertonic(self, text: str, voice: str, speech_rate: float, volume: float) -> TTSResult | None:
+        """None when the model is not downloaded or does not work; the saved choice never changes."""
+        if self.supertonic is None or not self._supertonic_speaks():
+            return None
+        try:
+            pcm = self.supertonic.synthesize(text, voice, speech_rate, self._spoken_language())
+        except SpeechCancelled:
+            raise
+        except SupertonicError as exc:
+            _logger.warning("%s", exc)  # only this sentence
+            return None
+        except Exception as exc:
+            with self._lock:
+                problem = f"Supertonic 3 nie zadziałał ({type(exc).__name__})."
+                self._paused["supertonic"] = (time.monotonic() + _SUPERTONIC_PAUSE_SECONDS, problem)
+            _logger.warning("Supertonic: %s: %s. Czyta głos Windows.", type(exc).__name__, exc)
+            self.on_fallback(f"{problem} Czyta głos Windows.")
+            return None
+        return self._result(
+            text, f"supertonic:{voice}", speech_rate, volume,
+            engine="supertonic", sample_rate=NEURAL_SAMPLE_RATE, audio_bytes=pcm,
+        )  # fmt: skip

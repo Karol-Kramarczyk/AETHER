@@ -44,6 +44,9 @@ my-extension-1.0.0.aext (ZIP)
 | `heavy_label` | `string \| null` | nie | Krótka etykieta na karcie Sklepu, np. `"Wymaga mediapipe"` lub `"Wymaga fpdf2"`. |
 | `sha256` | `string` (64 hex) | w katalogu | Suma kontrolna SHA-256 całego pliku `.aext`/`.zip`. |
 | `size_bytes` | `integer` | w katalogu | Rozmiar archiwum w bajtach. |
+| `name_en`, `description_en`, `heavy_label_en` | `string \| null` | nie | Teksty pokazywane w Sklepie po angielsku. |
+| `xp_cost` | `integer` | nie | Cena odblokowania w XP. Dla pakietów Ultra obowiązuje cena zapisana w backendzie. |
+| `host_services` | `string[]` | nie | Usługi hosta, o które może prosić ramka (patrz `host_action`). |
 | `tools` | `object[]` | nie | Opcjonalna deklaracja narzędzi zgodna z `PluginToolManifest` (v1.0). |
 
 ---
@@ -115,6 +118,9 @@ Katalog indeksowy zawiera listę dostępnych paczek oraz modułów opcjonalnych:
      - `aether:ext:ping` — test łączności,
      - `aether:ext:notify` — bezpieczne powiadomienie tekstowe w UI hosta,
      - `aether:ext:run_tool` — żądanie uruchomienia zadeklarowanego narzędzia (wykonywane przez backend z uprawnieniami R0–R4).
+     - `aether:host:init` — od hosta do ramki: język (`pl`/`en`), motyw, zapisany stan i wygląd Orba,
+     - akcje hosta z zamkniętej listy (`metrics` R0, `orb_style` R0, `knowledge_graph` R2, `run_steps` R2–R3), tylko dla paczek, które zadeklarowały je w `host_services`. Od R2 zgodę pokazuje okno AETHER, nie ramka; ryzyko ustala backend, a R4 jest zablokowane.
+     - W zbudowanej aplikacji ramka ładuje się spod `http://aether-ext.localhost/<id>` z własną polityką CSP (bez sieci).
      - `session_token` ani obiekt `window.parent` nigdy nie są udostępniane ramce.
 
 ---
@@ -127,7 +133,7 @@ Katalog indeksowy zawiera listę dostępnych paczek oraz modułów opcjonalnych:
   2. `git-scribe` — lekka paczka `R0/R2`, `builtin_lazy`.
   3. `study-pdf` — paczka z `python_deps: ["fpdf2>=2.8,<3"]` (weryfikuje zgodę **R3** i izolowany `site-packages`).
   4. `reflex-pulse` — mini-rozszerzenie **`sandbox_html`** („Test refleksu”) demonstrujące zewnętrzne szklane UI bez przebudowy Reacta.
-- **Karta mostka głosowego:** `xtts-local-bridge` — lekka karta konfiguracji/statusu połączenia do zewnętrznego `C:\Users\Dinoz\aether-voice-clone\` (zero `torch` w Core).
+- **Karta mostka głosowego:** `xtts-local-bridge` — lekka karta konfiguracji/statusu połączenia do zewnętrznego serwera użytkownika w `%USERPROFILE%\aether-voice-clone\` (zero `torch` w Core).
 - **Pozostałe moduły opcjonalne:** oznaczone w `catalog/catalog.json` jako moduły ładowane leniwie (`builtin_lazy`, wyłączone ze startu Basic).
 
 ### Etap 2 (plan migracji pozostałych 17 modułów do paczek `.aext`)

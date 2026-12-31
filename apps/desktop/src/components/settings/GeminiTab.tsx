@@ -1,13 +1,16 @@
 import { useState, type FormEvent } from "react";
-import { PERSONA_OPTIONS } from "../../services/slashCommands";
+import type { AetherTransport } from "../../services/apiClient";
+import { PERSONA_MODES, PERSONA_OPTIONS } from "../../services/slashCommands";
 import type {
   AIStatusResponse,
   AIUsageResponse,
   GeminiAIConfigUpdatePayload,
   GeminiAITestResult,
   PersonaId,
+  PersonaMode,
   ResponseStyle,
 } from "../../types/system";
+import { CustomPromptCard } from "./CustomPromptCard";
 import { Badge, Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, Row, SECONDARY_BUTTON } from "./ui";
 
 const DEFAULT_GEMINI_MODELS = [
@@ -24,6 +27,7 @@ const RESPONSE_STYLES: Array<{ value: ResponseStyle; label: string }> = [
 ];
 
 interface GeminiTabProps {
+  transport?: AetherTransport;
   aiStatus: AIStatusResponse | null;
   usage: AIUsageResponse | null;
   updating: boolean;
@@ -36,6 +40,7 @@ interface GeminiTabProps {
 const formatNumber = (value: number) => value.toLocaleString("pl-PL");
 
 export function GeminiTab({
+  transport,
   aiStatus,
   usage,
   updating,
@@ -173,6 +178,25 @@ export function GeminiTab({
           </select>
         </Row>
         <Row
+          label="Osobowość"
+          description="Protokół: chłodne, formalne raporty. Dotyczy rozmowy, wyników zadań i mowy, od razu po zmianie."
+        >
+          <select
+            aria-label="Osobowość"
+            data-testid="persona-mode-select"
+            value={aiStatus?.persona_mode ?? "protocol"}
+            disabled={updating || !onUpdate}
+            onChange={(e) => void onUpdate?.({ persona_mode: e.target.value as PersonaMode })}
+            className={FIELD}
+          >
+            {PERSONA_MODES.map((mode) => (
+              <option key={mode.value} value={mode.value}>
+                {mode.value === "protocol" ? "Protokół (Sztywny)" : mode.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row
           label="Styl odpowiedzi"
           description="Krótki: 1–3 zdania. O dłuższą odpowiedź zawsze możesz poprosić w rozmowie."
         >
@@ -215,6 +239,8 @@ export function GeminiTab({
           </select>
         </Row>
       </Card>
+
+      {transport?.getCustomPrompt && <CustomPromptCard transport={transport} />}
 
       {usage && (
         <Card

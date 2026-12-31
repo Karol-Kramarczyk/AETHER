@@ -227,7 +227,7 @@ describe("feedback", () => {
     const run = { onNavigate: vi.fn(), onOpenPalette: vi.fn(), onFloatingOrb: vi.fn(), onNewChat: vi.fn(), onHideChat: vi.fn() };
     render(<AppHeader view="assistant" dnd={null} eyesEnabled {...run} />);
     const tools = within(screen.getByTestId("header-tools"));
-    expect(screen.getByRole("banner")).toHaveClass("grid-cols-[1fr_auto_1fr]");
+    expect(screen.getByRole("banner")).toHaveClass("grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)]");
     fireEvent.click(tools.getByRole("button", { name: "Nowa rozmowa" }));
     fireEvent.click(tools.getByRole("button", { name: "Ukryj rozmowę" }));
     expect(tools.getByRole("button", { name: /Ctrl\+K/ })).toBeInTheDocument();

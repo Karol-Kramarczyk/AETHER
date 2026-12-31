@@ -328,6 +328,7 @@ def run_isolated_pytest_subprocess(
     try:
         completed = subprocess.run(
             cmd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             cwd=str(root),
             env=build_sanitized_plugin_env(),
             capture_output=True,

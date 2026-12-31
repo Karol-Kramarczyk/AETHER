@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from aether.voice.segmenter import UtteranceSegmenter, rms_pcm16
 
 WAKE_PROMPT = "Hej Aether, ej eter, Aether"
+WAKE_PROMPTS = {"pl": WAKE_PROMPT, "en": "Hey Aether, hi Aether, Aether"}
+DEFAULT_SENSITIVITY = 0.55
 FRAGMENT_MS = 2500.0
 # "Hej AETHER, otwórz notatnik": Whisper often keeps only the command, so the start is heard again.
 _HEAD_BYTES = int(16000 * 1.2) * 2
@@ -25,11 +27,13 @@ _PHRASE_END_MS = 350.0
 _QUIET_BEFORE_NEXT_MS = 300.0
 _QUIET_LEVEL = 0.010
 
-_GREETINGS = frozenset({"hej", "ej", "hey", "hei", "ei", "ey", "hai", "haj", "he", "e", "heja", "ehej", "okej"})
+_GREETINGS = frozenset({"hej", "ej", "hey", "hei", "ei", "ey", "hai", "haj", "he", "e", "heja", "ehej", "okej", "hi", "hay",
+                        "okay"})
 # What is left of "AETHER" after `_sound`: Whisper spells the name differently almost every time.
 _NAMES = ("aether", "eter", "ejter", "ajter")
 # Real words that are one letter away from the name.
-_NOT_NAMES = frozenset({"enter", "ester", "inter", "alter", "after", "etat", "ekler", "etap", "etui", "ete"})
+_NOT_NAMES = frozenset({"enter", "ester", "inter", "alter", "after", "etat", "ekler", "etap", "etui", "ete",
+                        "elder", "outer", "eager"})
 # Greeting and name written as one word; accepted only when nothing else was said.
 _GLUED = frozenset({"hejeter", "hejejter", "hejajter", "ejeter", "ejejter", "hejter", "heeter", "heter", "hejeta"})
 
@@ -63,14 +67,25 @@ def _is_name(word: str, *, exact: bool) -> bool:
     if sound in _NAMES:
         return True
     # "Peter" and "metr" are other words; the name always starts with a vowel.
-    if exact or word in _NOT_NAMES or sound[:1] not in {"a", "e", "i"}:
+    if exact or word in _NOT_NAMES or sound in _NOT_NAMES or sound[:1] not in {"a", "e", "i"}:
         return False
     return any(_one_edit_apart(sound, name) for name in _NAMES)
 
 
-def matches_wake_phrase(text: str, *, allow_short_alias: bool = True) -> bool:
-    """True when the utterance starts with "Hej AETHER" (in any spelling) or the short alias "AETHER"."""
+def min_speech_level(sensitivity: float) -> float:
+    """Quietest speech worth recognizing: 0.010 at the default sensitivity, 0.005 at the highest."""
+    return round(0.0165 - 0.0118 * max(0.1, min(1.0, sensitivity)), 4)
+
+
+def matches_wake_phrase(
+    text: str, *, allow_short_alias: bool = True, sensitivity: float = DEFAULT_SENSITIVITY
+) -> bool:
+    """True when the utterance starts with "Hej/Hey/Hi AETHER" (in any spelling) or the short alias "AETHER".
+
+    Low sensitivity accepts only names that sound exactly right; high also a slightly garbled name said alone.
+    """
     words = _words(text)
+    strict = sensitivity < 0.3
     # On near-silence Whisper repeats its own hint: "Aether, ej eter, ej eter, ej eter".
     if not words or sum(_is_name(word, exact=True) for word in words) >= 3:
         return False
@@ -78,12 +93,15 @@ def matches_wake_phrase(text: str, *, allow_short_alias: bool = True) -> bool:
         rest = words[index + 1 : index + 3]
         if word in _GREETINGS and rest:
             # "Hej, e-ter" and "Hej a eter" also happen.
-            if _is_name(rest[0], exact=False) or (len(rest) == 2 and _is_name("".join(rest), exact=True)):
+            if _is_name(rest[0], exact=strict) or (len(rest) == 2 and _is_name("".join(rest), exact=True)):
                 return True
     if allow_short_alias:
-        if _is_name(words[0], exact=True):
+        # "Either way we go" is an ordinary English sentence; "either" alone is how Whisper hears the name.
+        if _is_name(words[0], exact=True) and (words[0] != "either" or len(words) == 1):
             return True
-        if len(words) <= 2 and any(_is_name(word, exact=True) for word in words):
+        if sensitivity >= 0.8 and len(words) == 1 and _is_name(words[0], exact=False):
+            return True
+        if words[0] != "either" and len(words) <= 2 and any(_is_name(word, exact=True) for word in words):
             return True
     return len(words) == 1 and _sound(words[0]) in _GLUED
 
@@ -98,20 +116,38 @@ def recognize_wake_phrase(
     transcribe: Callable[[bytes], str],
     *,
     allow_short_alias: bool = True,
+    sensitivity: float = DEFAULT_SENSITIVITY,
 ) -> tuple[str, bool]:
     """Return what was heard and whether it calls AETHER."""
     text = transcribe(pcm).strip()
-    if matches_wake_phrase(text, allow_short_alias=allow_short_alias):
+
+    def calls(heard: str) -> bool:
+        return matches_wake_phrase(heard, allow_short_alias=allow_short_alias, sensitivity=sensitivity)
+
+    if calls(text):
         return text, True
     # A greeting that was understood belongs to somebody else ("Hej, ale to ładne").
     if text and not starts_with_greeting(text) and len(pcm) > _HEAD_BYTES * 1.2:
         head = transcribe(pcm[:_HEAD_BYTES]).strip()
-        words = _words(head)
-        if matches_wake_phrase(head, allow_short_alias=allow_short_alias) or (
-            allow_short_alias and words and _is_name(words[0], exact=True)
-        ):
+        if calls(head):
             return f"{head} {text}", True
     return text, False
+
+
+def _new_segmenter() -> UtteranceSegmenter:
+    return UtteranceSegmenter(
+        end_silence_ms=_PHRASE_END_MS, min_speech_ms=200.0, max_utterance_ms=FRAGMENT_MS, pre_roll_ms=300.0, min_run_ms=0.0
+    )
+
+
+def speech_fragments(pcm: bytes, sensitivity: float = DEFAULT_SENSITIVITY) -> list[bytes]:
+    """The utterances that live listening would cut out of this recording."""
+    segmenter = _new_segmenter()
+    segmenter.set_min_level(min_speech_level(sensitivity))
+    block = 1280 * 2
+    padded = pcm + b"\0" * block * 8
+    parts = (segmenter.feed(padded[i : i + block]) for i in range(0, len(padded), block))
+    return [part for part in parts if part]
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,13 +171,14 @@ class StandbyListener:
         on_phrase: Callable[[HeardPhrase], None],
         *,
         allow_short_alias: Callable[[], bool] = lambda: True,
+        sensitivity: Callable[[], float] = lambda: DEFAULT_SENSITIVITY,
     ) -> None:
         self._transcribe = transcribe
         self._on_phrase = on_phrase
         self._allow_short_alias = allow_short_alias
-        self._segmenter = UtteranceSegmenter(
-            end_silence_ms=_PHRASE_END_MS, min_speech_ms=200.0, max_utterance_ms=FRAGMENT_MS, pre_roll_ms=300.0
-        )
+        self._sensitivity = sensitivity
+        self._quiet_level = _QUIET_LEVEL
+        self._segmenter = _new_segmenter()
         self._lock = threading.Lock()
         self._pending: bytes | None = None
         self._busy = False
@@ -150,6 +187,8 @@ class StandbyListener:
 
     def reset(self) -> None:
         """Forget everything heard so far; a recognition already in progress is not reported."""
+        self._quiet_level = min_speech_level(self._sensitivity())
+        self._segmenter.set_min_level(self._quiet_level)
         self._segmenter.reset()
         with self._lock:
             self._generation += 1
@@ -159,7 +198,7 @@ class StandbyListener:
     def feed(self, pcm: bytes) -> None:
         if self._need_quiet_ms > 0:
             # The wake phrase opens an utterance; the rest of a long one is not worth recognizing.
-            quiet = rms_pcm16(pcm) < _QUIET_LEVEL
+            quiet = rms_pcm16(pcm) < self._quiet_level
             block_ms = len(pcm) / 2 / _SAMPLE_RATE * 1000.0
             self._need_quiet_ms = self._need_quiet_ms - block_ms if quiet else _QUIET_BEFORE_NEXT_MS
             return
@@ -186,7 +225,10 @@ class StandbyListener:
             text, matched, error = "", False, None
             try:
                 text, matched = recognize_wake_phrase(
-                    fragment, self._transcribe, allow_short_alias=self._allow_short_alias()
+                    fragment,
+                    self._transcribe,
+                    allow_short_alias=self._allow_short_alias(),
+                    sensitivity=self._sensitivity(),
                 )
             except Exception as exc:
                 error = str(exc)

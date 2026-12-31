@@ -1,12 +1,21 @@
 import { useEffect, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import { errorText } from "../../services/errors";
-import type { RemindersResponse, Scene, SceneStep, TaskRecord } from "../../types/system";
+import type {
+  DesktopSettings,
+  DesktopSettingsUpdatePayload,
+  RemindersResponse,
+  Scene,
+  SceneStep,
+  TaskRecord,
+} from "../../types/system";
 import { RemindersPanel } from "../RemindersPanel";
 import { RoutinesPanel } from "../RoutinesPanel";
 import { ContextRulesCard } from "./ContextRulesCard";
 import { describeStep, kindOf, newStep, STEP_KINDS } from "./sceneSteps";
+import { ShortcutsCard } from "./ShortcutsCard";
 import { Card, DANGER_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from "./ui";
+import { WatchersCard } from "./WatchersCard";
 import { WorkspacesCard } from "./WorkspacesCard";
 
 const MAX_STEPS = 10;
@@ -17,6 +26,10 @@ interface AutomationTabProps {
   onRemoveReminder: (id: string) => void;
   onTaskStarted: (task: TaskRecord) => void;
   onSpeak?: (text: string) => void;
+  desktopSettings?: DesktopSettings | null;
+  updatingDesktopSettings?: boolean;
+  pushToTalk?: string;
+  onUpdateDesktopSettings?: (payload: DesktopSettingsUpdatePayload) => Promise<void> | void;
 }
 
 interface Draft {
@@ -157,6 +170,10 @@ export function AutomationTab({
   onRemoveReminder,
   onTaskStarted,
   onSpeak,
+  desktopSettings = null,
+  updatingDesktopSettings = false,
+  pushToTalk,
+  onUpdateDesktopSettings,
 }: AutomationTabProps) {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -213,7 +230,7 @@ export function AutomationTab({
       <Card
         testId="scenes-card"
         title="Sceny"
-        description="Kilka bezpiecznych kroków pod jednym przyciskiem lub poleceniem, np. „włącz tryb nauki”. Klikanie, pisanie i pliki nie są tu dostępne, bo wymagają osobnej zgody."
+        description="Kilka kroków pod jednym przyciskiem, poleceniem lub skrótem, np. „włącz tryb nauki”. Jeśli któryś krok wymaga zgody R2 lub R3, przed startem zobaczysz jedną kartę ze wszystkimi krokami. Klikania, pisania i plików nie można tu dodać."
       >
         <ul className="divide-y divide-edge/60">
           {scenes.map((scene) => (
@@ -300,6 +317,17 @@ export function AutomationTab({
           </p>
         )}
       </Card>
+
+      <ShortcutsCard
+        key={scenes.map((scene) => `${scene.id}${scene.name}`).join()}
+        transport={transport}
+        settings={desktopSettings}
+        busy={updatingDesktopSettings}
+        pushToTalk={pushToTalk}
+        onUpdate={onUpdateDesktopSettings}
+      />
+
+      {transport.getWatchers && <WatchersCard transport={transport} />}
 
       {transport.getWorkspaces && <WorkspacesCard transport={transport} onTaskStarted={onTaskStarted} />}
 

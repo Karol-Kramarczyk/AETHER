@@ -162,7 +162,7 @@ def test_effect_setting_and_level_stream(tmp_path: Path, monkeypatch: pytest.Mon
         def post(path: str, body: dict[str, Any]) -> Any:
             return client.post(f"/api/v1/voice/{path}", headers=HEADERS, json=body)
 
-        assert client.get("/api/v1/voice/status", headers=HEADERS).json()["settings"]["voice_effect"] == "natural"
+        assert client.get("/api/v1/voice/status", headers=HEADERS).json()["settings"]["voice_effect"] == "aether_ai"
         assert post("settings", {"voice_effect": "radio"}).json()["settings"]["voice_effect"] == "radio"
         assert app.state.voice_engine._audio_output._effect == "radio"
         assert post("settings", {"voice_effect": "demon"}).status_code == 422

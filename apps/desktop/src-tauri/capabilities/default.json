@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for AETHER 1.0 desktop window, tray, global Kill-Switch, and autostart.",
+  "description": "Default capability for AETHER 1.0 desktop window, tray and global Kill-Switch.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -12,7 +12,6 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-set-decorations",
     "core:window:allow-set-size",
-    "global-shortcut:default",
-    "autostart:default"
+    "global-shortcut:default"
   ]
 }

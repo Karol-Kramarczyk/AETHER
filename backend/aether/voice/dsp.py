@@ -13,13 +13,16 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 if TYPE_CHECKING:
     import numpy as np
 
-VoiceEffect = Literal["natural", "assistant", "robot", "radio"]
+VoiceEffect = Literal["aether_ai", "natural", "assistant", "robot", "radio"]
 VOICE_EFFECTS: tuple[str, ...] = get_args(VoiceEffect)
+DEFAULT_EFFECT = "aether_ai"
 
 _TAPS = 512
 _COMB_SECONDS = 0.017
 _COMB_FEEDBACK = 0.45
 _COMB_MIX = 0.16
+_REFLECTION_SECONDS = 0.012
+_REFLECTION_MIX = 0.06
 _CEILING = 0.98
 
 
@@ -60,7 +63,7 @@ def _filter(effect: str, sample_rate: int) -> np.ndarray:
 
 
 class _Chain:
-    """Filter, compressor and optional comb with the state they need between blocks."""
+    """Filter, compressor and optional echo with the state they need between blocks."""
 
     def __init__(self, effect: str, sample_rate: int, past: np.ndarray) -> None:
         import numpy as np
@@ -72,7 +75,8 @@ class _Chain:
         self._envelope = 0.0
         self._gain = 1.0
         self._window = max(1, int(sample_rate * 0.005))
-        self._delay = np.zeros(max(1, int(sample_rate * _COMB_SECONDS))) if effect == "robot" else None
+        echo = {"robot": _COMB_SECONDS, "aether_ai": _REFLECTION_SECONDS}.get(effect)
+        self._delay = np.zeros(max(1, int(sample_rate * echo))) if echo else None
 
     def process(self, block: np.ndarray) -> np.ndarray:
         np = self._np
@@ -82,7 +86,7 @@ class _Chain:
         self._past = joined[-(_TAPS - 1) :]
         out = self._compress(np.convolve(joined, self._fir, mode="valid"))
         if self._delay is not None:
-            out = self._comb(out)
+            out = self._comb(out) if self.effect == "robot" else self._reflect(out)
         return self._limit(out)
 
     def _compress(self, block: np.ndarray) -> np.ndarray:
@@ -110,6 +114,12 @@ class _Chain:
             out[start : start + size] = part * (1 - _COMB_MIX) + echo * _COMB_MIX * 2
             self._delay = self._np.concatenate((self._delay[len(part) :], wet))
         return out
+
+    def _reflect(self, block: np.ndarray) -> np.ndarray:
+        """One very quiet reflection after 12 ms: the voice sounds slightly artificial, not metallic."""
+        joined = self._np.concatenate((self._delay, block))
+        self._delay = joined[len(block) :]
+        return block * (1 - _REFLECTION_MIX) + joined[: len(block)] * _REFLECTION_MIX
 
     def _limit(self, block: np.ndarray) -> np.ndarray:
         """Leaves quiet samples alone and bends loud ones below full scale."""

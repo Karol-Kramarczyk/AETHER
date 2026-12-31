@@ -18,6 +18,7 @@ import httpx
 from pydantic import ValidationError
 
 from aether.config.secret_scan import looks_like_secret
+from aether.core.xp_stats import ULTRA_PRICES, XPService
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.installer import (
     MAX_UNPACKED_BYTES,
@@ -119,8 +120,12 @@ class ExtensionManager:
         pip_runner: PipRunner | None = None,
         http_transport: httpx.BaseTransport | None = None,
         max_unpacked_bytes: int = MAX_UNPACKED_BYTES,
+        xp: XPService | None = None,
+        language: Callable[[], str] = lambda: "pl",
     ) -> None:
         self._store = store
+        self._xp = xp or XPService(store)
+        self._language = language
         self._catalog_dir = Path(catalog_dir)
         self._extensions_root = Path(extensions_root)
         self._extensions_data_root = self._extensions_root / "_data"
@@ -154,6 +159,54 @@ class ExtensionManager:
             )
         except Exception:
             pass
+
+    def _text(self, item: CatalogEntry | ExtensionManifest, field: str) -> Any:
+        """A text of the extension in the language of the interface; Polish is the original."""
+        translated = getattr(item, f"{field}_en") if self._language() == "en" else None
+        return translated or getattr(item, field)
+
+    # -- XP ----------------------------------------------------------------------------------
+
+    @staticmethod
+    def _price(entry: CatalogEntry) -> int:
+        return ULTRA_PRICES.get(entry.id, entry.xp_cost)
+
+    def _assert_unlocked(self, entry: CatalogEntry) -> None:
+        """Checked here and not in the interface, so no other way of installing gets around it."""
+        price = self._price(entry)
+        if price and not self._xp.is_unlocked(entry.id):
+            self._audit(
+                extension_id=entry.id,
+                risk_level="R2",
+                decision="denied",
+                reason="Rozszerzenie Ultra nie zostało odblokowane za XP.",
+            )
+            raise ExtensionPolicyError(f"To rozszerzenie Ultra trzeba najpierw odblokować za {price} XP.")
+
+    def unlock_extension(self, extension_id: str) -> dict[str, Any]:
+        with self._lock:
+            entry, _src_id, _base_dir = self._resolve_catalog_entry(extension_id)
+            price = self._price(entry)
+            if not price:
+                raise ExtensionPolicyError("To rozszerzenie nie wymaga XP.")
+            return self._xp.unlock(entry.id, price)
+
+    # -- Host services -----------------------------------------------------------------------
+
+    def require_host_service(self, extension_id: str, action: str) -> None:
+        """The extension must be installed, switched on, and must have declared the action before it was installed."""
+        with self._lock:
+            existing = self._store.get_installed_extension(extension_id)
+            if existing is None:
+                raise ExtensionNotFoundError(f"Rozszerzenie '{extension_id}' nie jest zainstalowane.")
+            if existing["status"] != "enabled":
+                raise ExtensionPolicyError("Najpierw włącz to rozszerzenie.")
+            manifest = self._read_installed_manifest(str(existing["install_path"]))
+        if manifest is None or action not in manifest.host_services:
+            raise ExtensionPolicyError("To rozszerzenie nie ma dostępu do tej akcji.")
+
+    def audit_host_action(self, extension_id: str, risk_level: str, reason: str, *, decision: str = "approved") -> None:
+        self._audit(extension_id=extension_id, risk_level=risk_level, decision=decision, reason=reason)
 
     # -- Sources -----------------------------------------------------------------------------
 
@@ -304,6 +357,7 @@ class ExtensionManager:
         with self._lock:
             merged, source_errors = self._collect_catalog_entries(check_remote=check_remote)
             installed_map = {row["id"]: row for row in self._store.list_installed_extensions()}
+        unlocked = set(self._xp.snapshot()["unlocked"])
 
         q = (query or "").strip().lower()
         cat = (category or "").strip().lower()
@@ -314,10 +368,15 @@ class ExtensionManager:
                 if cat == "heavy":
                     if not entry.heavy:
                         continue
+                elif cat == "ultra":
+                    if not self._price(entry):
+                        continue
                 elif entry.category != cat:
                     continue
             if q:
-                haystack = f"{entry.id} {entry.name} {entry.description} {entry.category} {entry.heavy_label or ''}".lower()
+                haystack = " ".join(
+                    (entry.id, entry.category, *(str(self._text(entry, name) or "") for name in ("name", "description", "heavy_label")))
+                ).lower()
                 if q not in haystack:
                     continue
 
@@ -332,6 +391,11 @@ class ExtensionManager:
             items.append(
                 {
                     **entry.model_dump(),
+                    "name": self._text(entry, "name"),
+                    "description": self._text(entry, "description"),
+                    "heavy_label": self._text(entry, "heavy_label"),
+                    "xp_cost": self._price(entry),
+                    "unlocked": not self._price(entry) or entry.id in unlocked,
                     "source": src_id,
                     "installed": installed,
                     "installed_version": installed_ver,
@@ -374,10 +438,15 @@ class ExtensionManager:
         update_available = bool(
             latest_version and compare_versions(latest_version, str(row["version"])) > 0
         )
+        described = manifest or cat_entry
+        if manifest and cat_entry and not manifest.name_en:  # packages from before translations existed
+            described = manifest.model_copy(
+                update={f"{f}_en": getattr(cat_entry, f"{f}_en") for f in ("name", "description", "heavy_label")}
+            )
         return InstalledExtensionRecord(
             id=ext_id,
-            name=(manifest.name if manifest else (cat_entry.name if cat_entry else ext_id)),
-            description=(manifest.description if manifest else (cat_entry.description if cat_entry else "")),
+            name=self._text(described, "name") if described else ext_id,
+            description=self._text(described, "description") if described else "",
             category=(manifest.category if manifest else (cat_entry.category if cat_entry else "productivity")),
             version=str(row["version"]),
             status="enabled" if row["status"] == "enabled" else "disabled",
@@ -394,7 +463,8 @@ class ExtensionManager:
             entry_backend=(manifest.entry_backend if manifest else None),
             entry_ui=(manifest.entry_ui if manifest else None),
             heavy=(manifest.heavy if manifest else bool(cat_entry and cat_entry.heavy)),
-            heavy_label=(manifest.heavy_label if manifest else (cat_entry.heavy_label if cat_entry else None)),
+            heavy_label=self._text(described, "heavy_label") if described else None,
+            xp_cost=self._price(cat_entry) if cat_entry else ULTRA_PRICES.get(ext_id, 0),
             python_deps=(list(manifest.python_deps) if manifest else (list(cat_entry.python_deps) if cat_entry else [])),
             update_available=update_available,
             latest_version=latest_version,
@@ -463,6 +533,7 @@ class ExtensionManager:
             raise ExtensionPolicyError(
                 f"Rozszerzenie '{entry.id}' nie jest jeszcze spakowaną paczką instalowalną."
             )
+        self._assert_unlocked(entry)
         req_risk = required_install_risk(entry)
         if req_risk == "R4":
             self._audit(
@@ -482,14 +553,14 @@ class ExtensionManager:
                 f"Wymaga instalacji izolowanych zależności Pythona{size_hint} w osobnym folderze rozszerzenia (zgoda R3)."
             )
         if entry.heavy and entry.heavy_label:
-            warnings.append(f"Ciężkie rozszerzenie: {entry.heavy_label}.")
+            warnings.append(f"Ciężkie rozszerzenie: {self._text(entry, 'heavy_label')}.")
 
         return InstallPreview(
             extension_id=entry.id,
-            name=entry.name,
+            name=self._text(entry, "name"),
             version=entry.version,
             category=entry.category,
-            description=entry.description,
+            description=self._text(entry, "description"),
             max_risk=entry.max_risk,
             required_consent=req_risk,
             permissions=list(entry.permissions),
@@ -498,7 +569,7 @@ class ExtensionManager:
             python_deps_size_mb=entry.python_deps_size_mb,
             ui_mode=entry.ui_mode,
             heavy=entry.heavy,
-            heavy_label=entry.heavy_label,
+            heavy_label=self._text(entry, "heavy_label"),
             sha256=entry.sha256,
             size_bytes=entry.size_bytes,
             source=src_id,
@@ -512,6 +583,7 @@ class ExtensionManager:
         consent_level: str | None,
         accept_python_deps: bool,
     ) -> Literal["R2", "R3"]:
+        self._assert_unlocked(entry)
         req = required_install_risk(entry)
         if req == "R4":
             self._audit(
@@ -731,6 +803,9 @@ class ExtensionManager:
                 if data_dir.exists():
                     safe_remove_dir(data_dir, self._extensions_root)
             self._store.delete_installed_extension(extension_id)
+            if extension_id == "ultra-orb-forge":  # without its editor the look could not be changed back
+                self._store.set_setting("desktop.orb_skin", "default")
+                self._store.set_setting("desktop.orb_eye_style", "classic")
             self._audit(
                 extension_id=extension_id,
                 risk_level="R1",
@@ -759,7 +834,7 @@ class ExtensionManager:
             html = ui_path.read_text(encoding="utf-8")
         return {
             "id": extension_id,
-            "name": manifest.name,
+            "name": self._text(manifest, "name"),
             "version": manifest.version,
             "ui_mode": "sandbox_html",
             "html": html,

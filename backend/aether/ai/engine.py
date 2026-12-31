@@ -12,15 +12,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal
 
+from aether.ai import protocol
+from aether.ai.custom_prompt import CustomPrompt
 from aether.ai.prompts.system import (
     ChatModeId,
     DEFAULT_PERSONA,
+    DEFAULT_PERSONA_MODE,
+    PERSONA_MODES,
+    PersonaMode,
     DEFAULT_RESPONSE_STYLE,
     PERSONAS,
     PersonaId,
     RESPONSE_STYLES,
     ResponseStyle,
     build_chat_system_prompt,
+    in_language,
 )
 from aether.ai.providers.base import (
     AIProvider,
@@ -54,6 +60,7 @@ GEMINI_API_KEY_SECRET = "gemini_api_key"
 SETTING_GEMINI_MODEL = "ai.cloud.gemini.model"
 SETTING_RESPONSE_STYLE = "ai.response_style"
 SETTING_PERSONA = "ai.persona"
+SETTING_PERSONA_MODE = "ai.persona_mode"
 LOCAL_EXECUTION_NOTICE = (
     "Wykonywanie narzędzi, Permission Manager (R0–R4) i izolowany Sandbox Python (-I) "
     "działają w 100% lokalnie na Twoim komputerze."
@@ -120,6 +127,8 @@ class AIEngine:
         self._memory_context_provider = memory_context_provider
         # A window rule may change the length of replies for a while without touching the saved setting.
         self.style_override: Callable[[], ResponseStyle | None] = lambda: None
+        self.language: Callable[[], str] = lambda: "pl"
+        self.custom_prompt: CustomPrompt | None = None
         self._default_model = default_model or DEFAULT_GEMINI_MODEL
         self._secret_store = secret_store
         self._extra_secrets_provider = extra_secrets_provider or (lambda: ())
@@ -194,6 +203,15 @@ class AIEngine:
         saved = self._store.get_setting(SETTING_PERSONA, "")
         return next((p for p in PERSONAS if p == saved), DEFAULT_PERSONA)
 
+    def get_persona_mode(self) -> PersonaMode:
+        """How AETHER speaks: "protocol" unless the user chose another manner. Read on every use, so a change works at once."""
+        saved = self._store.get_setting(SETTING_PERSONA_MODE, "")
+        return next((mode for mode in PERSONA_MODES if mode == saved), DEFAULT_PERSONA_MODE)
+
+    def _finished(self, reply: str) -> str:
+        """The answer as it is saved: in the Protocol manner also when the model forgot about it."""
+        return protocol.tidy(reply) if self.get_persona_mode() == "protocol" else reply
+
     def get_active_provider_name(self) -> str:
         """Always returns 'gemini' in Gemini-only architecture."""
         return "gemini"
@@ -219,6 +237,7 @@ class AIEngine:
         clear_api_key: bool = False,
         response_style: ResponseStyle | None = None,
         persona: PersonaId | None = None,
+        persona_mode: PersonaMode | None = None,
     ) -> None:
         """Validate and persist Gemini model preference and/or API key (never stored in SQLite/logs)."""
         cleaned_model: str | None = None
@@ -247,6 +266,8 @@ class AIEngine:
             self._store.set_setting(SETTING_RESPONSE_STYLE, response_style)
         if persona is not None:
             self._store.set_setting(SETTING_PERSONA, persona)
+        if persona_mode is not None:
+            self._store.set_setting(SETTING_PERSONA_MODE, persona_mode)
 
         session_id = self._session_id_provider()
         resolved_session = session_id if session_id != "uninitialized" else None
@@ -401,6 +422,7 @@ class AIEngine:
             "warning": warning,
             "response_style": self.get_response_style(),
             "persona": self.get_persona(),
+            "persona_mode": self.get_persona_mode(),
             "privacy_notice": GEMINI_PRIVACY_NOTICE,
             "local_execution_notice": LOCAL_EXECUTION_NOTICE,
             "capabilities": asdict(caps),
@@ -482,6 +504,7 @@ class AIEngine:
             self.last_vision_error = "Klucz API Gemini nie jest skonfigurowany." if allow_cloud else None
             return None, None, False
         self.last_vision_error = None
+        system_prompt = in_language(system_prompt, self.language())
         try:
             model = self.get_configured_model()
             images = ((mime_type or "image/png", image_bytes),) if image_bytes else ()
@@ -542,7 +565,7 @@ class AIEngine:
         result = asyncio.run(
             self._provider.generate(
                 [
-                    ChatMessage(role="system", content=system_prompt),
+                    ChatMessage(role="system", content=in_language(system_prompt, self.language())),
                     ChatMessage(role="user", content=self.redact_for_cloud(user_prompt)),
                 ],
                 model=model,
@@ -634,6 +657,20 @@ class AIEngine:
             "messages": [],
         }
 
+    def system_prompt(self, chat_mode: ChatModeId | None = None) -> str:
+        """Exactly what is sent with a question, secrets already masked; also shown in Settings."""
+        memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
+        content = build_chat_system_prompt(
+            self.style_override() or self.get_response_style(),
+            persona=self.get_persona(),
+            persona_mode=self.get_persona_mode(),
+            chat_mode=chat_mode,
+            memory_context=memory,
+            language=self.language(),
+            custom=self.custom_prompt.text() if self.custom_prompt else "",
+        )
+        return self.redact_for_cloud(content)
+
     def _build_prompt_messages(
         self,
         cleaned_user_message: str,
@@ -655,16 +692,8 @@ class AIEngine:
             "model": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        memory = self._memory_context_provider() if self._memory_context_provider is not None else ""
-        system_content = build_chat_system_prompt(
-            self.style_override() or self.get_response_style(),
-            persona=self.get_persona(),
-            chat_mode=chat_mode,
-            memory_context=memory,
-        )
-
         prompt_messages: list[ChatMessage] = [
-            ChatMessage(role="system", content=self.redact_for_cloud(system_content)),
+            ChatMessage(role="system", content=self.system_prompt(chat_mode)),
             *[
                 ChatMessage(
                     role=m["role"] if m["role"] in {"user", "assistant"} else "user",
@@ -707,7 +736,7 @@ class AIEngine:
             model=selected_model,
             options=options,
         )
-        full_reply = result.content.strip()
+        full_reply = self._finished(result.content.strip())
         if not full_reply:
             raise AIProviderError("Google Gemini zwróciło pustą odpowiedź — tura nie została zapisana.")
 
@@ -793,7 +822,7 @@ class AIEngine:
             if chunk.eval_count is not None:
                 eval_count = chunk.eval_count
 
-        full_reply = "".join(collected_chunks).strip()
+        full_reply = self._finished("".join(collected_chunks).strip())
         if not full_reply:
             raise AIProviderError("Google Gemini zwróciło pustą odpowiedź — tura nie została zapisana.")
 

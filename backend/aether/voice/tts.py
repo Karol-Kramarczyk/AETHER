@@ -12,12 +12,14 @@ from typing import Any, Protocol
 
 from aether.voice.models import TTSResult, VoiceEngineCapability, VoiceProfile
 
-DEFAULT_VOICE_ID = "pl-PL-MarekNeural"
+DEFAULT_VOICE_ID = "supertonic:M1"
 OFFLINE_LABEL = "(Offline — Windows SAPI5)"
 TTS_SAMPLE_RATE = 22050
 
 # Set by the caller of ``synthesize``; an engine whose sentences wait for each other stops waiting when it is set.
 SPEECH_CANCEL: ContextVar[threading.Event | None] = ContextVar("speech_cancel", default=None)
+# Language of the utterance ("pl" or "en") when it differs from the language of the interface.
+SPEECH_LANGUAGE: ContextVar[str | None] = ContextVar("speech_language", default=None)
 
 
 class SpeechCancelled(RuntimeError):
@@ -35,7 +37,6 @@ _VOICE_CATEGORIES: tuple[str, ...] = (
     r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices",
 )
 _LANG_PL = "415"
-_LANG_EN_US = "409"
 _SAPI_FORMAT_22KHZ_16BIT_MONO = 22
 # Windows voices are about 8 dB quieter than XTTS-v2 or Edge.
 _SPEECH_RMS = 0.12
@@ -156,8 +157,9 @@ class LocalTTSEngine:
     def _voice_for_profile(self, profile_id: str) -> WindowsVoice | None:
         voices = self._installed_voices()
         if profile_id.startswith("en-"):
-            pool = [v for v in voices if v.language == _LANG_EN_US]
-            return pool[0] if pool else None
+            # The low ten bits are the primary language, so British or Irish voices count too; American goes first.
+            pool = [v for v in voices if v.language and int(v.language, 16) & 0x3FF == 0x09]
+            return min(pool, key=lambda v: v.language != "409", default=None)
         pool = [v for v in voices if v.language == _LANG_PL]
         if not pool:
             return None

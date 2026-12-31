@@ -67,7 +67,7 @@ def rig(make_app: Callable[[], Any]) -> Iterator[Rig]:
 def test_reminder_phrases(command: str, expected: dict[str, Any]) -> None:
     plan = plan_reminder_command(command)
     assert plan is not None
-    assert plan.steps[0].tool_args == {"action": "create", **expected}
+    assert plan.steps[0].tool_args == {"action": "create" if command.lower().startswith("przypomnij") else "set_timer", **expected}
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,7 @@ def test_timer_end_to_end(rig: Rig, monkeypatch: pytest.MonkeyPatch, voice: bool
     assert spoken == (["Przypomnienie: wstać"] if voice else [])
     after = rig.client.delete(f"/api/v1/reminders/{due[0]['id']}", headers=HEADERS).json()
     assert (after["due"], len(after["active"])) == ([], 1)
-    assert "Czas minął" in rig.run("pokaż timery")["result"]["summary"]
+    assert "Timer: 9 min" in rig.run("pokaż timery")["result"]["summary"]
     rig.run("anuluj wszystkie timery")
     assert rig.app.state.reminder_service.active() == []
     assert rig.client.get("/api/v1/reminders").status_code == 401
@@ -139,7 +139,9 @@ def _plan_tools(rig: Rig, command: str) -> list[str]:
 
 def test_default_scenes_run_by_name_and_deleted_ones_stay_deleted(rig: Rig, make_app: Callable[[], Any]) -> None:
     scenes = rig.client.get("/api/v1/scenes", headers=HEADERS).json()["scenes"]
-    assert [scene["name"] for scene in scenes] == ["Tryb kodowania", "Tryb nauki", "Cisza"]
+    assert [scene["name"] for scene in scenes] == [
+        "Tryb kodowania", "Tryb nauki", "Cisza", "Tryb Programowania", "Tryb Gry", "Tryb Nocny", "Powrót do normy",
+    ]  # fmt: skip
     expected = ["windows.launch_app", "windows.audio", "voice.pause_listening"]
     assert _plan_tools(rig, "włącz tryb kodowania") == expected
     assert _plan_tools(rig, "Uruchom scenę Tryb kodowania!") == expected
@@ -176,14 +178,25 @@ def test_own_scene_runs_through_the_permission_manager(rig: Rig) -> None:
         {"tool": "computer.type_text", "args": {"text": "x"}},
         {"tool": "computer.hotkey", "args": {"keys": "ctrl+s"}},
         {"tool": "windows.processes", "args": {"action": "terminate", "process_name": "x"}},
-        {"tool": "computer.open_url", "args": {"url": "http://192.168.0.1"}},
         {"tool": "windows.launch_app", "args": {"app_id": "regedit"}},
+        {"tool": "windows.system_controls", "args": {"action": "power_action", "power": "format"}},
         {"tool": "windows.audio", "args": {"action": "set", "volume": 300}},
     ],
 )
 def test_scene_accepts_only_safe_steps(rig: Rig, step: dict[str, Any]) -> None:
     response = rig.client.post("/api/v1/scenes", json={"name": "Zła", "steps": [step]}, headers=HEADERS)
     assert response.status_code == 422
+
+
+def test_scene_with_a_risky_address_waits_for_consent(rig: Rig) -> None:
+    steps = [{"tool": "computer.open_url", "args": {"url": "http://192.168.0.1"}}]
+    saved = rig.client.post("/api/v1/scenes", json={"name": "Ruter", "steps": steps}, headers=HEADERS)
+    scene = saved.json()["scenes"][-1]
+    started = rig.client.post(f"/api/v1/scenes/{scene['id']}/run", headers=HEADERS).json()["task"]
+    waiting = rig.wait(started["id"], "waiting_for_approval", "completed", "failed")
+    assert waiting["pending_approval"]["risk_level"] == "R2" and rig.desktop.urls == []
+    rig.decide(approved=False)
+    assert rig.wait(started["id"], "completed", "failed")["status"] == "failed" and rig.desktop.urls == []
 
 
 # -- clipboard -------------------------------------------------------------------------------

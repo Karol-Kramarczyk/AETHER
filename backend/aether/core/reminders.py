@@ -19,7 +19,7 @@ _LATE_AFTER_SECONDS = 60
 # Waking up now and then keeps timers right after sleep or a clock change.
 _MAX_WAIT_SECONDS = 20.0
 
-ReminderKind = Literal["timer", "reminder"]
+ReminderKind = Literal["timer", "reminder", "pomodoro"]
 
 
 class ReminderService:
@@ -42,7 +42,9 @@ class ReminderService:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
-    def create(self, kind: ReminderKind, text: str, due_at: float) -> dict[str, Any]:
+    def create(
+        self, kind: ReminderKind, text: str, due_at: float, *, cycle: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         now = self._clock()
         if not (0 < due_at - now <= MAX_SECONDS):
             raise ValueError("Czas musi być w przyszłości, najdalej za rok.")
@@ -51,7 +53,7 @@ class ReminderService:
         reminder = {
             "reminder_id": str(uuid.uuid4()), "kind": kind, "text": text.strip(), "created_at": now, "due_at": due_at
         }  # fmt: skip
-        self._store.insert_reminder(**reminder)
+        self._store.insert_reminder(**reminder, cycle=cycle)
         self._changed.set()
         return reminder
 
@@ -80,13 +82,16 @@ class ReminderService:
                 fired.append({**item, "status": "due", "late": late})
         return fired
 
+    def deliver(self, fired: list[dict[str, Any]]) -> None:
+        for item in fired:
+            self.on_due(item)
+
     def _loop(self) -> None:
         while not self._stopping.is_set():
             self._changed.clear()
             wait = _MAX_WAIT_SECONDS
             try:
-                for item in self.fire_due():
-                    self.on_due(item)
+                self.deliver(self.fire_due())
                 nearest = self.active()[:1]
                 if nearest:
                     wait = min(wait, max(0.05, nearest[0]["due_at"] - self._clock()))

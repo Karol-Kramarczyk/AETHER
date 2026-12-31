@@ -7,12 +7,17 @@
 //! - Zero-secret IPC bridge (`aether_api_request` / `aether_api_stream`) so session tokens
 //!   never enter WebView2 JavaScript, localStorage, or bundles.
 //! - Global Kill-Switch (`Ctrl+Alt+F9`) active from any Windows window.
-//! - Floating Orb window choreography (`set_orb_window_mode`) & optional Windows Autostart.
+//! - Global shortcuts of the microphone (`Ctrl+Shift+M`), a scene and the quick context action.
+//! - Floating Orb window choreography (`set_orb_window_mode`).
+//! - Quiet start from Windows autostart (`--background`): the window waits for the backend.
 
+mod extension_frame;
 mod orb_window;
+mod startup;
 
 use orb_window::OrbWindowState;
 use serde::{Deserialize, Serialize};
+use startup::StartupGate;
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -23,7 +28,6 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
-use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[cfg(target_os = "windows")]
@@ -109,6 +113,8 @@ fn find_python_executable() -> Option<(PathBuf, PathBuf)> {
             search_roots.push(dir.to_path_buf());
         }
     }
+    // The installed application lives outside the project; its backend stays where it was built.
+    search_roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
 
     for root in search_roots {
         let mut cursor = Some(root.as_path());
@@ -155,9 +161,19 @@ fn spawn_local_backend(port: u16, session_token: &str) -> Option<Child> {
     .env("AETHER_SESSION_TOKEN", session_token)
     .env("AETHER_PROJECT_ROOT", &repo_root)
     .env("PYTHONUTF8", "1")
+    .env("AETHER_SHELL_DEV", if cfg!(debug_assertions) { "1" } else { "0" })
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null());
+
+    if let Ok(exe) = std::env::current_exe() {
+        // Windows autostart is registered by the backend, which refuses development builds.
+        if !startup::is_development_build(&exe) {
+            cmd.env("AETHER_SHELL_EXE", exe);
+        } else {
+            cmd.env("AETHER_SHELL_DEV", "1").env("AETHER_SHELL_EXE", exe);
+        }
+    }
 
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -403,20 +419,86 @@ fn trigger_native_kill_switch(
     Ok(parsed)
 }
 
-#[tauri::command]
-fn set_windows_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
-    let mgr = app.autolaunch();
-    if enabled {
-        mgr.enable().map_err(|e| e.to_string())?;
-    } else {
-        mgr.disable().map_err(|e| e.to_string())?;
-    }
-    Ok(mgr.is_enabled().unwrap_or(enabled))
+/// Global shortcuts that Windows gave to AETHER; another program may already own one.
+#[derive(Default)]
+struct ShellShortcuts {
+    kill_switch: AtomicBool,
+    push_to_talk: AtomicBool,
+}
+
+#[derive(Serialize)]
+struct ShellStatus {
+    kill_switch: bool,
+    push_to_talk: bool,
 }
 
 #[tauri::command]
-fn get_windows_autostart(app: AppHandle) -> Result<bool, String> {
-    Ok(app.autolaunch().is_enabled().unwrap_or(false))
+fn get_shell_status(shortcuts: State<'_, ShellShortcuts>) -> ShellStatus {
+    ShellStatus {
+        kill_switch: shortcuts.kill_switch.load(Ordering::SeqCst),
+        push_to_talk: shortcuts.push_to_talk.load(Ordering::SeqCst),
+    }
+}
+
+/// Show the full window, or do it as soon as the backend is ready.
+fn show_main_window(app: &AppHandle) {
+    if !app.state::<StartupGate>().may_show() {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+/// Tray menu entries, kept so that their language can follow the interface.
+struct TrayMenu(Vec<MenuItem<tauri::Wry>>);
+
+const TRAY_PL: [&str; 6] = [
+    "Pokaż/Ukryj Orba",
+    "Otwórz pełny panel",
+    "Wstrzymaj nasłuch",
+    "Włącz/Wyłącz tryb uśpienia («Hej AETHER»)",
+    "Ustawienia",
+    "Zakończ AETHER",
+];
+const TRAY_EN: [&str; 6] = [
+    "Show/hide the Orb",
+    "Open the full panel",
+    "Pause listening",
+    "Turn standby on/off (“Hey AETHER”)",
+    "Settings",
+    "Quit AETHER",
+];
+
+fn tray_texts(language: &str) -> [&'static str; 6] {
+    if language == "pl" {
+        TRAY_PL
+    } else {
+        TRAY_EN
+    }
+}
+
+/// Language of Windows, used until the interface reports the one chosen in Settings.
+fn system_language() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        const LANG_POLISH: u16 = 0x15;
+        // SAFETY: GetUserDefaultUILanguage has no preconditions.
+        let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+        if id & 0x3ff != LANG_POLISH {
+            return "en";
+        }
+    }
+    "pl"
+}
+
+#[tauri::command]
+fn set_shell_language(menu: State<'_, TrayMenu>, language: String) {
+    for (item, text) in menu.0.iter().zip(tray_texts(&language)) {
+        let _ = item.set_text(text);
+    }
 }
 
 const DEFAULT_COMMAND_BAR_PRESET: &str = "Ctrl+Alt+O";
@@ -468,6 +550,156 @@ fn set_command_bar_shortcut(app: AppHandle, preset: String) -> Result<(), String
     apply_command_bar_shortcut(&app, &preset)
 }
 
+const DEFAULT_MIC_PRESET: &str = "Ctrl+Shift+M";
+
+fn kill_switch_keys() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::F9)
+}
+
+fn push_to_talk_keys() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space)
+}
+
+/// What a configurable global shortcut does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum ShellAction {
+    Microphone,
+    Scene,
+    QuickContext,
+}
+
+/// Shortcuts of the microphone, the scene and the quick context action that Windows gave to AETHER.
+#[derive(Default)]
+struct ActionShortcuts(Mutex<Vec<(ShellAction, Shortcut)>>);
+
+impl ActionShortcuts {
+    fn action(&self, shortcut: &Shortcut) -> Option<ShellAction> {
+        let current = self.0.lock().ok()?;
+        current.iter().find(|(_, keys)| keys == shortcut).map(|(action, _)| *action)
+    }
+}
+
+/// The same fixed list as in the backend; nothing else can be taken away from Windows.
+fn action_preset(preset: &str) -> Result<Option<Shortcut>, String> {
+    let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
+    let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+    let (modifiers, code) = match preset {
+        "Ctrl+Shift+M" => (Some(ctrl_shift), Code::KeyM),
+        "Ctrl+Shift+E" => (Some(ctrl_shift), Code::KeyE),
+        "Ctrl+Alt+M" => (Some(ctrl_alt), Code::KeyM),
+        "Ctrl+Alt+N" => (Some(ctrl_alt), Code::KeyN),
+        "Ctrl+Alt+E" => (Some(ctrl_alt), Code::KeyE),
+        "Ctrl+Alt+G" => (Some(ctrl_alt), Code::KeyG),
+        "Ctrl+Alt+Q" => (Some(ctrl_alt), Code::KeyQ),
+        "Ctrl+Alt+F8" => (Some(ctrl_alt), Code::F8),
+        "F8" => (None, Code::F8),
+        "disabled" => return Ok(None),
+        _ => return Err("Nieznany skrót globalny.".to_string()),
+    };
+    Ok(Some(Shortcut::new(modifiers, code)))
+}
+
+/// Presets of the three actions as shortcuts, or an error when two of them (or a fixed one) are the same.
+fn wanted_actions(
+    mic: &str,
+    scene: &str,
+    context: &str,
+    command_bar: Option<Shortcut>,
+) -> Result<Vec<(ShellAction, Shortcut, String)>, String> {
+    let mut taken = vec![kill_switch_keys(), push_to_talk_keys()];
+    taken.extend(command_bar);
+    let mut wanted = Vec::new();
+    for (action, preset) in [
+        (ShellAction::Microphone, mic),
+        (ShellAction::Scene, scene),
+        (ShellAction::QuickContext, context),
+    ] {
+        let Some(keys) = action_preset(preset)? else { continue };
+        if taken.contains(&keys) {
+            return Err(format!("Skrót {preset} jest już używany przez AETHER. Wybierz inny."));
+        }
+        taken.push(keys);
+        wanted.push((action, keys, preset.to_string()));
+    }
+    Ok(wanted)
+}
+
+fn apply_action_shortcuts(app: &AppHandle, mic: &str, scene: &str, context: &str) -> Result<(), String> {
+    let command_bar = *app.state::<CommandBarShortcut>().0.lock().map_err(|e| e.to_string())?;
+    let wanted = wanted_actions(mic, scene, context, command_bar)?;
+    let state = app.state::<ActionShortcuts>();
+    let mut current = state.0.lock().map_err(|e| e.to_string())?;
+    let previous = std::mem::take(&mut *current);
+    for (_, keys) in &previous {
+        if !wanted.iter().any(|(_, new, _)| new == keys) {
+            let _ = app.global_shortcut().unregister(*keys);
+        }
+    }
+    // One shortcut taken by another program must not switch off the others.
+    let mut busy = Vec::new();
+    for (action, keys, preset) in wanted {
+        let ours = previous.iter().any(|(_, old)| *old == keys);
+        if ours || app.global_shortcut().register(keys).is_ok() {
+            current.push((action, keys));
+        } else {
+            busy.push(preset);
+        }
+    }
+    if busy.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Skrót {} jest zajęty przez inny program. Wybierz inny w Ustawieniach.",
+            busy.join(", ")
+        ))
+    }
+}
+
+#[tauri::command(async)]
+fn set_action_shortcuts(app: AppHandle, mic: String, scene: String, context: String) -> Result<(), String> {
+    apply_action_shortcuts(&app, &mic, &scene, &context)
+}
+
+/// Is the task still waiting for the user's consent a moment after it started?
+fn waits_for_consent(backend_url: &str, token: &str, started: &serde_json::Value) -> bool {
+    let Some(id) = started["task"]["id"].as_str() else { return false };
+    std::thread::sleep(Duration::from_millis(700));
+    ureq::get(&format!("{backend_url}/api/v1/tasks/{id}"))
+        .timeout(Duration::from_secs(5))
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("X-Aether-UI", "1")
+        .call()
+        .ok()
+        .and_then(|response| response.into_string().ok())
+        .is_some_and(|body| body.contains("\"waiting_for_approval\""))
+}
+
+/// Runs outside the main thread, also when the window is hidden or a game is on top.
+fn run_shell_action(app: &AppHandle, action: ShellAction, backend_url: &str, token: &str) {
+    let (path, event) = match action {
+        ShellAction::QuickContext => {
+            let _ = app.emit("aether://quick-context", true);
+            if let Some(win) = app.get_webview_window("main") {
+                if !win.is_visible().unwrap_or(false) {
+                    show_main_window(app);
+                }
+            }
+            return;
+        }
+        ShellAction::Microphone => ("/api/v1/voice/mic/toggle", "aether://microphone"),
+        ShellAction::Scene => ("/api/v1/scene-shortcut/run", "aether://scene-shortcut"),
+    };
+    let payload = match send_backend_post(backend_url, token, path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+        Err(error) => serde_json::json!({ "error": error }),
+    };
+    let _ = app.emit(event, &payload);
+    if action == ShellAction::Scene && waits_for_consent(backend_url, token, &payload) {
+        // The card with all the steps has to be seen before anything happens.
+        show_main_window(app);
+    }
+}
+
 #[cfg(test)]
 mod shortcut_tests {
     use super::*;
@@ -480,6 +712,26 @@ mod shortcut_tests {
         assert!(command_bar_preset("Ctrl+C").is_err());
         assert!(command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).is_ok());
     }
+
+    #[test]
+    fn default_shortcuts_do_not_collide_and_repeated_ones_are_refused() {
+        let bar = command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).unwrap();
+        let wanted = wanted_actions(DEFAULT_MIC_PRESET, "Ctrl+Alt+N", "Ctrl+Alt+E", bar).unwrap();
+        assert_eq!(wanted.len(), 3);
+        assert!(wanted_actions("Ctrl+Shift+M", "Ctrl+Shift+M", "disabled", bar).is_err());
+        assert!(wanted_actions("Ctrl+Alt+F9", "disabled", "disabled", bar).is_err());
+        assert!(wanted_actions("Ctrl+Shift+Space", "disabled", "disabled", bar).is_err());
+        assert!(wanted_actions("disabled", "Ctrl+Alt+N", "disabled", action_preset("Ctrl+Alt+N").unwrap()).is_err());
+        assert!(wanted_actions("disabled", "disabled", "disabled", bar).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_pressed_shortcut_finds_its_action() {
+        let keys = |preset| action_preset(preset).unwrap().unwrap();
+        let state = ActionShortcuts(Mutex::new(vec![(ShellAction::Scene, keys("F8"))]));
+        assert_eq!(state.action(&keys("F8")), Some(ShellAction::Scene));
+        assert_eq!(state.action(&keys("Ctrl+Alt+F8")), None);
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -490,10 +742,10 @@ pub fn run() {
         .unwrap_or(DEFAULT_BACKEND_PORT);
     let backend_url = format!("http://{BACKEND_HOST}:{port}");
     let session_token = generate_session_token();
-    let child_arc = Arc::new(Mutex::new(spawn_local_backend(port, &session_token)));
+    let child_arc: Arc<Mutex<Option<Child>>> = Arc::default();
     let quitting = Arc::new(AtomicBool::new(false));
 
-    let kill_switch_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::F9);
+    let kill_switch_shortcut = kill_switch_keys();
     let ks_url = backend_url.clone();
     let ks_token = session_token.clone();
 
@@ -505,6 +757,11 @@ pub fn run() {
         cancelled_streams: Arc::default(),
     };
 
+    let push_to_talk_shortcut = push_to_talk_keys();
+
+    let setup_child = Arc::clone(&child_arc);
+    let setup_url = backend_url.clone();
+    let setup_token = session_token.clone();
     let tray_child = Arc::clone(&child_arc);
     let tray_quitting = Arc::clone(&quitting);
     let tray_url = backend_url.clone();
@@ -512,14 +769,26 @@ pub fn run() {
 
     let exit_child = Arc::clone(&child_arc);
 
-    let builder = tauri::Builder::default()
+    #[allow(unused_mut)] // the release build adds a plugin
+    let mut builder = tauri::Builder::default();
+    #[cfg(not(debug_assertions))]
+    {
+        // AETHER started with Windows already waits in the tray; a second copy could not use its backend.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)));
+    }
+    let builder = builder
         .manage(app_state)
         .manage(OrbWindowState::default())
         .manage(CommandBarShortcut::default())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--background"]),
-        ))
+        .manage(ActionShortcuts::default())
+        .manage(ShellShortcuts::default())
+        .manage(StartupGate::default())
+        .register_asynchronous_uri_scheme_protocol(extension_frame::SCHEME, |ctx, request, responder| {
+            let state = ctx.app_handle().state::<BackendState>();
+            let (url, token) = (state.backend_url.clone(), state.session_token.clone());
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || responder.respond(extension_frame::respond(&url, &token, &path)));
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -527,6 +796,19 @@ pub fn run() {
                         && app.state::<CommandBarShortcut>().is_current(shortcut)
                     {
                         let _ = app.emit("aether://command-bar", true);
+                        return;
+                    }
+                    if let Some(action) = app.state::<ActionShortcuts>().action(shortcut) {
+                        if event.state() == ShortcutState::Pressed {
+                            let (app, url, token) = (app.clone(), ks_url.clone(), ks_token.clone());
+                            std::thread::spawn(move || run_shell_action(&app, action, &url, &token));
+                        }
+                        return;
+                    }
+                    if shortcut == &push_to_talk_shortcut {
+                        if event.state() == ShortcutState::Pressed {
+                            let _ = app.emit("aether://push-to-talk", true);
+                        }
                         return;
                     }
                     if shortcut == &kill_switch_shortcut
@@ -554,42 +836,46 @@ pub fn run() {
             orb_window::set_orb_window_mode,
             orb_window::set_orb_panel,
             orb_window::get_orb_placement,
+            orb_window::get_orb_attention,
             orb_window::drag_orb_window,
             orb_window::hide_to_tray,
             orb_window::reset_orb_position,
             orb_window::yield_focus_for_vision,
             trigger_native_kill_switch,
-            set_windows_autostart,
-            get_windows_autostart,
+            get_shell_status,
+            set_shell_language,
             set_command_bar_shortcut,
+            set_action_shortcuts,
         ])
         .setup(move |app| {
+            // Here and not earlier: a second copy of the program has already exited.
+            if let Ok(mut child) = setup_child.lock() {
+                *child = spawn_local_backend(port, &setup_token);
+            }
             // Register global Ctrl+Alt+F9 Kill-Switch across all Windows windows.
-            let _ = app.global_shortcut().register(kill_switch_shortcut);
+            let shortcuts = app.state::<ShellShortcuts>();
+            let kill_switch = app.global_shortcut().register(kill_switch_shortcut).is_ok();
+            shortcuts.kill_switch.store(kill_switch, Ordering::SeqCst);
+            let push_to_talk = app.global_shortcut().register(push_to_talk_shortcut).is_ok();
+            shortcuts.push_to_talk.store(push_to_talk, Ordering::SeqCst);
             // The UI re-applies the preset saved in Settings as soon as it has loaded.
             if let Err(err) = apply_command_bar_shortcut(app.handle(), DEFAULT_COMMAND_BAR_PRESET) {
                 eprintln!("[AETHER] {err}");
             }
+            if let Err(err) = apply_action_shortcuts(app.handle(), DEFAULT_MIC_PRESET, "disabled", "disabled") {
+                eprintln!("[AETHER] {err}");
+            }
             orb_window::start_foreground_tracking();
 
-            let item_toggle_orb =
-                MenuItem::with_id(app, "toggle_orb", "Pokaż/Ukryj Orba", true, None::<&str>)?;
-            let item_open_panel =
-                MenuItem::with_id(app, "open_panel", "Otwórz pełny panel", true, None::<&str>)?;
-            let item_pause =
-                MenuItem::with_id(app, "pause_listening", "Wstrzymaj nasłuch", true, None::<&str>)?;
-            let item_standby = MenuItem::with_id(
-                app,
-                "toggle_standby",
-                "Włącz/Wyłącz tryb uśpienia («Hej AETHER»)",
-                true,
-                None::<&str>,
-            )?;
-            let item_settings =
-                MenuItem::with_id(app, "open_settings", "Ustawienia", true, None::<&str>)?;
+            let texts = tray_texts(system_language());
+            let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+            let item_toggle_orb = item("toggle_orb", texts[0])?;
+            let item_open_panel = item("open_panel", texts[1])?;
+            let item_pause = item("pause_listening", texts[2])?;
+            let item_standby = item("toggle_standby", texts[3])?;
+            let item_settings = item("open_settings", texts[4])?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let item_quit =
-                MenuItem::with_id(app, "quit", "Zakończ AETHER", true, None::<&str>)?;
+            let item_quit = item("quit", texts[5])?;
 
             let menu = Menu::with_items(
                 app,
@@ -604,10 +890,21 @@ pub fn run() {
                 ],
             )?;
 
+            app.manage(TrayMenu(vec![
+                item_toggle_orb,
+                item_open_panel,
+                item_pause,
+                item_standby,
+                item_settings,
+                item_quit,
+            ]));
+
             let mut tray_builder = TrayIconBuilder::with_id("aether-tray")
                 .menu(&menu)
-                .tooltip("AETHER 1.0 — Osobisty Asystent AI")
+                .tooltip("AETHER 1.0")
                 .on_menu_event(move |app_handle, event| match event.id().as_ref() {
+                    "toggle_orb" | "open_panel" | "open_settings"
+                        if !app_handle.state::<StartupGate>().may_show() => {}
                     "toggle_orb" => {
                         let orb = app_handle.state::<OrbWindowState>();
                         let shown = app_handle
@@ -667,8 +964,7 @@ pub fn run() {
                             if win.is_visible().unwrap_or(false) {
                                 let _ = win.hide();
                             } else {
-                                let _ = win.show();
-                                let _ = win.set_focus();
+                                show_main_window(app_handle);
                             }
                         }
                     }
@@ -678,6 +974,25 @@ pub fn run() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
             let _ = tray_builder.build(app)?;
+
+            if startup::started_in_background() {
+                // Started by Windows: stay in the tray. A click before the backend answers is remembered.
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let ready = startup::wait_until_ready(
+                        || startup::backend_answers(&setup_url),
+                        startup::HEALTH_INTERVAL,
+                        startup::HEALTH_TIMEOUT,
+                    );
+                    if handle.state::<StartupGate>().open() || !ready {
+                        // Without a backend the window explains the problem better than an empty tray icon.
+                        show_main_window(&handle);
+                    }
+                });
+            } else {
+                app.state::<StartupGate>().open();
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import type { MicrophoneState } from "../types/system";
 import type { AetherTransport } from "../services/apiClient";
 import { useDraft, type Draft } from "../services/draft";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
+import { isClearCommand, isMuteCommand } from "../services/slashCommands";
 import { usePromptHistory } from "../services/usePromptHistory";
 import { useSlashCompletion } from "../services/useSlashCompletion";
 import {
@@ -13,13 +15,19 @@ import {
   ScanTextIcon,
   SendIcon,
   StopIcon,
+  WaveIcon,
 } from "./icons";
+import { MicMutedMark, MicrophoneButton } from "./MicrophoneButton";
 import { SlashSuggestions } from "./SlashSuggestions";
 
 interface CommandInputProps {
   onSubmit: (command: string) => Promise<void> | void;
+  /** Ctrl+Shift+Enter, or with Alt when `interactive`. */
+  onSubmitLive?: (command: string, interactive: boolean) => void;
   disabled: boolean;
   submitting: boolean;
+  /** Only `/clear` can be sent, even when `disabled`. */
+  clearOnly?: boolean;
   /** Given while a reply is being written; replaces the send button. */
   onStop?: () => void;
   /** No answer yet; the button breathes calmly. */
@@ -38,6 +46,10 @@ interface CommandInputProps {
   voiceDisabled?: boolean;
   voiceShortcut?: string;
   onToggleVoiceSession?: () => void;
+  /** Mute state shared with Windows; without it the switch is not shown. */
+  microphone?: MicrophoneState | null;
+  microphoneShortcut?: string;
+  onToggleMicrophone?: () => void;
   visionBusy?: boolean;
   visionDisabled?: boolean;
   onAnalyzeScreen?: () => void;
@@ -65,8 +77,10 @@ const ROUND = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full di
 
 export function CommandInput({
   onSubmit,
+  onSubmitLive,
   disabled,
   submitting,
+  clearOnly = false,
   onStop,
   waiting = false,
   draft,
@@ -82,6 +96,9 @@ export function CommandInput({
   voiceDisabled = false,
   voiceShortcut = "Ctrl+Shift+Space",
   onToggleVoiceSession,
+  microphone = null,
+  microphoneShortcut,
+  onToggleMicrophone,
   visionBusy = false,
   visionDisabled = false,
   onAnalyzeScreen,
@@ -102,9 +119,13 @@ export function CommandInput({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const trimmed = value.trim();
-  const canSubmit = !disabled && !submitting && trimmed.length > 0;
+  const canSend = (text: string) => isMuteCommand(text) || (clearOnly ? isClearCommand(text) : !disabled && !submitting && text.length > 0);
+  const canSubmit = canSend(trimmed);
 
   const send = async (nextCommand: string) => {
+    if (!canSend(nextCommand)) {
+      return;
+    }
     setValue("");
     past.reset();
     await onSubmit(nextCommand);
@@ -139,6 +160,15 @@ export function CommandInput({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (onSubmitLive && e.key === "Enter" && e.ctrlKey && e.shiftKey) {
+      e.preventDefault();
+      if (!disabled && !submitting) {
+        setValue("");
+        past.reset();
+        onSubmitLive(trimmed, e.altKey);
+      }
+      return;
+    }
     // Browsing the history must not jump into the list of commands.
     if (past.browsing || !slash.onKeyDown(e)) {
       past.onKeyDown(e);
@@ -264,7 +294,7 @@ export function CommandInput({
             past.reset();
           }}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
+          disabled={disabled && !clearOnly}
           aria-label="Polecenie dla AETHER"
           placeholder={
             onStop
@@ -278,6 +308,10 @@ export function CommandInput({
           className="min-w-0 flex-1 bg-transparent px-1.5 py-2 text-sm text-fg placeholder:text-muted focus:outline-none disabled:cursor-not-allowed"
         />
 
+        {microphone?.muted && <MicMutedMark className="hidden shrink-0 @md:block" />}
+        {microphone && onToggleMicrophone && (
+          <MicrophoneButton microphone={microphone} shortcut={microphoneShortcut} onToggle={onToggleMicrophone} className={ROUND} />
+        )}
         {onToggleVoiceSession && (
           <button
             type="button"
@@ -301,7 +335,7 @@ export function CommandInput({
               voiceSessionActive ? "bg-accent/25 text-accent-pale" : "text-muted hover:bg-tint/8 hover:text-fg"
             }`}
           >
-            <MicIcon />
+            <WaveIcon />
           </button>
         )}
         {onStop ? (

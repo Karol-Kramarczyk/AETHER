@@ -1,6 +1,11 @@
+import { useEffect, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
+import { getNativeShellStatus } from "../../services/tauriBridge";
 import { VOICE_EFFECTS } from "../../services/slashCommands";
 import type { VoiceSettingsUpdatePayload, VoiceStatusResponse } from "../../types/system";
+import { MicrophoneCard } from "./MicrophoneCard";
+import { SpeechRecognitionCard } from "./SpeechRecognitionCard";
+import { SpeechTextCard } from "./SpeechTextCard";
 import { StandbyCard } from "./StandbyCard";
 import { TtsEnginesCard } from "./TtsEnginesCard";
 import { XttsCard } from "./XttsCard";
@@ -20,6 +25,29 @@ const CLOUD_VOICE_SERVICES: Array<[prefix: string, service: string]> = [
   ["gemini:", "Google (Gemini TTS)"],
   ["elevenlabs:", "ElevenLabs"],
 ];
+
+const ENGINE_NAMES: Record<string, string> = {
+  supertonic: "Supertonic 3",
+  gemini: "Gemini TTS",
+  elevenlabs: "ElevenLabs",
+  piper: "Piper",
+  xtts_local: "XTTS-v2",
+  "edge-tts": "Microsoft Edge TTS",
+  "windows-sapi": "Windows SAPI5",
+};
+
+/** Which engine was really heard, and whether it stood in for the chosen voice. */
+function heardVoice({ settings, last_engine, last_voice_id }: VoiceStatusResponse) {
+  if (!last_engine) {
+    return null;
+  }
+  const name = ENGINE_NAMES[last_engine] ?? last_engine;
+  const voice = last_voice_id?.includes(":") ? last_voice_id.split(":")[1] : null;
+  return {
+    engine: voice ? `${name} · ${voice}` : name,
+    fallback: Boolean(last_voice_id) && last_voice_id !== settings.default_voice_id,
+  };
+}
 
 interface VoiceTabProps {
   transport?: AetherTransport;
@@ -46,6 +74,11 @@ export function VoiceTab({
   onTestSpeak,
   onInterrupt,
 }: VoiceTabProps) {
+  const [shortcutTaken, setShortcutTaken] = useState(false);
+  useEffect(() => {
+    void getNativeShellStatus().then((shell) => setShortcutTaken(shell?.push_to_talk === false));
+  }, []);
+
   if (!voiceStatus) {
     return (
       <Card
@@ -61,8 +94,8 @@ export function VoiceTab({
   const cloudService =
     CLOUD_VOICE_SERVICES.find(([prefix]) => selectedVoice?.id.startsWith(prefix))?.[1] ??
     "Microsoft (Edge TTS)";
-  const effect = settings.voice_effect ?? "natural";
-  const wakeReady = voiceStatus.wake_word_engine?.available ?? false;
+  const effect = settings.voice_effect ?? "aether_ai";
+  const heard = heardVoice(voiceStatus);
 
   return (
     <div data-testid="voice-settings-card" className="space-y-4">
@@ -137,7 +170,7 @@ export function VoiceTab({
             onClick={() => void onTestSpeak?.()}
             className={PRIMARY_BUTTON}
           >
-            Powiedz testowe zdanie
+            Testuj głos
           </button>
           <button
             type="button"
@@ -149,6 +182,14 @@ export function VoiceTab({
             Stop
           </button>
           {speaking && <span className="text-accent-text">Mówię…</span>}
+          {heard && (
+            <span
+              data-testid="voice-heard-engine"
+              className={`rounded-md px-2 py-1 text-[11px] ${heard.fallback ? "bg-warn/12 text-warn-text" : "bg-ok/12 text-ok-text"}`}
+            >
+              {heard.fallback ? `Czyta zastępczo: ${heard.engine}` : `Czyta: ${heard.engine}`}
+            </span>
+          )}
         </div>
         {feedback && (
           <p data-testid="voice-feedback-banner" className="text-fg/70">
@@ -163,10 +204,10 @@ export function VoiceTab({
       </Card>
 
       <Card
-        title="Efekt głosu"
+        title="Charakter głosu"
         description="Zmienia brzmienie każdego głosu na tym komputerze, bez wysyłania dźwięku. Nie dotyczy zapasowego głosu przeglądarki."
       >
-        <div role="radiogroup" aria-label="Efekt głosu" className="grid gap-2 @lg:grid-cols-2">
+        <div role="radiogroup" aria-label="Charakter głosu" className="grid gap-2 @lg:grid-cols-2">
           {VOICE_EFFECTS.map((item) => (
             <button
               key={item.id}
@@ -195,10 +236,12 @@ export function VoiceTab({
             onClick={() => void onTestSpeak?.()}
             className={SECONDARY_BUTTON}
           >
-            Przetestuj efekt
+            Testuj charakter
           </button>
         </div>
       </Card>
+
+      <SpeechTextCard settings={settings} locked={locked} onUpdate={onUpdate} />
 
       {transport && onVoiceStatus && (
         <XttsCard transport={transport} onVoiceStatus={onVoiceStatus} />
@@ -206,6 +249,20 @@ export function VoiceTab({
 
       {transport && onVoicesChanged && (
         <TtsEnginesCard transport={transport} onVoicesChanged={onVoicesChanged} />
+      )}
+
+      {transport && onVoiceStatus && (
+        <SpeechRecognitionCard
+          transport={transport}
+          voiceStatus={voiceStatus}
+          locked={locked}
+          onUpdate={onUpdate}
+          onVoiceStatus={onVoiceStatus}
+        />
+      )}
+
+      {transport?.getInputDevices && (
+        <MicrophoneCard transport={transport} voiceStatus={voiceStatus} locked={locked} onUpdate={onUpdate} />
       )}
 
       {transport && onVoiceStatus && (
@@ -260,12 +317,18 @@ export function VoiceTab({
         />
         <Row
           label="Push-to-Talk"
-          description="Włącza i wyłącza sesję, gdy okno AETHER jest aktywne. Mów, a krótka pauza wyśle polecenie."
+          description="Włącza i wyłącza sesję z każdego programu. Mów, a krótka pauza wyśle polecenie."
         >
           <kbd data-testid="voice-shortcut-display" className="rounded bg-tint/8 px-2 py-1 font-mono">
             {settings.push_to_talk_shortcut}
           </kbd>
         </Row>
+        {shortcutTaken && (
+          <p data-testid="voice-shortcut-taken" className="text-warn-text">
+            Inny program używa już tego skrótu, więc działa on tylko w oknie AETHER-a. Zamknij tamten program i uruchom
+            AETHER ponownie.
+          </p>
+        )}
       </Card>
 
       <Card
@@ -278,23 +341,6 @@ export function VoiceTab({
           </p>
         )}
         <ToggleRow
-          label="Słowo wybudzające „Hej AETHER”"
-          ariaLabel="Lokalny Wake Word"
-          description={voiceStatus.wake_word_engine?.reason ?? "Detektor openWakeWord na CPU (fraza „Hej AETHER”, alias „AETHER”)."}
-          checked={Boolean(settings.wake_word_enabled)}
-          disabled={locked || (!wakeReady && !settings.wake_word_enabled)}
-          testId="voice-wake-word-toggle"
-          onChange={(next) => void onUpdate?.({ wake_word_enabled: next })}
-        />
-        <ToggleRow
-          label="Krótki alias „AETHER”"
-          description="Pozwala wybudzać AETHER również samym krótkim hasłem „AETHER” w trybie uśpienia."
-          checked={settings.wake_alias_enabled ?? true}
-          disabled={locked}
-          testId="voice-wake-alias-toggle"
-          onChange={(next) => void onUpdate?.({ wake_alias_enabled: next })}
-        />
-        <ToggleRow
           label="Podwójne klaśnięcie"
           description="Dwa krótkie klaśnięcia w odstępie 150–600 ms rozpoczynają sesję."
           checked={Boolean(settings.double_clap_enabled)}
@@ -302,32 +348,18 @@ export function VoiceTab({
           testId="voice-double-clap-toggle"
           onChange={(next) => void onUpdate?.({ double_clap_enabled: next })}
         />
-        <div className="grid gap-5 @lg:grid-cols-2">
-          <SliderField
-            id="voice-wake-sens"
-            label="Czułość słowa wybudzającego"
-            testId="voice-wake-sensitivity-slider"
-            valueLabel={`${Math.round((settings.wake_word_sensitivity ?? 0.55) * 100)}%`}
-            min={10}
-            max={100}
-            step={5}
-            value={Math.round((settings.wake_word_sensitivity ?? 0.55) * 100)}
-            disabled={locked}
-            onChange={(next) => void onUpdate?.({ wake_word_sensitivity: next / 100 })}
-          />
-          <SliderField
-            id="voice-clap-sens"
-            label="Czułość klaśnięcia"
-            testId="voice-clap-sensitivity-slider"
-            valueLabel={`${Math.round((settings.clap_sensitivity ?? 0.6) * 100)}%`}
-            min={10}
-            max={100}
-            step={5}
-            value={Math.round((settings.clap_sensitivity ?? 0.6) * 100)}
-            disabled={locked}
-            onChange={(next) => void onUpdate?.({ clap_sensitivity: next / 100 })}
-          />
-        </div>
+        <SliderField
+          id="voice-clap-sens"
+          label="Czułość klaśnięcia"
+          testId="voice-clap-sensitivity-slider"
+          valueLabel={`${Math.round((settings.clap_sensitivity ?? 0.6) * 100)}%`}
+          min={10}
+          max={100}
+          step={5}
+          value={Math.round((settings.clap_sensitivity ?? 0.6) * 100)}
+          disabled={locked}
+          onChange={(next) => void onUpdate?.({ clap_sensitivity: next / 100 })}
+        />
       </Card>
 
       <Card title="Wykryte urządzenia i silniki">
