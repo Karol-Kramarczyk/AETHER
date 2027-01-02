@@ -158,6 +158,7 @@ The page runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origi
 | `cfop_data` | R0 | Saves and reads the solves and scrambles of the cube trainer in SQLite |
 | `camera` | R2 for the first start, then R0 | Turns the local camera on and off, and passes preview frames and palm positions to the cube trainer |
 | `room_sentinel` | R2 for every start, otherwise R0 | Watches a camera in the home network and finds people; also settings, preview frames and the list of detections |
+| `page_watcher` | R2 when adding a page or enabling monitoring, otherwise R0 | Watches public HTTPS product pages (Shopify variants, JSON-LD, text and price rules) with local TTS, Orb alerts and optional ntfy push |
 
 The first camera start asks for R2 consent, and AETHER remembers the answer for that extension. Turning the extension off or uninstalling it clears the consent. The page never opens the camera itself.
 
@@ -169,7 +170,7 @@ From R2 up, the question is shown by the AETHER window, not by the page. The bac
 
 ## 5. What is in the catalog
 
-The catalog has 35 entries: **17 installable packages** and 18 optional modules that are built into AETHER and load on demand (`installable: false`).
+The catalog has 36 entries: **18 installable packages** and 18 optional modules that are built into AETHER and load on demand (`installable: false`).
 
 | Package | Name | UI mode | Highest tool risk | Consent to install |
 |---|---|---|---|---|
@@ -182,6 +183,7 @@ The catalog has 35 entries: **17 installable packages** and 18 optional modules 
 | `regex-cron-lab` | RegEx & Cron Lab | `sandbox_html` | R0 | R2 |
 | `cfop-trainer` | 3x3x3 Cube Trainer (CFOP) | `sandbox_html` | R2 | R3 |
 | `room-sentinel` | Room Sentinel | `sandbox_html` | R2 | R3 |
+| `page-watcher` | Page Watcher | `sandbox_html` | R3 | R3 |
 | `arcade-timer` | Mini Timer (ao5/ao12) + orb-arcade | `sandbox_html` | R0 | R2 |
 | `ear-circle` | Ear Trainer & Circle of Fifths | `sandbox_html` | R0 | R2 |
 | `maker-calc` | Maker Calculator | `sandbox_html` | R0 | R2 |

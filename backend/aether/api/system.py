@@ -287,6 +287,7 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
     camera_pipeline = request.app.state.camera_pipeline
     camera_pipeline.request_stop()
     request.app.state.room_sentinel.stop(clear=True)
+    request.app.state.page_watcher.stop(clear=True)
     if tool_ctx is not None and tool_ctx.computer is not None:
         tool_ctx.computer.emergency_stop()
     request.app.state.region_picker.cancel()

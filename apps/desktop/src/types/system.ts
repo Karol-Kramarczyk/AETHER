@@ -1786,3 +1786,13 @@ export interface ExtensionSandboxUIResponse {
   html: string;
 }
 
+export interface PageWatcherAlert {
+  id: number;
+  rule_id: number;
+  title: string;
+  variant: string;
+  price: string;
+  url: string;
+  at: number;
+}
+

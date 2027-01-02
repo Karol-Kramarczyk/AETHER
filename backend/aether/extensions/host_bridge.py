@@ -17,6 +17,7 @@ from aether.core.tasks.computer_commands import tool_step
 from aether.core.tasks.models import TaskPlan
 from aether.extensions.cfop_trainer import CameraArgs, CfopTrainerService, TrainerArgs, TrainerCamera, TrainerError
 from aether.extensions.manager import CAMERA_CONSENT_PREFIX, ExtensionManager, ExtensionPolicyError
+from aether.extensions.page_watcher import PageWatcherArgs, PageWatcherError, R2_PAGE_WATCHER_OPS
 from aether.extensions.room_sentinel import SentinelArgs, SentinelError, StartOp
 from aether.tools.deep_windows import _query_nvidia_smi
 from aether.tools.models import RiskLevel, ToolError, max_risk_level
@@ -110,6 +111,7 @@ ACTIONS: dict[str, tuple[type[BaseModel], RiskLevel]] = {
     "cfop_data": (TrainerArgs, RiskLevel.R0),  # its own times and scrambles only
     "camera": (CameraArgs, RiskLevel.R2),  # asked once, see _camera_allowed
     "room_sentinel": (SentinelArgs, RiskLevel.R2),  # asked at every start of the watch
+    "page_watcher": (PageWatcherArgs, RiskLevel.R2),  # asked on add / start / resume / probe
 }
 _SOUNDS = {"rain": "deszcz", "brown": "szum brązowy", "pink": "szum różowy", "drone": "ciepły ton"}
 
@@ -191,6 +193,15 @@ class HostBridge:
                 steps = [{"title": f"Połącz z kamerą {parsed.request.camera}", "risk": "R2"}]
             else:
                 risk = RiskLevel.R0
+        if isinstance(parsed, PageWatcherArgs):
+            if parsed.request.op in R2_PAGE_WATCHER_OPS:
+                try:
+                    title = self._state.page_watcher.describe_r2_request(parsed.request)
+                except PageWatcherError as exc:
+                    raise ExtensionPolicyError(str(exc)) from exc
+                steps = [{"title": title, "risk": "R2"}]
+            else:
+                risk = RiskLevel.R0
         if preview:
             return {"action": action, "risk": risk.value, "steps": steps}
         if risk is RiskLevel.R3 and confirmed_risk != "R3" or risk is RiskLevel.R2 and confirmed_risk not in {"R2", "R3"}:
@@ -211,6 +222,11 @@ class HostBridge:
             try:
                 return {"action": action, "result": self._state.room_sentinel.handle(parsed)}
             except SentinelError as exc:
+                raise ExtensionPolicyError(str(exc)) from exc
+        if isinstance(parsed, PageWatcherArgs):
+            try:
+                return {"action": action, "result": self._state.page_watcher.handle(parsed)}
+            except PageWatcherError as exc:
                 raise ExtensionPolicyError(str(exc)) from exc
         if action == "metrics":
             return {"action": action, "result": self._metrics()}

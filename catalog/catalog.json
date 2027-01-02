@@ -374,6 +374,36 @@
       "description_en": "A spare phone in your home Wi-Fi network becomes a camera: AETHER finds only people, on this computer, says “Someone is coming.” and shows a small picture by the Orb. The picture stays in the memory of this computer, and addresses outside the home network are blocked."
     },
     {
+      "id": "page-watcher",
+      "name": "Strażnik Stron",
+      "version": "1.0.0",
+      "category": "productivity",
+      "description": "Lokalny monitor dostępności produktów i zmian na stronach WWW (Shopify z wariantami, JSON-LD, reguły tekstu i ceny): sprawdza po starcie PC i w tle, wyświetla kartę przy Orbie, czyta własny komunikat TTS i opcjonalnie wysyła powiadomienie push (ntfy.sh).",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R3",
+      "permissions": [
+        "network"
+      ],
+      "host_services": [
+        "page_watcher"
+      ],
+      "xp_cost": 0,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "60bb9f416515fa3c9125b4aba5d2cecfb11d6bb9de2729c6d19dc82f2d9cf1fa",
+      "size_bytes": 8256,
+      "package_file": "packages/page-watcher-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "Page Watcher",
+      "description_en": "Watches product pages (Shopify variants, JSON-LD, text and price rules) right after PC startup and in the background: shows a card by the floating Orb, speaks your own local TTS alert and optionally sends a push notification to your phone via ntfy.sh."
+    },
+    {
       "id": "ultra-orb-forge",
       "name": "Kuźnia Orba",
       "version": "1.1.0",

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.api.security import require_session_token
+from aether.api.tool_runs import run_from_button
 from aether.core.tasks.manager import TaskConflictError
 from aether.core.xp_stats import XPError
 from aether.extensions.installer import (
@@ -20,6 +21,7 @@ from aether.extensions.manager import (
     ExtensionNotFoundError,
     ExtensionPolicyError,
 )
+from aether.extensions.page_watcher import EXTENSION_ID as PAGE_WATCHER_ID, PageWatcherError
 
 router = APIRouter(
     prefix="/api/extensions",
@@ -139,11 +141,14 @@ def install_extension(
 def toggle_extension(
     extension_id: str,
     payload: ExtensionToggleRequest,
+    request: Request,
     manager: ExtensionManager = Depends(_get_extension_manager),
 ) -> dict[str, Any]:
     """Enable or disable an installed extension."""
     try:
         record = manager.toggle_extension(extension_id, enabled=payload.enabled)
+        if extension_id == PAGE_WATCHER_ID and payload.enabled:
+            request.app.state.page_watcher.start_if_enabled(initial_delay=0.0)
         return {"extension": record.model_dump()}
     except ExtensionNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -307,6 +312,28 @@ def wait_for_sentinel_alert(request: Request, shown: int = Query(default=0, ge=0
 def close_sentinel_alert(alert_id: int, request: Request) -> dict[str, Any]:
     request.app.state.room_sentinel.close_alert(alert_id)
     return {"id": alert_id, "closed": True}
+
+
+@router.get("/page-watcher/alert")
+def wait_for_page_watcher_alert(request: Request, shown: int = Query(default=0, ge=0)) -> dict[str, Any]:
+    """Long-poll for the Page Watcher alert card beside the floating Orb."""
+    return request.app.state.page_watcher.wait_for_alert(shown)
+
+
+@router.post("/page-watcher/alert/{alert_id}/close")
+def close_page_watcher_alert(alert_id: int, request: Request) -> dict[str, Any]:
+    request.app.state.page_watcher.close_alert(alert_id)
+    return {"id": alert_id, "closed": True}
+
+
+@router.post("/page-watcher/alert/{alert_id}/open")
+def open_page_watcher_alert(alert_id: int, request: Request) -> dict[str, Any]:
+    """Open the exact SSRF-verified product page in the browser via computer.open_url (Tool Registry)."""
+    try:
+        url = request.app.state.page_watcher.alert_url_for_open(alert_id)
+    except PageWatcherError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return run_from_button(request, "computer.open_url", {"url": url})
 
 
 @router.post("/{extension_id}/run")

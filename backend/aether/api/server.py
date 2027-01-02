@@ -92,6 +92,7 @@ from aether.core.workspaces import WorkspaceService
 from aether.core.language import LanguageService
 from aether.core.xp_stats import XPService
 from aether.extensions.host_bridge import HostBridge
+from aether.extensions.page_watcher import EXTENSION_ID as PAGE_WATCHER_ID, PageWatcher
 from aether.extensions.room_sentinel import EXTENSION_ID as ROOM_SENTINEL_ID, MODEL_FILE, RoomSentinel
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.manager import (
@@ -740,11 +741,13 @@ def create_app(
             resolved_voice_engine.resume_wake_monitor()
         except Exception:
             logger.warning("Wake monitor could not be started")
+        page_watcher.start_if_enabled(initial_delay=5.0)
         try:
             yield
         finally:
             camera_pipeline.stop()
             room_sentinel.stop(clear=True, wait=1.0)
+            page_watcher.stop(clear=True, wait=1.0)
             reminder_service.stop()
             host_services.monitor.stop()
             window_context.stop()
@@ -807,6 +810,12 @@ def create_app(
     def _extension_stopped(extension_id: str, delete_data: bool) -> None:
         if extension_id == ROOM_SENTINEL_ID:
             room_sentinel.delete_data() if delete_data else room_sentinel.stop(clear=True)
+        elif extension_id == PAGE_WATCHER_ID:
+            page_watcher.delete_data() if delete_data else page_watcher.stop(clear=True)
+
+    def _page_watcher_enabled() -> bool:
+        row = store.get_installed_extension(PAGE_WATCHER_ID)
+        return bool(row and row.get("status") == "enabled")
 
     room_sentinel = RoomSentinel(
         store,
@@ -817,8 +826,18 @@ def create_app(
         language=language.current,
         voice_enabled=lambda: resolved_voice_engine.get_status()["settings"]["voice_enabled"],
     )
+    page_watcher = PageWatcher(
+        store,
+        resolved_secret_store,
+        is_extension_enabled=_page_watcher_enabled,
+        speak=_speak_offline,
+        quiet=window_context.quiet,
+        language=language.current,
+        voice_enabled=lambda: resolved_voice_engine.get_status()["settings"]["voice_enabled"],
+    )
     extension_manager.on_stopped = _extension_stopped
     app.state.room_sentinel = room_sentinel
+    app.state.page_watcher = page_watcher
     app.state.plugin_manager = plugin_manager
     app.state.plugin_factory = plugin_factory
     app.state.extension_manager = extension_manager

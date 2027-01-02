@@ -45,6 +45,7 @@ import type {
   MemoryCategory,
   MemoryEntryRecord,
   MemoryListResponse,
+  PageWatcherAlert,
   PermissionsStatusResponse,
   PlaybookCreatePayload,
   PlaybookDeleteResponse,
@@ -435,6 +436,9 @@ export interface AetherTransport {
   ): Promise<HostActionResult>;
   waitForSentinelAlert?(shownId: number): Promise<{ watching: boolean; alert: SentinelDetection | null }>;
   closeSentinelAlert?(alertId: number): Promise<unknown>;
+  waitForPageWatcherAlert?(shownId: number): Promise<{ watching: boolean; alert: PageWatcherAlert | null }>;
+  closePageWatcherAlert?(alertId: number): Promise<unknown>;
+  openPageWatcherAlert?(alertId: number): Promise<{ result?: unknown; task?: TaskRecord }>;
   getAutostart?(): Promise<AutostartStatus>;
   repairAutostart?(): Promise<AutostartStatus & { removed: string[] }>;
   getLanguage?(): Promise<LanguageStatus>;
@@ -1480,6 +1484,9 @@ export const httpTransport: AetherTransport = {
     }),
   waitForSentinelAlert: (shownId) => send("GET", `/api/extensions/room-sentinel/alert?shown=${shownId}`),
   closeSentinelAlert: (alertId) => send("POST", `/api/extensions/room-sentinel/alert/${alertId}/close`),
+  waitForPageWatcherAlert: (shownId) => send("GET", `/api/extensions/page-watcher/alert?shown=${shownId}`),
+  closePageWatcherAlert: (alertId) => send("POST", `/api/extensions/page-watcher/alert/${alertId}/close`),
+  openPageWatcherAlert: (alertId) => send("POST", `/api/extensions/page-watcher/alert/${alertId}/open`),
   getAutostart: () => send("GET", "/api/v1/system/autostart"),
   repairAutostart: () => send("POST", "/api/v1/system/autostart/repair", { confirmed_risk: "R2" }),
   getLanguage: () => send("GET", "/api/v1/system/language"),

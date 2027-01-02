@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Page Watcher — AETHER</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    :root { --surface: #0b1322; --raised: #111b2d; --violet: #9275e8; --deep: #7b3fe4; --warn: #f5c56b; --danger: #f87171; }
+    button.primary { background: var(--deep); border-color: var(--violet); color: #fff; }
+    .main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.95fr); gap: 12px; align-items: start; }
+    @media (max-width: 680px) { .main { grid-template-columns: minmax(0, 1fr); } }
+    #state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
+    #state[data-watching="true"]::before { background: var(--ok); }
+    .field { display: grid; gap: 4px; }
+    .field > input, .field > select { width: 100%; }
+    .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 480px) { .two { grid-template-columns: minmax(0, 1fr); } }
+    #rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .rule { background: var(--raised); border: 1px solid var(--edge); border-radius: 10px; padding: 10px; display: grid; gap: 6px; }
+    .rule-head { display: flex; align-items: flex-start; gap: 8px; }
+    .rule-title { font-weight: 600; font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+    .rule-url { font-family: monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; margin: 0; }
+    .rule-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--edge); white-space: nowrap; }
+    .badge[data-status="in_stock"], .badge[data-status="triggered"] { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+    .badge[data-status="out_of_stock"] { background: rgba(146, 117, 232, 0.14); border-color: rgba(146, 117, 232, 0.35); color: #c4b5fd; }
+    .badge[data-status="blocked"], .badge[data-status="error"] { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.45); color: #fca5a5; }
+    .badge[data-status="paused"], .badge[data-status="pending"] { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .actions button { font-size: 11px; padding: 4px 9px; }
+    .probe-box { padding: 8px 10px; border-radius: 8px; background: var(--raised); border: 1px solid var(--edge); font-size: 12px; }
+    .err-text { color: #fca5a5; font-size: 11px; margin: 0; }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <p id="state" class="grow" role="status"></p>
+    <button id="check-all" type="button" data-t="checkAll"></button>
+    <button id="toggle-watch" type="button" class="primary"></button>
+  </header>
+
+  <div class="main">
+    <div class="stack">
+      <section class="card stack">
+        <div class="row">
+          <h2 class="grow" data-t="watchedTitle"></h2>
+          <span id="rule-count" class="muted"></span>
+        </div>
+        <ul id="rules"></ul>
+        <p id="no-rules" class="muted" data-t="noRules"></p>
+      </section>
+    </div>
+
+    <aside class="stack">
+      <form id="add-form" class="card stack">
+        <h2 data-t="addTitle"></h2>
+        <label class="field">
+          <span data-t="urlLabel"></span>
+          <input id="url" type="url" inputmode="url" placeholder="https://example-shop.com/products/item?variant=12345" autocomplete="off" spellcheck="false" maxlength="500" />
+        </label>
+        <label class="field">
+          <span data-t="nameLabel"></span>
+          <input id="name" type="text" maxlength="120" data-label="namePlaceholder" />
+        </label>
+        <div class="two">
+          <label class="field">
+            <span data-t="modeLabel"></span>
+            <select id="mode">
+              <option value="auto" data-t="modeAuto"></option>
+              <option value="text_appeared" data-t="modeAppeared"></option>
+              <option value="text_disappeared" data-t="modeDisappeared"></option>
+              <option value="price_below" data-t="modePrice"></option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-t="intervalLabel"></span>
+            <input id="interval" type="number" min="2" max="60" value="5" />
+          </label>
+        </div>
+        <label id="match-wrap" class="field" hidden>
+          <span data-t="matchLabel"></span>
+          <input id="match_text" type="text" maxlength="160" data-label="matchPlaceholder" />
+        </label>
+        <label id="price-wrap" class="field" hidden>
+          <span data-t="priceLabel"></span>
+          <input id="max_price" type="number" min="0.01" step="0.01" placeholder="199.99" />
+        </label>
+        <label class="field">
+          <span data-t="ttsLabel"></span>
+          <input id="tts_phrase" type="text" maxlength="160" data-label="defaultPhrase" />
+        </label>
+        <p class="muted" data-t="ssrfHint"></p>
+        <div class="row">
+          <button id="add-btn" type="submit" class="primary grow" data-t="addBtn"></button>
+          <button id="probe-btn" type="button" data-t="checkNow"></button>
+        </div>
+        <div id="probe-result" class="probe-box" role="status" hidden></div>
+      </form>
+
+      <section class="card stack">
+        <h2 data-t="notifyTitle"></h2>
+        <label><input id="speak_in_dnd" type="checkbox" /><span data-t="speakInDnd"></span></label>
+        <p id="voice-off" class="muted" data-t="voiceOff" hidden></p>
+        <label class="field">
+          <span data-t="webhookLabel"></span>
+          <input id="webhook_url" type="url" inputmode="url" placeholder="https://ntfy.sh/moj-kanal-aether" autocomplete="off" spellcheck="false" maxlength="500" />
+        </label>
+        <p class="muted" data-t="webhookHint"></p>
+        <div class="row">
+          <button id="save-config" type="button" data-t="saveConfig"></button>
+          <button id="test-webhook" type="button" class="grow" data-t="testPhone"></button>
+        </div>
+        <p id="webhook-status" class="muted" role="status" hidden></p>
+      </section>
+    </aside>
+  </div>
+
+  <p id="status" role="status"></p>
+
+  <script>
+    const EXTENSION_ID = "page-watcher";
+    const TEXT = {
+      pl: {
+        watching: "Monitoring w tle aktywny",
+        paused: "Monitoring wstrzymany",
+        startWatch: "Włącz monitoring",
+        stopWatch: "Wstrzymaj",
+        checkAll: "Sprawdź wszystkie",
+        watchedTitle: "Obserwowane strony",
+        noRules: "Nie obserwujesz jeszcze żadnej strony. Dodaj publiczny link https:// po prawej.",
+        addTitle: "Dodaj stronę do obserwacji",
+        urlLabel: "URL produktu (wyłącznie https://)",
+        nameLabel: "Nazwa (opcjonalnie)",
+        namePlaceholder: "Np. Klawiatura mechaniczna",
+        modeLabel: "Tryb detekcji",
+        modeAuto: "Auto / Shopify + JSON-LD",
+        modeAppeared: "Tekst się pojawił",
+        modeDisappeared: "Tekst zniknął",
+        modePrice: "Cena <= próg",
+        intervalLabel: "Interwał (min, 2–60)",
+        matchLabel: "Szukany tekst",
+        matchPlaceholder: "Np. Wyprzedane lub Dodaj do koszyka",
+        priceLabel: "Maksymalna cena",
+        ttsLabel: "Własny komunikat głosowy TTS",
+        defaultPhrase: "Obserwowany produkt jest już dostępny.",
+        ssrfHint: "Wyłącznie publiczne adresy https:// (sieć lokalna zablokowana). Sprawdza od razu po starcie PC oraz z rozrzutem ±20%. Ctrl+Alt+F9 natychmiast zatrzymuje.",
+        addBtn: "Dodaj i obserwuj",
+        checkNow: "Sprawdź teraz",
+        notifyTitle: "Głos i powiadomienia na telefon",
+        speakInDnd: "Mów także w trybie „Nie przeszkadzać” (DND)",
+        voiceOff: "Głos AETHER jest wyłączony w ustawieniach — zobaczysz tylko kartę przy Orbie.",
+        webhookLabel: "Powiadomienie na telefon (ntfy.sh / HTTPS)",
+        webhookHint: "Opcjonalnie: wpisz publiczny adres https://ntfy.sh/<kanal> lub własny webhook HTTPS. Alert zawiera tytuł, cenę i klikalny link Click.",
+        saveConfig: "Zapisz",
+        testPhone: "Wyślij test na telefon",
+        testSent: "Wysłano testowe powiadomienie na telefon.",
+        saved: "Zapisano ustawienia.",
+        added: "Dodano stronę i wykonano pierwsze sprawdzenie.",
+        needUrl: "Wpisz publiczny adres https:// strony.",
+        statusPending: "Oczekuje",
+        statusInStock: "Dostępny",
+        statusOutOfStock: "Wyprzedane",
+        statusTriggered: "Dostępny (powiadomiono)",
+        statusPaused: "Pauza",
+        statusBlocked: "Blokada 403/429",
+        statusError: "Błąd",
+        watchAgain: "Obserwuj ponownie",
+        pauseBtn: "Pauza",
+        resumeBtn: "Aktywna",
+        deleteBtn: "Usuń",
+        everyMin: "co {0} min",
+        lastCheck: "sprawdzono {0}",
+        neverChecked: "jeszcze nie sprawdzono",
+        probeOk: "Wynik: {0}",
+        failed: "Nie udało się wykonać tej akcji.",
+      },
+      en: {
+        watching: "Background monitoring active",
+        paused: "Monitoring paused",
+        startWatch: "Start monitoring",
+        stopWatch: "Pause",
+        checkAll: "Check all",
+        watchedTitle: "Watched pages",
+        noRules: "No watched pages yet. Add a public https:// link on the right.",
+        addTitle: "Add a page to watch",
+        urlLabel: "Product URL (https:// only)",
+        nameLabel: "Name (optional)",
+        namePlaceholder: "E.g. Mechanical keyboard",
+        modeLabel: "Detection mode",
+        modeAuto: "Auto / Shopify + JSON-LD",
+        modeAppeared: "Text appeared",
+        modeDisappeared: "Text disappeared",
+        modePrice: "Price <= limit",
+        intervalLabel: "Interval (min, 2-60)",
+        matchLabel: "Target text",
+        matchPlaceholder: "E.g. Sold out or Add to cart",
+        priceLabel: "Maximum price",
+        ttsLabel: "Custom local TTS announcement",
+        defaultPhrase: "Your watched item is back in stock.",
+        ssrfHint: "Public https:// addresses only (local network blocked). Checks right after PC startup and with +-20% jitter. Ctrl+Alt+F9 stops immediately.",
+        addBtn: "Add and watch",
+        checkNow: "Check now",
+        notifyTitle: "Voice and phone notifications",
+        speakInDnd: "Speak in Do Not Disturb (DND) too",
+        voiceOff: "AETHER voice is off in Settings — only the Orb card will appear.",
+        webhookLabel: "Phone push URL (ntfy.sh / HTTPS)",
+        webhookHint: "Optional: enter a public https://ntfy.sh/<topic> or custom HTTPS webhook. Alerts include title, price and a Click link.",
+        saveConfig: "Save",
+        testPhone: "Send phone test",
+        testSent: "Test notification sent to your phone.",
+        saved: "Settings saved.",
+        added: "Page added and checked.",
+        needUrl: "Enter a public https:// page URL first.",
+        statusPending: "Pending",
+        statusInStock: "In stock",
+        statusOutOfStock: "Sold out",
+        statusTriggered: "In stock (alerted)",
+        statusPaused: "Paused",
+        statusBlocked: "Blocked 403/429",
+        statusError: "Error",
+        watchAgain: "Watch again",
+        pauseBtn: "Pause",
+        resumeBtn: "Activate",
+        deleteBtn: "Delete",
+        everyMin: "every {0} min",
+        lastCheck: "checked {0}",
+        neverChecked: "not checked yet",
+        probeOk: "Result: {0}",
+        failed: "This action could not be done.",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    let current = null;
+    let pollTimer = null;
+
+    const statusLabel = (st) => {
+      const map = {
+        pending: "statusPending",
+        in_stock: "statusInStock",
+        out_of_stock: "statusOutOfStock",
+        triggered: "statusTriggered",
+        paused: "statusPaused",
+        blocked: "statusBlocked",
+        error: "statusError",
+      };
+      return t(map[st] || "statusPending");
+    };
+
+    const call = (request) => aether.act("page_watcher", { request });
+
+    const syncModeFields = () => {
+      const mode = $("mode").value;
+      $("match-wrap").hidden = mode !== "text_appeared" && mode !== "text_disappeared";
+      $("price-wrap").hidden = mode !== "price_below";
+    };
+
+    const formatClock = (epochSec) => {
+      if (!epochSec) return t("neverChecked");
+      try {
+        return t("lastCheck", new Date(epochSec * 1000).toLocaleTimeString(lang));
+      } catch {
+        return t("neverChecked");
+      }
+    };
+
+    const renderRules = (rules) => {
+      const list = $("rules");
+      list.replaceChildren();
+      $("no-rules").hidden = rules.length > 0;
+      $("rule-count").textContent = rules.length ? String(rules.length) : "";
+      for (const rule of rules) {
+        const title = rule.name || rule.detected_title || rule.url;
+        const badge = el("span", { className: "badge", textContent: statusLabel(rule.status) });
+        badge.dataset.status = rule.status;
+
+        const metaParts = [t("everyMin", String(rule.interval_minutes)), formatClock(rule.last_checked_at)];
+        if (rule.detected_variant) metaParts.unshift(rule.detected_variant);
+        if (rule.detected_price) metaParts.unshift(rule.detected_price);
+
+        const actions = el("div", { className: "actions" });
+        if (rule.status === "triggered") {
+          actions.append(
+            el("button", {
+              type: "button",
+              className: "primary",
+              textContent: t("watchAgain"),
+              onclick: () => runAction({ op: "resume_rule", rule_id: rule.id }),
+            })
+          );
+        } else {
+          actions.append(
+            el("button", {
+              type: "button",
+              textContent: t("checkNow"),
+              onclick: () => runAction({ op: "check_now", rule_id: rule.id }),
+            })
+          );
+          actions.append(
+            el("button", {
+              type: "button",
+              textContent: rule.enabled ? t("pauseBtn") : t("resumeBtn"),
+              onclick: () => runAction({ op: rule.enabled ? "pause_rule" : "resume_rule", rule_id: rule.id }),
+            })
+          );
+        }
+        actions.append(
+          el("button", {
+            type: "button",
+            textContent: t("deleteBtn"),
+            onclick: () => runAction({ op: "delete_rule", rule_id: rule.id }),
+          })
+        );
+
+        const card = el(
+          "li",
+          { className: "rule" },
+          el("div", { className: "rule-head" }, el("p", { className: "rule-title grow", textContent: title }), badge),
+          el("p", { className: "rule-url", textContent: rule.url }),
+          el("div", { className: "rule-meta", textContent: metaParts.join(" · ") }),
+          rule.last_error ? el("p", { className: "err-text", textContent: rule.last_error }) : "",
+          actions
+        );
+        list.append(card);
+      }
+    };
+
+    const render = (data, syncInputs = false) => {
+      current = data;
+      const watching = Boolean(data.watching || data.monitoring_enabled);
+      $("state").textContent = watching ? t("watching") : t("paused");
+      $("state").dataset.watching = String(Boolean(data.watching));
+      $("toggle-watch").textContent = watching ? t("stopWatch") : t("startWatch");
+      $("voice-off").hidden = Boolean(data.voice_enabled);
+      if (syncInputs && data.config) {
+        $("speak_in_dnd").checked = Boolean(data.config.speak_in_dnd);
+        $("webhook_url").value = data.config.webhook_url || "";
+      }
+      if (data.webhook_error) {
+        $("webhook-status").textContent = data.webhook_error;
+        $("webhook-status").hidden = false;
+      }
+      renderRules(Array.isArray(data.rules) ? data.rules : []);
+    };
+
+    const runAction = async (request, successText = "") => {
+      say("");
+      try {
+        const res = await call(request);
+        render(res, request.op === "status" || request.op === "config");
+        if (successText) say(successText, "ok");
+        return res;
+      } catch (err) {
+        say(err.message || t("failed"), "err");
+        return null;
+      }
+    };
+
+    const schedulePoll = () => {
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(async () => {
+        try {
+          const res = await call({ op: "status" });
+          render(res, false);
+        } catch {
+          // ignore transient poll errors
+        }
+        schedulePoll();
+      }, 5000);
+    };
+
+    $("mode").addEventListener("change", syncModeFields);
+
+    $("toggle-watch").addEventListener("click", () => {
+      const watching = Boolean(current && (current.watching || current.monitoring_enabled));
+      void runAction({ op: watching ? "stop" : "start" });
+    });
+
+    $("check-all").addEventListener("click", () => {
+      void runAction({ op: "check_now" });
+    });
+
+    $("add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = $("url").value.trim();
+      if (!url) {
+        say(t("needUrl"), "err");
+        return;
+      }
+      const mode = $("mode").value;
+      const interval = Math.max(2, Math.min(60, Number($("interval").value) || 5));
+      const maxPriceRaw = $("max_price").value.trim();
+      const payload = {
+        op: "add",
+        url,
+        name: $("name").value.trim(),
+        mode,
+        match_text: $("match_text").value.trim(),
+        max_price: maxPriceRaw ? Number(maxPriceRaw) : null,
+        interval_minutes: interval,
+        tts_phrase: $("tts_phrase").value.trim(),
+      };
+      const res = await runAction(payload, t("added"));
+      if (res) {
+        $("url").value = "";
+        $("name").value = "";
+        $("match_text").value = "";
+        $("max_price").value = "";
+        $("tts_phrase").value = "";
+        $("probe-result").hidden = true;
+      }
+    });
+
+    $("probe-btn").addEventListener("click", async () => {
+      const url = $("url").value.trim();
+      if (!url) {
+        void runAction({ op: "check_now" });
+        return;
+      }
+      const mode = $("mode").value;
+      const maxPriceRaw = $("max_price").value.trim();
+      const res = await runAction({
+        op: "probe",
+        url,
+        mode,
+        match_text: $("match_text").value.trim(),
+        max_price: maxPriceRaw ? Number(maxPriceRaw) : null,
+      });
+      if (res && res.probe) {
+        const parts = [statusLabel(res.probe.status)];
+        if (res.probe.title) parts.push(res.probe.title);
+        if (res.probe.variant) parts.push(res.probe.variant);
+        if (res.probe.price) parts.push(res.probe.price);
+        if (res.probe.error) parts.push(res.probe.error);
+        $("probe-result").textContent = t("probeOk", parts.join(" · "));
+        $("probe-result").hidden = false;
+      }
+    });
+
+    $("save-config").addEventListener("click", async () => {
+      const res = await runAction(
+        {
+          op: "config",
+          speak_in_dnd: $("speak_in_dnd").checked,
+          webhook_url: $("webhook_url").value.trim(),
+        },
+        t("saved")
+      );
+      if (res) {
+        $("webhook-status").textContent = t("saved");
+        $("webhook-status").hidden = false;
+      }
+    });
+
+    $("test-webhook").addEventListener("click", async () => {
+      $("webhook-status").hidden = true;
+      const res = await runAction({
+        op: "test_webhook",
+        webhook_url: $("webhook_url").value.trim(),
+      });
+      if (res && res.webhook_tested) {
+        $("webhook-status").textContent = t("testSent");
+        $("webhook-status").hidden = false;
+      }
+    });
+
+    function start() {
+      syncModeFields();
+      void runAction({ op: "status" }).then(() => schedulePoll());
+    }
+
+    aether.ready();
+  </script>
+</body>
+</html>

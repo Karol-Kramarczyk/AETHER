@@ -5233,5 +5233,10 @@
  "Nie udało się połączyć z kamerą. Sprawdź adres i czy aplikacja w telefonie działa.": "Could not connect to the camera. Check the address and that the app on the phone is running.",
  "Nie udało się odczytać obrazu z kamery.": "The picture from the camera could not be read.",
  "Webhook odpowiedział błędem {0}.": "The webhook answered with error {0}.",
- "Webhook nie odpowiada.": "The webhook does not answer."
+ "Webhook nie odpowiada.": "The webhook does not answer.",
+ "Dostępny!": "Back in stock!",
+ "Otwórz stronę": "Open page",
+ "Zamknij alert": "Close alert",
+ "Strażnik Stron": "Page Watcher",
+ "Dostępność i ceny": "Stock and prices"
 }

@@ -190,6 +190,7 @@ _ENGLISH_TEXTS: dict[str, tuple[str, ...]] = {
     "blitz-notes": ("60-second Notes Blitz", "A 60-second review sprint from pasted term — definition pairs, with missed cards repeated and export to Markdown and printable HTML."),
     "cfop-trainer": ("3x3x3 Cube Trainer (CFOP)", "Last layer training from a pool of 100 scrambles and full solves: WCA timer, CFOP stages, Ao5, Ao12 and Ao50, a progress chart, a 2-Look cheat sheet, and start and stop with your hands in front of the camera. It asks for the camera at the first use."),
     "room-sentinel": ("Room Sentinel", "A spare phone in your home Wi-Fi network becomes a camera: AETHER finds only people, on this computer, says “Someone is coming.” and shows a small picture by the Orb. The picture stays in the memory of this computer, and addresses outside the home network are blocked."),
+    "page-watcher": ("Page Watcher", "Watches product pages (Shopify variants, JSON-LD, text and price rules) right after PC startup and in the background: shows a card by the floating Orb, speaks your own local TTS alert and optionally sends a push notification to your phone via ntfy.sh."),
     "ultra-orb-forge": ("Orb Forge", "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style, with a live preview of all 11 states. Only colours change, so the graphics card does no extra work."),
     "ultra-command-center": ("PC Command Center", "Live processor, memory, graphics card and disk charts plus the Focus, Game and Work modes. Programs are closed only after R3 consent."),
     "ultra-second-brain": ("Second Brain", "A map of links between your notes, scratchpad and conversations, with topic search and summaries. Built on this computer after R2 consent."),
@@ -623,6 +624,15 @@ def build_catalog(voice_clone_dir: str | None = None) -> None:
             permissions=["network"],
             host_services=["room_sentinel"],
             extra_files=("model/person.onnx", "model/LICENSE", "model/NOTICE.txt"),
+        ),
+        _package_sandbox_html(
+            ext_id="page-watcher",
+            name="Strażnik Stron",
+            category="productivity",
+            description="Lokalny monitor dostępności produktów i zmian na stronach WWW (Shopify z wariantami, JSON-LD, reguły tekstu i ceny): sprawdza po starcie PC i w tle, wyświetla kartę przy Orbie, czyta własny komunikat TTS i opcjonalnie wysyła powiadomienie push (ntfy.sh).",
+            max_risk="R3",
+            permissions=["network"],
+            host_services=["page_watcher"],
         ),
         # Ultra shelf: the prices are also written in the backend (aether.core.xp_stats.ULTRA_PRICES).
         _package_sandbox_html(

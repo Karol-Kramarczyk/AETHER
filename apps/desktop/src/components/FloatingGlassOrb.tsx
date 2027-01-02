@@ -169,6 +169,8 @@ export interface FloatingGlassOrbProps {
   onOpenTrainer?: () => void;
   /** Present when the Room Sentinel extension is installed and on. */
   onOpenSentinel?: () => void;
+  /** Present when the Page Watcher extension is installed and on. */
+  onOpenPageWatcher?: () => void;
   /** Something that cannot wait, e.g. a person seen by the camera; it takes the place of everything else beside the Orb. */
   alertCard?: ReactNode | null;
   pickPanel?: ReactNode | null;
@@ -402,6 +404,7 @@ export function FloatingGlassOrb({
   onOpenAutomation,
   onOpenTrainer,
   onOpenSentinel,
+  onOpenPageWatcher,
   alertCard,
   pickPanel = null,
   scratchpadPanel = null,
@@ -1232,6 +1235,18 @@ export function FloatingGlassOrb({
                           >
                             <span className="truncate font-medium">Strażnik Korytarza</span>
                             <span className="text-[10px] text-muted">Kamera w telefonie</span>
+                          </button>
+                        )}
+                        {onOpenPageWatcher && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="orb-menu-page-watcher"
+                            onClick={runAndClose(onOpenPageWatcher)}
+                            className={MENU_TILE_CLASS}
+                          >
+                            <span className="truncate font-medium">Strażnik Stron</span>
+                            <span className="text-[10px] text-muted">Dostępność i ceny</span>
                           </button>
                         )}
                         {notificationsPanel && (

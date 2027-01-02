@@ -27,14 +27,17 @@ const HOST_ACTIONS: Record<string, readonly string[]> = {
   "ultra-macro-studio": ["run_steps"],
   "cfop-trainer": ["cfop_data", "camera"],
   "room-sentinel": ["room_sentinel"],
+  "page-watcher": ["page_watcher"],
 };
 /** Reading the load, changing the colours of the Orb and the extension's own times need no question. */
 const SILENT_ACTIONS = new Set(["metrics", "orb_style", "cfop_data"]);
-/** Only turning a camera on may need a question; the pictures and turning it off never do. */
+const PAGE_WATCHER_R2_OPS = new Set(["add", "start", "resume_rule", "probe"]);
+/** Only turning a camera on or adding/starting page monitoring needs R2 consent; reads and pauses stay silent. */
 const isSilent = (action: string, args: Record<string, unknown>) =>
   SILENT_ACTIONS.has(action) ||
   (action === "camera" && args.op !== "start") ||
-  (action === "room_sentinel" && (args.request as { op?: unknown } | undefined)?.op !== "start");
+  (action === "room_sentinel" && (args.request as { op?: unknown } | undefined)?.op !== "start") ||
+  (action === "page_watcher" && !PAGE_WATCHER_R2_OPS.has(String((args.request as { op?: unknown } | undefined)?.op ?? "")));
 
 /** Controlled with the space bar, so its page gets the keyboard as soon as it opens. */
 const KEYBOARD_EXTENSIONS = new Set(["cfop-trainer"]);

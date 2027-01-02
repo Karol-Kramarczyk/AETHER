@@ -93,7 +93,7 @@ def test_migration_v11_to_v12_and_backup_excludes_binaries_and_secrets(tmp_path:
 
     migrated = SQLiteStore(db_path)
     migrated.initialize()
-    assert migrated.get_stats()["schema_version"] == CURRENT_SCHEMA_VERSION == 15
+    assert migrated.get_stats()["schema_version"] == CURRENT_SCHEMA_VERSION == 16
 
     migrated.upsert_installed_extension(
         extension_id="reflex-pulse",

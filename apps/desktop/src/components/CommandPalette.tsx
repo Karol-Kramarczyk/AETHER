@@ -73,6 +73,7 @@ export interface CommandPaletteProps {
   /** Present when the CFOP trainer extension is installed and on. */
   onOpenTrainer?: () => void;
   onOpenSentinel?: () => void;
+  onOpenPageWatcher?: () => void;
   onTask: (task: TaskRecord) => void;
   /** Ordinary text or a "/" command. */
   onSubmitCommand: (command: string) => void;
@@ -100,6 +101,7 @@ export function CommandPalette({
   onCaptureRegion,
   onOpenTrainer,
   onOpenSentinel,
+  onOpenPageWatcher,
   onTask,
   onSubmitCommand,
   onSpeak,
@@ -239,6 +241,9 @@ export function CommandPalette({
       : []),
     ...(onOpenSentinel
       ? [{ id: "room-sentinel", group: "Akcje", label: "Strażnik Korytarza", keywords: "room sentinel kamera telefon monitoring ktos idzie alert", run: onOpenSentinel }]
+      : []),
+    ...(onOpenPageWatcher
+      ? [{ id: "page-watcher", group: "Akcje", label: "Strażnik Stron", keywords: "page watcher sklep produkt dostepnosc cena shopify ntfy alert", run: onOpenPageWatcher }]
       : []),
     ...(onCaptureRegion
       ? [{ id: "region", group: "Akcje", label: "Zaznacz obszar ekranu", hint: "OCR lub Gemini (R2)", keywords: "wycinek zrzut screenshot ocr", run: onCaptureRegion }]

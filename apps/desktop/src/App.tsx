@@ -102,6 +102,7 @@ import type {
   PluginRecord,
   RegisteredToolInfo,
   ReminderItem,
+  PageWatcherAlert,
   SentinelDetection,
   ScreenPickImage,
   ScreenRegion,
@@ -247,6 +248,12 @@ const ExtensionsView = lazy(async () => ({
 const SentinelWatch = lazy(async () => ({ default: (await import("./components/extensions/SentinelAlert")).SentinelWatch }));
 const SentinelAlertCard = lazy(async () => ({
   default: (await import("./components/extensions/SentinelAlert")).SentinelAlertCard,
+}));
+const PageWatcherWatch = lazy(async () => ({
+  default: (await import("./components/extensions/PageWatcherAlert")).PageWatcherWatch,
+}));
+const PageWatcherAlertCard = lazy(async () => ({
+  default: (await import("./components/extensions/PageWatcherAlert")).PageWatcherAlertCard,
 }));
 const HelpSheet = lazy(() => import("./components/HelpSheet"));
 const FloatingGlassOrb = lazy(async () => ({
@@ -3739,6 +3746,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   // The number next to "Wtyczki" is needed before anyone opens the list.
   const [installedExtSummary, setInstalledExtSummary] = useState<InstalledSummary | null>(null);
   const [sentinelAlert, setSentinelAlert] = useState<SentinelDetection | null>(null);
+  const [pageWatcherAlert, setPageWatcherAlert] = useState<PageWatcherAlert | null>(null);
   const [extensionToOpen, setExtensionToOpen] = useState<string | null>(null);
   const extensionOpened = useCallback(() => setExtensionToOpen(null), []);
   const pluginsKnown = pluginsData !== null;
@@ -3800,6 +3808,44 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       />
     </Suspense>
   );
+
+  const pageWatcherEnabled = Boolean(installedExtSummary?.enabledIds.includes("page-watcher"));
+  const openPageWatcher = pageWatcherEnabled
+    ? () => {
+        setExtensionToOpen("page-watcher");
+        void openFullView("plugins");
+      }
+    : undefined;
+  const pageWatcherWatch = pageWatcherEnabled && transport.waitForPageWatcherAlert && (
+    <Suspense fallback={null}>
+      <PageWatcherWatch transport={transport} onAlert={setPageWatcherAlert} />
+    </Suspense>
+  );
+  const pageWatcherCard = pageWatcherAlert && (
+    <Suspense fallback={null}>
+      <PageWatcherAlertCard
+        alert={pageWatcherAlert}
+        onOpen={() => {
+          const currentAlert = pageWatcherAlert;
+          setPageWatcherAlert(null);
+          transport.openPageWatcherAlert?.(currentAlert.id).then(
+            (res) => {
+              if (res?.task) {
+                showTask(res.task);
+              }
+            },
+            () => setPageWatcherAlert(currentAlert)
+          );
+        }}
+        onClose={() => {
+          const currentAlert = pageWatcherAlert;
+          setPageWatcherAlert(null);
+          transport.closePageWatcherAlert?.(currentAlert.id).catch(() => setPageWatcherAlert(currentAlert));
+        }}
+      />
+    </Suspense>
+  );
+  const activeAlertCard = pageWatcherCard ?? sentinelCard;
 
   // Bars beside the floating Orb: the last command first, then a warning about the computer.
   const countdowns = [...(reminders?.active ?? NO_REMINDERS), ...(reminders?.paused ?? NO_REMINDERS)];
@@ -3884,6 +3930,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         {documentInput}
         {dropZone}
         {sentinelWatch}
+        {pageWatcherWatch}
         <Suspense fallback={null}>
         <FloatingGlassOrb
           state={shownOrbState}
@@ -4038,7 +4085,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }}
           onOpenTrainer={openTrainer}
           onOpenSentinel={openSentinel}
-          alertCard={sentinelCard}
+          onOpenPageWatcher={openPageWatcher}
+          alertCard={activeAlertCard}
           pickPanel={
             <Suspense fallback={<p role="status">Wczytuję…</p>}>
               <ColorPickerPanel
@@ -4344,7 +4392,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       )}
 
       {sentinelWatch}
-      {sentinelCard && <div className="fixed right-0 bottom-4 z-40">{sentinelCard}</div>}
+      {pageWatcherWatch}
+      {activeAlertCard && <div className="fixed right-0 bottom-4 z-40">{activeAlertCard}</div>}
 
       {contextView && (
         <div className="aether-tile-enter absolute top-16 right-4 z-30 w-80 rounded-2xl border border-edge bg-solid p-3">
@@ -4403,6 +4452,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           onCaptureRegion={captureRegion}
           onOpenTrainer={openTrainer}
           onOpenSentinel={openSentinel}
+          onOpenPageWatcher={openPageWatcher}
           onTask={(task) => {
             showTask(task);
             setView("assistant");

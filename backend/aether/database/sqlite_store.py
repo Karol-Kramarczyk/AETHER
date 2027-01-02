@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 15
+CURRENT_SCHEMA_VERSION = 16
 MAX_UNDO_ENTRIES = 20
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
@@ -121,6 +121,8 @@ class SQLiteStore:
                 self._migrate_to_v14(conn)
             if version < 15:
                 self._migrate_to_v15(conn)
+            if version < 16:
+                self._migrate_to_v16(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -712,6 +714,47 @@ class SQLiteStore:
                 used INTEGER NOT NULL DEFAULT 0,
                 is_current INTEGER NOT NULL DEFAULT 0
             );
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
+        )
+
+    def _migrate_to_v16(self, conn: sqlite3.Connection) -> None:
+        """Watched product/page rules and last check statuses for the Page Watcher extension."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS page_watcher_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL CHECK(mode IN ('auto', 'text_appeared', 'text_disappeared', 'price_below')),
+                match_text TEXT NOT NULL DEFAULT '',
+                max_price REAL,
+                interval_minutes INTEGER NOT NULL DEFAULT 5,
+                tts_phrase TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'in_stock', 'out_of_stock', 'triggered', 'paused', 'blocked', 'error')),
+                detected_title TEXT NOT NULL DEFAULT '',
+                detected_variant TEXT NOT NULL DEFAULT '',
+                detected_price TEXT NOT NULL DEFAULT '',
+                consecutive_blocks INTEGER NOT NULL DEFAULT 0,
+                last_checked_at REAL,
+                last_triggered_at REAL,
+                last_error TEXT,
+                backoff_until REAL,
+                next_due_at REAL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_page_watcher_enabled ON page_watcher_rules(enabled, status);
             """
         )
         conn.execute(
