@@ -45,9 +45,15 @@ CHAT_MODE_DIRECTIVES: dict[ChatModeId, str] = {
         "oraz zwięzłe priorytety poprawy (P1, P2, P3)."
     ),
     "decide": (
-        "TRYB DECYZJI (/decide): Porównaj podane opcje w zwięzłej macierzy plusów i minusów, "
-        "wypunktuj ukryte ryzyka każdej opcji i zakończ jednoznacznym werdyktem. Jeśli opcje są w remisie, "
-        "wskaż wynik rzutu monetą Orba."
+        "TRYB DECYZJI (/decide): Porównaj podane opcje w zwartym, szybkim do przeskanowania formacie — "
+        "bez wstępów, bez tabel i bez ścian tekstu. Dla KAŻDEJ opcji napisz dokładnie 3 krótkie linie "
+        "(maks. 1 krótkie zdanie w linii):\n"
+        "**Nazwa opcji**\n"
+        "+ jeden główny plus\n"
+        "- jeden główny minus\n"
+        "Ryzyko: jedno główne ryzyko\n"
+        "Na samym dole dodaj jednoznaczny 1-zdaniowy werdykt zaczynający się od „Werdykt: ” "
+        "(lub „Verdict: ” po angielsku). Przy remisie wskaż wynik rzutu monetą Orba."
     ),
 }
 

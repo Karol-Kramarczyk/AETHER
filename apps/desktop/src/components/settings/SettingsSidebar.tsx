@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { ENABLE_AETHER_SPACE } from "../../config/features";
 import { StatusDot, type Health } from "./ui";
 
 export const SETTINGS_TABS = [
@@ -19,8 +20,10 @@ export const SETTINGS_TABS = [
   },
   {
     id: "vision",
-    label: "Wzrok i AR",
-    description: "Analiza ekranu na żądanie, przestrzeń AetherSpace i sterowanie dłonią.",
+    label: ENABLE_AETHER_SPACE ? "Wzrok i AR" : "Wzrok i kamera",
+    description: ENABLE_AETHER_SPACE
+      ? "Analiza ekranu na żądanie, przestrzeń AetherSpace i sterowanie dłonią."
+      : "Analiza ekranu na żądanie (OCR) i sterowanie dłonią (Hand Steering).",
   },
   {
     id: "automation",

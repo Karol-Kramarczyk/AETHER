@@ -166,3 +166,22 @@ def pick_region_image(request: Request) -> dict[str, Any]:
         "height": picture.height,
         "image_base64": base64.b64encode(raw_bytes).decode("ascii"),
     }
+
+
+@router.post("/desktop-image")
+def capture_desktop_image(request: Request) -> dict[str, Any]:
+    """Capture the primary desktop screen directly in RAM (with R4 sensitive-window check, zero disk writes)."""
+    picker: RegionPicker = request.app.state.region_picker
+    try:
+        picture = picker.capture_primary()
+    except RegionBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except RegionUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    raw_bytes = picture.image_bytes or b""
+    return {
+        "cancelled": False,
+        "width": picture.width,
+        "height": picture.height,
+        "image_base64": base64.b64encode(raw_bytes).decode("ascii"),
+    }

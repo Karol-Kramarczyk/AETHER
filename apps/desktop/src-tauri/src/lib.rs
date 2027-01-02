@@ -501,28 +501,36 @@ fn set_shell_language(menu: State<'_, TrayMenu>, language: String) {
     }
 }
 
-const DEFAULT_COMMAND_BAR_PRESET: &str = "Ctrl+Alt+O";
+const DEFAULT_COMMAND_BAR_PRESET: &str = "Alt+P";
 
-/// Global shortcut that opens the Orb command bar (`None` when disabled or taken by another app).
+/// Global shortcut(s) that open the Orb command bar (empty when disabled or taken by another app).
 #[derive(Default)]
-struct CommandBarShortcut(Mutex<Option<Shortcut>>);
+struct CommandBarShortcut(Mutex<Vec<Shortcut>>);
 
 impl CommandBarShortcut {
     fn is_current(&self, shortcut: &Shortcut) -> bool {
-        self.0.lock().map(|cur| cur.as_ref() == Some(shortcut)).unwrap_or(false)
+        self.0
+            .lock()
+            .map(|cur| cur.contains(shortcut))
+            .unwrap_or(false)
     }
 }
 
 /// Only fixed presets are accepted, so the UI can never grab an arbitrary system-wide key.
-fn command_bar_preset(preset: &str) -> Result<Option<Shortcut>, String> {
-    let code = match preset {
-        "Ctrl+Alt+O" => Code::KeyO,
-        "Ctrl+Alt+A" => Code::KeyA,
-        "Ctrl+Alt+Space" => Code::Space,
-        "disabled" => return Ok(None),
-        _ => return Err("Nieznany skrót paska Orba.".to_string()),
-    };
-    Ok(Some(Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), code)))
+fn command_bar_preset(preset: &str) -> Result<Vec<Shortcut>, String> {
+    let ctrl_alt = Modifiers::CONTROL | Modifiers::ALT;
+    match preset {
+        // Alt+P registers both Alt+P and Ctrl+Alt+P (Polish AltGr+P) so neither conflicts with 'ó'.
+        "Alt+P" => Ok(vec![
+            Shortcut::new(Some(Modifiers::ALT), Code::KeyP),
+            Shortcut::new(Some(ctrl_alt), Code::KeyP),
+        ]),
+        "Ctrl+Alt+P" => Ok(vec![Shortcut::new(Some(ctrl_alt), Code::KeyP)]),
+        "Ctrl+Alt+A" => Ok(vec![Shortcut::new(Some(ctrl_alt), Code::KeyA)]),
+        "Ctrl+Alt+Space" => Ok(vec![Shortcut::new(Some(ctrl_alt), Code::Space)]),
+        "disabled" => Ok(Vec::new()),
+        _ => Err("Nieznany skrót paska Orba.".to_string()),
+    }
 }
 
 fn apply_command_bar_shortcut(app: &AppHandle, preset: &str) -> Result<(), String> {
@@ -532,16 +540,23 @@ fn apply_command_bar_shortcut(app: &AppHandle, preset: &str) -> Result<(), Strin
     if *current == wanted {
         return Ok(());
     }
-    // Register first: when the new shortcut is taken, the old one keeps working.
-    if let Some(new) = wanted {
-        app.global_shortcut().register(new).map_err(|_| {
-            format!("Skrót {preset} jest zajęty przez inny program. Wybierz inny w Ustawieniach.")
-        })?;
+    let mut registered = Vec::new();
+    for &keys in &wanted {
+        if current.contains(&keys) || app.global_shortcut().register(keys).is_ok() {
+            registered.push(keys);
+        }
     }
-    if let Some(old) = current.take() {
-        let _ = app.global_shortcut().unregister(old);
+    if !wanted.is_empty() && registered.is_empty() {
+        return Err(format!(
+            "Skrót {preset} jest zajęty przez inny program. Wybierz inny w Ustawieniach."
+        ));
     }
-    *current = wanted;
+    for old in current.drain(..) {
+        if !registered.contains(&old) {
+            let _ = app.global_shortcut().unregister(old);
+        }
+    }
+    *current = registered;
     Ok(())
 }
 
@@ -604,10 +619,10 @@ fn wanted_actions(
     mic: &str,
     scene: &str,
     context: &str,
-    command_bar: Option<Shortcut>,
+    command_bar: &[Shortcut],
 ) -> Result<Vec<(ShellAction, Shortcut, String)>, String> {
     let mut taken = vec![kill_switch_keys(), push_to_talk_keys()];
-    taken.extend(command_bar);
+    taken.extend_from_slice(command_bar);
     let mut wanted = Vec::new();
     for (action, preset) in [
         (ShellAction::Microphone, mic),
@@ -625,8 +640,8 @@ fn wanted_actions(
 }
 
 fn apply_action_shortcuts(app: &AppHandle, mic: &str, scene: &str, context: &str) -> Result<(), String> {
-    let command_bar = *app.state::<CommandBarShortcut>().0.lock().map_err(|e| e.to_string())?;
-    let wanted = wanted_actions(mic, scene, context, command_bar)?;
+    let command_bar = app.state::<CommandBarShortcut>().0.lock().map_err(|e| e.to_string())?.clone();
+    let wanted = wanted_actions(mic, scene, context, &command_bar)?;
     let state = app.state::<ActionShortcuts>();
     let mut current = state.0.lock().map_err(|e| e.to_string())?;
     let previous = std::mem::take(&mut *current);
@@ -706,9 +721,12 @@ mod shortcut_tests {
 
     #[test]
     fn only_known_presets_are_accepted() {
-        let presets = ["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space"].map(|p| command_bar_preset(p).unwrap().unwrap());
-        assert!(presets[0] != presets[1] && presets[1] != presets[2]);
-        assert_eq!(command_bar_preset("disabled"), Ok(None));
+        let presets = ["Alt+P", "Ctrl+Alt+P", "Ctrl+Alt+A", "Ctrl+Alt+Space"]
+            .map(|p| command_bar_preset(p).unwrap());
+        assert_eq!(presets[0].len(), 2);
+        assert!(presets[1] != presets[2] && presets[2] != presets[3]);
+        assert_eq!(command_bar_preset("disabled"), Ok(Vec::new()));
+        assert!(command_bar_preset("Ctrl+Alt+O").is_err());
         assert!(command_bar_preset("Ctrl+C").is_err());
         assert!(command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).is_ok());
     }
@@ -716,13 +734,14 @@ mod shortcut_tests {
     #[test]
     fn default_shortcuts_do_not_collide_and_repeated_ones_are_refused() {
         let bar = command_bar_preset(DEFAULT_COMMAND_BAR_PRESET).unwrap();
-        let wanted = wanted_actions(DEFAULT_MIC_PRESET, "Ctrl+Alt+N", "Ctrl+Alt+E", bar).unwrap();
+        let wanted = wanted_actions(DEFAULT_MIC_PRESET, "Ctrl+Alt+N", "Ctrl+Alt+E", &bar).unwrap();
         assert_eq!(wanted.len(), 3);
-        assert!(wanted_actions("Ctrl+Shift+M", "Ctrl+Shift+M", "disabled", bar).is_err());
-        assert!(wanted_actions("Ctrl+Alt+F9", "disabled", "disabled", bar).is_err());
-        assert!(wanted_actions("Ctrl+Shift+Space", "disabled", "disabled", bar).is_err());
-        assert!(wanted_actions("disabled", "Ctrl+Alt+N", "disabled", action_preset("Ctrl+Alt+N").unwrap()).is_err());
-        assert!(wanted_actions("disabled", "disabled", "disabled", bar).unwrap().is_empty());
+        assert!(wanted_actions("Ctrl+Shift+M", "Ctrl+Shift+M", "disabled", &bar).is_err());
+        assert!(wanted_actions("Ctrl+Alt+F9", "disabled", "disabled", &bar).is_err());
+        assert!(wanted_actions("Ctrl+Shift+Space", "disabled", "disabled", &bar).is_err());
+        let conflict = [action_preset("Ctrl+Alt+N").unwrap().unwrap()];
+        assert!(wanted_actions("disabled", "Ctrl+Alt+N", "disabled", &conflict).is_err());
+        assert!(wanted_actions("disabled", "disabled", "disabled", &bar).unwrap().is_empty());
     }
 
     #[test]

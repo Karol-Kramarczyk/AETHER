@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from aether.core.permissions.manager import PermissionDecisionKind
+from fastapi import HTTPException, Request
+
+from aether.core.permissions.manager import PermissionDecisionKind, PermissionDeniedError
 from aether.core.tasks.computer_commands import single_step_plan
-from aether.tools.models import RiskLevel, ToolSpec, max_risk_level
+from aether.core.tasks.manager import TaskConflictError
+from aether.tools.models import RiskLevel, ToolError, ToolSpec, max_risk_level
 
 
 def run_without_consent(state: Any, name: str, args: dict[str, Any]) -> tuple[ToolSpec, dict[str, Any] | None]:
@@ -34,3 +37,15 @@ def run_or_submit(state: Any, name: str, args: dict[str, Any]) -> dict[str, Any]
         return {"result": result}
     plan = single_step_plan(spec.title, name, args)
     return {"task": state.task_manager.submit_command(plan.title, resolved_plan=plan)}
+
+
+def run_from_button(request: Request, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Buttons use the same tools and the same Permission Manager as commands."""
+    try:
+        return run_or_submit(request.app.state, name, args)
+    except PermissionDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except TaskConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ToolError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

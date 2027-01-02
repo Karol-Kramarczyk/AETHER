@@ -45,7 +45,13 @@ class HandSteeringSettingsUpdateRequest(BaseModel):
 
 
 def _space(request: Request) -> AetherSpaceService:
-    return request.app.state.aether_space_service
+    svc = getattr(request.app.state, "aether_space_service", None)
+    if svc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Moduł AetherSpace AR jest tymczasowo wyłączony (pojawi się w kolejnej aktualizacji).",
+        )
+    return svc
 
 
 def _steering(request: Request) -> HandSteeringService:

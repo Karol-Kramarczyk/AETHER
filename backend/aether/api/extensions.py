@@ -87,13 +87,18 @@ class ExtensionStateRequest(BaseModel):
 
 @router.get("/catalog")
 def get_extension_catalog(
+    request: Request,
     query: str | None = Query(default=None, max_length=120),
     category: str | None = Query(default=None, max_length=40),
     check_remote: bool = Query(default=False),
     manager: ExtensionManager = Depends(_get_extension_manager),
 ) -> dict[str, Any]:
     """Return available Store packages (offline-first; remote HTTPS checked only when check_remote=true)."""
-    return manager.get_catalog(query=query, category=category, check_remote=check_remote)
+    catalog = manager.get_catalog(query=query, category=category, check_remote=check_remote)
+    if getattr(request.app.state, "aether_space_service", None) is None and isinstance(catalog.get("items"), list):
+        items = [item for item in catalog["items"] if item.get("id") != "aether-space"]
+        catalog = {**catalog, "items": items, "total": len(items)}
+    return catalog
 
 
 @router.get("/installed")
@@ -290,6 +295,18 @@ def run_host_action(extension_id: str, payload: ExtensionHostActionRequest, requ
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except TaskConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.get("/room-sentinel/alert")
+def wait_for_sentinel_alert(request: Request, shown: int = Query(default=0, ge=0)) -> dict[str, Any]:
+    """For the card by the Orb; while the watch is on, it answers as soon as there is something new to show."""
+    return request.app.state.room_sentinel.wait_for_alert(shown)
+
+
+@router.post("/room-sentinel/alert/{alert_id}/close")
+def close_sentinel_alert(alert_id: int, request: Request) -> dict[str, Any]:
+    request.app.state.room_sentinel.close_alert(alert_id)
+    return {"id": alert_id, "closed": True}
 
 
 @router.post("/{extension_id}/run")

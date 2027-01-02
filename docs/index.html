@@ -801,7 +801,7 @@ const T = {
     "exts.r3": "Twoja zgoda i dodatkowe potwierdzenie",
     "exts.none": "Nic nie pasuje do filtrów.",
     "exts.reset": "Wyczyść filtry",
-    "exts.rest": "To 6 z 15 paczek w katalogu. 12 z 15 działa w piaskownicy, a 3 to wbudowane panele ładowane na żądanie.",
+    "exts.rest": "To 6 z 17 paczek w katalogu. 14 z 17 działa w piaskownicy, a 3 to wbudowane panele ładowane na żądanie.",
     "exts.more": "Zobacz cały katalog",
     "pick.count": "Wybrane",
     "pick.level": "Poziom zgody",
@@ -810,7 +810,7 @@ const T = {
     "priv.title": "Twój komputer. Twoje zasady.",
     "priv.lead": "Prywatność nie jest tu opcją w ustawieniach. Jest punktem wyjścia.",
     "priv.data": "Dane są na Twoim dysku",
-    "priv.dataText": "Historia, notatki i ustawienia zostają w lokalnej bazie (SQLite v14). Rozmowa trafia do Gemini dopiero po zamaskowaniu kluczy i haseł, a kontekst ekranu tylko na Twoją prośbę. Ollama działa lokalnie, do porównywania odpowiedzi.",
+    "priv.dataText": "Historia, notatki i ustawienia zostają w lokalnej bazie (SQLite v15). Rozmowa trafia do Gemini dopiero po zamaskowaniu kluczy i haseł, a kontekst ekranu tylko na Twoją prośbę. Ollama działa lokalnie, do porównywania odpowiedzi.",
     "priv.track": "Zero śledzenia",
     "priv.trackText": "Bez telemetrii. AETHER nie wysyła statystyk o tym, co robisz.",
     "priv.kill": "Jeden skrót zatrzymuje wszystko",
@@ -1272,7 +1272,7 @@ function form(n, one, few, many) { return n === 1 ? one : n % 10 >= 2 && n % 10 
     <p class="legend"><span><span class="risk r2">R2</span> <span data-t="exts.r2">your consent</span></span> <span><span class="risk r3">R3</span> <span data-t="exts.r3">your consent and an extra confirmation</span></span></p>
     <div class="exts" id="exts"></div>
     <p class="empty" id="none" hidden><span data-t="exts.none">Nothing matches the filters.</span><br><button data-t="exts.reset" type="button" class="btn btn-s" id="reset">Clear filters</button></p>
-    <p class="rest"><span data-t="exts.rest">These are 6 of the 15 packages in the catalog. 12 of the 15 run in a sandbox, and 3 are built-in panels loaded on demand.</span> <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="exts.more">See the whole catalog</a></p>
+    <p class="rest"><span data-t="exts.rest">These are 6 of the 17 packages in the catalog. 14 of the 17 run in a sandbox, and 3 are built-in panels loaded on demand.</span> <a href="https://github.com/Karol-Kramarczyk/AETHER/blob/HEAD/docs/EXTENSIONS.md" data-t="exts.more">See the whole catalog</a></p>
 
     <div class="pick float" id="pick" hidden>
       <dl aria-live="polite">
@@ -1290,7 +1290,7 @@ function form(n, one, few, many) { return n === 1 ? one : n % 10 >= 2 && n % 10 
       <p data-t="priv.lead" class="lead">Privacy isn’t an option in the settings here. It’s the starting point.</p>
     </div>
     <dl class="points">
-      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span data-t="priv.data">Your data lives on your disk</span></dt><dd data-t="priv.dataText">History, notes and settings stay in a local database (SQLite v14). Chat goes to Gemini only after keys and passwords are masked, and screen context only when you ask. Ollama runs locally, for comparing answers.</dd></div>
+      <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></span><span data-t="priv.data">Your data lives on your disk</span></dt><dd data-t="priv.dataText">History, notes and settings stay in a local database (SQLite v15). Chat goes to Gemini only after keys and passwords are masked, and screen context only when you ask. Ollama runs locally, for comparing answers.</dd></div>
       <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-unseen"/></svg></span><span data-t="priv.track">Zero tracking</span></dt><dd data-t="priv.trackText">No telemetry. AETHER sends no statistics about what you do.</dd></div>
       <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg></span><span data-t="priv.undo">Undo survives a restart</span></dt><dd data-t="priv.undoText">You can reverse a folder tidy-up or a window layout even after AETHER starts again. Every file is checked before it goes back.</dd></div>
       <div><dt><span class="tile"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span><span data-t="priv.kill">One shortcut stops everything</span></dt><dd data-t="priv.killText"><kbd>Ctrl+Alt+F9</kbd> is the Kill-Switch. It stops tasks, voice, computer actions and the camera at once.</dd></div>

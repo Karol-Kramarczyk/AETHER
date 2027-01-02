@@ -183,24 +183,36 @@ def check_voice_components(voice_engine: Any = None) -> list[ToolCheck]:
 
 def check_camera(camera_pipeline: Any = None) -> list[ToolCheck]:
     """Report AetherSpace and Hand Steering readiness without opening the camera."""
+    from aether.config import features as feature_flags
+
     if camera_pipeline is not None:
         reason, mode = camera_pipeline.availability_reason(), camera_pipeline.mode
     else:
         from aether.camera.adapter import OpenCVCameraAdapter
 
         reason, mode = OpenCVCameraAdapter().availability_reason(), None
-    return [
+    space_check = (
         ToolCheck(
-            name=name,
+            name="aether_space",
             available=reason is None,
-            version=("włączony" if mode == name else "wyłączony") if reason is None else None,
-            details=reason or details,
+            version=("włączony" if mode == "aether_space" else "wyłączony") if reason is None else None,
+            details=reason or "Podgląd i śledzenie dłoni gotowe (CPU). Kamerę włączasz ręcznie.",
         )
-        for name, details in (
-            ("aether_space", "Podgląd i śledzenie dłoni gotowe (CPU). Kamerę włączasz ręcznie."),
-            ("hand_steering", "Gesty poza oknem AR gotowe (CPU). Tryb włączasz ręcznie."),
+        if feature_flags.ENABLE_AETHER_SPACE
+        else ToolCheck(
+            name="aether_space",
+            available=False,
+            version=None,
+            details="Wyłączone flagą funkcji (pojawi się w kolejnej aktualizacji).",
         )
-    ]
+    )
+    steering_check = ToolCheck(
+        name="hand_steering",
+        available=reason is None,
+        version=("włączony" if mode == "hand_steering" else "wyłączony") if reason is None else None,
+        details=reason or "Gesty poza oknem AR gotowe (CPU). Tryb włączasz ręcznie.",
+    )
+    return [space_check, steering_check]
 
 
 def check_gemini(ai_engine: Any) -> ToolCheck:

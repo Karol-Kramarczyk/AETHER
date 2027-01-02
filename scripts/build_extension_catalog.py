@@ -188,7 +188,9 @@ _ENGLISH_TEXTS: dict[str, tuple[str, ...]] = {
     "ear-circle": ("Ear Trainer & Circle of Fifths", "An interactive circle of fifths with chord progressions (I–V–vi–IV, ii–V–I) and an interval quiz in Web Audio, without samples."),
     "maker-calc": ("Maker Calculator", "Scale and dimensions (mm/cm/in/px DPI), material and electricity cost, and an SVG QR code generator, all offline."),
     "blitz-notes": ("60-second Notes Blitz", "A 60-second review sprint from pasted term — definition pairs, with missed cards repeated and export to Markdown and printable HTML."),
-    "ultra-orb-forge": ("Orb Forge", "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style. Only colours change, so the graphics card does no extra work."),
+    "cfop-trainer": ("3x3x3 Cube Trainer (CFOP)", "Last layer training from a pool of 100 scrambles and full solves: WCA timer, CFOP stages, Ao5, Ao12 and Ao50, a progress chart, a 2-Look cheat sheet, and start and stop with your hands in front of the camera. It asks for the camera at the first use."),
+    "room-sentinel": ("Room Sentinel", "A spare phone in your home Wi-Fi network becomes a camera: AETHER finds only people, on this computer, says “Someone is coming.” and shows a small picture by the Orb. The picture stays in the memory of this computer, and addresses outside the home network are blocked."),
+    "ultra-orb-forge": ("Orb Forge", "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style, with a live preview of all 11 states. Only colours change, so the graphics card does no extra work."),
     "ultra-command-center": ("PC Command Center", "Live processor, memory, graphics card and disk charts plus the Focus, Game and Work modes. Programs are closed only after R3 consent."),
     "ultra-second-brain": ("Second Brain", "A map of links between your notes, scratchpad and conversations, with topic search and summaries. Built on this computer after R2 consent."),
     "ultra-macro-studio": ("Macro Studio", "A visual macro builder: sound, daily brief, programs, websites and a timer in one chain, with a step preview and consent before it runs."),
@@ -224,8 +226,9 @@ def _write_deterministic_zip(dest: Path, files: dict[str, bytes]) -> tuple[str, 
             info = zipfile.ZipInfo(rel_name, date_time=_ZIP_DT)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            # Every packaged file is text. Git may check it out with CRLF, which must not change the SHA-256.
-            zf.writestr(info, files[rel_name].replace(b"\r\n", b"\n"))
+            # Git may check a text file out with CRLF, which must not change the SHA-256. A model must stay as it is.
+            data = files[rel_name]
+            zf.writestr(info, data if rel_name.endswith(".onnx") else data.replace(b"\r\n", b"\n"))
     raw = dest.read_bytes()
     return hashlib.sha256(raw).hexdigest(), len(raw)
 
@@ -397,12 +400,31 @@ def _lazy_builtin_entry(
     }
 
 
-def _with_shared(html: bytes) -> bytes:
-    """The Ultra extensions share a stylesheet and the messages to AETHER; each package gets its own copy."""
-    for marker, name in ((b"/*{{ULTRA_CSS}}*/", "ultra.css"), (b"/*{{ULTRA_JS}}*/", "ultra.js")):
+def _with_shared(html: bytes, src_dir: Path) -> bytes:
+    """Put the shared stylesheet and script, and the extension's own parts, into its single page."""
+    shared = EXT_SOURCES_DIR / "_shared"
+    for marker, part in (
+        (b"/*{{ULTRA_CSS}}*/", shared / "ultra.css"),
+        (b"/*{{ULTRA_JS}}*/", shared / "ultra.js"),
+        (b"/*{{LOGIC_JS}}*/", src_dir / "ui" / "logic.js"),
+        (b"{{LL_SCRAMBLES}}", src_dir / "ll_scrambles.txt"),
+    ):
         if marker in html:
-            html = html.replace(marker, (EXT_SOURCES_DIR / "_shared" / name).read_bytes().rstrip())
+            html = html.replace(marker, part.read_bytes().rstrip())
+    if b"{{ORB_CSS}}" in html:
+        html = html.replace(b"/*{{ORB_CSS}}*/", _orb_css())
+        # Inside a script "</" could end it too early.
+        html = html.replace(b"/*{{ORB_JSON}}*/null", (shared / "orb.json").read_bytes().strip().replace(b"</", b"<\\/"))
     return html
+
+
+def _orb_css() -> bytes:
+    """The parts of the app's stylesheet that draw the Orb, so Orb Forge can never show an older one."""
+    css = (REPO_ROOT / "apps" / "desktop" / "src" / "index.css").read_text(encoding="utf-8")
+    parts = [part.split("*/", 1)[1].split("/* orb-forge:end */", 1)[0] for part in css.split("/* orb-forge:start")[1:]]
+    if len(parts) != 2:
+        raise ValueError("index.css: expected two parts marked orb-forge:start / orb-forge:end")
+    return "\n".join(part.strip() for part in parts).encode("utf-8")
 
 
 def _package_sandbox_html(
@@ -418,9 +440,10 @@ def _package_sandbox_html(
     version: str = "1.0.0",
     host_services: list[str] | None = None,
     xp_cost: int = 0,
+    extra_files: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     src_dir = EXT_SOURCES_DIR / ext_id
-    ui_html = _with_shared((src_dir / "ui" / "index.html").read_bytes())
+    ui_html = _with_shared((src_dir / "ui" / "index.html").read_bytes(), src_dir)
     ext_manifest: dict[str, Any] = {
         "schema_version": "2.0",
         "id": ext_id,
@@ -443,6 +466,7 @@ def _package_sandbox_html(
     }
     if xp_cost:
         ext_manifest["xp_cost"] = xp_cost
+    if xp_cost or host_services:
         ext_manifest |= _english(ext_id)
     files: dict[str, bytes] = {
         "manifest.json": json.dumps(ext_manifest, ensure_ascii=False, indent=2).encode("utf-8"),
@@ -450,6 +474,7 @@ def _package_sandbox_html(
     }
     if has_backend:
         files["plugin.py"] = (src_dir / "plugin.py").read_bytes()
+    files |= {name: (src_dir / name).read_bytes() for name in extra_files}
 
     pkg_name = f"{ext_id}-{version}.aext"
     pkg_path = PACKAGES_DIR / pkg_name
@@ -579,14 +604,35 @@ def build_catalog(voice_clone_dir: str | None = None) -> None:
             max_risk="R0",
             permissions=[],
         ),
+        _package_sandbox_html(
+            ext_id="cfop-trainer",
+            name="Trener kostki 3x3x3 (CFOP)",
+            category="hobby",
+            description="Trening ostatniej warstwy z puli 100 scrambli i pełnych ułożeń: stoper WCA, etapy CFOP, Ao5, Ao12 i Ao50, wykres postępu, ściąga 2-Look oraz start i stop dłońmi przed kamerą. O kamerę pyta przy pierwszym użyciu.",
+            max_risk="R2",
+            permissions=["os_control"],
+            host_services=["cfop_data", "camera"],
+            version="1.1.0",
+        ),
+        _package_sandbox_html(
+            ext_id="room-sentinel",
+            name="Strażnik Korytarza",
+            category="system",
+            description="Zapasowy telefon w domowej sieci Wi-Fi jako kamera: AETHER wykrywa na tym komputerze tylko ludzi, mówi „Ktoś idzie.” i pokazuje małe zdjęcie przy Orbie. Obraz zostaje w pamięci tego komputera, a adresy spoza sieci domowej są zablokowane.",
+            max_risk="R2",
+            permissions=["network"],
+            host_services=["room_sentinel"],
+            extra_files=("model/person.onnx", "model/LICENSE", "model/NOTICE.txt"),
+        ),
         # Ultra shelf: the prices are also written in the backend (aether.core.xp_stats.ULTRA_PRICES).
         _package_sandbox_html(
             ext_id="ultra-orb-forge",
             name="Kuźnia Orba",
             category="hobby",
-            description="Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
+            description="Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu z podglądem wszystkich 11 stanów. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
             max_risk="R0",
             host_services=["orb_style"],
+            version="1.1.0",
             xp_cost=200,
         ),
         _package_sandbox_html(

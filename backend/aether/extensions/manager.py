@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from aether.config.secret_scan import looks_like_secret
 from aether.core.xp_stats import ULTRA_PRICES, XPService
 from aether.database.sqlite_store import SQLiteStore
+from aether.extensions.cfop_trainer import EXTENSION_ID as CFOP_TRAINER_ID, delete_trainer_data
 from aether.extensions.installer import (
     MAX_UNPACKED_BYTES,
     ExtensionArchiveSecurityError,
@@ -45,6 +46,7 @@ from aether.tools.deep_windows import is_critical_pid, is_critical_process_name,
 _BLOCKED_HOSTNAMES = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"})
 _LOCAL_SOURCE_ID = "local-repo"
 _STORE_CACHE_SOURCE_ID = "local-cache"
+CAMERA_CONSENT_PREFIX = "extensions.camera_consent."
 
 
 def running_process_name(pid: int) -> str | None:
@@ -136,6 +138,8 @@ class ExtensionManager:
         self._max_unpacked_bytes = max_unpacked_bytes
         self._lock = threading.RLock()
         self._remote_cache: dict[str, list[tuple[CatalogEntry, str, Path | None]]] = {}
+        # Called with (id, delete its data) when an extension is switched off, updated or removed.
+        self.on_stopped: Callable[[str, bool], None] = lambda extension_id, delete_data: None
 
     @property
     def extensions_root(self) -> Path:
@@ -752,6 +756,7 @@ class ExtensionManager:
                 if tmp_dl is not None:
                     shutil.rmtree(tmp_dl, ignore_errors=True)
 
+            self.on_stopped(extension_id, False)
             # Cleanup old version directory after DB commit succeeds.
             if old_install_path.exists() and old_install_path.resolve() != new_install_dir.resolve():
                 try:
@@ -774,6 +779,9 @@ class ExtensionManager:
             if existing is None:
                 raise ExtensionNotFoundError(f"Rozszerzenie '{extension_id}' nie jest zainstalowane.")
             next_status = "enabled" if enabled else "disabled"
+            if not enabled:
+                self._store.set_setting(CAMERA_CONSENT_PREFIX + extension_id, "")
+                self.on_stopped(extension_id, False)
             row = self._store.update_installed_extension_status(
                 extension_id,
                 status=next_status,
@@ -795,6 +803,7 @@ class ExtensionManager:
             existing = self._store.get_installed_extension(extension_id)
             if existing is None:
                 raise ExtensionNotFoundError(f"Rozszerzenie '{extension_id}' nie jest zainstalowane.")
+            self.on_stopped(extension_id, not keep_data)
             ext_dir = self._extensions_root / extension_id
             if ext_dir.exists():
                 safe_remove_dir(ext_dir, self._extensions_root)
@@ -803,6 +812,9 @@ class ExtensionManager:
                 if data_dir.exists():
                     safe_remove_dir(data_dir, self._extensions_root)
             self._store.delete_installed_extension(extension_id)
+            self._store.set_setting(CAMERA_CONSENT_PREFIX + extension_id, "")
+            if extension_id == CFOP_TRAINER_ID and not keep_data:
+                delete_trainer_data(self._store)
             if extension_id == "ultra-orb-forge":  # without its editor the look could not be changed back
                 self._store.set_setting("desktop.orb_skin", "default")
                 self._store.set_setting("desktop.orb_eye_style", "classic")

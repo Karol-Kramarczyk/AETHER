@@ -63,7 +63,7 @@ Only the `PermissionManager` (R4) can refuse an action, or you, when you reject 
 
 - The Audit Center shows the `security_events` log with an R0–R4 filter, the number of blocked R4 attempts and the number of hidden secrets, without their content.
 - **Undo is an ordinary tool.** Moving files back after a folder tidy-up needs R2 consent, and bringing back a window layout is R1. The `PermissionManager` checks both.
-- **Undo is persistent.** Its data is stored in the `undo_entries` table of the local database (**SQLite v14**), so it also works after you restart AETHER. AETHER keeps the newest 20 entries. After you undo one, the previous one of the same kind becomes available.
+- **Undo is persistent.** Its data is stored in the `undo_entries` table of the local database (**SQLite v15**), so it also works after you restart AETHER. AETHER keeps the newest 20 entries. After you undo one, the previous one of the same kind becomes available.
 - Saved data is checked again before use. A file goes back only if it stayed inside the same folder and has not changed since the tidy-up, and nothing is overwritten. For a layout, AETHER moves only the windows that are still open.
 
 ---
@@ -114,6 +114,13 @@ The code is in `backend/aether/computer/`.
 
 - **AetherSpace and Hand Steering (MediaPipe Hands + OpenCV):** the camera **always starts turned off** and works only after you turn it on. The picture is analyzed on your CPU. The preview goes only to the AETHER window through the authenticated API on `127.0.0.1`, and frames never reach the cloud or the disk.
 - One mode uses the camera at a time. `Esc`, the Kill-Switch, changing the mode, leaving the scene and 5 seconds without anyone receiving the preview release the device.
+- **Cube trainer (`cfop-trainer`):** the camera is optional and off by default. The first start needs R2 consent. Frames stay in RAM and are never saved. The Kill-Switch, closing the panel and 2.5 seconds without a request for a frame release the device.
+- **Room Sentinel (`room-sentinel`)** reads the stream of a camera in the home network, only after R3 consent to install it and R2 consent at every start.
+  - **Addresses:** only `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `127.0.0.1` and `*.local` names, for the camera and the optional webhook. The backend checks them, also after a name is resolved, and connects to exactly the checked address. HTTP connections use no proxy and follow no redirects. RTSP is handled by FFmpeg, so a camera you chose could still point it elsewhere; use only a camera you trust.
+  - **Pictures** stay in RAM and in the AETHER window. They never go to the cloud, the disk or the webhook, which gets one line of text. By default, closing an alert removes its picture.
+  - **Addresses and passwords** are kept in the `SecretStore`, not in SQLite. The page sees a masked password.
+  - **Voice:** always a local one, even if you chose an online voice for AETHER.
+  - **Stopping:** the Kill-Switch closes the connection at once and removes every picture and detection. An RTSP connection closes when its current read ends, at most after 5 seconds, and nothing from it is used any more. Turning the extension off, updating or removing it, and closing AETHER stop the watch too.
 - **Gestures give no permissions:** no gesture approves an R2–R4 consent or clicks in Windows. At most, a gesture can reject a consent. AetherSpace gestures work only inside the scene. In Hand Steering, scrolling and moving the pointer are blocked over sensitive windows (R4).
 
 ### Screen
@@ -126,6 +133,7 @@ The code is in `backend/aether/computer/`.
 ### Clipboard
 
 - **Quick clipboard actions** are **off** by default. The local clipboard monitor never sends text to the Gemini API. Text is sent (after the mandatory `redact_text`) only when you choose an action **and** give a separate R2 consent on the task tile. What you approve is exactly what is sent.
+  - The menu by the Orb (its button or your shortcut) reads the clipboard once, on your computer, and shows a masked preview. *Save to /note* does not use AI.
 - **Clipboard history** is **off** by default. It holds up to 20 texts in the backend's RAM, never on disk or in `localStorage`. Turning it off, *Clear history* and quitting AETHER remove everything.
   - Texts that look like keys, tokens, passwords or card numbers (`config/secret_scan.py`), texts that a program marked as private, and texts copied from an R4 window or up to 5 s after leaving it are **skipped** as a whole, not masked. The filter cannot recognize a password that looks like an ordinary word.
   - An AI action on an entry needs R2 consent. Up to 300 characters of the masked text then stay in the consent log in the local database.
@@ -146,6 +154,7 @@ The code is in `backend/aether/computer/`.
 
 - **Undoing a deleted conversation:** the last deleted conversation stays in the backend's RAM for up to 60 s. After that it cannot be restored.
 - **Routines** run only four fixed R0/R1 actions. The AI cannot schedule an arbitrary command.
+- **Check for updates** runs only after a click. The backend sends one `GET` to `api.github.com` with a 4-second limit and without your version, identifiers or a token. As with every website, GitHub sees your IP address. Only links to the releases of this project can be opened, and the installer is never downloaded or started by AETHER.
 - **Notifications:** the text is masked and stays in the local database. Do Not Disturb silences pop-ups and speech, but not consents or blocks.
 - **Data backup:** the JSON file is built from a list of allowed fields. It has no keys, tokens, conversations, logs, turned-on plugins or permissions, and entries that look like secrets are skipped. An import deletes nothing and cannot widen permissions. Notes in the file are not encrypted.
 - **Comparison with a local model** connects only to Ollama on `127.0.0.1`.

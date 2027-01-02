@@ -131,10 +131,120 @@ class ReportSplitter(SentenceSplitter):
         return "".join(f"{line}\n" for line in kept)
 
 
+_PROCESS_LABELS: dict[str, str] = {
+    "firefox": "Firefox",
+    "chrome": "Chrome",
+    "msedge": "Edge",
+    "code": "VS Code",
+    "python": "Python",
+    "pythonw": "Python",
+    "node": "Node",
+    "discord": "Discord",
+    "spotify": "Spotify",
+    "steam": "Steam",
+    "explorer": "Eksplorator",
+    "notepad": "Notatnik",
+    "windowsterminal": "Windows Terminal",
+    "wt": "Windows Terminal",
+    "dwm": "Menedżer okien",
+    "svchost": "Usługi Windows",
+    "msmpeng": "Windows Defender",
+    "ollama": "Ollama",
+    "docker": "Docker",
+    "com.docker.backend": "Docker",
+}
+_EXE_MB_ITEM = re.compile(r"\b([A-Za-z0-9._-]+)\.exe\s*\(\s*[\d.,]+\s*(?:MB|GB|%)\s*\)", re.IGNORECASE)
+_PID_PAREN = re.compile(r"\s*\(\s*PID\s+\d+\s*\)", re.IGNORECASE)
+_VERDICT_LINE = re.compile(r"^\s*(?:\*{0,2})(werdykt|verdict)\s*:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
+def short_process_name(raw: str) -> str:
+    """Turn 'firefox.exe' or 'Code.exe' into a clean spoken program name."""
+    cleaned = raw.strip().replace("\\", "/").rsplit("/", 1)[-1]
+    stem = re.sub(r"\.exe$", "", cleaned, flags=re.IGNORECASE).strip()
+    if not stem:
+        return raw.strip()
+    known = _PROCESS_LABELS.get(stem.lower())
+    if known:
+        return known
+    return stem[:1].upper() + stem[1:]
+
+
+def _join_names(names: list[str], *, english: bool) -> str:
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    conj = " and " if english else " i "
+    return ", ".join(names[:-1]) + conj + names[-1]
+
+
+def concise_process_spoken_summary(
+    processes: list[dict[str, Any]], *, sort_by: str = "ram", english: bool = False
+) -> str:
+    """Top 3 unique process names without .exe or fractional MB, ready for TTS."""
+    unique: list[str] = []
+    seen: set[str] = set()
+    for proc in processes:
+        name = short_process_name(str(proc.get("name") or ""))
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        unique.append(name)
+        if len(unique) >= 3:
+            break
+    if not unique:
+        return "No process data available." if english else "Brak danych o procesach."
+    joined = _join_names(unique, english=english)
+    if sort_by == "cpu":
+        return f"Most CPU is used by: {joined}." if english else f"Najbardziej obciążają procesor: {joined}."
+    return f"Most memory is used by: {joined}." if english else f"Najwięcej pamięci używają: {joined}."
+
+
+def extract_decide_verdict(text: str) -> str | None:
+    """Return only the 1-sentence verdict from a /decide reply."""
+    matches = list(_VERDICT_LINE.finditer(text))
+    if matches:
+        match = matches[-1]
+        label = match.group(1).capitalize()
+        body = match.group(2).strip().strip("*_")
+        return f"{label}: {body}" if body else None
+    lines = [line.strip().strip("*_") for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else None
+
+
+class VerdictOnlySplitter(SentenceSplitter):
+    """For /decide: collects the full streamed reply silently and speaks only the final verdict."""
+
+    def __init__(self, *, english: bool = False) -> None:
+        super().__init__()
+        self._english = english
+        self._collected: list[str] = []
+
+    def push(self, delta: str) -> list[str]:
+        self._collected.append(delta)
+        return []
+
+    def flush(self) -> list[str]:
+        full = "".join(self._collected).strip()
+        self._collected.clear()
+        verdict = extract_decide_verdict(full) or full
+        return self._speakable(tidy(verdict))
+
+
 def spoken_report(text: str, *, english: bool) -> str:
-    """The same for a complete text."""
+    """The same for a complete text, with concise handling for /decide verdicts and process lists."""
+    cleaned = _PID_PAREN.sub("", text)
+    if _VERDICT_LINE.search(cleaned) and re.search(r"^\s*[+-]\s+\S", cleaned, re.MULTILINE):
+        verdict = extract_decide_verdict(cleaned)
+        if verdict:
+            return tidy(verdict)
+    exe_matches = _EXE_MB_ITEM.findall(cleaned)
+    if len(exe_matches) >= 2:
+        sort_by = "cpu" if re.search(r"\bCPU\b", cleaned) and not re.search(r"\bRAM\b", cleaned) else "ram"
+        return concise_process_spoken_summary([{"name": item} for item in exe_matches], sort_by=sort_by, english=english)
     splitter = ReportSplitter(english=english)
-    return " ".join([*splitter.push(tidy(text)), *splitter.flush()]) or text
+    return " ".join([*splitter.push(tidy(cleaned)), *splitter.flush()]) or cleaned
 
 
 def styled_result(result: Any, *, changed: bool) -> Any:

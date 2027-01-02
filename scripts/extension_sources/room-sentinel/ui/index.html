@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Room Sentinel — AETHER</title>
+  <style>
+/*{{ULTRA_CSS}}*/
+    :root { --surface: #0b1322; --raised: #111b2d; --violet: #9275e8; --deep: #7b3fe4; --warn: #f5c56b; }
+    button.primary, button[aria-pressed="true"] { background: var(--deep); border-color: var(--violet); color: #fff; }
+    .main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 38%); gap: 12px; align-items: start; }
+    @media (max-width: 600px) { .main { grid-template-columns: minmax(0, 1fr); } }
+    #state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
+    #state[data-state="watching"]::before { background: var(--ok); }
+    #state[data-state="connecting"]::before, #state[data-state="reconnecting"]::before { background: var(--warn); }
+    #view { position: relative; min-height: 180px; border-radius: 10px; overflow: hidden; background: #050a13; display: grid; place-items: center; }
+    #picture { display: block; width: 100%; height: auto; }
+    #view > p { padding: 12px; text-align: center; }
+    .person { position: absolute; border: 2px solid var(--violet); border-radius: 4px; }
+    .person span { position: absolute; left: -2px; top: -2px; padding: 0 6px; background: var(--deep); color: #fff; font-size: 11px; border-radius: 4px 0 4px 0; white-space: nowrap; }
+    .person.above span { top: auto; bottom: 100%; border-radius: 4px 4px 0 0; }
+    .field { display: grid; gap: 4px; }
+    .field > input { width: 100%; }
+    .slider { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
+    .slider input { grid-column: 1 / -1; width: 100%; padding: 0; min-height: 24px; accent-color: var(--violet); }
+    .slider output { font-variant-numeric: tabular-nums; }
+    #history { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+    #history li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px; border-radius: 10px; background: var(--raised); font-variant-numeric: tabular-nums; }
+    #history img { width: 72px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header class="row">
+    <p id="state" class="grow" role="status"></p>
+    <button id="toggle" class="primary"></button>
+  </header>
+  <p id="problem" class="muted" role="status" hidden></p>
+  <div class="main">
+    <div class="stack">
+      <section class="card stack">
+        <div class="row"><h2 class="grow" data-t="preview"></h2><button id="preview"></button></div>
+        <div id="view"><img id="picture" alt="" hidden /><p id="no-picture" class="muted"></p></div>
+        <p class="muted" data-t="privacy"></p>
+      </section>
+      <section class="card stack">
+        <div class="row"><h2 class="grow" data-t="history"></h2><button id="clear" data-t="clear"></button></div>
+        <ul id="history"></ul>
+        <p id="no-history" class="muted" data-t="noHistory"></p>
+      </section>
+    </div>
+    <aside class="stack">
+      <section class="card stack">
+        <label class="field"><span data-t="cameraUrl"></span>
+          <input id="camera_url" type="text" inputmode="url" placeholder="http://192.168.1.50:8080/video" autocomplete="off" spellcheck="false" maxlength="500" /></label>
+        <p class="muted" data-t="cameraHint"></p>
+        <label class="slider"><span data-t="confidence"></span><output for="confidence"></output>
+          <input id="confidence" type="range" min="0.3" max="0.9" step="0.05" /></label>
+        <p class="muted" data-t="confidenceHint"></p>
+        <label class="slider"><span data-t="cooldown"></span><output for="cooldown"></output>
+          <input id="cooldown" type="range" min="5" max="120" step="5" /></label>
+        <label class="slider"><span data-t="fps"></span><output for="fps"></output>
+          <input id="fps" type="range" min="1" max="5" step="1" /></label>
+      </section>
+      <section class="card stack">
+        <label class="field"><span data-t="phrase"></span><input id="phrase" type="text" maxlength="120" data-label="defaultPhrase" /></label>
+        <label><input id="speak_in_dnd" type="checkbox" /><span data-t="speakInDnd"></span></label>
+        <label><input id="silent" type="checkbox" /><span data-t="silent"></span></label>
+        <label><input id="clear_snapshot" type="checkbox" /><span data-t="clearSnapshot"></span></label>
+        <p id="voice-off" class="muted" data-t="voiceOff" hidden></p>
+      </section>
+      <section class="card stack">
+        <label class="field"><span data-t="webhook"></span>
+          <input id="webhook_url" type="text" inputmode="url" placeholder="http://192.168.1.2:8090/aether" autocomplete="off" spellcheck="false" maxlength="500" /></label>
+        <p class="muted" data-t="webhookHint"></p>
+        <p id="webhook-problem" role="status" hidden></p>
+      </section>
+    </aside>
+  </div>
+  <p id="status" role="status"></p>
+  <script>
+    const EXTENSION_ID = "room-sentinel";
+    const TEXT = {
+      pl: {
+        off: "Monitoring wyłączony", connecting: "Łączę z kamerą…", watching: "Monitoring działa", reconnecting: "Łączę ponownie…",
+        start: "Start", stop: "Stop", preview: "Podgląd na żywo", hide: "Wyłącz podgląd", show: "Włącz podgląd",
+        previewOff: "Podgląd jest wyłączony. Wykrywanie działa bez niego.", noStream: "Podgląd pojawi się po uruchomieniu monitoringu.",
+        waiting: "Czekam na obraz z kamery…", picture: "Obraz z kamery, liczba osób: {0}", person: "Osoba {0}%",
+        privacy: "Obraz zostaje w pamięci tego komputera: nie jest zapisywany ani nigdzie wysyłany. Ctrl+Alt+F9 od razu przerywa połączenie i usuwa zdjęcia.",
+        history: "Ostatnie wykrycia", clear: "Wyczyść", noHistory: "Nikogo jeszcze nie wykryto.", snapshot: "Zdjęcie z godziny {0}",
+        cameraUrl: "Adres kamery w sieci domowej",
+        cameraHint: "Zainstaluj w telefonie IP Webcam, uruchom serwer i dopisz /video do pokazanego adresu. Adres rtsp:// też zadziała. Login: http://login:hasło@adres:port/video",
+        confidence: "Czułość (próg pewności)", confidenceHint: "Niższy próg wykrywa więcej, ale częściej się myli.",
+        cooldown: "Cooldown (sekundy)", fps: "Sprawdzane klatki na sekundę (FPS)",
+        phrase: "Co ma powiedzieć AETHER", defaultPhrase: "Ktoś idzie.", speakInDnd: "Mów także w trybie „Nie przeszkadzać”",
+        silent: "Cichy tryb (tylko powiadomienie wizualne)", clearSnapshot: "Usuń zdjęcie po zamknięciu alertu",
+        voiceOff: "Głos AETHER jest wyłączony w ustawieniach, więc zobaczysz tylko powiadomienie.",
+        webhook: "Webhook w sieci domowej (opcjonalnie)", webhookHint: "Np. własny serwer ntfy: ciche powiadomienie na telefon. Wysyłany jest tylko tekst, bez zdjęcia.",
+        needAddress: "Najpierw wpisz adres kamery.", failed: "Nie udało się wykonać tej akcji.",
+      },
+      en: {
+        off: "Monitoring is off", connecting: "Connecting to the camera…", watching: "Monitoring is on", reconnecting: "Reconnecting…",
+        start: "Start", stop: "Stop", preview: "Live preview", hide: "Turn preview off", show: "Turn preview on",
+        previewOff: "The preview is off. Detection works without it.", noStream: "The preview appears when monitoring starts.",
+        waiting: "Waiting for the camera picture…", picture: "Camera picture, people: {0}", person: "Person {0}%",
+        privacy: "The picture stays in the memory of this computer: it is not saved or sent anywhere. Ctrl+Alt+F9 cuts the connection at once and removes the pictures.",
+        history: "Recent detections", clear: "Clear", noHistory: "Nobody has been detected yet.", snapshot: "Picture from {0}",
+        cameraUrl: "Camera address in your home network",
+        cameraHint: "Install IP Webcam on the phone, start the server and add /video to the address it shows. An rtsp:// address works too. Login: http://login:password@address:port/video",
+        confidence: "Sensitivity (confidence threshold)", confidenceHint: "A lower threshold finds more, but is wrong more often.",
+        cooldown: "Cooldown (seconds)", fps: "Frames checked per second (FPS)",
+        phrase: "What AETHER says", defaultPhrase: "Someone is coming.", speakInDnd: "Speak in Do Not Disturb too",
+        silent: "Silent mode (visual notification only)", clearSnapshot: "Remove the picture when the alert is closed",
+        voiceOff: "The voice of AETHER is off in the settings, so you will only see the notification.",
+        webhook: "Webhook in your home network (optional)", webhookHint: "For example your own ntfy server: a silent notification on your phone. Only text is sent, never the picture.",
+        needAddress: "Enter the camera address first.", failed: "This action could not be done.",
+      },
+    };
+/*{{ULTRA_JS}}*/
+    const ranges = ["confidence", "cooldown", "fps"];
+    const texts = ["camera_url", "phrase", "webhook_url"];
+    const checks = ["speak_in_dnd", "silent", "clear_snapshot"];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const ask = (op, more = {}) => aether.act("room_sentinel", { request: { op, ...more } });
+    let status = null, preview = true, seq = 0, polling = false, busy = false;
+
+    function drawValues() {
+      $("confidence").previousElementSibling.textContent = `${Math.round($("confidence").value * 100)}%`;
+      $("cooldown").previousElementSibling.textContent = `${$("cooldown").value} s`;
+      $("fps").previousElementSibling.textContent = $("fps").value;
+    }
+    function drawConfig() {
+      for (const id of [...ranges, ...texts]) if (document.activeElement !== $(id)) $(id).value = status.config[id];
+      for (const id of checks) $(id).checked = status.config[id];
+      $("voice-off").hidden = status.voice_enabled;
+      drawValues();
+    }
+    function drawHistory() {
+      $("no-history").hidden = status.history.length > 0;
+      $("clear").disabled = status.history.length === 0;
+      $("history").replaceChildren(...status.history.map(({ at, confidence, jpeg }) => {
+        const time = new Date(at * 1000).toLocaleTimeString(lang);
+        const image = jpeg ? [el("img", { src: `data:image/jpeg;base64,${jpeg}`, alt: t("snapshot", time) })] : [];
+        return el("li", {}, ...image, el("span", {}, time, el("br"), el("span", { className: "muted", textContent: `${Math.round(confidence * 100)}%` })));
+      }));
+    }
+    function drawState() {
+      const on = status.state !== "off";
+      $("state").textContent = t(status.state);
+      $("state").dataset.state = status.state;
+      $("problem").textContent = status.error || "";
+      $("problem").hidden = !status.error;
+      $("webhook-problem").textContent = status.webhook_error || "";
+      $("webhook-problem").hidden = !status.webhook_error;
+      $("toggle").textContent = t(on ? "stop" : "start");
+      $("toggle").className = on ? "" : "primary";
+      $("toggle").disabled = busy;
+      $("preview").textContent = t(preview ? "hide" : "show");
+      if (!on || !preview || status.state !== "watching") drawFrame(null);
+    }
+    function drawFrame(frame) {
+      for (const box of document.querySelectorAll(".person")) box.remove();
+      $("picture").hidden = !frame;
+      $("no-picture").hidden = Boolean(frame);
+      if (!frame) {
+        $("picture").removeAttribute("src");
+        $("no-picture").textContent = t(!preview ? "previewOff" : status.state === "off" ? "noStream" : "waiting");
+        return;
+      }
+      $("picture").src = `data:image/jpeg;base64,${frame.jpeg}`;
+      $("picture").alt = t("picture", frame.people.length);
+      $("view").append(...frame.people.map(({ confidence, box: [left, top, right, bottom] }) => {
+        const box = el("div", { className: top > 0.08 ? "person above" : "person" }, el("span", { textContent: t("person", Math.round(confidence * 100)) }));
+        const [x, y, width, height] = [left, top, right - left, bottom - top].map((part) => `${part * 100}%`);
+        Object.assign(box.style, { left: x, top: y, width, height });
+        return box;
+      }));
+    }
+    function show(answer) {
+      status = answer;
+      drawConfig();
+      drawHistory();
+      drawState();
+    }
+    async function run(work) {
+      say("");
+      try { show(await work()); return true; } catch (error) { say(error.message, "error"); return false; }
+    }
+
+    // The changes go one after another, so an older one can never win.
+    let saving = Promise.resolve(true);
+    const save = () => (saving = saving.then(() => run(() => ask("config", {
+      config: Object.fromEntries([
+        ...ranges.map((id) => [id, Number($(id).value)]), ...texts.map((id) => [id, $(id).value.trim()]), ...checks.map((id) => [id, $(id).checked]),
+      ]),
+    }))));
+    async function toggle() {
+      if (busy || !status) return;
+      if (status.state !== "off") { await run(() => ask("stop")); return; }
+      busy = true;
+      drawState();
+      if (!$("camera_url").value.trim()) say(t("needAddress"), "error");
+      else if (await save()) await run(() => ask("start", { camera: status.camera }));
+      busy = false;
+      drawState();
+    }
+    async function poll() {
+      polling = true;
+      for (;;) {
+        const watching = status && status.state !== "off";
+        await sleep(watching && preview ? 40 : watching ? 1000 : 2000);
+        if (document.hidden) continue;
+        try {
+          if (!status) { show(await ask("status")); continue; }
+          const { frame, ...now } = await ask("frame", { after: seq, preview: preview && Boolean(watching) });
+          if (JSON.stringify(now.marks) !== JSON.stringify(status.marks)) show(await ask("status"));
+          Object.assign(status, now);
+          drawState();
+          if (frame && preview && status.state === "watching") { seq = frame.seq; drawFrame(frame); }
+        } catch (error) {
+          say(error.message, "error");
+          await sleep(3000);
+        }
+      }
+    }
+
+    for (const id of [...ranges, ...texts, ...checks]) $(id).addEventListener("change", save);
+    for (const id of ranges) $(id).addEventListener("input", drawValues);
+    $("toggle").onclick = toggle;
+    $("clear").onclick = () => run(() => ask("clear"));
+    $("preview").onclick = () => { preview = !preview; aether.save({ preview }); if (status) drawState(); };
+    async function start(saved) {
+      preview = saved.preview !== false;
+      await run(() => ask("status"));
+      if (!polling) void poll();
+    }
+    aether.ready();
+  </script>
+</body>
+</html>

@@ -75,6 +75,22 @@ describe("CommandPalette", () => {
     expect(onOpenSettings).toHaveBeenCalledWith("voice");
   });
 
+  it("puts the result of a calculation first and copies it with Enter instead of asking the AI", async () => {
+    const onCopyAnswer = vi.fn().mockResolvedValue(undefined);
+    const { onSubmitCommand, onClose } = setup({}, { onCopyAnswer });
+    type("(1080 / 9) * 16");
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("1920");
+    expect(selected()).toHaveTextContent("1920");
+    type("#7B3FE4");
+    expect(screen.getAllByTestId("color-swatch")[0]).toHaveStyle({ backgroundColor: "#7b3fe4" });
+    expect(screen.getAllByRole("option").slice(0, 3).map((row) => row.textContent).join(" ")).toMatch(/rgb\(123, 63, 228\).*hsl\(/i);
+    type("17 mm to in");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onCopyAnswer).toHaveBeenCalledWith(expect.stringMatching(/^0[.,]669/));
+    expect(onSubmitCommand).not.toHaveBeenCalled();
+  });
+
   it("runs a scene and offers only enabled plugins", async () => {
     const { onTask } = setup();
     expect(await screen.findByRole("option", { name: /Git Pulse/ })).toBeInTheDocument();
@@ -145,27 +161,27 @@ describe("slash commands in the command field and the Orb", () => {
     expect(input).toHaveValue("stare");
   });
 
-  it("works in the Orb bar, and the menu offers the region and the clipboard history", () => {
+  it("works in the Orb bar, and the menu offers OCR and the clipboard history", () => {
     const onSubmitCommand = vi.fn();
-    const onCaptureRegion = vi.fn();
+    const onReadScreenText = vi.fn();
     const props = {
       state: "idle" as const,
       label: "Gotowy",
       currentTask: null,
       onSubmitCommand,
-      onCaptureRegion,
+      onReadScreenText,
       onExpandFullPanel: vi.fn(),
       onTriggerKillSwitch: vi.fn(),
       clipboardHistoryPanel: <p>Moja historia</p>,
     };
     const { rerender } = render(<FloatingGlassOrb {...props} commandBarSignal={1} />);
     const input = screen.getByTestId("quick-command-input");
-    fireEvent.change(input, { target: { value: "/spa" } });
+    fireEvent.change(input, { target: { value: "/pic" } });
     fireEvent.click(within(screen.getByTestId("slash-suggestions")).getByRole("option"));
-    expect(onSubmitCommand).toHaveBeenCalledWith("/space");
+    expect(onSubmitCommand).toHaveBeenCalledWith("/pick");
     fireEvent.contextMenu(screen.getByTestId("floating-glass-orb"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Zaznacz obszar ekranu" }));
-    expect(onCaptureRegion).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Offline OCR/ }));
+    expect(onReadScreenText).toHaveBeenCalled();
     rerender(<FloatingGlassOrb {...props} commandBarSignal={1} panelRequest={{ panel: "clipboard", seq: 1 }} />);
     expect(screen.getByText("Moja historia")).toBeInTheDocument();
   });

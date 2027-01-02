@@ -33,7 +33,7 @@ flowchart LR
         Camera["CameraPipeline (OpenCV + MediaPipe Hands, CPU): AetherSpace / Hand Steering"]
         Vision["VisionService (mss Screen Vision + R4 guard)"]
         Plugins["PluginManager + PluginFactory + PluginRunner (python -I)"]
-        DB["SQLiteStore, schema v14 (tasks, memory, playbooks, R0–R4 events, persistent Undo)"]
+        DB["SQLiteStore, schema v15 (tasks, memory, playbooks, R0–R4 events, persistent Undo, cube trainer)"]
     end
 
     subgraph Cloud["Cloud LLM (Google Gemini API only)"]
@@ -119,8 +119,8 @@ All paths start in `backend/`.
 | **Windows control and UI Automation** | `aether/tools/` | Windows, processes (with an R4 block), audio, clipboard, files, an allowlisted terminal, and UI Automation with Polish and English aliases and an R4 denylist. |
 | **Windows 11 tools** | `aether/tools/pc/` | 13 local tools: programs, windows, window layouts, volume, sound devices, media, system controls, file search, folder tidy-ups and ZIP, disk space, hardware and network, ports and services, devices. |
 | **Computer control** | `aether/computer/`, `aether/api/computer.py` | `Win32Backend` (`SendInput`), R4 rules (`safety.py`), `ComputerControl` (a check before every event, failsafe in the corner of the screen), the `computer.*` tools and Dry Run. Tests use a stand-in for the system. |
-| **System and Kill-Switch** | `aether/api/system.py` | `/api/v1/system/kill-switch`, `/api/v1/system/desktop-settings`, `/api/v1/system/clipboard/monitor`, `/api/v1/system/clipboard/quick-action`. |
-| **Database and persistent Undo** | `aether/database/` | `SQLiteStore` (schema v14). The `undo_entries` table keeps the newest 20 folder tidy-ups and window layout changes, so Undo works after a restart. |
+| **System and Kill-Switch** | `aether/api/system.py` | `/api/v1/system/kill-switch`, `/api/v1/system/desktop-settings`, `/api/v1/system/clipboard/monitor`, `/api/v1/system/clipboard/quick-action`, `/api/v1/system/quick-context` (local verdict for the menu by the Orb), `/api/v1/system/quick-context/note`, `/api/v1/system/update-check` (GitHub Releases, `aether/core/updates.py`). |
+| **Database and persistent Undo** | `aether/database/` | `SQLiteStore` (schema v15). The `undo_entries` table keeps the newest 20 folder tidy-ups and window layout changes, so Undo works after a restart. |
 | **Timers and Pomodoro** | `aether/core/timers.py`, `aether/core/reminders.py` | State in SQLite, resuming after a restart, overdue deadlines, pause, rounds and Do Not Disturb. |
 | **Note Vault** | `aether/core/vault.py` | A table of notes with an FTS5 index, masking of secrets before saving, Markdown export. |
 | **HUD, briefing and audit** | `aether/core/hud.py`, `briefing.py`, `audit.py`, `aether/api/operations.py` | Measurements on demand, a report built from R0 reads, and a log with a filter and Undo through ordinary tools. |
@@ -134,7 +134,7 @@ All paths start in `backend/`.
 | **Hand Steering** | `aether/hand_steering/` | Gestures outside AR (off by default): a map from gesture to action that never approves or clicks, `WindowsPointer` (scrolling and moving only), an R4 block. |
 | **Screen Vision** | `aether/vision/` | A single `mss` screenshot (the screen or the active window), an R4 block for sensitive windows and analysis in the Gemini Vision API. |
 | **Sandbox and browser** | `aether/sandbox/`, `aether/browser/` | Isolated `python -I` scripts (AST check, no network, tracked by the Kill-Switch) and an isolated Playwright with an R4 block for SSRF. |
-| **Extension Store** | `aether/extensions/`, `aether/api/extensions.py` | Catalog, SHA-256 check, atomic install and rollback of `.aext` packages, the bridge for host actions. See [EXTENSIONS.md](EXTENSIONS.md). |
+| **Extension Store** | `aether/extensions/`, `aether/api/extensions.py` | Catalog, SHA-256 check, atomic install and rollback of `.aext` packages, the bridge for host actions, and the services of the cube trainer and Room Sentinel. See [EXTENSIONS.md](EXTENSIONS.md). |
 | **Plugins and SDK** | `aether/plugins/`, `packages/plugin-sdk/` | The `AetherPlugin` / `Param` SDK, an AST validator, SHA-256 tamper detection, `PluginRunner` (`python -I`), `PluginFactoryService`. See [PLUGINS.md](PLUGINS.md). |
 
 ### Voice pipeline

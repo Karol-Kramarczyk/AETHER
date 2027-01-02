@@ -22,14 +22,15 @@ def show(centiseconds: float | None) -> str | None:
 
 
 def average(times: list[float], count: int) -> float | None:
-    """Mean of the last ``count`` solves without the best and the worst; two DNFs make a DNF."""
+    """Mean of the last ``count`` solves without the best and worst 5% (one each up to 20); more DNFs than that make a DNF."""
     if len(times) < count:
         return None
-    middle = sorted(times[-count:])[1:-1]
+    cut = -(-count // 20)
+    middle = sorted(times[-count:])[cut:-cut]
     return DNF if DNF in middle else sum(middle) / len(middle)
 
 
-def _best(times: list[float], count: int) -> float | None:
+def best_average(times: list[float], count: int) -> float | None:
     values = [average(times[:end], count) for end in range(count, len(times) + 1)]
     return min((value for value in values if value is not None), default=None)
 
@@ -48,7 +49,7 @@ class CubeService:
         stats = {
             "single": show(times[-1] if times else None), "best": show(min(times, default=None)),
             "ao5": show(average(times, 5)), "ao12": show(average(times, 12)),
-            "best_ao5": show(_best(times, 5)), "best_ao12": show(_best(times, 12)),
+            "best_ao5": show(best_average(times, 5)), "best_ao12": show(best_average(times, 12)),
         }  # fmt: skip
         solves = [
             {"number": number, "time": show(value), "penalty": row["penalty"], "scramble": row["scramble"]}

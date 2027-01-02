@@ -71,7 +71,10 @@ class Vault:
         labels, in_tags = self.mask(tags)
         if not content:
             raise ToolExecutionError("Notatka jest pusta.")
-        title = (title or next(line.strip("#*`-[] \t") for line in [*content.splitlines(), "Notatka"] if line.strip("#*`-[] \t")))[:120]
+        if not title:
+            title = next(line for raw in [*content.splitlines(), "Notatka"] if (line := raw.strip("#*`-[] \t")))
+            title += "]" * (title.endswith("[REDACTED"))
+        title = title[:120]
         labels, now = "" if in_tags else _tags(labels), time.time()
         with self._store.transaction() as conn:
             known = conn.execute("SELECT * FROM vault_notes WHERE id = ?;", (note_id,)).fetchone() if note_id else None

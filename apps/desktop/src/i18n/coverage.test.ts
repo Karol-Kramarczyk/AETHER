@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import dictionary from "./en.json";
 
 const SOURCES = import.meta.glob<string>("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
-// Extra words for the search in settings; they are matched, never shown.
+// Extra words for the search in settings and names of units; they are matched, never shown.
 // The presentation and its trigger keep both languages side by side.
-const NOT_SHOWN = /searchIndex\.ts$|\/demo\/|demoTrigger\.ts$/;
-const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+const NOT_SHOWN = /searchIndex\.ts$|instantAnswer\.ts$|\/demo\/|demoTrigger\.ts$/;
+// Polish letters, or a small word that English does not have.
+const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\p{L} (?:i|w|na|bez|od|oraz|lub|albo|dla) \p{L}/u;
 const english = dictionary as Record<string, string>;
 
 function texts(name: string, code: string): string[] {

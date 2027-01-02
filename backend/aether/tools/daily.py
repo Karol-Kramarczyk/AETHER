@@ -24,13 +24,12 @@ from aether.tools.models import (
     VerificationOutcome,
 )
 
-ClipboardAction = Literal["fix", "shorten", "translate", "explain", "context"]
+ClipboardAction = Literal["fix", "shorten", "translate", "explain"]
 CLIPBOARD_ACTION_NAMES: dict[ClipboardAction, str] = {
-    "fix": "Popraw tekst",
+    "fix": "Popraw styl i gramatykę",
     "translate": "Przetłumacz (PL ↔ EN)",
-    "explain": "Wyjaśnij błąd kodu",
-    "shorten": "Streść",
-    "context": "Szybka analiza schowka",
+    "explain": "Wyjaśnij prosto",
+    "shorten": "Skróć (TL;DR)",
 }
 _CLIPBOARD_PROMPTS: dict[ClipboardAction, str] = {
     "fix": (
@@ -41,12 +40,8 @@ _CLIPBOARD_PROMPTS: dict[ClipboardAction, str] = {
         "Jeśli tekst jest po polsku, przetłumacz go na angielski; w przeciwnym razie na polski. Zwróć samo tłumaczenie."
     ),
     "explain": (
-        "Wyjaśnij po polsku, co oznacza ten błąd lub fragment kodu, jaka jest prawdopodobna przyczyna i jak to naprawić."
-    ),
-    "context": (
-        "Podaj zwięzły werdykt o tekście, najwyżej 4 krótkie zdania zwykłym tekstem, bez wstępu i bez grzeczności. Błąd lub "
-        "traceback: przyczyna i konkretna poprawka. Kod: co robi i najważniejszy problem. Tekst w obcym języku: tłumaczenie "
-        "na polski. Inny tekst: sedno."
+        "Wyjaśnij tekst po polsku prostymi słowami, krótko i zwykłym tekstem, bez wstępu. Błąd lub traceback: co oznacza, "
+        "prawdopodobna przyczyna i jak to naprawić. Kod: co robi i najważniejszy problem."
     ),
 }
 MAX_CLIPBOARD_CHARS = 12000

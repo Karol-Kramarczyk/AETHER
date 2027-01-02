@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 14
+CURRENT_SCHEMA_VERSION = 15
 MAX_UNDO_ENTRIES = 20
 _UNSET = object()
 _INTERRUPTED_TASK_STATUSES = ("pending", "planning", "running", "waiting_for_approval")
@@ -119,6 +119,8 @@ class SQLiteStore:
                 self._migrate_to_v13(conn)
             if version < 14:
                 self._migrate_to_v14(conn)
+            if version < 15:
+                self._migrate_to_v15(conn)
 
     def _migrate_to_v2(self, conn: sqlite3.Connection) -> None:
         """Safely extend v1 schema with tasks and task_steps tables."""
@@ -675,6 +677,41 @@ class SQLiteStore:
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_undo_entries_kind_id ON undo_entries(kind, id DESC);
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_metadata (key, value, updated_at)
+            VALUES ('schema_version', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """,
+            (str(CURRENT_SCHEMA_VERSION), _utc_now_iso()),
+        )
+
+    def _migrate_to_v15(self, conn: sqlite3.Connection) -> None:
+        """Times and last layer scrambles of the CFOP trainer extension."""
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS trainer_solves (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                mode TEXT NOT NULL CHECK(mode IN ('ll', 'full')),
+                centiseconds INTEGER NOT NULL,
+                penalty TEXT NOT NULL CHECK(penalty IN ('none', '+2', 'dnf')),
+                scramble TEXT NOT NULL,
+                splits TEXT NOT NULL DEFAULT '[]',
+                solved_at REAL NOT NULL,
+                in_session INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE INDEX IF NOT EXISTS idx_trainer_solves_mode ON trainer_solves(mode, in_session, id);
+            CREATE TABLE IF NOT EXISTS trainer_scrambles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scramble TEXT NOT NULL UNIQUE,
+                starred INTEGER NOT NULL DEFAULT 0,
+                used INTEGER NOT NULL DEFAULT 0,
+                is_current INTEGER NOT NULL DEFAULT 0
+            );
             """
         )
         conn.execute(

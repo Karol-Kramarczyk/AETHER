@@ -16,6 +16,7 @@ function renderTab(props: Partial<Parameters<typeof VisionTab>[0]> = {}) {
       space={SPACE_OFF}
       steering={STEERING_OFF}
       updating={false}
+      enableAetherSpace
       {...handlers}
       {...props}
     />
@@ -29,7 +30,7 @@ describe("VisionTab", () => {
     expect(screen.getByTestId("vision-settings-card")).toHaveTextContent("Screen Vision");
     expect(screen.getByTestId("aetherspace-settings-card")).toHaveTextContent("AetherSpace");
     expect(screen.getByTestId("hand-steering-status-badge")).toHaveTextContent("Wyłączone");
-    expect(screen.getByTestId("hand-steering-settings-card")).toHaveTextContent("poza oknem AR");
+    expect(screen.getByTestId("hand-steering-settings-card")).toHaveTextContent("bez podglądu kamery");
     expect(handlers.onToggleSteering).not.toHaveBeenCalled();
   });
 
@@ -61,5 +62,11 @@ describe("VisionTab", () => {
   it("does not present AetherSpace as steering", () => {
     renderTab({ space: SPACE_ON });
     expect(screen.getByTestId("hand-steering-status-badge")).toHaveTextContent("Wyłączone");
+  });
+
+  it("hides AetherSpace settings card by default when ENABLE_AETHER_SPACE is false", () => {
+    renderTab({ enableAetherSpace: undefined });
+    expect(screen.queryByTestId("aetherspace-settings-card")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hand-steering-settings-card")).toBeInTheDocument();
   });
 });

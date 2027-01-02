@@ -127,10 +127,24 @@ _SNAP = (
     (re.compile(r"^(?:przypnij|przyciagnij|ustaw|daj)(?: okno)?(?P<window>(?: \w+){0,5}?) (?:do|na) (?:dolu|dol|dole)$"), "bottom"),
     (re.compile(r"^(?:wysrodkuj|center)(?: the)?(?: okno| window)?(?P<window>(?: \w+){0,5})$"), "center"),
 )  # fmt: skip
-_ORGANIZE = re.compile(r"^(?:uporzadkuj|posprzataj|organize|tidy)(?: my| the)?(?: folder)? (?P<folder>pobrane|pulpit|dokumenty|downloads|desktop|documents)$")
+_ORGANIZE = re.compile(
+    r"^(?:uporzadkuj|posprzataj|organize|tidy)(?: my| the)?(?: folder| katalog)? "
+    r"(?P<folder>pobrane|pobranych|pulpit|pulpicie|pulpitu|dokumenty|dokumentach|dokumentow|downloads|desktop|documents)$"
+)
 _LARGEST = re.compile(
-    r"^(?:co zajmuje (?:najwiecej )?(?:miejsca )?w|najwieksze pliki w|largest (?:files|items) in)(?: folderze)? "
-    r"(?P<folder>pobranych|pobrane|dokumentach|dokumenty|downloads|documents|desktop)$"
+    r"^(?:co zajmuje (?:najwiecej )?(?:miejsca )?w|najwieksze pliki w|largest (?:files|items) in)(?: folderze| katalogu)? "
+    r"(?P<folder>pobranych|pobrane|dokumentach|dokumenty|dokumentow|pulpicie|pulpit|pulpitu|downloads|documents|desktop)$"
+)
+_LIST_FOLDER = re.compile(
+    r"^(?:co jest w|pokaz pliki w|wylistuj pliki w|lista plikow w|list files in|show files in)(?: folderze| katalogu| my| the)? "
+    r"(?P<folder>pobranych|pobrane|dokumentach|dokumenty|dokumentow|pulpicie|pulpit|pulpitu|downloads|documents|desktop)$"
+)
+_SERVICE = re.compile(
+    r"^(?:sprawdz |podaj |pokaz |jaki jest )?(?:status|stan) uslugi (?P<pl>[a-z0-9._ -]{2,60})$|"
+    r"^czy (?:dziala usluga (?P<pl_run1>[a-z0-9._ -]{2,60})|usluga (?P<pl_run2>[a-z0-9._ -]{2,60}) dziala)$|"
+    r"^(?:check (?:status of )?|show )?service(?: status)? (?P<en1>[a-z0-9._ -]{2,60})$|"
+    r"^(?:check |status of )(?P<en2>[a-z0-9._ -]{2,60}) service(?: status)?$|"
+    r"^is (?P<en3>[a-z0-9._ -]{2,60}) service running$"
 )
 _PORT = re.compile(r"^(?:sprawdz |co (?:zajmuje|dziala na|blokuje) |check )?port(?:cie|u)? (?P<port>\d{1,5})$|^what uses port (?P<en>\d{1,5})$")
 _FREE_PORT = re.compile(r"^(?:zwolnij|free) port (?P<port>\d{1,5})$")
@@ -183,6 +197,12 @@ class PcCommands:
             return _step("Porządki w folderze", "files.batch_ops", {"action": "organize_execute", "path": match["folder"]})
         if match := _LARGEST.match(text):
             return _step("Największe elementy", "windows.storage_audit", {"action": "largest_items", "folder": match["folder"]})
+        if match := _LIST_FOLDER.match(text):
+            return _step("Pliki w folderze", "files.locate", {"action": "search_fast", "folder": match["folder"], "modified_days": 3650})
+        if match := _SERVICE.match(text):
+            service_name = next((g.strip() for g in match.groups() if g and g.strip()), "")
+            if service_name:
+                return _step(f"Status usługi: {service_name}", "windows.dev_ops", {"action": "service_status", "service": service_name})
         for pattern, action, title in ((_PORT, "inspect_port", "Port TCP"), (_FREE_PORT, "free_port", "Zwolnienie portu")):
             if match := pattern.match(text):
                 port = int(next(filter(None, match.groups())))

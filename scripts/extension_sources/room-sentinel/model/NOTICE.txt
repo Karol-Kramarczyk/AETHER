@@ -1,0 +1,6 @@
+person.onnx is object_detection_nanodet_2022nov.onnx from the OpenCV Zoo
+(https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet), unchanged.
+SHA-256: 4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186
+
+It is NanoDet-Plus by RangiLyu (https://github.com/RangiLyu/nanodet), shared under the Apache License 2.0; see LICENSE.
+Room Sentinel uses only its class "person". The rest of AETHER is under the MIT License.

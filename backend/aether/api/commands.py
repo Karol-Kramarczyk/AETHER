@@ -104,7 +104,7 @@ async def route_command(
     task_manager: TaskManager = request.app.state.task_manager
     intent_planner: HybridIntentPlanner = request.app.state.intent_planner
 
-    if _OPEN_AETHER_SPACE.match(cleaned):
+    if getattr(request.app.state, "aether_space_service", None) is not None and _OPEN_AETHER_SPACE.match(cleaned):
         _log_routing_telemetry(
             started, path="deterministic_fallback", route="navigate", source="ui_navigation"
         )

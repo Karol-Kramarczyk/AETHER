@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import type { XPSource } from "../../types/system";
 import type { HostActionPreview, OrbEyeStyle, OrbSkin, TaskRecord } from "../../types/system";
-import { getLanguage, onLanguageChange } from "../../services/i18n";
+import { getLanguage, onLanguageChange, t } from "../../services/i18n";
 import { isTauriRuntime } from "../../services/tauriBridge";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "../settings/ui";
 
@@ -25,9 +25,19 @@ const HOST_ACTIONS: Record<string, readonly string[]> = {
   "ultra-command-center": ["metrics", "run_steps"],
   "ultra-second-brain": ["knowledge_graph"],
   "ultra-macro-studio": ["run_steps"],
+  "cfop-trainer": ["cfop_data", "camera"],
+  "room-sentinel": ["room_sentinel"],
 };
-/** Reading the load and changing the colours of the Orb need no question. */
-const SILENT_ACTIONS = new Set(["metrics", "orb_style"]);
+/** Reading the load, changing the colours of the Orb and the extension's own times need no question. */
+const SILENT_ACTIONS = new Set(["metrics", "orb_style", "cfop_data"]);
+/** Only turning a camera on may need a question; the pictures and turning it off never do. */
+const isSilent = (action: string, args: Record<string, unknown>) =>
+  SILENT_ACTIONS.has(action) ||
+  (action === "camera" && args.op !== "start") ||
+  (action === "room_sentinel" && (args.request as { op?: unknown } | undefined)?.op !== "start");
+
+/** Controlled with the space bar, so its page gets the keyboard as soon as it opens. */
+const KEYBOARD_EXTENSIONS = new Set(["cfop-trainer"]);
 
 /** The same policy as `extension_frame.rs` sends in the desktop app: inline code only, no network. */
 const FRAME_CSP =
@@ -39,7 +49,7 @@ function withPolicy(html: string): string {
 }
 
 const HIGH_RISK_TOOLS = new Set(["terminate_process", "kill_process"]);
-const SAFE_EXPORT_EXT = /\.(md|html|svg|txt|json)$/i;
+const SAFE_EXPORT_EXT = /\.(md|html|svg|txt|json|csv)$/i;
 
 interface SandboxMessage {
   type?: unknown;
@@ -110,6 +120,7 @@ export function SandboxHtmlHost({
   const [pendingAction, setPendingAction] = useState<PendingHostAction | null>(null);
   // One question at a time; a page cannot stack them until the user clicks through.
   const askingRef = useRef(false);
+  const cameraUsedRef = useRef(false);
   const latest = useRef({ orbStyle, onOrbStyle, onTaskStarted });
   latest.current = { orbStyle, onOrbStyle, onTaskStarted };
 
@@ -120,8 +131,9 @@ export function SandboxHtmlHost({
   const answerAction = (requestId: unknown, answer: { result: unknown } | { error: string }) =>
     postToFrame({ type: "aether:host:action_result", requestId: requestId ?? null, ok: "result" in answer, ...answer });
 
+  // The page shows these itself, so the translation of the document would not reach them.
   const failAction = (requestId: unknown, err: unknown) =>
-    answerAction(requestId, { error: err instanceof Error ? err.message : "Akcja się nie powiodła." });
+    answerAction(requestId, { error: t(err instanceof Error ? err.message : "Akcja się nie powiodła.") });
 
   const runHostAction = async (
     requestId: unknown,
@@ -130,7 +142,17 @@ export function SandboxHtmlHost({
     confirmedRisk?: "R2" | "R3"
   ) => {
     try {
+      if (action === "camera" && args.op === "start") {
+        cameraUsedRef.current = true;
+      }
       const { result, task } = await transport!.runHostAction!(extensionId, action, args, confirmedRisk);
+      if (action === "camera" || action === "room_sentinel") {
+        for (const key of ["error", "notice", "webhook_error"]) {
+          if (typeof result[key] === "string") {
+            result[key] = t(result[key]);
+          }
+        }
+      }
       if (action === "orb_style") {
         latest.current.onOrbStyle?.(result as unknown as OrbStyle);
       }
@@ -154,12 +176,18 @@ export function SandboxHtmlHost({
   /** AETHER first says what would happen; only then can the user agree. */
   const askForAction = async (requestId: unknown, action: string, args: Record<string, unknown>) => {
     if (askingRef.current) {
-      answerAction(requestId, { error: "Najpierw odpowiedz na poprzednie pytanie." });
+      answerAction(requestId, { error: t("Najpierw odpowiedz na poprzednie pytanie.") });
       return;
     }
     askingRef.current = true;
     try {
       const preview = await transport!.previewHostAction!(extensionId, action, args);
+      if (preview.risk === "R0") {
+        // The backend remembers the consent given before.
+        askingRef.current = false;
+        void runHostAction(requestId, action, args);
+        return;
+      }
       setPendingAction({ requestId, action, args, preview });
     } catch (err) {
       askingRef.current = false;
@@ -174,7 +202,7 @@ export function SandboxHtmlHost({
     if (agreed) {
       void runHostAction(pending.requestId, pending.action, pending.args, pending.preview.risk === "R3" ? "R3" : "R2");
     } else {
-      answerAction(pending.requestId, { error: "Nie wyrażono zgody." });
+      answerAction(pending.requestId, { error: t("Nie wyrażono zgody.") });
     }
   };
 
@@ -194,6 +222,17 @@ export function SandboxHtmlHost({
   const actionsRef = useRef({ runHostAction, askForAction });
   actionsRef.current = { runHostAction, askForAction };
   const connectedRef = useRef(false);
+
+  // A page that is being removed cannot turn its camera off any more.
+  useEffect(
+    () => () => {
+      if (cameraUsedRef.current) {
+        cameraUsedRef.current = false;
+        void transport?.runHostAction?.(extensionId, "camera", { op: "stop" }).catch(() => undefined);
+      }
+    },
+    [extensionId, transport]
+  );
   useEffect(
     () =>
       onLanguageChange(() => {
@@ -254,6 +293,9 @@ export function SandboxHtmlHost({
 
       if (msgType === "aether:ext:ready") {
         setBridgeStatus("Połączono z izolowaną ramką (bez dostępu do session_token)");
+        if (!connectedRef.current && KEYBOARD_EXTENSIONS.has(extensionId)) {
+          iframeRef.current?.focus();
+        }
         connectedRef.current = true;
         void initRef.current();
         return;
@@ -268,7 +310,7 @@ export function SandboxHtmlHost({
         if (!HOST_ACTIONS[extensionId]?.includes(action) || !transport?.runHostAction || !transport.previewHostAction) {
           return;
         }
-        if (SILENT_ACTIONS.has(action)) {
+        if (isSilent(action, args)) {
           void actionsRef.current.runHostAction(data.requestId ?? null, action, args);
         } else {
           void actionsRef.current.askForAction(data.requestId ?? null, action, args);
@@ -478,6 +520,12 @@ export function SandboxHtmlHost({
               Rozszerzenie odczyta początki Twoich notatek, karteczki i rozmów, aby narysować powiązania. Zostają na tym
               komputerze, a treści wyglądające na hasła są pomijane.
             </p>
+          ) : pendingAction.action === "camera" ? (
+            <p className="leading-relaxed text-muted">
+              Rozszerzenie chce włączyć kamerę, aby pokazać podgląd i wykrywać dłonie. Obraz zostaje na tym komputerze i
+              nie jest zapisywany. Zapytamy tylko raz; zgodę cofniesz, wyłączając to rozszerzenie. Ctrl+Alt+F9 zawsze
+              wyłącza kamerę od razu.
+            </p>
           ) : (
             <>
               <p className="text-muted">Po zatwierdzeniu AETHER wykona:</p>
@@ -489,6 +537,12 @@ export function SandboxHtmlHost({
                   </li>
                 ))}
               </ol>
+              {pendingAction.action === "room_sentinel" && (
+                <p className="leading-relaxed text-muted">
+                  Obraz z tej kamery będzie sprawdzany w tle, także po zamknięciu tego widoku. Zostaje w pamięci tego
+                  komputera. Monitoring kończy przycisk Stop, wyłączenie AETHER albo Ctrl+Alt+F9.
+                </p>
+              )}
               {pendingAction.preview.risk === "R3" && (
                 <p className="text-warn-text">
                   Zamknięcie programu może skasować niezapisaną pracę, więc o każdy zapytamy jeszcze osobno.

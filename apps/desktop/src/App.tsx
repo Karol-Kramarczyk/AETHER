@@ -7,9 +7,10 @@ import { AssistantResponseCard } from "./components/AssistantResponseCard";
 import { ClipboardQuickActionsBar } from "./components/ClipboardQuickActionsBar";
 import { CommandInput } from "./components/CommandInput";
 import type { PaletteView } from "./components/CommandPalette";
+import type { InstalledSummary } from "./components/extensions/ExtensionsView";
 import type { OrbPanel } from "./components/FloatingGlassOrb";
 import type { OrbitalRequest } from "./components/orbital/useOrbitalBar";
-import type { QuickContextView } from "./components/QuickContextBubble";
+import type { QuickContextAction, QuickContextView } from "./components/QuickContextBubble";
 import { FileDropZone } from "./components/FileDropZone";
 import type { HistorySection } from "./components/HistoryView";
 import { ClipboardIcon, CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon, StopIcon } from "./components/icons";
@@ -29,7 +30,15 @@ import { SmartChips } from "./components/SmartChips";
 import { UndoPill } from "./components/UndoPill";
 import { VoiceSessionBar } from "./components/VoiceSessionBar";
 import { ApiClientError, httpTransport, type AetherTransport } from "./services/apiClient";
-import { DOCUMENT_EXTENSIONS, documentFileError, readFileAsBase64, type DropIntent } from "./services/documentFile";
+import { ENABLE_AETHER_SPACE } from "./config/features";
+import {
+  DOCUMENT_EXTENSIONS,
+  documentFileError,
+  readFileAsBase64,
+  standardFolderLabel,
+  type DropIntent,
+  type FolderDropAction,
+} from "./services/documentFile";
 import type { DemoView } from "./demo/director";
 import { demoRequest, parseDemoTrigger, type DemoRequest } from "./services/demoTrigger";
 import { createDraft } from "./services/draft";
@@ -49,6 +58,7 @@ import {
   setNativeLanguage,
   setNativeActionShortcuts,
   setNativeCommandBarShortcut,
+  setNativeOrbPanel,
   setNativeOrbWindowMode,
   yieldFocusForVision,
 } from "./services/tauriBridge";
@@ -92,6 +102,8 @@ import type {
   PluginRecord,
   RegisteredToolInfo,
   ReminderItem,
+  SentinelDetection,
+  ScreenPickImage,
   ScreenRegion,
   SecurityEventRecord,
   SessionRecoveryResponse,
@@ -209,12 +221,32 @@ interface DocumentSession {
 
 const MAX_SPOKEN_CHARS = 4000;
 const VOICE_POLL_MS = 800;
+const VOICE_ACTIVE_POLL_MS = 350;
+/** Strict 10-minute inactivity threshold for Orb Z4 sleep state. */
+export const ORB_SLEEP_IDLE_MS = 600_000;
+
+function extractDecideVerdictText(text: string): string {
+  const matches = [...text.matchAll(/^\s*(?:\*{0,2})(werdykt|verdict)\s*:\s*(.+)$/gim)];
+  if (matches.length > 0) {
+    const last = matches[matches.length - 1];
+    const body = (last[2] ?? "").trim().replace(/^[*_]+|[*_]+$/g, "");
+    if (body) {
+      return `${last[1][0].toUpperCase()}${last[1].slice(1).toLowerCase()}: ${body}`;
+    }
+  }
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  return lines[lines.length - 1] ?? text;
+}
 
 // Heavy and secondary views/panels are loaded lazily so AETHER Basic starts with a minimal JS chunk.
 const AetherSpace = lazy(() => import("./aetherspace/LazyAetherSpace"));
 const SettingsView = lazy(async () => ({ default: (await import("./components/SettingsView")).SettingsView }));
 const ExtensionsView = lazy(async () => ({
   default: (await import("./components/extensions/ExtensionsView")).ExtensionsView,
+}));
+const SentinelWatch = lazy(async () => ({ default: (await import("./components/extensions/SentinelAlert")).SentinelWatch }));
+const SentinelAlertCard = lazy(async () => ({
+  default: (await import("./components/extensions/SentinelAlert")).SentinelAlertCard,
 }));
 const HelpSheet = lazy(() => import("./components/HelpSheet"));
 const FloatingGlassOrb = lazy(async () => ({
@@ -399,6 +431,7 @@ const PROMPT_HISTORY = 50;
 /** A longer answer to a command from the Orb opens the conversation instead of a pill. */
 const SHORT_REPLY_CHARS = 140;
 const REPLY_PILL_MS = 12_000;
+const COPIED_PILL_MS = 3000;
 const FEELING_MS = 6000;
 const BOOP_MS = 700;
 
@@ -413,6 +446,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   // The backend may already be reading a reply that is still streaming.
   const [spokenStream, setSpokenStream] = useState<boolean>(false);
   const [browserSpeaking, setBrowserSpeaking] = useState<boolean>(false);
+  const [browserSpokenText, setBrowserSpokenText] = useState<string | null>(null);
   const [documentSession, setDocumentSession] = useState<DocumentSession | null>(null);
   const [dropActive, setDropActive] = useState<boolean>(false);
   const documentInputRef = useRef<HTMLInputElement | null>(null);
@@ -530,6 +564,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setDemoSkin(null);
   }, []);
   const [pickOpen, setPickOpen] = useState(false);
+  const [pickImage, setPickImage] = useState<ScreenPickImage | null>(null);
   const [scratchpadOpen, setScratchpadOpen] = useState(false);
   const [vaultQuery, setVaultQuery] = useState("");
   const [scratchpadAppend, setScratchpadAppend] = useState<string | null>(null);
@@ -539,10 +574,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const [contextTask, setContextTask] = useState<TaskRecord | null>(null);
   const [xpStats, setXpStats] = useState<XPStats | null>(null);
   const [musicPlaying, setMusicPlaying] = useState(false);
-  const [sleepyIdle, setSleepyIdle] = useState(() => {
-    const h = new Date().getHours();
-    return h >= 23 || h < 6;
-  });
+  const [sleepyIdle, setSleepyIdle] = useState(false);
   const [coinflip, setCoinflip] = useState(false);
   const [feeling, setFeeling] = useState<OrbFeeling | null>(null);
   const feelingTimerRef = useRef(0);
@@ -551,7 +583,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const composerRef = useRef<HTMLInputElement | null>(null);
   const [composerFocus, setComposerFocus] = useState(0);
   // A command given at the Orb: a short result stays there as a pill, a longer one opens the conversation.
-  const [quickReply, setQuickReply] = useState<{ id: string; text: string; failed?: boolean } | null>(null);
+  const [quickReply, setQuickReply] = useState<{ id: string; text: string; failed?: boolean; notice?: boolean } | null>(null);
   const quickTaskRef = useRef<{ before: string | null } | null>(null);
   const [searchFiles, setSearchFiles] = useState<boolean>(false);
   const [unread, setUnread] = useState<number>(0);
@@ -567,6 +599,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   const stopLocalSpeech = useCallback(() => {
     cancelBrowserSpeech();
     setBrowserSpeaking(false);
+    setBrowserSpokenText(null);
   }, []);
 
   const speakText = useCallback(
@@ -578,12 +611,18 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       });
       setVoiceStatus(resp.status);
       if (resp.fallback_to_browser_tts && !resp.interrupted) {
+        setBrowserSpokenText(resp.text);
         speakWithBrowserTts(
           resp.text,
           resp.speech_rate,
           resp.volume,
           resp.voice_id,
-          setBrowserSpeaking
+          (active) => {
+            setBrowserSpeaking(active);
+            if (!active) {
+              setBrowserSpokenText(null);
+            }
+          }
         );
       }
       return resp;
@@ -924,7 +963,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           }
         });
       }
-      if (transport.getAetherSpaceStatus) {
+      if (ENABLE_AETHER_SPACE && transport.getAetherSpaceStatus) {
         void safeOptional(transport.getAetherSpaceStatus()).then((next) => {
           if (next) {
             setAetherSpaceStatus(next);
@@ -1435,29 +1474,60 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setAmbientPlaying(false);
   });
 
-  // Sleepy Orb: gently dim & half-close eyes after 90 s of inactivity or late at night.
-  useEffect(() => {
-    let idleTimer = 0;
-    const arm = () => {
-      const hour = new Date().getHours();
-      setSleepyIdle(hour >= 23 || hour < 6);
-      window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => setSleepyIdle(true), 90_000);
-    };
-    arm();
-    const wake = () => {
-      setSleepyIdle(false);
-      window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => setSleepyIdle(true), 90_000);
-    };
-    window.addEventListener("pointerdown", wake, { passive: true });
-    window.addEventListener("keydown", wake, { passive: true });
-    return () => {
-      window.clearTimeout(idleTimer);
-      window.removeEventListener("pointerdown", wake);
-      window.removeEventListener("keydown", wake);
-    };
+  // Sleepy Orb (Z4): strictly after 10 minutes (600,000 ms) of total inactivity — never mid-conversation or by clock alone.
+  const idleTimerRef = useRef<number>(0);
+  const orbBusyForSleep =
+    submitting ||
+    streamingAI ||
+    browserSpeaking ||
+    Boolean(voiceStatus?.speaking || voiceStatus?.state === "speaking" || voiceStatus?.session_active) ||
+    isTaskActive(currentTask) ||
+    currentTask?.status === "paused";
+  const orbBusyForSleepRef = useRef(orbBusyForSleep);
+  orbBusyForSleepRef.current = orbBusyForSleep;
+
+  const wakeOrbActivity = useCallback(() => {
+    setSleepyIdle(false);
+    window.clearTimeout(idleTimerRef.current);
+    if (!orbBusyForSleepRef.current) {
+      idleTimerRef.current = window.setTimeout(() => {
+        if (!orbBusyForSleepRef.current) {
+          setSleepyIdle(true);
+        }
+      }, ORB_SLEEP_IDLE_MS);
+    }
   }, []);
+
+  useEffect(() => {
+    wakeOrbActivity();
+    const unsubQuick = drafts.quick.subscribe(wakeOrbActivity);
+    const unsubComposer = drafts.composer.subscribe(wakeOrbActivity);
+    window.addEventListener("pointerdown", wakeOrbActivity, { passive: true });
+    window.addEventListener("keydown", wakeOrbActivity, { passive: true });
+    window.addEventListener("input", wakeOrbActivity, { passive: true });
+    window.addEventListener("focus", wakeOrbActivity, { passive: true });
+    return () => {
+      window.clearTimeout(idleTimerRef.current);
+      unsubQuick();
+      unsubComposer();
+      window.removeEventListener("pointerdown", wakeOrbActivity);
+      window.removeEventListener("keydown", wakeOrbActivity);
+      window.removeEventListener("input", wakeOrbActivity);
+      window.removeEventListener("focus", wakeOrbActivity);
+    };
+  }, [drafts.composer, drafts.quick, wakeOrbActivity]);
+
+  useEffect(() => {
+    wakeOrbActivity();
+  }, [
+    orbBusyForSleep,
+    currentTask?.id,
+    currentTask?.status,
+    voiceStatus?.last_wake_event?.seq,
+    voiceStatus?.transcript_seq,
+    messages.length,
+    wakeOrbActivity,
+  ]);
 
   const showFeeling = (next: OrbFeeling | null) => {
     window.clearTimeout(feelingTimerRef.current);
@@ -1479,8 +1549,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         return;
       case "pick":
         playUiSound("clickAction");
-        setView("assistant");
-        setPickOpen(true);
+        await handlePickScreen();
         return;
       case "hud":
       case "audit":
@@ -1504,7 +1573,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       case "scratchpad":
         playUiSound("clickAction");
         setScratchpadAppend(action.text || null);
-        setScratchpadOpen(true);
+        if (windowModeRef.current === "floating") {
+          setOrbPanelRequest((prev) => ({ panel: "scratchpad", seq: (prev?.seq ?? 0) + 1 }));
+        } else {
+          setScratchpadOpen(true);
+        }
         return;
       case "rubberduck":
         void awardXP("mode");
@@ -1520,10 +1593,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         window.setTimeout(() => setCoinflip(false), 620);
         void awardXP("mode");
         const coinChoice = action.options[Math.floor(Math.random() * action.options.length)];
-        const prompt = t(`Porównaj opcje: ${action.options.join(" | ")}. Podaj macierz plusów/minusów, ukryte ryzyka i jednoznaczny werdykt (rzut monetą Orba przy remisie: „${coinChoice}”).`);
+        const prompt = t(`Porównaj krótko opcje: ${action.options.join(" | ")}. Dla każdej podaj maks. 1 krótką linię +, 1 krótką linię - i 1 główne ryzyko, a na końcu 1-zdaniowy Werdykt (rzut monetą przy remisie: „${coinChoice}”).`);
         if (!isGeminiKeyConfigured) {
           setCommandNotice(
-            `Werdykt rzutu monetą Orba (${action.options.join(" vs ")}): ${coinChoice}. Skonfiguruj klucz Gemini, aby otrzymać pełną macierz plusów/minusów.`
+            `Werdykt rzutu monetą Orba (${action.options.join(" vs ")}): ${coinChoice}. Skonfiguruj klucz Gemini, aby otrzymać pełną analizę.`
           );
           return;
         }
@@ -1545,7 +1618,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         }
         return;
       case "space":
-        await openAetherSpace();
+        if (ENABLE_AETHER_SPACE) {
+          await openAetherSpace();
+        } else {
+          setCommandNotice("Moduł AetherSpace AR pojawi się w kolejnej aktualizacji.");
+        }
         return;
       case "help":
         if (windowModeRef.current === "floating") {
@@ -1728,6 +1805,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
     if (route === "navigate" && routeResponse.view) {
       setSubmitting(false);
+      if (routeResponse.view === "aetherspace" && !ENABLE_AETHER_SPACE) {
+        setCommandNotice("Moduł AetherSpace AR pojawi się w kolejnej aktualizacji.");
+        return;
+      }
       if (windowModeRef.current === "floating") {
         await handleToggleWindowMode("full");
       }
@@ -1840,7 +1921,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           setVoiceStatus(status);
         }
       } else {
-        await speakReplyIfWanted(completedReplyText);
+        const spokenText = chatMode === "decide" ? extractDecideVerdictText(completedReplyText) : completedReplyText;
+        await speakReplyIfWanted(spokenText);
       }
       setOrbState(hadStreamError ? "error" : "idle");
       return completedReplyText;
@@ -2499,6 +2581,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         voiceStatus?.speaking ||
         voiceStatus?.state === "speaking"
     );
+  const activeVoicePolling = Boolean(
+    spokenStream || voiceStatus?.session_active || voiceStatus?.speaking || voiceStatus?.state === "speaking"
+  );
   useEffect(() => {
     if (!followVoice) {
       return;
@@ -2507,14 +2592,17 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     const timer = window.setInterval(async () => {
       const next = await safeOptional(transport.getVoiceStatus());
       if (!cancelled && next && !updatingVoiceRef.current) {
+        if (next.state === "listening" && !next.speaking && browserSpeaking) {
+          stopLocalSpeech();
+        }
         setVoiceStatus(next);
       }
-    }, VOICE_POLL_MS);
+    }, activeVoicePolling ? VOICE_ACTIVE_POLL_MS : VOICE_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [followVoice, safeOptional, transport]);
+  }, [activeVoicePolling, browserSpeaking, followVoice, safeOptional, stopLocalSpeech, transport]);
 
   // Each new utterance goes through the normal router, so R0–R4 apply exactly as for typed text.
   const transcriptSeq = voiceStatus?.transcript_seq;
@@ -2561,7 +2649,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   } = useMicrophone(transport, backendOnline, desktopSettings?.mic_shortcut, setCommandError);
   const toggleMicrophone = transport.toggleMicrophone ? () => void setMicrophoneMuted() : undefined;
 
-  // The verdict on the clipboard. Its task is the ordinary one, so consent and Kill-Switch work as everywhere.
+  // The menu of actions on the clipboard. Reading it is local; nothing starts before the user chooses.
   const runQuickContext = async () => {
     if (!transport.quickContext || contextView?.busy) {
       return;
@@ -2574,10 +2662,6 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     try {
       const result = await transport.quickContext();
       setContextView({ busy: false, result, error: null });
-      if (result.task) {
-        setContextTask(result.task);
-        setCurrentTask(result.task);
-      }
     } catch (err) {
       setContextView({
         busy: false,
@@ -2585,6 +2669,35 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         error: err instanceof ApiClientError ? err.message : "Nie udało się odczytać schowka.",
       });
     }
+  };
+  // The task is the ordinary one, so consent, the audit log and the Kill-Switch work as everywhere.
+  const runContextAction = async (action: QuickContextAction) => {
+    setContextTask(null);
+    setContextView((prev) => prev && { ...prev, busy: true, error: null, action, saved: null });
+    const finish = (change: Partial<QuickContextView>) =>
+      setContextView((prev) => (prev?.action === action ? { ...prev, busy: false, ...change } : prev));
+    try {
+      const { task, result } =
+        action === "note"
+          ? await transport.saveClipboardNote!()
+          : { task: await transport.startClipboardAction!(action), result: undefined };
+      if (task) {
+        setContextTask(task);
+        setCurrentTask(task);
+      }
+      finish({ saved: result ? String(result.summary ?? "Zapisano notatkę.") : null });
+    } catch (err) {
+      finish({ error: err instanceof ApiClientError ? err.message : "Nie udało się wykonać akcji schowka." });
+    }
+  };
+  const openContextResult = () => {
+    if (contextView?.action === "note") {
+      void openFullView("vault");
+    } else {
+      setAssistantPanelMode("task");
+      void openFullView("assistant");
+    }
+    setContextView(null);
   };
   useEffect(() => {
     if (currentTask) {
@@ -2681,8 +2794,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     const finished =
       currentTask?.status === "completed" && runningTaskIdRef.current === currentTask.id;
     runningTaskIdRef.current = isTaskActive(currentTask) ? (currentTask?.id ?? null) : null;
-    if (finished && typeof currentTask?.result?.summary === "string") {
-      void speakReplyIfWanted(currentTask.result.summary);
+    if (finished) {
+      const spoken =
+        typeof currentTask?.result?.spoken_summary === "string" && currentTask.result.spoken_summary.trim()
+          ? currentTask.result.spoken_summary
+          : typeof currentTask?.result?.summary === "string"
+            ? currentTask.result.summary
+            : null;
+      if (spoken) {
+        void speakReplyIfWanted(spoken);
+      }
     }
   }, [currentTask, speakReplyIfWanted]);
 
@@ -3214,7 +3335,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         muted: Boolean(microphone?.muted),
         focus: Boolean(dnd?.active) || isFocusTime(reminders?.active ?? NO_REMINDERS),
         music: musicPlaying,
-        sleep: sleepyIdle || voiceStatus?.standby?.enabled === true,
+        sleep: sleepyIdle,
       };
   const orbError = commandError ?? connectionError;
   const orbLook = useOrbVisual({ ...orbConditions, state: shownOrbState, errorMessage: orbError });
@@ -3250,15 +3371,35 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setComposerFocus((prev) => prev + 1);
   };
 
+  /** The result of a calculation: copied and confirmed by the Orb, without AI and without another window. */
+  const copyAnswer = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setQuickReply({ id: `copied:${Date.now()}`, text: `Skopiowano: ${value}`, notice: true });
+    } catch {
+      setCommandError("Nie udało się skopiować do schowka.");
+    }
+  };
+
   const chatInSight = windowMode === "full" && view === "assistant";
   const chatInSightRef = useRef(chatInSight);
   chatInSightRef.current = chatInSight;
   const handleQuickCommand = async (command: string) => {
+    wakeOrbActivity();
     const before = currentTask?.id ?? null;
     const running = handleSubmitCommand(command);
     quickTaskRef.current = { before };
     const reply = await running;
     if (!reply || chatInSightRef.current) {
+      return;
+    }
+    if (windowModeRef.current === "floating") {
+      // Work initiated in the Floating Orb stays in the Floating Orb; opening the full window is manual.
+      const trimmed = reply.trim();
+      setQuickReply({
+        id: `reply:${Date.now()}`,
+        text: trimmed.length > SHORT_REPLY_CHARS ? `${trimmed.slice(0, SHORT_REPLY_CHARS)}…` : trimmed,
+      });
       return;
     }
     if (isShortReply(reply)) {
@@ -3269,14 +3410,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       await openFullView("assistant");
     }
   };
-  // The same for a tool started from the Orb. Consent never opens anything by itself: a pill leads to it.
+  // The same for a tool started from the Orb. Consent and Floating Orb results never yank open the main window.
   useEffect(() => {
     const quick = quickTaskRef.current;
     if (!quick || !currentTask || currentTask.id === quick.before || !["completed", "failed"].includes(currentTask.status)) {
       return;
     }
     quickTaskRef.current = null;
-    if (chatInSightRef.current) {
+    if (chatInSightRef.current || windowModeRef.current === "floating") {
       return;
     }
     const { summary, content } = currentTask.result ?? {};
@@ -3285,9 +3426,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     if (!short) {
       setAssistantPanelMode("task");
       void openFullViewRef.current("assistant");
-    } else if (windowModeRef.current === "full") {
+    } else {
       setQuickReply({ id: `reply:${currentTask.id}`, text, failed: currentTask.status === "failed" });
-    } // the detached Orb announces every finished task by itself
+    }
   }, [currentTask]);
 
   const waiting = submitting || (streamingAI && !streamingText);
@@ -3299,14 +3440,16 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       : [{ id: "wait", tone: "busy", text: waiting ? "AETHER myśli" : "Ładuję głos XTTS", detail: `${waitedSeconds} s` }];
   const quickPills: PillItem[] = [
     ...waitPill,
-    ...(quickReply && !chatInSight
+    // A reply is already in the conversation; a confirmation is not.
+    ...(quickReply && (!chatInSight || quickReply.notice)
       ? [
           {
             id: quickReply.id,
             tone: quickReply.failed ? ("danger" as const) : ("ok" as const),
             text: quickReply.text,
             whole: true,
-            ttl: REPLY_PILL_MS,
+            ttl: quickReply.notice ? COPIED_PILL_MS : REPLY_PILL_MS,
+            actions: windowMode === "floating" && !quickReply.notice ? [{ label: "Otwórz", run: () => void openChat() }] : undefined,
           },
         ]
       : []),
@@ -3326,11 +3469,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     setScreenRegion(null);
     if (windowModeRef.current === "full") {
       setView("assistant");
+    } else {
+      await setNativeOrbPanel(0, false);
     }
-    if (!(await yieldFocusForVision())) {
-      setCommandError(VISION_FOCUS_ERROR);
-      return;
-    }
+    // RegionPicker checks all windows intersecting the selected rectangle against R4 directly.
+    await yieldFocusForVision().catch(() => false);
     try {
       setScreenRegion(await transport.pickScreenRegion!());
     } catch (err) {
@@ -3344,10 +3487,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     if (!transport.copyRegionText) {
       return;
     }
-    if (!(await yieldFocusForVision())) {
-      setCommandError(VISION_FOCUS_ERROR);
-      return;
+    if (windowModeRef.current === "floating") {
+      await setNativeOrbPanel(0, false);
     }
+    // Offline OCR uses the snipping overlay and verifies R4 for every window intersecting the chosen box.
+    await yieldFocusForVision().catch(() => false);
     try {
       const { cancelled, text } = await transport.copyRegionText();
       if (!cancelled) {
@@ -3355,8 +3499,39 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         setCommandNotice(`Skopiowano ${text.length} znaków: ${line.length > 80 ? `${line.slice(0, 80)}…` : line}`);
       }
     } catch (err) {
-      setCommandError(err instanceof ApiClientError ? err.message : "Nie udało się odczytać tekstu z ekranu.");
+      setCommandError(
+        err instanceof ApiClientError ? err.message : "Nie udało się odczytać tekstu z zaznaczonego obszaru."
+      );
     }
+  };
+
+  const handlePickScreen = async () => {
+    setCommandError(null);
+    if (windowModeRef.current === "floating") {
+      await setNativeOrbPanel(0, false);
+      if (transport.pickScreenImage) {
+        await yieldFocusForVision().catch(() => false);
+        try {
+          const captured = await transport.pickScreenImage();
+          if (captured.cancelled || !captured.image_base64) {
+            return;
+          }
+          setPickImage(captured);
+          setOrbPanelRequest((prev) => ({ panel: "pick", seq: (prev?.seq ?? 0) + 1 }));
+          return;
+        } catch (err) {
+          setCommandError(
+            err instanceof ApiClientError ? err.message : "Nie udało się przechwycić obszaru ekranu."
+          );
+          return;
+        }
+      }
+      setOrbPanelRequest((prev) => ({ panel: "pick", seq: (prev?.seq ?? 0) + 1 }));
+      return;
+    }
+    setPickImage(null);
+    setView("assistant");
+    setPickOpen(true);
   };
 
   const handleVoiceNote = async () => {
@@ -3562,7 +3737,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
   }, [backendOnline, safeOptional, transport]);
 
   // The number next to "Wtyczki" is needed before anyone opens the list.
-  const [installedExtSummary, setInstalledExtSummary] = useState<{ total: number; enabled: number } | null>(null);
+  const [installedExtSummary, setInstalledExtSummary] = useState<InstalledSummary | null>(null);
+  const [sentinelAlert, setSentinelAlert] = useState<SentinelDetection | null>(null);
+  const [extensionToOpen, setExtensionToOpen] = useState<string | null>(null);
+  const extensionOpened = useCallback(() => setExtensionToOpen(null), []);
   const pluginsKnown = pluginsData !== null;
   useEffect(() => {
     if (backendOnline && !pluginsKnown) {
@@ -3575,7 +3753,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     if (backendOnline && transport.getInstalledExtensions && installedExtSummary === null) {
       void safeOptional(transport.getInstalledExtensions()).then((res) => {
         if (res) {
-          setInstalledExtSummary({ total: res.total, enabled: res.enabled_count });
+          setInstalledExtSummary({
+            total: res.total,
+            enabled: res.enabled_count,
+            enabledIds: res.extensions.filter((item) => item.enabled).map((item) => item.id),
+          });
         }
       });
     }
@@ -3587,6 +3769,37 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       });
     }
   }, [backendOnline, installedExtSummary, pluginsKnown, safeOptional, transport, xpStats]);
+
+  const openTrainer = installedExtSummary?.enabledIds.includes("cfop-trainer")
+    ? () => {
+        setExtensionToOpen("cfop-trainer");
+        void openFullView("plugins");
+      }
+    : undefined;
+
+  const sentinelEnabled = Boolean(installedExtSummary?.enabledIds.includes("room-sentinel"));
+  const openSentinel = sentinelEnabled
+    ? () => {
+        setExtensionToOpen("room-sentinel");
+        void openFullView("plugins");
+      }
+    : undefined;
+  const sentinelWatch = sentinelEnabled && transport.waitForSentinelAlert && (
+    <Suspense fallback={null}>
+      <SentinelWatch transport={transport} onAlert={setSentinelAlert} />
+    </Suspense>
+  );
+  const sentinelCard = sentinelAlert && (
+    <Suspense fallback={null}>
+      <SentinelAlertCard
+        alert={sentinelAlert}
+        onClose={() => {
+          setSentinelAlert(null);
+          transport.closeSentinelAlert?.(sentinelAlert.id).catch(() => setSentinelAlert(sentinelAlert));
+        }}
+      />
+    </Suspense>
+  );
 
   // Bars beside the floating Orb: the last command first, then a warning about the computer.
   const countdowns = [...(reminders?.active ?? NO_REMINDERS), ...(reminders?.paused ?? NO_REMINDERS)];
@@ -3611,10 +3824,29 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
     : streamingAI
       ? () => streamAbortRef.current?.abort()
       : undefined;
+  const handleDropFolder = (folderName: string, action: FolderDropAction) => {
+    const standard = standardFolderLabel(folderName);
+    if (action === "index") {
+      setHistorySection("files");
+      void openFullView("activity");
+      return;
+    }
+    if (standard) {
+      const cmd =
+        action === "organize"
+          ? `uporządkuj folder ${standard}`
+          : `co zajmuje najwięcej miejsca w ${standard}`;
+      void (windowModeRef.current === "floating" ? handleQuickCommand(cmd) : handleSubmitCommand(cmd));
+      return;
+    }
+    setCommandNotice(`Rozpoznano folder „${folderName}”. Wskaż go w Ustawienia → Pamięć i Playbooki lub wpisz polecenie.`);
+  };
+
   const dropZone = transport.extractDocument && (
     <FileDropZone
       direct={windowMode === "floating"}
       onActive={setDropActive}
+      onFolder={handleDropFolder}
       onFile={(file, intent) => {
         if (intent === "index") {
           setHistorySection("files");
@@ -3633,8 +3865,11 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           view={contextView}
           task={contextTask}
           deciding={decidingApproval}
+          onAction={(action) => void runContextAction(action)}
           onApprove={(id) => void handleDecideApproval(id, true)}
           onDeny={(id) => void handleDecideApproval(id, false)}
+          onBack={() => void runQuickContext()}
+          onOpen={openContextResult}
           onClose={() => {
             setContextView(null);
             close?.();
@@ -3648,6 +3883,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
       <main className="flex min-h-screen items-center justify-center text-fg">
         {documentInput}
         {dropZone}
+        {sentinelWatch}
         <Suspense fallback={null}>
         <FloatingGlassOrb
           state={shownOrbState}
@@ -3775,6 +4011,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           documentKey={[voiceNoteKey, screenRegion?.ref, documentSession?.key].filter(Boolean).join() || null}
           dropActive={dropActive}
           speaking={speaking}
+          liveCaptionsEnabled={desktopSettings?.orb_live_captions_enabled ?? true}
+          liveCaptionText={voiceStatus?.current_spoken_text || voiceStatus?.last_spoken_text || browserSpokenText}
           autoSpeak={autoSpeak}
           onToggleAutoSpeak={
             voiceStatus && !voiceDisabled
@@ -3785,8 +4023,58 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           onNewConversation={() => void handleNewConversation()}
           onAttachFile={attachFile}
           onSubmitCommand={(command) => void handleQuickCommand(command)}
+          onCopyAnswer={copyAnswer}
           onExpandFullPanel={() => void openChat()}
-          onOpenAetherSpace={() => void openAetherSpace()}
+          onOpenAetherSpace={ENABLE_AETHER_SPACE ? () => void openAetherSpace() : undefined}
+          onPickScreen={() => void handlePickScreen()}
+          onAskDocs={(question) => void handleAskFiles(question)}
+          onOpenHud={() => void openFullView("hud")}
+          onOpenAudit={() => void openFullView("audit")}
+          onOpenVault={() => void openFullView("vault")}
+          onOpenBriefing={() => void handleQuickCommand("/briefing")}
+          onOpenAutomation={() => {
+            setSettingsTab("automation");
+            void openFullView("settings");
+          }}
+          onOpenTrainer={openTrainer}
+          onOpenSentinel={openSentinel}
+          alertCard={sentinelCard}
+          pickPanel={
+            <Suspense fallback={<p role="status">Wczytuję…</p>}>
+              <ColorPickerPanel
+                transport={transport}
+                initialImage={pickImage}
+                compact
+                onExpandFull={() => {
+                  setPickOpen(true);
+                  void openFullView("assistant");
+                }}
+                onClose={() => {
+                  setPickImage(null);
+                  setOrbPanelRequest(null);
+                }}
+              />
+            </Suspense>
+          }
+          scratchpadPanel={
+            <Suspense fallback={<p role="status">Wczytuję…</p>}>
+              <ScratchpadPanel
+                transport={transport}
+                initialAppend={scratchpadAppend}
+                onSendToChat={(text) => {
+                  drafts.quick.set(text);
+                  setScratchpadAppend(null);
+                  setOrbPanelRequest((prev) => ({ panel: "bar", seq: (prev?.seq ?? 0) + 1 }));
+                }}
+                onClose={() => {
+                  setScratchpadAppend(null);
+                  setOrbPanelRequest(null);
+                }}
+              />
+            </Suspense>
+          }
+          onActivity={wakeOrbActivity}
+          onTrustR2Tool={(toolName) => void handleStartTrustedSession(15, [toolName])}
           onTriggerKillSwitch={() => void handleTriggerKillSwitch()}
           onToggleListening={handleToggleVoiceSession}
           onDescribeScreen={() => void handleDescribeScreen()}
@@ -3941,6 +4229,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         onStop: stopOutput,
         transport,
         onSubmit: (command) => void handleQuickCommand(command),
+        onCopyAnswer: (value) => void copyAnswer(value),
       }}
       onOpenChat={fromDock(() => void openChat())}
       onBoop={handleBoop}
@@ -4054,6 +4343,9 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
         </div>
       )}
 
+      {sentinelWatch}
+      {sentinelCard && <div className="fixed right-0 bottom-4 z-40">{sentinelCard}</div>}
+
       {contextView && (
         <div className="aether-tile-enter absolute top-16 right-4 z-30 w-80 rounded-2xl border border-edge bg-solid p-3">
           {contextPanel()}
@@ -4109,6 +4401,8 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             void handleFilterMemory(undefined, query);
           }}
           onCaptureRegion={captureRegion}
+          onOpenTrainer={openTrainer}
+          onOpenSentinel={openSentinel}
           onTask={(task) => {
             showTask(task);
             setView("assistant");
@@ -4122,6 +4416,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             setView("assistant");
           }}
           onSpeak={handleSpeak}
+          onCopyAnswer={copyAnswer}
         />
         </Suspense>
       )}
@@ -4230,7 +4525,14 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
 
             {pickOpen && (
               <div className="w-full">
-                <ColorPickerPanel transport={transport} onClose={() => setPickOpen(false)} />
+                <ColorPickerPanel
+                  transport={transport}
+                  initialImage={pickImage}
+                  onClose={() => {
+                    setPickImage(null);
+                    setPickOpen(false);
+                  }}
+                />
               </div>
             )}
 
@@ -4357,7 +4659,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
           </>
         )}
 
-        {view === "aetherspace" && (
+        {ENABLE_AETHER_SPACE && view === "aetherspace" && (
           <AetherSpace
             transport={transport}
             storeRef={arStoreRef}
@@ -4430,8 +4732,10 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
               setSettingsTab(tabId);
               setView("settings");
             }}
-            onOpenAetherSpace={() => void openAetherSpace()}
+            onOpenAetherSpace={ENABLE_AETHER_SPACE ? () => void openAetherSpace() : undefined}
             onExtensionsChanged={setInstalledExtSummary}
+            openExtensionId={extensionToOpen}
+            onExtensionOpened={extensionOpened}
             onPreparePlugin={handlePreparePlugin}
             onAcceptAndEnablePlugin={handleAcceptAndEnablePlugin}
             onRefreshPlugins={handleRefreshPlugins}
@@ -4546,7 +4850,7 @@ export default function App({ transport = httpTransport, pollIntervalMs = 250 }:
             onUpdateAetherSpace={handleUpdateAetherSpace}
             onUpdateHandSteering={handleUpdateHandSteering}
             onToggleHandSteering={handleToggleHandSteering}
-            onOpenAetherSpace={() => void openAetherSpace()}
+            onOpenAetherSpace={ENABLE_AETHER_SPACE ? () => void openAetherSpace() : undefined}
             onUpdateVoiceSettings={handleUpdateVoiceSettings}
             onTestVoiceSpeak={handleTestVoiceSpeak}
             onSpeak={handleSpeak}

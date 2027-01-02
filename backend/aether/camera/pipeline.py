@@ -1,6 +1,6 @@
-"""One camera, one owner: hands the webcam over between AetherSpace and Hand Steering.
+"""One camera, one owner: hands the webcam over between AetherSpace, Hand Steering and the CFOP trainer.
 
-Windows lets a single process stream open a webcam at a time, so both features capture through this
+Windows lets a single process stream open a webcam at a time, so all of them capture through this
 pipeline. Each run lives on its own worker thread, which is the only thread touching the device: it
 waits for the previous run to release the camera, opens it, and always releases it on the way out.
 The camera is never started by itself; nothing about a running camera is persisted.
@@ -23,7 +23,11 @@ _logger = logging.getLogger("aether.camera")
 SETTING_CAMERA_INDEX = "camera.index"
 _LEGACY_CAMERA_INDEX = "holodesk.camera_index"  # preference saved before the HoloDesk split
 
-MODE_LABELS: dict[CameraMode, str] = {"aether_space": "AetherSpace", "hand_steering": "Hand Steering"}
+MODE_LABELS: dict[CameraMode, str] = {
+    "aether_space": "AetherSpace",
+    "hand_steering": "Hand Steering",
+    "cfop_trainer": "Trener CFOP",
+}
 _OPEN_TIMEOUT_SECONDS = 20.0
 _STOP_TIMEOUT_SECONDS = 3.0
 _NO_FRAMES_SECONDS = 3.0

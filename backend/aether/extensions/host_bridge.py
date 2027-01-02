@@ -7,6 +7,7 @@ ordinary task, so the Tool Registry and the Permission Manager check and, where 
 from __future__ import annotations
 
 import time
+from functools import cached_property
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -14,7 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from aether.core.knowledge_graph import MAX_NOTES, build_graph
 from aether.core.tasks.computer_commands import tool_step
 from aether.core.tasks.models import TaskPlan
-from aether.extensions.manager import ExtensionManager, ExtensionPolicyError
+from aether.extensions.cfop_trainer import CameraArgs, CfopTrainerService, TrainerArgs, TrainerCamera, TrainerError
+from aether.extensions.manager import CAMERA_CONSENT_PREFIX, ExtensionManager, ExtensionPolicyError
+from aether.extensions.room_sentinel import SentinelArgs, SentinelError, StartOp
 from aether.tools.deep_windows import _query_nvidia_smi
 from aether.tools.models import RiskLevel, ToolError, max_risk_level
 from aether.tools.windows_control import APPROVED_WINDOWS_APPS
@@ -104,6 +107,9 @@ ACTIONS: dict[str, tuple[type[BaseModel], RiskLevel]] = {
     "orb_style": (OrbStyleArgs, RiskLevel.R0),
     "knowledge_graph": (NoArgs, RiskLevel.R2),
     "run_steps": (RunStepsArgs, RiskLevel.R2),
+    "cfop_data": (TrainerArgs, RiskLevel.R0),  # its own times and scrambles only
+    "camera": (CameraArgs, RiskLevel.R2),  # asked once, see _camera_allowed
+    "room_sentinel": (SentinelArgs, RiskLevel.R2),  # asked at every start of the watch
 }
 _SOUNDS = {"rain": "deszcz", "brown": "szum brązowy", "pink": "szum różowy", "drone": "ciepły ton"}
 
@@ -147,6 +153,18 @@ class HostBridge:
         self._gpu: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
         self._disk: tuple[float, int, int] | None = None
 
+    @cached_property
+    def _trainer(self) -> CfopTrainerService:
+        return CfopTrainerService(self._state.store)
+
+    @cached_property
+    def _trainer_camera(self) -> TrainerCamera:
+        return TrainerCamera(self._state.camera_pipeline)
+
+    def _camera_allowed(self, extension_id: str) -> bool:
+        """Consent given at the first use. Switching the extension off or removing it takes the consent back."""
+        return bool(self._state.store.get_setting(CAMERA_CONSENT_PREFIX + extension_id, ""))
+
     def run(
         self, extension_id: str, action: str, args: dict[str, Any], *, confirmed_risk: str | None, preview: bool = False
     ) -> dict[str, Any]:
@@ -162,6 +180,17 @@ class HostBridge:
         steps = self._assess(extension_id, parsed) if isinstance(parsed, RunStepsArgs) else []
         if any(step["risk"] == "R3" for step in steps):
             risk = RiskLevel.R3
+        if isinstance(parsed, CameraArgs) and (parsed.op != "start" or self._camera_allowed(extension_id)):
+            risk = RiskLevel.R0
+        if isinstance(parsed, SentinelArgs):
+            if isinstance(parsed.request, StartOp):
+                try:
+                    self._state.room_sentinel.check_start(parsed.request.camera)
+                except SentinelError as exc:
+                    raise ExtensionPolicyError(str(exc)) from exc
+                steps = [{"title": f"Połącz z kamerą {parsed.request.camera}", "risk": "R2"}]
+            else:
+                risk = RiskLevel.R0
         if preview:
             return {"action": action, "risk": risk.value, "steps": steps}
         if risk is RiskLevel.R3 and confirmed_risk != "R3" or risk is RiskLevel.R2 and confirmed_risk not in {"R2", "R3"}:
@@ -169,6 +198,20 @@ class HostBridge:
         if risk is not RiskLevel.R0:
             self._manager.audit_host_action(extension_id, risk.value, f"Akcja '{action}' po potwierdzeniu {confirmed_risk}.")
 
+        if isinstance(parsed, CameraArgs):
+            if risk is not RiskLevel.R0:
+                self._state.store.set_setting(CAMERA_CONSENT_PREFIX + extension_id, "R2")
+            return {"action": action, "result": self._trainer_camera.handle(parsed)}
+        if isinstance(parsed, TrainerArgs):
+            try:
+                return {"action": action, "result": self._trainer.handle(parsed)}
+            except TrainerError as exc:
+                raise ExtensionPolicyError(str(exc)) from exc
+        if isinstance(parsed, SentinelArgs):
+            try:
+                return {"action": action, "result": self._state.room_sentinel.handle(parsed)}
+            except SentinelError as exc:
+                raise ExtensionPolicyError(str(exc)) from exc
         if action == "metrics":
             return {"action": action, "result": self._metrics()}
         if isinstance(parsed, OrbStyleArgs):

@@ -6,17 +6,18 @@ from collections import deque
 
 from aether.voice.segmenter import rms_pcm16
 
-# Speech at the microphone while something plays has to be clearly louder than ordinary quiet speech.
-_MIN_LEVEL = 0.03
-_OVER_ECHO = 1.9
-_NEEDED_MS = 240.0
-_LEARN_MS = 400.0
-_KEEP_MS = 640.0
+# Speech at the microphone while something plays has to be clearly louder than the speaker echo.
+_MIN_LEVEL = 0.018
+_OVER_ECHO = 1.55
+_NEEDED_MS = 220.0
+_LEARN_MS = 240.0
+_KEEP_MS = 800.0
 _OUTPUT_AUDIBLE = 0.04
+_MAX_ECHO = 0.12
 
 
 class BargeInGate:
-    """Learns how loud the speakers are at the microphone and opens only for something much louder.
+    """Learns how loud the speakers are at the microphone and opens for user speech without ratcheting.
 
     With headphones the learned echo is near zero and the plain threshold applies.
     """
@@ -49,7 +50,10 @@ class BargeInGate:
         playing = output_level > _OUTPUT_AUDIBLE
         if playing and self._learned_ms < _LEARN_MS:
             self._learned_ms += block_ms
-            self._echo = max(self._echo, level)
+            if self._echo == 0.0:
+                self._echo = min(_MAX_ECHO, level)
+            else:
+                self._echo = min(_MAX_ECHO, self._echo + 0.35 * (level - self._echo))
             self._over_ms = 0.0
             return None
         if level > self.threshold:
@@ -61,6 +65,9 @@ class BargeInGate:
             return None
         self._over_ms = 0.0
         if playing:
-            # Follows a louder passage of the reply at once and forgets it slowly.
-            self._echo = max(level, self._echo * 0.99)
+            # Adapt slowly only to steady background echo; never ratchet up on speech onset.
+            if level < self.threshold * 0.75:
+                self._echo = min(_MAX_ECHO, 0.96 * self._echo + 0.04 * level)
+        else:
+            self._echo *= 0.95
         return None

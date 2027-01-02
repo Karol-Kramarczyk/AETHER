@@ -203,7 +203,7 @@ def test_sqlite_migrates_v6_to_v7_preserving_all_existing_data(tmp_path: Path) -
     migrated.initialize()
 
     stats = migrated.get_stats()
-    assert stats["schema_version"] == CURRENT_SCHEMA_VERSION == 14
+    assert stats["schema_version"] == CURRENT_SCHEMA_VERSION == 15
     assert stats["session_count"] == 1
     assert stats["event_count"] == 1
     assert stats["memory_count"] == 1

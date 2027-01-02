@@ -1,4 +1,6 @@
-import { t } from "../services/i18n";
+import { ENABLE_AETHER_SPACE } from "../config/features";
+import { getLanguage, t } from "../services/i18n";
+import { instantAnswers } from "../services/instantAnswer";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { errorText } from "../services/errors";
@@ -17,6 +19,7 @@ import type {
   Workspace,
 } from "../types/system";
 import { ClipboardHistoryList } from "./ClipboardHistoryList";
+import { ColorSwatch } from "./InstantAnswers";
 import { PluginPanel } from "./plugins/PluginPanel";
 import { SETTINGS_TABS, type SettingsTabId } from "./settings/SettingsSidebar";
 import { SECONDARY_BUTTON } from "./settings/ui";
@@ -47,6 +50,8 @@ interface PaletteItem {
   label: string;
   hint?: string;
   keywords?: string;
+  /** Color of a small sample before the label. */
+  swatch?: string;
   /** Stays in the palette after running, e.g. when it opens a plugin. */
   keepOpen?: boolean;
   run: () => Promise<unknown> | unknown;
@@ -65,10 +70,15 @@ export interface CommandPaletteProps {
   onOpenConversation: (conversation: ConversationResponse) => void;
   onSearchMemory: (query: string) => void;
   onCaptureRegion?: () => void;
+  /** Present when the CFOP trainer extension is installed and on. */
+  onOpenTrainer?: () => void;
+  onOpenSentinel?: () => void;
   onTask: (task: TaskRecord) => void;
   /** Ordinary text or a "/" command. */
   onSubmitCommand: (command: string) => void;
   onSpeak?: (text: string) => void;
+  /** Copies the result of a calculation or a conversion and confirms it by the Orb. */
+  onCopyAnswer?: (value: string) => Promise<void>;
 }
 
 interface Found {
@@ -88,9 +98,12 @@ export function CommandPalette({
   onOpenConversation,
   onSearchMemory,
   onCaptureRegion,
+  onOpenTrainer,
+  onOpenSentinel,
   onTask,
   onSubmitCommand,
   onSpeak,
+  onCopyAnswer,
 }: CommandPaletteProps) {
   const [view, setView] = useState<PaletteView>(initialView);
   const [query, setQuery] = useState("");
@@ -193,7 +206,9 @@ export function CommandPalette({
   }, [slash, text, transport]);
 
   const fixedItems: PaletteItem[] = [
-    { id: "space", group: "Przejdź do", label: "AetherSpace", keywords: "ar przestrzen kamera", run: () => onNavigate("aetherspace") },
+    ...(ENABLE_AETHER_SPACE
+      ? [{ id: "space", group: "Przejdź do", label: "AetherSpace", keywords: "ar przestrzen kamera", run: () => onNavigate("aetherspace") }]
+      : []),
     { id: "assistant", group: "Przejdź do", label: "Czat", keywords: "asystent assistant glowny panel", run: () => onNavigate("assistant") },
     { id: "plugins", group: "Przejdź do", label: "Wtyczki", keywords: "plugins rozszerzenia", run: () => onNavigate("plugins") },
     { id: "activity", group: "Przejdź do", label: "Historia zadań", keywords: "activity aktywnosc zdarzenia bezpieczenstwa", run: () => onNavigate("activity") },
@@ -218,6 +233,12 @@ export function CommandPalette({
       : []),
     ...(enabled.some((plugin) => plugin.id === "flashcard-deck")
       ? [{ id: "study", group: "Akcje", label: "Powtórz fiszki", hint: "Znowu / Trudne / Dobrze / Łatwo", keywords: "nauka powtorka talia", keepOpen: true, run: () => setView({ kind: "plugin", id: "flashcard-deck", tool: "study" }) }]
+      : []),
+    ...(onOpenTrainer
+      ? [{ id: "cfop-trainer", group: "Akcje", label: "Trener kostki (CFOP)", keywords: "rubik cube 3x3 stoper scramble ll speedcubing", run: onOpenTrainer }]
+      : []),
+    ...(onOpenSentinel
+      ? [{ id: "room-sentinel", group: "Akcje", label: "Strażnik Korytarza", keywords: "room sentinel kamera telefon monitoring ktos idzie alert", run: onOpenSentinel }]
       : []),
     ...(onCaptureRegion
       ? [{ id: "region", group: "Akcje", label: "Zaznacz obszar ekranu", hint: "OCR lub Gemini (R2)", keywords: "wycinek zrzut screenshot ocr", run: onCaptureRegion }]
@@ -307,6 +328,17 @@ export function CommandPalette({
     // Groups stay together, in the order of their best match.
     const order = [...new Set(items.map((item) => item.group))];
     items = order.flatMap((group) => items.filter((item) => item.group === group));
+    if (onCopyAnswer) {
+      const answers = instantAnswers(text, getLanguage()).map(({ id, value, hint, swatch }, position) => ({
+        id: `answer-${id}`,
+        group: "Wynik",
+        label: value,
+        hint: position === 0 ? `Enter kopiuje · ${hint}` : hint,
+        swatch,
+        run: () => onCopyAnswer(value),
+      }));
+      items.unshift(...answers);
+    }
     items.push({
       id: "ask",
       group: "Zapytaj",
@@ -407,7 +439,14 @@ export function CommandPalette({
                       position === selected ? "bg-accent/30" : ""
                     }`}
                   >
-                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className={`min-w-0 truncate ${item.id.startsWith("answer-") ? "font-mono text-sm" : ""}`}>
+                      {item.swatch && (
+                        <span className="mr-2 inline-flex align-middle">
+                          <ColorSwatch color={item.swatch} />
+                        </span>
+                      )}
+                      {item.label}
+                    </span>
                     {item.hint && <span className="max-w-[45%] shrink-0 truncate text-muted">{item.hint}</span>}
                   </button>
                 </li>

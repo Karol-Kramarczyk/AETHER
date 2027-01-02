@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aether.ai.protocol import concise_process_spoken_summary, short_process_name
 from aether.config.logging_setup import redact_text
 from aether.tools.models import (
     RiskLevel,
@@ -1330,6 +1331,53 @@ def _always_available(_ctx: ToolExecutionContext) -> tuple[bool, str | None]:
 
 ACTIVE_WINDOW = "aktywne okno"
 
+_APP_SUFFIXES: tuple[tuple[str, str], ...] = (
+    ("mozilla firefox", "Firefox"),
+    ("google chrome", "Chrome"),
+    ("microsoft edge", "Edge"),
+    ("visual studio code", "VS Code"),
+    ("windows terminal", "Windows Terminal"),
+    ("eksplorator plików", "Eksplorator plików"),
+    ("file explorer", "File Explorer"),
+    ("notatnik", "Notatnik"),
+    ("notepad", "Notepad"),
+    ("kalkulator", "Kalkulator"),
+    ("calculator", "Calculator"),
+    ("spotify", "Spotify"),
+    ("discord", "Discord"),
+    ("steam", "Steam"),
+)
+_SNAP_PL: dict[str, str] = {
+    "left": "po lewej",
+    "right": "po prawej",
+    "maximize": "pełny ekran",
+    "center": "na środek",
+}
+
+
+def short_window_name(title: str | None, process_name: str | None = None) -> str:
+    """Short human program name for Orb/TTS instead of a full browser tab title."""
+    proc = (process_name or "").strip()
+    if proc:
+        return short_process_name(proc)
+    raw = redact_text((title or "").strip())
+    if not raw:
+        return "okno"
+    for sep in (" — ", " – ", " - "):
+        if sep in raw:
+            tail = raw.rsplit(sep, 1)[-1].strip()
+            low = tail.lower()
+            for needle, pretty in _APP_SUFFIXES:
+                if needle in low:
+                    return pretty
+            if 2 <= len(tail) <= 32:
+                return tail
+    low = raw.lower()
+    for needle, pretty in _APP_SUFFIXES:
+        if needle in low:
+            return pretty
+    return raw[:36]
+
 
 def _find_window(title: str, ctx: ToolExecutionContext, *, wait: float = 0.0) -> Window | None:
     if title.lower() == ACTIVE_WINDOW:
@@ -1351,14 +1399,14 @@ def _window_action(args: WindowsManageArgs, ctx: ToolExecutionContext) -> dict[s
     if window is None:
         raise ToolExecutionError(f"Nie znaleziono okna pasującego do '{args.title or ACTIVE_WINDOW}'.")
     result |= {"window": _describe_window(window)}
-    name = result["window"]["title"] or window.process_name
+    name = short_window_name(result["window"]["title"], window.process_name)
     if args.action == "active":
-        return result | {"moved": True, "summary": f"Aktywne okno: „{name}” ({window.process_name})."}
+        return result | {"moved": True, "summary": f"Aktywne okno: {name}."}
     if args.action == "focus":
         ctx.computer.focus(window)
-        return result | {"moved": True, "summary": f"Przełączono na okno „{name}”."}
+        return result | {"moved": True, "summary": f"Przełączono na {name}."}
     done = ctx.computer.backend.minimize(window.hwnd)
-    return result | {"moved": done, "summary": f"Zminimalizowano okno „{name}”."}
+    return result | {"moved": done, "summary": f"Zminimalizowano {name}."}
 
 
 def _windows_scope(args: BaseModel, ctx: ToolExecutionContext) -> ScopeAssessment:
@@ -1464,7 +1512,18 @@ def _windows_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, An
     else:
         mon = res.get("monitor_index")
         pos = res.get("snap_position")
-        summary = f"Przeniesiono okno '{res.get('title', args.title)}' na monitor {mon} ({pos})."
+        short_name = short_window_name(str(res.get("title") or args.title), res.get("process_name"))
+        if args.action == "move" or pos is None or (args.monitor_index is not None and args.snap_position is None):
+            summary = f"Przeniesiono {short_name} na monitor {mon}."
+        elif pos == "maximize":
+            summary = f"Zmaksymalizowano {short_name}."
+        else:
+            pos_pl = _SNAP_PL.get(str(pos), str(pos))
+            summary = (
+                f"Przeniesiono {short_name} na monitor {mon} ({pos_pl})."
+                if args.monitor_index is not None
+                else f"Ustawiono {short_name} {pos_pl}."
+            )
     return {
         **res,
         "action": args.action,
@@ -1663,6 +1722,7 @@ def _processes_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, 
         top_names = ", ".join(
             f"{p.get('name')} ({p.get('memory_mb', 0)} MB)" for p in procs[:3]
         ) or "brak danych"
+        english = ctx.pc is not None and getattr(ctx.pc, "language", lambda: "pl")() == "en"
         return {
             **res,
             "action": "top",
@@ -1670,6 +1730,7 @@ def _processes_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str, 
             "supported": bool(res.get("supported")),
             "count": len(procs),
             "summary": f"Top {len(procs)} procesów ({args.sort_by.upper()}): {top_names}.",
+            "spoken_summary": concise_process_spoken_summary(procs, sort_by=args.sort_by, english=english),
         }
 
     # Defense-in-depth denylist check inside handler before calling adapter.

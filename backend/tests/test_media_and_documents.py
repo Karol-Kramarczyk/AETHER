@@ -487,7 +487,7 @@ def test_document_reaches_gemini_only_after_consent_and_with_masked_secrets(tmp_
 
 def test_shortcut_auto_speak_and_media_diagnostics(tmp_path: Path) -> None:
     with _client(tmp_path, []) as client:
-        assert client.get("/api/v1/system/desktop-settings").json()["command_bar_shortcut"] == "Ctrl+Alt+O"
+        assert client.get("/api/v1/system/desktop-settings").json()["command_bar_shortcut"] == "Alt+P"
         changed = client.post("/api/v1/system/desktop-settings", json={"command_bar_shortcut": "disabled"})
         assert changed.json()["command_bar_shortcut"] == "disabled"
         assert (
@@ -500,6 +500,6 @@ def test_shortcut_auto_speak_and_media_diagnostics(tmp_path: Path) -> None:
         assert client.post("/api/v1/voice/pause-listening").status_code == 200
 
         tools = {t["name"]: t for t in client.get("/api/v1/diagnostics").json()["tools"]}
-        assert {"voice_speaker", "wake_word", "double_clap", "aether_space", "hand_steering", "gemini_api"} <= tools.keys()
+        assert {"voice_speaker", "wake_word", "double_clap", "hand_steering", "gemini_api"} <= tools.keys()
         assert tools["double_clap"]["available"] is False, "no microphone -> honest 'unavailable'"
         assert tools["gemini_api"]["available"] is True and FAKE_KEY not in json.dumps(tools)

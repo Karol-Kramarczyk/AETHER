@@ -9,7 +9,7 @@ import type {
 } from "../types/system";
 import { CommandInput } from "./CommandInput";
 import { FloatingGlassOrb } from "./FloatingGlassOrb";
-import { QuickContextBubble } from "./QuickContextBubble";
+import { QuickContextBubble, type QuickContextView } from "./QuickContextBubble";
 import { CustomPromptCard } from "./settings/CustomPromptCard";
 import { describeStep, kindOf } from "./settings/sceneSteps";
 import { ShortcutsCard } from "./settings/ShortcutsCard";
@@ -90,7 +90,7 @@ describe("microphone switch", () => {
 
 describe("global shortcuts", () => {
   const settings = {
-    command_bar_shortcut: "Ctrl+Alt+O", mic_shortcut: "Ctrl+Shift+M", scene_shortcut: "Ctrl+Alt+N", context_shortcut: "disabled",
+    command_bar_shortcut: "Alt+P", mic_shortcut: "Ctrl+Shift+M", scene_shortcut: "Ctrl+Alt+N", context_shortcut: "disabled",
   } as DesktopSettings;
 
   it("know what already uses the keys", () => {
@@ -106,6 +106,7 @@ describe("global shortcuts", () => {
     const event = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
     expect(pressed(event({ code: "KeyM", ctrlKey: true, shiftKey: true }), "Ctrl+Shift+M")).toBe(true);
     expect(pressed(event({ code: "KeyM", ctrlKey: true, shiftKey: true, altKey: true }), "Ctrl+Shift+M")).toBe(false);
+    expect(pressed(event({ code: "KeyP", altKey: true }), "Alt+P")).toBe(true);
     expect(pressed(event({ code: "F8" }), "F8")).toBe(true);
     expect(pressed(event({ code: "F8" }), "disabled")).toBe(false);
   });
@@ -223,20 +224,61 @@ describe("starter scenes", () => {
   });
 });
 
-describe("quick context", () => {
-  it("shows the local verdict, then the consent, then the answer", () => {
+describe("quick clipboard actions by the Orb", () => {
+  const result = {
+    kind: "error" as const, title: "Wykryto błąd", detail: "ZeroDivisionError · main.py:12", preview: "Traceback …", char_count: 90, ai_ready: true,
+  };
+  const actions = { onAction: noop, onApprove: noop, onDeny: noop, onBack: noop, onOpen: noop, onClose: noop };
+  const show = (view: QuickContextView, more: Partial<typeof actions> = {}, current: TaskRecord | null = null) => (
+    <QuickContextBubble view={view} task={current} deciding={false} {...actions} {...more} />
+  );
+
+  it("offers five actions on the text and starts only the chosen one", () => {
+    const onAction = vi.fn();
+    const view = render(show({ busy: false, result, error: null }, { onAction }));
+    const names = within(screen.getByRole("group", { name: "Akcje na schowku" })).getAllByRole("button").map((item) => item.firstChild?.textContent);
+    expect(names).toEqual(["Przetłumacz (PL ↔ EN)", "Popraw styl i gramatykę", "Skróć (TL;DR)", "Wyjaśnij prosto", "Zapisz do /note"]);
+    expect(screen.getByTestId("quick-context-preview")).toHaveTextContent("Traceback");
+    expect(screen.getByTestId("quick-context-translate")).toHaveFocus();
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("quick-context-shorten"));
+    expect(onAction).toHaveBeenCalledExactlyOnceWith("shorten");
+    // Without a Gemini key the local action still works.
+    view.rerender(show({ busy: false, result: { ...result, ai_ready: false }, error: null }, { onAction }));
+    expect(screen.getByTestId("quick-context-fix")).toBeDisabled();
+    expect(screen.getByTestId("quick-context-note")).toBeEnabled();
+    expect(screen.getByTestId("quick-context")).toHaveTextContent("klucza Google Gemini");
+  });
+
+  it("copies the answer with one click, opens it on request and tells about a refusal", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    const [onOpen, onBack] = [vi.fn(), vi.fn()];
+    const chosen = { busy: false, result, error: null, action: "translate" as const };
+    const task = (changes: object) => ({ id: "t", ...changes }) as unknown as TaskRecord;
+    const view = render(show(chosen, { onOpen, onBack }, task({ status: "completed", result: { content: "Good morning" } })));
+    fireEvent.click(screen.getByRole("button", { name: "Kopiuj" }));
+    expect(writeText).toHaveBeenCalledWith("Good morning");
+    expect(await screen.findByRole("button", { name: "Skopiowano" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("quick-context-open"));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    view.rerender(show(chosen, { onOpen, onBack }, task({ status: "cancelled" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Tekst nie został wysłany");
+    fireEvent.click(screen.getByTestId("quick-context-back"));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for consent before the answer", () => {
     const onApprove = vi.fn();
-    const result = { kind: "error" as const, title: "Wykryto błąd", detail: "ZeroDivisionError · main.py:12", task: null, note: null };
     const task = (changes: object) => ({ id: "t", status: "waiting_for_approval", ...changes }) as unknown as TaskRecord;
     const approval = {
       id: "a", risk_level: "R2", tool_name: "clipboard.ai", operation_summary: "Analiza", expected_effect: "Analiza",
       target_resources: [], reversible: true, sends_data_externally: true,
     };
-    const bubble = (current: TaskRecord | null) => (
-      <QuickContextBubble view={{ busy: false, result, error: null }} task={current} deciding={false} onApprove={onApprove} onDeny={noop} onClose={noop} />
-    );
+    const bubble = (current: TaskRecord | null) => show({ busy: false, result, error: null, action: "explain" }, { onApprove }, current);
     const view = render(bubble(task({ pending_approval: approval })));
-    expect(screen.getByTestId("quick-context-detail")).toHaveTextContent("main.py:12");
+    expect(screen.queryByTestId("quick-context-answer")).not.toBeInTheDocument();
     expect(screen.getByTestId("consent-rows")).toHaveTextContent("Wysyła dane poza komputer");
     fireEvent.click(screen.getByText("Zatwierdź"));
     expect(onApprove).toHaveBeenCalledWith("a");

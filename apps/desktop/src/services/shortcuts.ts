@@ -4,6 +4,8 @@ export const KILL_SWITCH_KEYS = "Ctrl+Alt+F9";
 export const PUSH_TO_TALK_KEYS = "Ctrl+Shift+Space";
 export const DEFAULT_MIC_KEYS: GlobalShortcut = "Ctrl+Shift+M";
 
+export const DEFAULT_COMMAND_BAR_KEYS = "Alt+P";
+
 /** The same list as in the backend and in the shell. */
 export const GLOBAL_SHORTCUTS: GlobalShortcut[] = [
   "Ctrl+Shift+M", "Ctrl+Alt+M", "Ctrl+Alt+N", "Ctrl+Alt+E", "Ctrl+Alt+G", "Ctrl+Alt+Q", "Ctrl+Shift+E", "Ctrl+Alt+F8", "F8",
@@ -30,10 +32,10 @@ export function shortcutOwner(
     [KILL_SWITCH_KEYS, "Kill-Switch"],
     [PUSH_TO_TALK_KEYS, "Push-to-Talk"],
     [pushToTalk, "Push-to-Talk"],
-    [settings?.command_bar_shortcut ?? "Ctrl+Alt+O", "Pasek poleceń Orba"],
+    [settings?.command_bar_shortcut ?? DEFAULT_COMMAND_BAR_KEYS, "Pasek poleceń Orba"],
     [field === "mic_shortcut" ? undefined : settings?.mic_shortcut ?? DEFAULT_MIC_KEYS, "Wyciszenie mikrofonu"],
     [field === "scene_shortcut" ? undefined : settings?.scene_shortcut, "Scena"],
-    [field === "context_shortcut" ? undefined : settings?.context_shortcut, "Szybka akcja kontekstowa"],
+    [field === "context_shortcut" ? undefined : settings?.context_shortcut, "Szybkie akcje schowka przy Orbie"],
   ];
   return owners.find(([taken]) => taken?.toLowerCase() === keys.toLowerCase())?.[1] ?? null;
 }
@@ -45,10 +47,14 @@ export function pressed(event: KeyboardEvent, keys: string | undefined): boolean
   }
   const parts = keys.split("+");
   const key = parts[parts.length - 1];
+  const code = key.length === 1 ? `Key${key}` : key;
+  if (keys === "Alt+P") {
+    return event.altKey && !event.shiftKey && event.code === "KeyP";
+  }
   return (
     event.ctrlKey === parts.includes("Ctrl") &&
     event.shiftKey === parts.includes("Shift") &&
     event.altKey === parts.includes("Alt") &&
-    event.code === (key.length === 1 ? `Key${key}` : key)
+    event.code === code
   );
 }

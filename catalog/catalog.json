@@ -313,11 +313,72 @@
       "description_en": "A 60-second review sprint from pasted term — definition pairs, with missed cards repeated and export to Markdown and printable HTML."
     },
     {
+      "id": "cfop-trainer",
+      "name": "Trener kostki 3x3x3 (CFOP)",
+      "version": "1.1.0",
+      "category": "hobby",
+      "description": "Trening ostatniej warstwy z puli 100 scrambli i pełnych ułożeń: stoper WCA, etapy CFOP, Ao5, Ao12 i Ao50, wykres postępu, ściąga 2-Look oraz start i stop dłońmi przed kamerą. O kamerę pyta przy pierwszym użyciu.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R2",
+      "permissions": [
+        "os_control"
+      ],
+      "host_services": [
+        "cfop_data",
+        "camera"
+      ],
+      "xp_cost": 0,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "b3ac3f8c720f70ed66fdf9bac65f5665395d44c716e253638c8faf09a5ff5d22",
+      "size_bytes": 19520,
+      "package_file": "packages/cfop-trainer-1.1.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "3x3x3 Cube Trainer (CFOP)",
+      "description_en": "Last layer training from a pool of 100 scrambles and full solves: WCA timer, CFOP stages, Ao5, Ao12 and Ao50, a progress chart, a 2-Look cheat sheet, and start and stop with your hands in front of the camera. It asks for the camera at the first use."
+    },
+    {
+      "id": "room-sentinel",
+      "name": "Strażnik Korytarza",
+      "version": "1.0.0",
+      "category": "system",
+      "description": "Zapasowy telefon w domowej sieci Wi-Fi jako kamera: AETHER wykrywa na tym komputerze tylko ludzi, mówi „Ktoś idzie.” i pokazuje małe zdjęcie przy Orbie. Obraz zostaje w pamięci tego komputera, a adresy spoza sieci domowej są zablokowane.",
+      "min_aether_version": "1.0.0",
+      "max_risk": "R2",
+      "permissions": [
+        "network"
+      ],
+      "host_services": [
+        "room_sentinel"
+      ],
+      "xp_cost": 0,
+      "python_deps": [],
+      "python_deps_size_mb": 0.0,
+      "ui_mode": "sandbox_html",
+      "entry_backend": null,
+      "entry_ui": "ui/index.html",
+      "heavy": false,
+      "heavy_label": null,
+      "sha256": "ac108ca9e0789eba42afa4898b6f90bf005aad95f2a153bd608a8c5afe045d0a",
+      "size_bytes": 3548760,
+      "package_file": "packages/room-sentinel-1.0.0.aext",
+      "installable": true,
+      "builtin_plugin_id": null,
+      "name_en": "Room Sentinel",
+      "description_en": "A spare phone in your home Wi-Fi network becomes a camera: AETHER finds only people, on this computer, says “Someone is coming.” and shows a small picture by the Orb. The picture stays in the memory of this computer, and addresses outside the home network are blocked."
+    },
+    {
       "id": "ultra-orb-forge",
       "name": "Kuźnia Orba",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "hobby",
-      "description": "Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
+      "description": "Cztery skórki Orba (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) i styl oczu z podglądem wszystkich 11 stanów. Zmienia tylko kolory, więc nie obciąża karty graficznej.",
       "min_aether_version": "1.0.0",
       "max_risk": "R0",
       "permissions": [],
@@ -332,13 +393,13 @@
       "entry_ui": "ui/index.html",
       "heavy": false,
       "heavy_label": null,
-      "sha256": "d3cbe382c5edb7200e20b4545a061c09ee5fdfd3b5b6c944837256455a7a3305",
-      "size_bytes": 5629,
-      "package_file": "packages/ultra-orb-forge-1.0.0.aext",
+      "sha256": "affdbc8ecdcabb7ec3c88c34878ca99c082b5e28cd5f746145822a730943f29f",
+      "size_bytes": 12932,
+      "package_file": "packages/ultra-orb-forge-1.1.0.aext",
       "installable": true,
       "builtin_plugin_id": null,
       "name_en": "Orb Forge",
-      "description_en": "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style. Only colours change, so the graphics card does no extra work."
+      "description_en": "Four Orb skins (Obsidian Eclipse, Cryo Prism, Solar Ember, Ghost Violet) and an eye style, with a live preview of all 11 states. Only colours change, so the graphics card does no extra work."
     },
     {
       "id": "ultra-command-center",

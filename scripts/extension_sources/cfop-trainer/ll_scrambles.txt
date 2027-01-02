@@ -1,0 +1,100 @@
+1. R U R' U R U2 R' U F R U R' U' F'
+2. F U R U' R' F' U' R U2 R' U' R U' R'
+3. R U R' U' R' F R F' U2 R U R' U R U2 R'
+4. F R U R' U' F' U R' U' R U' R' U2 R
+5. R U2 R' U' R U' R' U F' L' U' L U F
+6. L' U' L U' L' U2 L U' F R U R' U' F'
+7. F R' F' R U R U' R' U R U2 R' U' R U' R'
+8. R2 D R' U2 R D' R' U2 R' U F U R U' R' F'
+9. R U2 R2 U' R2 U' R2 U2 R U' F R U R' U' F'
+10. F' U' L' U L F U2 R U R' U R U2 R'
+11. R' U2 R U R' U R U F R U R' U' F'
+12. F R U R' U' R U R' U' F' U' R U R' U R U2 R'
+13. R U R' U R U' R' U R U2 R' U F U R U' R' F'
+14. L' U2 L U L' U L U2 R U R' U' R' F R F'
+15. F R U R' U' F' U' R U R' U' R' F R F'
+16. R' U' R U' R' U2 R U F' U' L' U L F
+17. F' L' U' L U F U' R U2 R' U' R U' R'
+18. R U R' U R U2 R' U2 F U R U' R' F'
+19. F U R U' R' F' U R U R' U' R' F R F'
+20. R U2 R' U' R U' R' U' F R' F' R U R U' R'
+21. R U R' U' R' F R F' U F R U R' U' F'
+22. F R' F' R U R U' R' U2 L' U' L U' L' U2 L
+23. L' U' L U' L' U2 L U R2 D R' U2 R D' R' U2 R'
+24. R2 D R' U2 R D' R' U2 R' U' F' L' U' L U F
+25. R U2 R2 U' R2 U' R2 U2 R U2 F' U' L' U L F
+26. F R U R' U' F' U2 R' U2 R U R' U R
+27. R' U2 R U R' U R U' F U R U' R' F'
+28. F U R U' R' F' U2 L' U2 L U L' U L
+29. R U R' U R U2 R' U' F' L' U' L U F
+30. R U2 R' U' R U' R' U2 F R U R' U' F'
+31. F' L' U' L U F U R U R' U' R' F R F'
+32. F' U' L' U L F U' R' U' R U' R' U2 R
+33. R' U' R U' R' U2 R U2 F R' F' R U R U' R'
+34. R U R' U' R' F R F' U' R U2 R' U' R U' R'
+35. F R' F' R U R U' R' U F R U R' U' F'
+36. L' U' L U' L' U2 L U2 F U R U' R' F'
+37. L' U2 L U L' U L U' F' L' U' L U F
+38. R2 D R' U2 R D' R' U2 R' U2 R U R' U' R' F R F'
+39. R U2 R2 U' R2 U' R2 U2 R U F R' F' R U R U' R'
+40. R U R' U R U' R' U R U2 R' U' F' U' L' U L F
+41. F R U R' U' R U R' U' F' U R' U2 R U R' U R
+42. R U R' U R U2 R' U F R' F' R U R U' R'
+43. F R U R' U' F' U L' U' L U' L' U2 L
+44. F U R U' R' F' U' R' U' R U' R' U2 R
+45. R U2 R' U' R U' R' U R U R' U' R' F R F'
+46. R' U' R U' R' U2 R U' F R U R' U' F'
+47. R' U2 R U R' U R U2 F' L' U' L U F
+48. F' L' U' L U F U2 R U R' U R U2 R'
+49. F' U' L' U L F U L' U2 L U L' U L
+50. R U R' U' R' F R F' U2 F U R U' R' F'
+51. F R' F' R U R U' R' U' F' U' L' U L F
+52. L' U' L U' L' U2 L U R U R' U' R' F R F'
+53. L' U2 L U L' U L U F R U R' U' F'
+54. R2 D R' U2 R D' R' U2 R' U F R U R' U' F'
+55. R U2 R2 U' R2 U' R2 U2 R U' R U R' U' R' F R F'
+56. R U R' U R U' R' U R U2 R' U2 F R U R' U' F'
+57. F R U R' U' R U R' U' F' U' L' U' L U' L' U2 L
+58. R U R' U R U2 R' U' F R U R' U' R U R' U' F'
+59. F R U R' U' F' U2 R U2 R2 U' R2 U' R2 U2 R
+60. F U R U' R' F' U R2 D R' U2 R D' R' U2 R'
+61. R U2 R' U' R U' R' U' F R U R' U' R U R' U' F'
+62. R' U' R U' R' U2 R U F R U R' U' R U R' U' F'
+63. R' U2 R U R' U R U' R U R' U' R' F R F'
+64. F' L' U' L U F U' R2 D R' U2 R D' R' U2 R'
+65. F' U' L' U L F U R U2 R2 U' R2 U' R2 U2 R
+66. R U R' U' R' F R F' U L' U2 L U L' U L
+67. F R' F' R U R U' R' U2 R' U' R U' R' U2 R
+68. L' U' L U' L' U2 L U' F' U' L' U L F
+69. L' U2 L U L' U L U2 F R' F' R U R U' R'
+70. R2 D R' U2 R D' R' U2 R' U' F R' F' R U R U' R'
+71. R U2 R2 U' R2 U' R2 U2 R U F U R U' R' F'
+72. R U R' U R U' R' U R U2 R' U' F R' F' R U R U' R'
+73. F R U R' U' R U R' U' F' U2 R U2 R' U' R U' R'
+74. R U R' U R U2 R' U2 F' U' L' U L F
+75. F R U R' U' F' U' L' U2 L U L' U L
+76. F U R U' R' F' U2 R' U2 R U R' U R
+77. R U2 R' U' R U' R' U F U R U' R' F'
+78. R' U' R U' R' U2 R U2 F R U R' U' F'
+79. R' U2 R U R' U R U F' U' L' U L F
+80. F' L' U' L U F U' L' U' L U' L' U2 L
+81. F' U' L' U L F U2 R U R' U' R' F R F'
+82. R U R' U' R' F R F' U' F' L' U' L U F
+83. F R' F' R U R U' R' U R' U2 R U R' U R
+84. L' U' L U' L' U2 L U2 R U R' U' R' F R F'
+85. L' U2 L U L' U L U' F U R U' R' F'
+86. R2 D R' U2 R D' R' U2 R' U2 F R U R' U' F'
+87. R U2 R2 U' R2 U' R2 U2 R U' F' L' U' L U F
+88. R U R' U R U' R' U R U2 R' U R U R' U' R' F R F'
+89. F R U R' U' R U R' U' F' U F' L' U' L U F
+90. R U R' U R U2 R' U' R U R' U' R' F R F'
+91. F R U R' U' F' U R U2 R' U' R U' R'
+92. F U R U' R' F' U' R U R' U R U2 R'
+93. R U2 R' U' R U' R' U2 L' U' L U' L' U2 L
+94. R' U' R U' R' U2 R U' F' L' U' L U F
+95. R' U2 R U R' U R U F R' F' R U R U' R'
+96. F' L' U' L U F U2 F R U R' U' F'
+97. F' U' L' U L F U' F U R U' R' F'
+98. R U R' U' R' F R F' U2 F' U' L' U L F
+99. F R' F' R U R U' R' U' F R U R' U' F'
+100. L' U2 L U L' U L U2 R U2 R2 U' R2 U' R2 U2 R

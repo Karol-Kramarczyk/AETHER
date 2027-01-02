@@ -549,6 +549,47 @@ class PcSystem:
                 continue
         return found
 
+    def query_service(self, query: str) -> list[dict[str, str]]:
+        """Find one or more Windows services by service name, display name, or common alias."""
+        import psutil
+
+        aliases = {
+            "spooler": "spooler",
+            "print spooler": "spooler",
+            "bufor wydruku": "spooler",
+            "drukarka": "spooler",
+            "windows update": "wuauserv",
+            "wuauserv": "wuauserv",
+            "defender": "windefend",
+            "windows defender": "windefend",
+            "docker": "com.docker.service",
+            "audio": "audiosrv",
+            "dzwiek": "audiosrv",
+            "bluetooth": "bthserv",
+            "dhcp": "dhcp",
+            "dns": "dnscache",
+            "wlan": "wlansvc",
+            "wifi": "wlansvc",
+        }
+        cleaned = " ".join(query.strip().lower().split())
+        target = aliases.get(cleaned, cleaned)
+        exact: list[dict[str, str]] = []
+        partial: list[dict[str, str]] = []
+        for service in psutil.win_service_iter():
+            try:
+                name = service.name()
+                label = service.display_name()
+                status = service.status()
+            except psutil.Error:
+                continue
+            low_name, low_label = name.lower(), label.lower()
+            row = {"name": name, "label": label, "status": status}
+            if low_name == target or low_label == target or low_name == cleaned or low_label == cleaned:
+                exact.append(row)
+            elif target in low_name or target in low_label or cleaned in low_name or cleaned in low_label:
+                partial.append(row)
+        return exact or partial[:10]
+
     def devices(self) -> list[dict[str, Any]]:
         """Paired Bluetooth devices and connected USB devices, with the battery level when Windows knows it."""
         found: dict[str, dict[str, Any]] = {}

@@ -7,7 +7,7 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Ctrl+K", "Szukaj wszędzie"],
   ["Ctrl+Shift+Space", "Mów do AETHER"],
   ["Ctrl+Shift+M", "Wycisz mikrofon w Windows i AETHER-ze (do zmiany w Ustawieniach)"],
-  ["Ctrl+Alt+O", "Pasek odczepionego Orba (do zmiany w Ustawieniach)"],
+  ["Alt+P", "Pasek odczepionego Orba (do zmiany w Ustawieniach)"],
   ["↑ / ↓", "Poprzednie polecenia"],
   ["Esc", "Przerwij mowę, potem zamknij panel"],
   ["Ctrl+Alt+F9", "Kill-Switch: zatrzymaj wszystko"],

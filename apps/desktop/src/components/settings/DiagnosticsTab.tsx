@@ -1,3 +1,4 @@
+import { ENABLE_AETHER_SPACE } from "../../config/features";
 import type { AetherTransport } from "../../services/apiClient";
 import type { DiagnosticsResponse, StatusResponse } from "../../types/system";
 import { Badge, Card, DataList } from "./ui";
@@ -13,7 +14,7 @@ const MODULES: Record<string, string> = {
   double_clap: "Podwójne klaśnięcie",
   vision_capture: "Vision · Przechwytywanie ekranu",
   vision_ocr: "Vision · Silnik OCR",
-  aether_space: "AetherSpace · Kamera i dłonie",
+  ...(ENABLE_AETHER_SPACE ? { aether_space: "AetherSpace · Kamera i dłonie" } : {}),
   hand_steering: "Hand Steering · Gesty",
   plugins: "Pluginy / Rozszerzenia",
 };

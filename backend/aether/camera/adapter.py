@@ -22,7 +22,7 @@ class CaptureConfig:
     width: int = 640
     height: int = 360
     fps: int = 20
-    num_hands: int = 1
+    num_hands: int = 1  # 0: only the picture, without MediaPipe
     preview: bool = False
 
 
@@ -70,18 +70,15 @@ class OpenCVCameraAdapter:
         self._next_frame_at = 0.0
         self._open_error: str | None = None
 
-    def availability_reason(self) -> str | None:
-        missing = [
-            package
-            for module, package in (("cv2", "opencv-python"), ("mediapipe", "mediapipe"))
-            if importlib.util.find_spec(module) is None
-        ]
+    def availability_reason(self, *, hands: bool = True) -> str | None:
+        needed = (("cv2", "opencv-python"), *((("mediapipe", "mediapipe"),) if hands else ()))
+        missing = [package for module, package in needed if importlib.util.find_spec(module) is None]
         if missing:
             return (
                 f"Brak opcjonalnych pakietów kamery ({', '.join(missing)}). "
                 "Zainstaluj w backend\\.venv: pip install mediapipe (zawiera OpenCV)"
             )
-        if not self._model_path.is_file():
+        if hands and not self._model_path.is_file():
             return (
                 "Brak lokalnego modelu dłoni MediaPipe. Uruchom: "
                 "backend\\.venv\\Scripts\\python.exe scripts\\media_setup.py"
@@ -108,30 +105,34 @@ class OpenCVCameraAdapter:
         cap.set(cv2.CAP_PROP_FPS, 30)
         return cap
 
+    def _load_landmarker(self, num_hands: int) -> Any:
+        from mediapipe.tasks import python as mp_tasks  # type: ignore[import-not-found]
+        from mediapipe.tasks.python import vision  # type: ignore[import-not-found]
+
+        return vision.HandLandmarker.create_from_options(
+            vision.HandLandmarkerOptions(
+                # Loaded from a buffer: native code cannot open paths with non-ASCII characters.
+                base_options=mp_tasks.BaseOptions(
+                    model_asset_buffer=self._model_path.read_bytes(),
+                    delegate=mp_tasks.BaseOptions.Delegate.CPU,
+                ),
+                running_mode=vision.RunningMode.VIDEO,
+                num_hands=num_hands,
+                min_hand_detection_confidence=0.6,
+                min_tracking_confidence=0.5,
+            )
+        )
+
     def open(self, config: CaptureConfig) -> bool:
         self.close()
         self._config = config
-        self._open_error = self.availability_reason()
+        self._open_error = self.availability_reason(hands=config.num_hands > 0)
         if self._open_error is not None:
             return False
         try:
-            from mediapipe.tasks import python as mp_tasks  # type: ignore[import-not-found]
-            from mediapipe.tasks.python import vision  # type: ignore[import-not-found]
-
             # The model loads first, so the camera light goes on only when everything else is ready.
-            self._landmarker = vision.HandLandmarker.create_from_options(
-                vision.HandLandmarkerOptions(
-                    # Loaded from a buffer: native code cannot open paths with non-ASCII characters.
-                    base_options=mp_tasks.BaseOptions(
-                        model_asset_buffer=self._model_path.read_bytes(),
-                        delegate=mp_tasks.BaseOptions.Delegate.CPU,
-                    ),
-                    running_mode=vision.RunningMode.VIDEO,
-                    num_hands=config.num_hands,
-                    min_hand_detection_confidence=0.6,
-                    min_tracking_confidence=0.5,
-                )
-            )
+            if config.num_hands > 0:
+                self._landmarker = self._load_landmarker(config.num_hands)
             self._cap = self._open_capture(config)
             if not self._cap.isOpened():
                 self.close()
@@ -149,9 +150,8 @@ class OpenCVCameraAdapter:
     def read(self) -> CameraFrame | None:
         """Return the newest frame, dropping undecoded ones to keep the configured frame rate."""
         import cv2  # type: ignore[import-not-found]
-        import mediapipe as mp  # type: ignore[import-not-found]
 
-        if self._cap is None or self._landmarker is None:
+        if self._cap is None:
             return None
         while True:
             if not self._cap.grab():
@@ -169,24 +169,30 @@ class OpenCVCameraAdapter:
         if width > self._config.width:  # the camera chose a bigger mode than requested
             height, width = round(height * self._config.width / width), self._config.width
             image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+        hands = self._find_hands(image, now) if self._landmarker is not None else []
+        jpeg = None
+        if self._config.preview:
+            encoded, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
+            jpeg = data.tobytes() if encoded else None
+        return CameraFrame(width=width, height=height, hands=hands, jpeg=jpeg)
+
+    def _find_hands(self, image: Any, now: float) -> list[Hand]:
+        import cv2  # type: ignore[import-not-found]
+        import mediapipe as mp  # type: ignore[import-not-found]
+
         # VIDEO mode requires strictly increasing timestamps.
         self._last_timestamp_ms = max(self._last_timestamp_ms + 1, int(now * 1000))
         result = self._landmarker.detect_for_video(
             mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(image, cv2.COLOR_BGR2RGB)),
             self._last_timestamp_ms,
         )
-        hands = [
+        return [
             Hand(
                 landmarks=[HandLandmark(x=float(p.x), y=float(p.y), z=float(p.z or 0.0)) for p in points],
                 side=side[0].category_name if side else "",
             )
             for points, side in zip(result.hand_landmarks, result.handedness)
         ]
-        jpeg = None
-        if self._config.preview:
-            encoded, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
-            jpeg = data.tobytes() if encoded else None
-        return CameraFrame(width=width, height=height, hands=hands, jpeg=jpeg)
 
     def close(self) -> None:
         cap, self._cap = self._cap, None

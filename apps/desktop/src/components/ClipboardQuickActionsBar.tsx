@@ -1,3 +1,4 @@
+import { CLIPBOARD_AI_ACTIONS } from "../services/clipboardActions";
 import type { ClipboardActionType } from "../types/system";
 
 export interface ClipboardQuickActionsBarProps {
@@ -8,13 +9,6 @@ export interface ClipboardQuickActionsBarProps {
   onRunAction: (action: ClipboardActionType) => void;
   onDismiss: () => void;
 }
-
-const QUICK_ACTIONS: ReadonlyArray<{ id: ClipboardActionType; label: string }> = [
-  { id: "fix", label: "Popraw tekst" },
-  { id: "translate", label: "Przetłumacz (PL ↔ EN)" },
-  { id: "explain", label: "Wyjaśnij błąd kodu" },
-  { id: "shorten", label: "Streść" },
-];
 
 export function ClipboardQuickActionsBar({
   preview,
@@ -50,7 +44,7 @@ export function ClipboardQuickActionsBar({
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        {QUICK_ACTIONS.map((item) => (
+        {CLIPBOARD_AI_ACTIONS.map((item) => (
           <button
             key={item.id}
             type="button"

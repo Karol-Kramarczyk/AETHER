@@ -381,6 +381,7 @@ html.aether-floating .aether-float {
   }
 }
 
+/* orb-forge:start — build_extension_catalog.py copies these parts into Orb Forge, so its preview is the real Orb. */
 /*
  * Orb: an obsidian hexagon drawn in still layers, from the back: light, halo (listening) or wave (speaking), body, eyes,
  * rim and the comet of a thinking Orb. `data-orb-visual-state` names one of the looks of `orbVisual.ts`. Colours never
@@ -847,6 +848,8 @@ html.aether-floating .aether-float {
   rx: 8px;
 }
 
+/* orb-forge:end */
+
 /* The Ultra shelf: a calm violet and gold edge on the same glass, without any blur. */
 .aether-ultra {
   border: 1px solid color-mix(in srgb, #e3c07a 34%, transparent);
@@ -874,6 +877,7 @@ html.aether-floating .aether-float {
   border-color: rgba(227, 192, 122, 0.85);
 }
 
+/* orb-forge:start */
 .orb-eyes span {
   position: absolute;
   inset: 0;
@@ -969,6 +973,8 @@ html.aether-floating .aether-float {
     transform: scale(0.96, 1.05);
   }
 }
+
+/* orb-forge:end */
 
 /* App sets data-motion: nothing moves in a hidden window. */
 :root[data-motion="hidden"] * {

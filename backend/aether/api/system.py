@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from aether.api.security import require_session_token
+from aether.api.tool_runs import run_from_button
 from aether.browser.adapter import abort_active_browser_sessions
 from aether.config.logging_setup import redact_text
 from aether.core.autostart import AutostartError, AutostartService
@@ -22,7 +23,9 @@ from aether.core.quick_context import classify
 from aether.core.tasks.computer_commands import single_step_plan
 from aether.core.tasks.manager import TaskConflictError
 from aether.core.tasks.models import TaskPlan
+from aether.core.updates import RELEASES_URL, UpdateCheckError
 from aether.sandbox.runner import terminate_active_sandbox_processes
+from aether.core.vault import MAX_CONTENT
 from aether.tools.daily import CLIPBOARD_ACTION_NAMES, MAX_CLIPBOARD_CHARS, ClipboardAction
 
 router = APIRouter(
@@ -42,6 +45,7 @@ SETTING_CLIPBOARD_PRIVATE_LOG = "desktop.clipboard_private_log"
 SETTING_ORB_WIDGET = "desktop.orb_widget_enabled"
 SETTING_ORB_EYES = "desktop.orb_eyes_enabled"
 SETTING_ORB_CONTEXT_BARS = "desktop.orb_context_bars_enabled"
+SETTING_ORB_LIVE_CAPTIONS = "desktop.orb_live_captions_enabled"
 SETTING_UI_SOUNDS = "desktop.ui_sounds_enabled"
 SETTING_AUTO_DND_FULLSCREEN = "desktop.auto_dnd_fullscreen"
 SETTING_ORB_SIDE = "desktop.orb_panel_side"
@@ -62,8 +66,8 @@ GlobalShortcut = Literal[
 ]
 DEFAULT_MIC_SHORTCUT: GlobalShortcut = "Ctrl+Shift+M"
 FIXED_SHORTCUTS = {"Ctrl+Alt+F9": "Kill-Switch", "Ctrl+Shift+Space": "Push-to-Talk"}
-CommandBarShortcut = Literal["Ctrl+Alt+O", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
-DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Ctrl+Alt+O"
+CommandBarShortcut = Literal["Alt+P", "Ctrl+Alt+P", "Ctrl+Alt+A", "Ctrl+Alt+Space", "disabled"]
+DEFAULT_COMMAND_BAR_SHORTCUT: CommandBarShortcut = "Alt+P"
 
 
 class DesktopSettingsModel(BaseModel):
@@ -81,6 +85,7 @@ class DesktopSettingsModel(BaseModel):
     orb_widget_enabled: bool = False
     orb_eyes_enabled: bool = True
     orb_context_bars_enabled: bool = True
+    orb_live_captions_enabled: bool = True
     ui_sounds_enabled: bool = True
     auto_dnd_fullscreen: bool = True
     mic_shortcut: GlobalShortcut = DEFAULT_MIC_SHORTCUT
@@ -109,6 +114,7 @@ class DesktopSettingsUpdateRequest(BaseModel):
     orb_widget_enabled: bool | None = None
     orb_eyes_enabled: bool | None = None
     orb_context_bars_enabled: bool | None = None
+    orb_live_captions_enabled: bool | None = None
     ui_sounds_enabled: bool | None = None
     auto_dnd_fullscreen: bool | None = None
     mic_shortcut: GlobalShortcut | None = None
@@ -171,7 +177,7 @@ def shortcut_owners(store: Any, command_bar: str, mic: str, scene: str, context:
     """Every global shortcut with the name of its action, the most important first."""
     owners = [
         *FIXED_SHORTCUTS.items(), (_push_to_talk(store), "Push-to-Talk"), (command_bar, "Pasek poleceń Orba"),
-        (mic, "Wyciszenie mikrofonu"), (scene, "Scena"), (context, "Szybka akcja kontekstowa"),
+        (mic, "Wyciszenie mikrofonu"), (scene, "Scena"), (context, "Szybkie akcje schowka przy Orbie"),
     ]  # fmt: skip
     return [(keys, name) for keys, name in owners if keys and keys != "disabled"]
 
@@ -226,6 +232,7 @@ def load_desktop_settings(store: Any) -> DesktopSettingsModel:
         orb_widget_enabled=_read_bool_setting(store, SETTING_ORB_WIDGET, False),
         orb_eyes_enabled=_read_bool_setting(store, SETTING_ORB_EYES, True),
         orb_context_bars_enabled=_read_bool_setting(store, SETTING_ORB_CONTEXT_BARS, True),
+        orb_live_captions_enabled=_read_bool_setting(store, SETTING_ORB_LIVE_CAPTIONS, True),
         ui_sounds_enabled=_read_bool_setting(store, SETTING_UI_SOUNDS, True),
         auto_dnd_fullscreen=_read_bool_setting(store, SETTING_AUTO_DND_FULLSCREEN, True),
         orb_panel_side=side if side in get_args(OrbPanelSide) else "right",
@@ -279,6 +286,7 @@ def trigger_kill_switch(request: Request) -> dict[str, Any]:
     # Covers AetherSpace and Hand Steering alike; the release is confirmed once everything else stopped.
     camera_pipeline = request.app.state.camera_pipeline
     camera_pipeline.request_stop()
+    request.app.state.room_sentinel.stop(clear=True)
     if tool_ctx is not None and tool_ctx.computer is not None:
         tool_ctx.computer.emergency_stop()
     request.app.state.region_picker.cancel()
@@ -415,6 +423,7 @@ def update_desktop_settings(
         (SETTING_ORB_WIDGET, payload.orb_widget_enabled),
         (SETTING_ORB_EYES, payload.orb_eyes_enabled),
         (SETTING_ORB_CONTEXT_BARS, payload.orb_context_bars_enabled),
+        (SETTING_ORB_LIVE_CAPTIONS, payload.orb_live_captions_enabled),
         (SETTING_UI_SOUNDS, payload.ui_sounds_enabled),
         (SETTING_AUTO_DND_FULLSCREEN, payload.auto_dnd_fullscreen),
     ):
@@ -569,25 +578,48 @@ def start_clipboard_quick_action(payload: ClipboardQuickActionRequest, request: 
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
-@router.post("/quick-context", status_code=status.HTTP_201_CREATED)
-def start_quick_context(request: Request) -> dict[str, Any]:
-    """A local verdict on the clipboard at once; the answer of Gemini comes as a task, after the usual consent."""
-    state = request.app.state
+def _clipboard_or_400(request: Request) -> str:
     raw = _read_local_clipboard_text(request).strip()
     if not raw:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Schowek nie zawiera tekstu do przetworzenia.")
+    return raw
+
+
+@router.post("/quick-context")
+def read_quick_context(request: Request) -> dict[str, Any]:
+    """What the menu by the Orb shows about the clipboard. Decided here, without AI; nothing is sent anywhere."""
+    state = request.app.state
+    raw = _clipboard_or_400(request)
     masked = state.ai_engine.redact_for_cloud(raw[:MAX_CLIPBOARD_CHARS])
     verdict = classify(masked, state.language.current())
-    task, note = None, None
-    if state.ai_engine.is_api_key_configured():
-        plan = plan_clipboard_action(state, "context", masked)
-        try:
-            task = state.task_manager.submit_command(plan.title, resolved_plan=plan)
-        except TaskConflictError as exc:
-            note = str(exc)
-    else:
-        note = "Pełna analiza wymaga klucza Google Gemini."
-    return {"kind": verdict.kind, "title": verdict.title, "detail": verdict.detail, "task": task, "note": note}
+    return {
+        "kind": verdict.kind, "title": verdict.title, "detail": verdict.detail, "preview": " ".join(masked[:160].split()),
+        "char_count": len(raw), "ai_ready": state.ai_engine.is_api_key_configured(),
+    }  # fmt: skip
+
+
+@router.post("/quick-context/note")
+def save_quick_context_note(request: Request) -> dict[str, Any]:
+    """Save the clipboard in the vault of notes. Local, without AI; the vault masks keys and passwords."""
+    raw = _clipboard_or_400(request)
+    if len(raw) > MAX_CONTENT:
+        raise HTTPException(status_code=422, detail="Tekst ze schowka jest za długi na notatkę.")
+    return run_from_button(request, "vault.save", {"content": raw})
+
+
+@router.post("/update-check")
+def check_for_updates(request: Request) -> dict[str, Any]:
+    """Ask GitHub for the newest release. Runs only after a click in Settings, never by itself."""
+    try:
+        return request.app.state.update_checker.check()
+    except UpdateCheckError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/update-check/open")
+def open_release_page(request: Request) -> dict[str, Any]:
+    """Open the installer found by the last check in the browser. The address never comes from the page."""
+    return run_from_button(request, "computer.open_url", {"url": request.app.state.update_checker.download_url or RELEASES_URL})
 
 
 class XPAwardRequest(BaseModel):

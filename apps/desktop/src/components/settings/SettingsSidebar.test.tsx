@@ -12,7 +12,7 @@ describe("SettingsSidebar", () => {
       "Ogólne i Orb",
       "AI / Gemini",
       "Głos i Audio",
-      "Wzrok i AR",
+      "Wzrok i kamera",
       "Automatyzacje",
       "Pamięć i Playbooki",
       "Uprawnienia",

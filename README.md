@@ -76,7 +76,7 @@ Say “Hey AETHER” and control Windows 11 without taking your hands off your c
       <h3>Only the extensions you want</h3>
       <p>The core stays light, and you pick the rest in the <code>.aext</code> Store.</p>
       <ul>
-        <li>15 packages for studying, music, coding and tidying up</li>
+        <li>17 packages for studying, music, coding and tidying up</li>
         <li>4 Ultra extensions that you unlock with earned XP</li>
         <li>A SHA-256 check and a permission card before every install</li>
         <li>Your own plugins with the Plugin SDK</li>
@@ -89,7 +89,7 @@ Say “Hey AETHER” and control Windows 11 without taking your hands off your c
         <li><code>/ocr</code> copies text from a selected area, offline</li>
         <li><code>/pick</code> reads the color of a pixel and measures distances</li>
         <li><code>/ask-docs</code> answers from your own files</li>
-        <li>AetherSpace: an AR scene you control by hand, with the video analyzed locally</li>
+        <li>Hand Steering: camera gesture control analyzed locally in RAM (AetherSpace AR is coming in a future update)</li>
       </ul>
     </td>
   </tr>
@@ -105,8 +105,8 @@ Say “Hey AETHER” and control Windows 11 without taking your hands off your c
 
 | | AETHER Basic Core | Extension Store `.aext` |
 |---|---|---|
-| **What it contains** | Chat, Orb, voice, Windows tools, notes, timers and audit | 15 packages, 4 of them Ultra |
-| **How it runs** | Tauri 2 and React 19, local FastAPI on `127.0.0.1`, SQLite v14 | 12 packages in an isolated `sandbox_html` frame, 3 as panels loaded on demand |
+| **What it contains** | Chat, Orb, voice, Windows tools, notes, timers and audit | 17 packages, 4 of them Ultra |
+| **How it runs** | Tauri 2 and React 19, local FastAPI on `127.0.0.1`, SQLite v15 | 14 packages in an isolated `sandbox_html` frame, 3 as panels loaded on demand |
 | **How much it weighs** | Under 500 kB of JS in the main file | 0 kB in the core |
 | **What guards it** | Tool Registry and Permission Manager (`R0–R4`) | SHA-256, a permission card and the same `R0–R4` gate |
 
@@ -141,10 +141,11 @@ Say “Hey AETHER” and control Windows 11 without taking your hands off your c
 | Shortcut | What it does |
 |---|---|
 | Click · double-click the Orb | Command bar · full chat |
-| `Ctrl+K` | Search everywhere |
+| `Ctrl+K` | Search everywhere, and count: `15% of 240`, `17 mm to in`, `#7B3FE4` |
+| `Alt+P` | Command bar of the floating Orb |
 | `Ctrl+Shift+Space` | Voice conversation |
 | `Ctrl+Shift+M` | Microphone in Windows and listening in AETHER |
-| `Ctrl+Alt+E` | Quick action on the text in your clipboard (optional, you assign the shortcut in Settings) |
+| `Ctrl+Alt+E` | Quick actions on the text in your clipboard: translate, fix, shorten, explain or save (optional, you assign the shortcut in Settings) |
 | `Ctrl+Alt+F9` | Kill-Switch: stops everything at once |
 
 ## Safety
@@ -269,7 +270,7 @@ cargo check --manifest-path apps\desktop\src-tauri\Cargo.toml
 
 [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Changelog](CHANGELOG.md)
 
-AETHER is released under the [MIT License](LICENSE). Models and voices that you download separately keep their own licenses.
+AETHER is released under the [MIT License](LICENSE). Models and voices that you download separately keep their own licenses. The person detection model inside `room-sentinel` (NanoDet-Plus) is under the Apache License 2.0.
 
 <sub>AETHER 1.0 · Windows 11 · No telemetry</sub>
 

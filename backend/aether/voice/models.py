@@ -178,6 +178,7 @@ class VoiceStatusResponse(BaseModel):
     voices: list[VoiceProfile]
     last_transcript: str | None = None
     last_spoken_text: str | None = None
+    current_spoken_text: str | None = None
     last_engine: str | None = Field(default=None, description="Engine heard in the latest speech; a fallback included.")
     last_voice_id: str | None = None
     last_error: str | None = None

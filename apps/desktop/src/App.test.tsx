@@ -1948,7 +1948,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     floating_orb_always_on_top: true,
     clipboard_quick_actions_enabled: false,
     minimize_to_tray: true,
-    command_bar_shortcut: "Ctrl+Alt+O",
+    command_bar_shortcut: "Alt+P",
   };
 
   const voiceWith = (
@@ -1991,7 +1991,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     fireEvent.submit(input.closest("form")!);
   };
 
-  it("opens AetherSpace from the navigation and by command without starting the camera", async () => {
+  it("hides AetherSpace behind the ENABLE_AETHER_SPACE feature flag without starting the camera", async () => {
     const startAetherSpace = vi.fn();
     const createTask = vi.fn();
     const transport = chatTransport({
@@ -2003,12 +2003,9 @@ describe("Settings tabs, spoken replies and documents", () => {
     render(<App transport={transport} />);
     await waitUntilReady();
 
+    expect(screen.queryByRole("button", { name: "AetherSpace" })).not.toBeInTheDocument();
     submit("Otwórz AetherSpace");
-    expect(await screen.findByTestId("aetherspace-scene")).toHaveAttribute("data-camera", "off");
-    fireEvent.click(screen.getByRole("button", { name: "Czat" }));
     expect(screen.queryByTestId("aetherspace-scene")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "AetherSpace" }));
-    expect(screen.getByTestId("aetherspace-scene")).toBeInTheDocument();
     expect(startAetherSpace).not.toHaveBeenCalled();
     expect(createTask).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
@@ -2125,7 +2122,7 @@ describe("Settings tabs, spoken replies and documents", () => {
 
     const select = await screen.findByTestId<HTMLSelectElement>("command-bar-shortcut-select");
     await waitFor(() => expect(transport.getDesktopSettings).toHaveBeenCalled());
-    expect(select.value).toBe("Ctrl+Alt+O");
+    expect(select.value).toBe("Alt+P");
     fireEvent.change(select, { target: { value: "Ctrl+Alt+A" } });
     await waitFor(() => expect(select.value).toBe("Ctrl+Alt+A"));
     expect(updateDesktopSettings).toHaveBeenCalledWith({ command_bar_shortcut: "Ctrl+Alt+A" });
@@ -2518,7 +2515,7 @@ describe("Settings tabs, spoken replies and documents", () => {
     });
     expect(transport.startClipboardAction).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Popraw tekst" }));
+    fireEvent.click(screen.getByRole("button", { name: "Popraw styl i gramatykę" }));
     expect(await screen.findByTestId("approval-prompt")).toHaveTextContent("Wysyła dane poza komputer");
     expect(transport.startClipboardAction).toHaveBeenCalledWith("fix", "ala ma kota");
 
@@ -2741,17 +2738,24 @@ describe("operator layer in the app", () => {
     } as DesktopSettings;
     const runSceneShortcut = vi.fn().mockResolvedValue({ ...RUNNING_TASK, id: "scene-1", status: "completed" } as TaskRecord);
     const quickContext = vi.fn().mockResolvedValue({
-      kind: "code", title: "Wykryto kod", detail: "Python · 3 wierszy", task: null, note: "Pełna analiza wymaga klucza Google Gemini.",
+      kind: "code", title: "Wykryto kod", detail: "Python · 3 wierszy", preview: "def add(a, b):", char_count: 40, ai_ready: true,
     });
+    const startClipboardAction = vi.fn();
+    const saveClipboardNote = vi.fn().mockResolvedValue({ result: { summary: "Zapisano w skarbcu: def add." } });
     const getDesktopSettings = vi.fn().mockResolvedValue(settings);
-    render(<App transport={makeTransport({ getDesktopSettings, runSceneShortcut, quickContext })} pollIntervalMs={50} />);
+    render(<App transport={makeTransport({ getDesktopSettings, runSceneShortcut, quickContext, startClipboardAction, saveClipboardNote })} pollIntervalMs={50} />);
     await ready();
     await waitFor(() => {
       fireEvent.keyDown(window, { code: "F8", key: "F8" });
       expect(quickContext).toHaveBeenCalled();
     });
     expect(await screen.findByTestId("quick-context")).toHaveTextContent("Python · 3 wierszy");
-    fireEvent.click(screen.getByLabelText("Zamknij werdykt"));
+    fireEvent.click(screen.getByTestId("quick-context-note"));
+    expect(await screen.findByTestId("quick-context-answer")).toHaveTextContent("Zapisano w skarbcu: def add.");
+    expect(startClipboardAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("quick-context-back"));
+    expect(await screen.findByTestId("quick-context-translate")).toBeEnabled();
+    fireEvent.click(screen.getByLabelText("Zamknij akcje schowka"));
     expect(screen.queryByTestId("quick-context")).not.toBeInTheDocument();
     fireEvent.keyDown(window, { code: "KeyG", key: "g", ctrlKey: true, altKey: true });
     await waitFor(() => expect(runSceneShortcut).toHaveBeenCalledTimes(1));

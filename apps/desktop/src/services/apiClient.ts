@@ -11,6 +11,7 @@ import type {
   AutostartStatus,
   HostActionPreview,
   HostActionResult,
+  SentinelDetection,
   LanguageChoice,
   LanguageStatus,
   AetherSpaceFrameResponse,
@@ -65,6 +66,7 @@ import type {
   RoutinesResponse,
   MicrophoneState,
   QuickContextResult,
+  UpdateCheckResult,
   Scene,
   SceneShortcut,
   SceneStep,
@@ -315,6 +317,12 @@ export interface AetherTransport {
   runSceneShortcut?(): Promise<TaskRecord>;
   /** Reads the clipboard in the backend and gives a local verdict; Gemini answers in a task after consent. */
   quickContext?(): Promise<QuickContextResult>;
+  /** Saves the text from the clipboard in the vault of notes, without AI. */
+  saveClipboardNote?(): Promise<ToolRun>;
+  /** Asks GitHub for the newest release; only after a click. */
+  checkForUpdates?(): Promise<UpdateCheckResult>;
+  /** Opens the installer found by the last check in the browser. */
+  openUpdatePage?(): Promise<ToolRun>;
   getScenes?(): Promise<Scene[]>;
   saveScene?(scene: { id?: string; name: string; steps: SceneStep[] }): Promise<Scene[]>;
   deleteScene?(id: string): Promise<Scene[]>;
@@ -414,6 +422,7 @@ export interface AetherTransport {
   getScratchpad?(): Promise<{ content: string }>;
   saveScratchpad?(content: string): Promise<{ content: string; saved: boolean }>;
   pickScreenImage?(): Promise<ScreenPickImage>;
+  captureDesktopImage?(): Promise<ScreenPickImage>;
   getXPStats?(): Promise<XPStats>;
   awardXP?(source: XPSource): Promise<XPStats>;
   unlockExtension?(extensionId: string): Promise<XPStats>;
@@ -424,6 +433,8 @@ export interface AetherTransport {
     args: Record<string, unknown>,
     confirmedRisk?: "R2" | "R3"
   ): Promise<HostActionResult>;
+  waitForSentinelAlert?(shownId: number): Promise<{ watching: boolean; alert: SentinelDetection | null }>;
+  closeSentinelAlert?(alertId: number): Promise<unknown>;
   getAutostart?(): Promise<AutostartStatus>;
   repairAutostart?(): Promise<AutostartStatus & { removed: string[] }>;
   getLanguage?(): Promise<LanguageStatus>;
@@ -1271,6 +1282,9 @@ export const httpTransport: AetherTransport = {
   setSceneShortcut: (sceneId) => send("PUT", "/api/v1/scene-shortcut", { scene_id: sceneId }),
   runSceneShortcut: async () => (await send<{ task: TaskRecord }>("POST", "/api/v1/scene-shortcut/run")).task,
   quickContext: () => send("POST", "/api/v1/system/quick-context"),
+  saveClipboardNote: () => send("POST", "/api/v1/system/quick-context/note"),
+  checkForUpdates: () => send("POST", "/api/v1/system/update-check"),
+  openUpdatePage: () => send("POST", "/api/v1/system/update-check/open"),
 
   getScenes: async () => (await send<{ scenes: Scene[] }>("GET", "/api/v1/scenes")).scenes,
   saveScene: async ({ id, name, steps }) =>
@@ -1452,6 +1466,7 @@ export const httpTransport: AetherTransport = {
   getScratchpad: () => send("GET", "/api/v1/scratchpad"),
   saveScratchpad: (content) => send("PUT", "/api/v1/scratchpad", { content }),
   pickScreenImage: () => send("POST", "/api/v1/vision/pick-image"),
+  captureDesktopImage: () => send("POST", "/api/v1/vision/desktop-image"),
   getXPStats: () => send("GET", "/api/v1/system/xp"),
   awardXP: (source) => send("POST", "/api/v1/system/xp/award", { source }),
   unlockExtension: (extensionId) => send("POST", `/api/extensions/${encodeURIComponent(extensionId)}/unlock`),
@@ -1463,6 +1478,8 @@ export const httpTransport: AetherTransport = {
       args,
       ...(confirmedRisk ? { confirmed_risk: confirmedRisk } : {}),
     }),
+  waitForSentinelAlert: (shownId) => send("GET", `/api/extensions/room-sentinel/alert?shown=${shownId}`),
+  closeSentinelAlert: (alertId) => send("POST", `/api/extensions/room-sentinel/alert/${alertId}/close`),
   getAutostart: () => send("GET", "/api/v1/system/autostart"),
   repairAutostart: () => send("POST", "/api/v1/system/autostart/repair", { confirmed_risk: "R2" }),
   getLanguage: () => send("GET", "/api/v1/system/language"),

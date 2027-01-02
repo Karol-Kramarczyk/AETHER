@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AetherTransport } from "../../services/apiClient";
 import type {
   ExtensionCatalogItem,
@@ -7,6 +7,7 @@ import type {
   ExtensionSandboxUIResponse,
   ExtensionSourceRecord,
   InstalledExtensionRecord,
+  InstalledExtensionsResponse,
   PluginCandidateListResponse,
   PluginFactoryGeneratePayload,
   PluginListResponse,
@@ -67,6 +68,17 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export interface InstalledSummary {
+  total: number;
+  enabled: number;
+  enabledIds: string[];
+}
+
+function summarizeInstalled(res: InstalledExtensionsResponse): InstalledSummary {
+  const enabledIds = res.extensions.filter((item) => item.enabled).map((item) => item.id);
+  return { total: res.total, enabled: res.enabled_count, enabledIds };
+}
+
 export interface ExtensionsViewProps {
   transport?: AetherTransport;
   pluginsData?: PluginListResponse | null;
@@ -87,7 +99,10 @@ export interface ExtensionsViewProps {
   onOrbStyle?: (style: OrbStyle) => void;
   onOpenSettingsTab?: (tab: SettingsTabId) => void;
   onOpenAetherSpace?: () => void;
-  onExtensionsChanged?: (summary: { total: number; enabled: number }) => void;
+  onExtensionsChanged?: (summary: InstalledSummary) => void;
+  /** Open this installed extension at once, e.g. from the palette or the menu of the Orb. */
+  openExtensionId?: string | null;
+  onExtensionOpened?: () => void;
   onRefreshPlugins?: () => Promise<void> | void;
   onValidatePlugin?: (pluginId: string) => Promise<void> | void;
   onTestPlugin?: (pluginId: string) => Promise<void> | void;
@@ -124,6 +139,8 @@ export function ExtensionsView({
   onOpenSettingsTab,
   onOpenAetherSpace,
   onExtensionsChanged,
+  openExtensionId = null,
+  onExtensionOpened,
   onRefreshPlugins,
   onValidatePlugin,
   onTestPlugin,
@@ -200,7 +217,7 @@ export function ExtensionsView({
         ]);
         setCatalog(catRes.extensions);
         setInstalled(instRes.extensions);
-        onExtensionsChanged?.({ total: instRes.total, enabled: instRes.enabled_count });
+        onExtensionsChanged?.(summarizeInstalled(instRes));
         if (catRes.source_errors.length > 0) {
           setStoreError(catRes.source_errors.join(" "));
         } else if (checkRemote) {
@@ -445,6 +462,17 @@ export function ExtensionsView({
       setActiveBuiltinId((prev) => (prev === ext.id ? null : ext.id));
     }
   };
+
+  const openRef = useRef(handleOpenExtension);
+  openRef.current = handleOpenExtension;
+  useEffect(() => {
+    const wanted = openExtensionId ? installed.find((ext) => ext.id === openExtensionId && ext.enabled) : undefined;
+    if (wanted) {
+      setTab("installed");
+      void openRef.current(wanted);
+      onExtensionOpened?.();
+    }
+  }, [installed, onExtensionOpened, openExtensionId]);
 
   const handleConfirmUninstall = async (extensionId: string) => {
     if (!transport?.uninstallExtension) return;

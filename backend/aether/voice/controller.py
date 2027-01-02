@@ -175,6 +175,12 @@ class SpokenReply:
 
     def cancel(self) -> None:
         self.cancel_event.set()
+        while True:
+            try:
+                self.sentences.get_nowait()
+            except queue.Empty:
+                break
+        self.sentences.put(None)
 
     def _enqueue(self, sentences: list[str]) -> None:
         for sentence in sentences:
@@ -238,6 +244,7 @@ class VoiceEngine:
         self._speaking = False
         self._last_transcript: str | None = None
         self._last_spoken_text: str | None = None
+        self._current_spoken_text: str | None = None
         self._last_played: tuple[str, str] | None = None  # engine and voice that were really heard
         self._last_error: str | None = None
         self._active_cancel_event: threading.Event | None = None
@@ -454,6 +461,7 @@ class VoiceEngine:
                 voices=voices,
                 last_transcript=self._last_transcript,
                 last_spoken_text=self._last_spoken_text,
+                current_spoken_text=self._current_spoken_text,
                 last_engine=self._last_played[0] if self._last_played else None,
                 last_voice_id=self._last_played[1] if self._last_played else None,
                 last_error=self._last_error,
@@ -653,12 +661,16 @@ class VoiceEngine:
         with self._lock:
             was_active = self._session_active
             self._return_to_standby_at = None
+            if self._active_speech is not None:
+                self._active_speech.cancel()
+                self._active_speech = None
             if self._active_cancel_event is not None:
                 self._active_cancel_event.set()
             self._session_active = False
             self._session_id = None
             self._microphone_active = False
             self._speaking = False
+            self._current_spoken_text = None
             self._state = "idle"
 
         # Always release hardware adapters safely outside the state lock.
@@ -1124,6 +1136,12 @@ class VoiceEngine:
                 spoken_over = self._hear_over_reply(pcm)
                 if spoken_over is not None:
                     self._ignore_audio_until = 0.0
+                    if not self._session_active:
+                        self._session_active = True
+                        self._session_id = str(uuid.uuid4())
+                        self._microphone_active = True
+                        if self._standby_enabled:
+                            self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
                     self._segmenter.start_with(spoken_over)
                     self._over_reply = barged_in = True
             else:
@@ -1169,8 +1187,13 @@ class VoiceEngine:
             self._transcribe_live(utterance, session_id)
 
     def _hear_over_reply(self, pcm: bytes) -> list[bytes] | None:
-        """Sound of the user speaking over AETHER, only during a session. Call with the lock held."""
-        if not (self._session_active and self._microphone_active):
+        """Sound of the user speaking over AETHER while the microphone is open. Call with the lock held."""
+        can_listen = self._session_active and self._microphone_active
+        if not can_listen and not (
+            self._monitor_suspended_reason is None
+            and self._audio_input.active
+            and (self._standby_enabled or self._wake_monitor_active())
+        ):
             return None
         meter = getattr(self._audio_output, "meter", None)
         return self._barge_in.feed(pcm, meter.read() if meter is not None else 0.0)
@@ -1229,11 +1252,15 @@ class VoiceEngine:
     def interrupt(self) -> dict[str, Any]:
         """Immediately interrupt ongoing speech playback; stay listening in active Conversation Mode."""
         with self._lock:
+            if self._active_speech is not None:
+                self._active_speech.cancel()
+                self._active_speech = None
             if self._active_cancel_event is not None:
                 self._active_cancel_event.set()
             if self._speaking:
                 self._speech_ended_at = time.monotonic()
             self._speaking = False
+            self._current_spoken_text = None
             settings = self._load_settings()
             if self._session_active and settings.conversation_mode:
                 self._state = "listening"
@@ -1288,6 +1315,8 @@ class VoiceEngine:
             speech = self._new_speech(effective_voice, effective_rate, effective_vol)
             speech.language = language
             speech.effect = voice_effect
+            if self._return_to_standby_at is not None:
+                self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
             speech.feed(cleaned)
             speech.finish()
             self._state = "speaking"
@@ -1329,6 +1358,8 @@ class VoiceEngine:
             ):
                 return None
             speech = self._new_speech(settings.default_voice_id, settings.speech_rate, settings.volume, splitter)
+            if self._return_to_standby_at is not None:
+                self._return_to_standby_at = time.monotonic() + STANDBY_COMMAND_SECONDS
         self._run_in_background(speech)
         return speech
 
@@ -1362,13 +1393,13 @@ class VoiceEngine:
 
         threading.Thread(target=run, name="aether-tts", daemon=True).start()
 
-    def _synthesize_ahead(self, speech: SpokenReply, ready: queue.Queue[_SynthesisSlot | None]) -> None:
+    def _synthesize_ahead(self, speech: SpokenReply, ready: queue.Queue[tuple[str, _SynthesisSlot] | None]) -> None:
         """Prepare a few next sentences at once while the current one plays, so there are no gaps.
 
         The slots enter ``ready`` in reading order; its size limits how many sentences are in progress.
         """
 
-        def put(item: _SynthesisSlot | None) -> bool:
+        def put(item: tuple[str, _SynthesisSlot] | None) -> bool:
             while not speech.cancel_event.is_set():
                 try:
                     ready.put(item, timeout=_QUEUE_POLL_SECONDS)
@@ -1417,7 +1448,7 @@ class VoiceEngine:
                 put(None)
                 return
             slot: _SynthesisSlot = queue.Queue(maxsize=1)
-            if put(slot):
+            if put((sentence, slot)):
                 threading.Thread(
                     target=synthesize, args=(sentence, slot), name="aether-tts-synth", daemon=True
                 ).start()
@@ -1426,8 +1457,8 @@ class VoiceEngine:
         """Play all sentences in order; returns (spoken, interrupted, fallback_to_browser_tts)."""
         cancel_event = speech.cancel_event
         self._apply_effect(speech.effect or self._load_settings().voice_effect)
-        ready: queue.Queue[_SynthesisSlot | None] = queue.Queue(maxsize=2)
-        slot: _SynthesisSlot | None = None
+        ready: queue.Queue[tuple[str, _SynthesisSlot] | None] = queue.Queue(maxsize=2)
+        pending: tuple[str, _SynthesisSlot] | None = None
         threading.Thread(
             target=self._synthesize_ahead, args=(speech, ready), name="aether-tts-queue", daemon=True
         ).start()
@@ -1437,14 +1468,15 @@ class VoiceEngine:
                 if cancel_event.is_set():
                     return False, True, False
                 try:
-                    if slot is None:
-                        slot = ready.get(timeout=_QUEUE_POLL_SECONDS)
-                        if slot is None:
+                    if pending is None:
+                        pending = ready.get(timeout=_QUEUE_POLL_SECONDS)
+                        if pending is None:
                             return spoken, False, False
+                    sentence, slot = pending
                     result = slot.get(timeout=_QUEUE_POLL_SECONDS)
                 except queue.Empty:
                     continue
-                slot = None
+                pending = None
                 if cancel_event.is_set():
                     return False, True, False
                 if isinstance(result, Exception):
@@ -1457,6 +1489,7 @@ class VoiceEngine:
                     volume = speech.volume
                     if self._active_speech is speech:
                         self._last_played = (result.engine, result.voice_id)
+                        self._current_spoken_text = sentence
                 completed = self._audio_output.play(
                     result.audio_bytes,
                     sample_rate=result.sample_rate or 22050,
@@ -1485,9 +1518,16 @@ class VoiceEngine:
                 # A newer utterance may already own the speaking state.
                 if self._active_cancel_event is cancel_event:
                     self._active_cancel_event = None
+                    if self._active_speech is speech:
+                        self._active_speech = None
                     if self._speaking:
                         self._speech_ended_at = time.monotonic()
+                        if not self._over_reply:
+                            self._ignore_audio_until = max(
+                                self._ignore_audio_until, self._speech_ended_at + _ECHO_GUARD_SECONDS
+                            )
                     self._speaking = False
+                    self._current_spoken_text = None
                     keep_listening = self._session_active and self._load_settings().conversation_mode
                     self._state = "listening" if keep_listening else "idle"
 

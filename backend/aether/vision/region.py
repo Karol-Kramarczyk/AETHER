@@ -147,3 +147,30 @@ class RegionPicker:
             captured=True, source="screen", engine="mss", mime_type="image/png", width=width, height=height,
             reason=None, image_bytes=image,
         )  # fmt: skip
+
+    def capture_primary(self) -> ScreenCaptureResult:
+        """Capture the primary desktop monitor directly in RAM after R4 sensitive-window check."""
+        if self._backend is None:
+            raise RegionUnavailableError("Zrzut ekranu działa tylko w Windows.")
+        try:
+            import mss
+        except ImportError as exc:
+            raise RegionUnavailableError("Brak biblioteki mss do wykonania zrzutu ekranu.") from exc
+        with mss.mss() as screen:
+            mon = screen.monitors[1] if len(screen.monitors) > 1 else screen.monitors[0]
+            rect: Rect = (
+                int(mon["left"]),
+                int(mon["top"]),
+                int(mon["left"] + mon["width"]),
+                int(mon["top"] + mon["height"]),
+            )
+        self._check(rect)
+        image = self._capture(rect)
+        self._check(rect)
+        if not image:
+            raise RegionUnavailableError("Nie udało się wykonać zrzutu ekranu.")
+        width, height = png_size(image)
+        return ScreenCaptureResult(
+            captured=True, source="screen", engine="mss", mime_type="image/png", width=width, height=height,
+            reason=None, image_bytes=image,
+        )  # fmt: skip

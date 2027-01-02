@@ -10,6 +10,7 @@ from aether.computer.backend import AppWindow, Rect
 from aether.computer.safety import is_own
 from aether.config.logging_setup import redact_text
 from aether.core.tasks.computer_commands import ACTIVE_WINDOW, fold
+from aether.tools.deep_windows import short_window_name
 from aether.tools.models import RiskLevel, ScopeAssessment, ToolExecutionContext, ToolExecutionError, ToolSpec
 from aether.tools.pc.common import Action, Args, PcServices, allow, deny, pc_tool, report, services, wait_until
 from aether.tools.pc.system import Monitor
@@ -122,21 +123,21 @@ def _remember(ctx: ToolExecutionContext) -> None:
 def _change(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     pc, computer = services(ctx), _computer(ctx)
     item = _find(args.window, ctx)
-    window, name = item.window, _title(item)
+    window, name = item.window, short_window_name(item.window.title, item.window.process_name)
     if args.action == "focus":
         computer.focus(window)
         return report(f"Aktywne okno: {name}.", hwnd=window.hwnd)
     _remember(ctx)
     if args.action == "minimize":
         computer.backend.minimize(window.hwnd)
-        return report(f"Zminimalizowano okno: {name}.", hwnd=window.hwnd, wanted="minimized")
+        return report(f"Zminimalizowano {name}.", hwnd=window.hwnd, wanted="minimized")
     if args.action == "maximize":
         monitors = pc.system.monitors()
         work = monitors[_number(pc, window.hwnd, monitors) - 1].work
         computer.backend.place(window.hwnd, work if item.state == "minimized" else window.rect, "maximized")
-        return report(f"Zmaksymalizowano okno: {name}.", hwnd=window.hwnd, wanted="maximized")
+        return report(f"Zmaksymalizowano {name}.", hwnd=window.hwnd, wanted="maximized")
     pc.system.restore_window(window.hwnd)
-    return report(f"Przywrócono okno: {name}.", hwnd=window.hwnd, wanted="normal")
+    return report(f"Przywrócono {name}.", hwnd=window.hwnd, wanted="normal")
 
 
 def _check_change(_args: WindowManagerArgs, output: dict[str, Any], ctx: ToolExecutionContext) -> str | None:
@@ -177,7 +178,7 @@ def carry_over(rect: Rect, source: Rect, target: Rect) -> Rect:
 def _snap(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     pc, backend = services(ctx), _computer(ctx).backend
     item, monitors = _find(args.window, ctx), pc.system.monitors()
-    window, name = item.window, _title(item)
+    window, name = item.window, short_window_name(item.window.title, item.window.process_name)
     now = _number(pc, window.hwnd, monitors)
     if args.monitor and args.monitor > len(monitors):
         raise ToolExecutionError(f"Nie ma monitora {args.monitor}. Wykryte monitory: {len(monitors)}.")
@@ -206,7 +207,8 @@ def _snap(args: WindowManagerArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     outer = tuple(edge + sign * margin for edge, sign, margin in zip(place, (-1, -1, 1, 1), margins, strict=True))
     backend.place(window.hwnd, outer, state)
     data = {"hwnd": window.hwnd, "rect": list(outer), "monitor": number, "state": state}
-    return report(f"Ustawiono okno: {name}. Monitor: {number}.", **data)
+    summary = f"Przeniesiono {name} na monitor {number}." if moves_on else f"Ustawiono {name} na monitorze {number}."
+    return report(summary, **data)
 
 
 def _check_snap(args: WindowManagerArgs, output: dict[str, Any], ctx: ToolExecutionContext) -> str | None:

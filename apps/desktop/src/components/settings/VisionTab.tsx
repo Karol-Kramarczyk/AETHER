@@ -1,3 +1,4 @@
+import { ENABLE_AETHER_SPACE } from "../../config/features";
 import type {
   AetherSpaceSettings,
   AetherSpaceStatus,
@@ -57,6 +58,7 @@ interface VisionTabProps {
   onToggleSteering?: (enabled: boolean) => Promise<void> | void;
   onOpenSpace?: () => void;
   onCaptureRegion?: () => void;
+  enableAetherSpace?: boolean;
 }
 
 function labelOf<T extends string>(items: Array<{ id: T; label: string }>, id: T): string {
@@ -96,11 +98,14 @@ function SteeringCard({
     );
   };
 
+  const description = ENABLE_AETHER_SPACE
+    ? "Sterowanie akcjami i kursorem poza oknem AR: gesty działają w całym systemie, bez podglądu kamery. Do okien w przestrzeni służy AetherSpace. Gest nigdy nie klika ani nie zatwierdza zgód R2–R4."
+    : "Sterowanie akcjami i kursorem gestami dłoni w całym systemie, bez podglądu kamery. Gest nigdy nie klika ani nie zatwierdza zgód R2–R4.";
   return (
     <Card
       testId="hand-steering-settings-card"
       title="Hand Steering — sterowanie dłonią"
-      description="Sterowanie akcjami i kursorem poza oknem AR: gesty działają w całym systemie, bez podglądu kamery. Do okien w przestrzeni służy AetherSpace. Gest nigdy nie klika ani nie zatwierdza zgód R2–R4."
+      description={description}
       badge={
         <Badge testId="hand-steering-status-badge" health={steering?.running ? "ok" : "off"}>
           {steering?.running ? "Kamera włączona" : "Wyłączone"}
@@ -199,6 +204,7 @@ export function VisionTab({
   onToggleSteering,
   onOpenSpace,
   onCaptureRegion,
+  enableAetherSpace = ENABLE_AETHER_SPACE,
 }: VisionTabProps) {
   const settings = space?.settings;
   const locked = updating || !settings || !onUpdateSpace;
@@ -267,6 +273,7 @@ export function VisionTab({
         )}
       </Card>
 
+      {enableAetherSpace && (
       <Card
         testId="aetherspace-settings-card"
         title="AetherSpace — przestrzeń AR"
@@ -355,6 +362,7 @@ export function VisionTab({
           onChange={(next) => void onUpdateSpace?.({ show_skeleton: next })}
         />
       </Card>
+      )}
 
       <SteeringCard
         steering={steering}

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from aether.ai.protocol import concise_process_spoken_summary
 from aether.plugins.host import dev_ports
 from aether.plugins.host.net_pulse import interfaces
 from aether.tools.deep_windows import _query_nvidia_smi, _query_win32_display_devices, is_critical_process_name
@@ -25,6 +26,12 @@ class HardwareArgs(Args):
 class DevOpsArgs(Args):
     action: Literal["inspect_port", "free_port", "service_status"] = Field(..., description="Akcja.")
     port: int | None = Field(None, ge=1, le=65_535, description="Port TCP; puste = lista portów programistycznych.")
+    service: str | None = Field(
+        None,
+        min_length=1,
+        max_length=80,
+        description="Nazwa lub alias usługi Windows (np. 'spooler', 'Print Spooler', 'wuauserv'); puste = lista głównych usług.",
+    )
 
 
 def _plan_read(args: HardwareArgs, _ctx: ToolExecutionContext) -> ScopeAssessment:
@@ -44,7 +51,9 @@ def _processes(args: HardwareArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     top = sorted(rows, key=lambda row: -row[key])[:10]
     lines = [f"{row['name']} · PID {row['pid']} · CPU {row['cpu']:.0f}% · RAM {size_text(row['ram_mb'] * 1024**2)}" for row in top]
     state = "Brak anomalii." if max(processor, memory) < _NORMAL_LOAD else "Obciążenie wysokie."
-    return report(f"Procesor: {processor:.0f}%. Pamięć: {memory:.0f}%. {state}", lines, processes=top)
+    english = services(ctx).language() == "en"
+    spoken = concise_process_spoken_summary(top, sort_by=args.by, english=english)
+    return report(f"Procesor: {processor:.0f}%. Pamięć: {memory:.0f}%. {state}", lines, processes=top, spoken_summary=spoken)
 
 
 def _gpu(_args: HardwareArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
@@ -87,7 +96,7 @@ def _row(port: int) -> dict[str, Any] | None:
 
 def _plan_port(args: DevOpsArgs, ctx: ToolExecutionContext) -> ScopeAssessment:
     if args.action == "service_status":
-        return allow("Odczyt stanu wybranych usług Windows.", "usługi")
+        return allow("Odczyt stanu usług Windows.", args.service or "usługi")
     if args.action == "inspect_port":
         return allow("Odczyt programów, które słuchają na portach TCP.", f"port {args.port}" if args.port else "porty")
     if args.port is None:
@@ -125,14 +134,44 @@ def _check_free(args: DevOpsArgs, output: dict[str, Any], _ctx: ToolExecutionCon
     return "Program nadal zajmuje ten port." if row is not None and row["pid"] == output["pid"] else None
 
 
-def _services(_args: DevOpsArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
+def _services(args: DevOpsArgs, ctx: ToolExecutionContext) -> dict[str, Any]:
     pc = services(ctx)
     try:
-        rows = sorted(pc.system.services(_SERVICES, _DATABASES), key=lambda row: row["label"].lower())
+        if args.service:
+            query_fn = getattr(pc.system, "query_service", None)
+            if callable(query_fn):
+                rows = sorted(query_fn(args.service), key=lambda row: row["label"].lower())
+            else:
+                needle = args.service.strip().lower()
+                rows = [
+                    row
+                    for row in pc.system.services(_SERVICES + (args.service,), _DATABASES)
+                    if needle in row["name"].lower() or needle in row["label"].lower()
+                ]
+        else:
+            rows = sorted(pc.system.services(_SERVICES, _DATABASES), key=lambda row: row["label"].lower())
     except OSError as exc:
         raise ToolExecutionError("Windows nie udostępnił listy usług.") from exc
+    if args.service and not rows:
+        raise ToolExecutionError(f"Nie znaleziono usługi Windows „{args.service}”.")
     words = {"running": pc.say("działa", "running"), "stopped": pc.say("zatrzymana", "stopped")}
-    lines = [f"{row['label']} · {words.get(row['status'], row['status'])}" for row in rows]
+    canonical = {"running": "Running", "stopped": "Stopped"}
+    lines = [f"{row['label']} ({row['name']}) · {words.get(row['status'], row['status'])}" for row in rows]
+    if args.service and len(rows) == 1:
+        row = rows[0]
+        state_word = words.get(row["status"], row["status"])
+        state_canon = canonical.get(row["status"], row["status"])
+        summary = (
+            f"Service {row['label']} ({row['name']}): {state_word} ({state_canon})."
+            if pc.language() == "en"
+            else f"Usługa {row['label']} ({row['name']}): {state_word} ({state_canon})."
+        )
+        spoken = (
+            f"Service {row['label']} is {state_word}."
+            if pc.language() == "en"
+            else f"Usługa {row['label']} {state_word}."
+        )
+        return report(summary, lines, services=rows, spoken_summary=spoken)
     working = sum(row["status"] == "running" for row in rows)
     return report(f"Usługi: {len(rows)}. Działające: {working}.", lines, services=rows)
 
@@ -170,7 +209,7 @@ def build() -> tuple[ToolSpec, ...]:
                 "Procesy systemowe są zablokowane na stałe (R4)."
             ),
             short_description="Kto zajmuje port, zwolnij port, stan usług",
-            examples=("co działa na porcie 5173", "zwolnij port 3000", "czy docker działa", "which process uses port 8080"),
-            tags=("port", "localhost", "usługa", "docker", "service", "dev server"),
+            examples=("co działa na porcie 5173", "zwolnij port 3000", "sprawdź status usługi spooler", "czy docker działa", "which process uses port 8080"),
+            tags=("port", "localhost", "usługa", "usługi", "spooler", "status", "docker", "service", "dev server"),
         ),
     )

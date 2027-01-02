@@ -409,10 +409,10 @@ describe("Orb and TaskTile", () => {
       />
     );
     fireEvent.contextMenu(screen.getByTestId("floating-glass-orb"));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Timery i przypomnienia 2/ }));
+    fireEvent.click(screen.getByTestId("orb-menu-timer"));
     expect(screen.getByText("Lista timerów")).toBeInTheDocument();
     fireEvent.contextMenu(screen.getByTestId("floating-glass-orb"));
-    const standby = screen.getByRole("menuitemcheckbox", { name: /Tryb uśpienia/ });
+    const standby = screen.getByRole("menuitemcheckbox", { name: /Hej AETHER/ });
     expect(standby).toBeChecked();
     fireEvent.click(standby);
     expect(onToggleStandby).toHaveBeenCalledTimes(1);

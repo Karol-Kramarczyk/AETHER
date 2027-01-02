@@ -2,7 +2,7 @@
 
 > **A local-first assistant and computer operator for Windows 11. AETHER lives in the background as a floating hexagonal Orb, runs every tool on your own computer, talks to you through Google Gemini (0 MB of VRAM), and checks each action against the R0–R4 permission levels.**
 
-**Platform:** Windows 11 Pro (64-bit). A native **Tauri 2** desktop app (Rust + WebView2), a local **Python 3.13 / FastAPI** backend on `127.0.0.1:8765` and a **SQLite** database (schema v14).
+**Platform:** Windows 11 Pro (64-bit). A native **Tauri 2** desktop app (Rust + WebView2), a local **Python 3.13 / FastAPI** backend on `127.0.0.1:8765` and a **SQLite** database (schema v15).
 
 **See also:** [README](../README.md) · [Live website](https://karol-kramarczyk.github.io/AETHER/) · [Extensions](EXTENSIONS.md) · [Plugin SDK](PLUGINS.md) · [Security](SECURITY.md) · [Architecture](ARCHITECTURE.md) · [Development](DEVELOPMENT.md)
 
@@ -36,7 +36,7 @@
 - **Extension Store.** Installable `.aext` packages add 0 kB to the core. Each one is checked with **SHA-256**, and `sandbox_html` packages run in an `<iframe sandbox="allow-scripts">`. You can select many packages at once, review one **combined permissions card** and install them one after another. An error in one package does not stop the rest.
 - **Waking up with “Hey AETHER”.** Push-to-Talk (`Ctrl+Shift+Space`), a conversation mode, local standby that listens for **“Hey AETHER”**, an optional openWakeWord detector and a **double clap** (150–600 ms apart). Before AETHER wakes up, audio never leaves RAM.
 - **Reading answers aloud (optional).** The default is the free, local **Supertonic 3** voice (`M1`), and **Windows SAPI5** reads until you download it. **Gemini TTS**, **Edge Neural** (Marek, Zofia), **ElevenLabs**, **Piper** (offline) and an external **XTTS-v2 voice clone** on `http://127.0.0.1:8770` are also available.
-- **Computer control, screen vision, documents and routines.** Windows, media and files in a chosen folder, local OCR (`/ocr`), voice notes (`/voice-note`), questions to your own files (`/ask-docs`), comparison with a local Ollama model, AetherSpace AR and Hand Steering, and a `Ctrl+K` palette that searches everything.
+- **Computer control, screen vision, documents and routines.** Windows, media and files in a chosen folder, local OCR (`/ocr`), voice notes (`/voice-note`), questions to your own files (`/ask-docs`), comparison with a local Ollama model, Hand Steering, and a `Ctrl+K` palette that searches everything (AetherSpace AR is coming in a future update).
 - **Two themes for a modest graphics card (GTX 1650 SUPER, 4 GB VRAM).** *Obsidian Glass* is the default and uses a light `blur(12px)` only on small floating layers. *Obsidian Matte* has no `backdrop-filter` at all. Interface animations use only `transform` and `opacity`, plus one SVG line for the thinking Orb. They pause in a hidden window and respect `prefers-reduced-motion`.
 
 ---
@@ -52,7 +52,7 @@ flowchart TD
     Tray -->|"Zero-secret IPC (Bearer only in Rust)"| API["Local FastAPI backend (127.0.0.1:8765)"]
     Hotkey -->|"POST /api/v1/system/kill-switch"| API
     Sensors -->|"RAM only: Hey AETHER / double clap"| Voice["VoiceEngine (CPU, two-stage STT)"]
-    Sensors -->|"RAM only: MediaPipe Hands / OpenCV"| Camera["CameraPipeline: AetherSpace / Hand Steering (CPU)"]
+    Sensors -->|"RAM only: MediaPipe Hands / OpenCV"| Camera["CameraPipeline: Hand Steering (CPU)"]
     Voice --> API
     Camera --> API
 
@@ -67,7 +67,7 @@ flowchart TD
     Registry --> Sandbox["Ephemeral Python sandbox (python -I, no network)"]
     Registry --> Browser["Playwright browser agent (isolated profile + SSRF R4)"]
     Registry --> Store["ExtensionManager (.aext SHA-256 + sandbox_html)"]
-    API --> SQLite["SQLite v14 (tasks, memory, playbooks, timers, FTS5 vault, scratchpad, XP, extensions, Undo)"]
+    API --> SQLite["SQLite v15 (tasks, memory, playbooks, timers, FTS5 vault, scratchpad, XP, extensions, Undo)"]
 ```
 
 The flows are described in [ARCHITECTURE.md](ARCHITECTURE.md) and [EXTENSIONS.md](EXTENSIONS.md).
@@ -203,7 +203,7 @@ The Orb shows one look at a time. When several apply, the one higher in this tab
 | `success` | A task is done, for 1.2 s | Mint rim, smiling `^ ^` eyes and a slight lift |
 | `music` | Another program plays, and the status widget is on. Also in Do Not Disturb and focus time | A calm head-bob, `^ ^` eyes and a small note |
 | `focus` | Pomodoro work time, Do Not Disturb or auto-DND | Dimmed indigo rim, dimmed eyes, a small crescent and no motion |
-| `sleep` | Night (23:00–6:00), 90 s without activity, or standby | Tilted, eyes closed, and a slow glow |
+| `sleep` | 10 minutes without any user or voice activity | Tilted, eyes closed, and a slow glow |
 | `idle` | Nothing is happening | Calm eyes that blink and follow the pointer |
 
 With `prefers-reduced-motion` the looks stay the same, but nothing moves.
@@ -212,12 +212,12 @@ With `prefers-reduced-motion` the looks stay the same, but nothing moves.
 
 | Shortcut or gesture | What it does |
 |---|---|
-| `Ctrl+K` | Command palette and global search |
+| `Ctrl+K` | Command palette, global search and instant answers (math, units, colors) |
 | `Ctrl+Shift+Space` | Push-to-Talk (voice session) |
 | `Ctrl+Shift+M` | Mutes or unmutes the microphone in Windows and listening in AETHER (can be changed) |
 | Not assigned | Runs a chosen scene, for example `Ctrl+Alt+N` or `F8` |
-| Not assigned | Quick context action: a verdict on the text in your clipboard, for example `Ctrl+Alt+E` |
-| `Ctrl+Alt+O` | Command bar of the floating Orb (also `Ctrl+Alt+A`, `Ctrl+Alt+Space` or off) |
+| Not assigned | Quick clipboard actions by the Orb, for example `Ctrl+Alt+E`. The clipboard button by the floating Orb opens the same menu |
+| `Alt+P` | Command bar of the floating Orb (also `Ctrl+Alt+P`, `Ctrl+Alt+A`, `Ctrl+Alt+Space` or off) |
 | `↑` / `↓` | Earlier commands |
 | `Esc` | Stops speech or focus sounds, then closes the panel |
 | `Ctrl+Alt+F9` | **Global Kill-Switch:** stops tasks, the sandbox, the browser, voice, the camera and focus sounds at once |
@@ -249,7 +249,7 @@ The commands have the same names in both languages, so a few of them are Polish 
 | `/ask-docs <question>` | A question to your own indexed files and notes (R2) |
 | `/ocr` · `/voice-note` | Local OCR of a screen clip to the clipboard · a voice note of up to 60 s |
 | `/clear` (`/wyczysc`) | Clears the chat view. The conversation stays in History and in the AI context; `/new` starts a new one |
-| `/space` · `/new` · `/export` | AetherSpace · new conversation · export the conversation to `.md` |
+| `/new` · `/export` | New conversation · export the conversation to `.md` |
 | `/voice <mode>` · `/style <style>` | Voice effect (`aether`, `natural`, `assistant`, `robot`, `radio`) · reply length (`short`, `normal`, `detailed`) |
 | `/run <scene>` · `/routine [name]` | Runs a scene or a window layout · lists the routines or runs one |
 | `/plugin <id> [action]` | Opens a plugin that is turned on |
@@ -276,7 +276,7 @@ The commands have the same names in both languages, so a few of them are Polish 
 - **Note Vault** keeps notes, lists and code snippets in SQLite with FTS5 full-text search. Before saving, AETHER replaces keys and tokens with a marker and tells you how many places it hid. The AI can search the vault by itself (R0), but deleting a note needs R2 consent. Export creates a new `.md` file in Documents, on the Desktop or in Downloads.
 - **HUD** asks `GET /api/v1/system/hud` every 2 s, only while it is open, and draws the last 60 s.
 - **Audit Center** (`/audit` or *Settings → Permissions*) reads the local log (`GET /api/v1/system/audit`).
-- **Undo is persistent.** The Audit Center can undo the last folder tidy-up (R2) and the last window layout change made with `windows.workspaces` or `windows.window_manager` (R1). The entries are in the `undo_entries` table of the SQLite v14 database, so Undo also works **after you restart AETHER**. AETHER keeps the newest 20 entries. After you undo one, the previous one becomes available. A layout undo moves only the windows that are still open.
+- **Undo is persistent.** The Audit Center can undo the last folder tidy-up (R2) and the last window layout change made with `windows.workspaces` or `windows.window_manager` (R1). The entries are in the `undo_entries` table of the SQLite v15 database, so Undo also works **after you restart AETHER**. AETHER keeps the newest 20 entries. After you undo one, the previous one becomes available. A layout undo moves only the windows that are still open.
 
 ### Example commands
 
@@ -346,7 +346,19 @@ More tools that work the same way:
 - Shutdown and restart wait 30 s by default and never force programs to close. *“Cancel shutdown”* works until the countdown ends.
 - The copied texts themselves are only in the `/clip` panel. The tool returns the time, the program and the number of characters.
 
-### Scenes, watchers and the quick context action
+### Instant answers
+
+Type a calculation in `Ctrl+K` or in the command bar of the Orb. The result is the first row, and `Enter` or a click copies it. Everything is counted on your computer, offline and without AI.
+
+| Kind | Examples |
+|---|---|
+| Math: `+ - * / ^ %` and parentheses | `220 * 190`, `(1080 / 9) * 16`, `15% of 240` |
+| Length, mass, data, temperature, time | `17 mm to in`, `4096 mb to gb` (1 GB = 1024 MB), `75 c to f` |
+| Colors | `#7B3FE4`, `rgb(146, 117, 232)`: a swatch and the other notations (HEX, RGB, HSL) |
+
+Dates and phone numbers are not treated as calculations. To send a calculation to AETHER anyway, choose *Send to AETHER* in `Ctrl+K`.
+
+### Scenes, watchers and quick clipboard actions
 
 A scene is a list of steps that you start with a click, `/run <name>` or a shortcut. The ready-made scenes were created with Polish names. The English interface translates what you see, but you start them by typing or saying the Polish name.
 
@@ -361,19 +373,19 @@ A scene is a list of steps that you start with a click, `/run <name>` or a short
 - When a scene has an R2 or R3 step, one card with all the steps appears before it starts. If you refuse, no step runs. A step that is not possible, for example when there are no headphones, is skipped and listed in the result.
 - Do Not Disturb applies to AETHER, not to the notifications of other programs in Windows.
 - **Local watchers** (*Settings → Automations*) are off by default. The resource watcher reports CPU above 90% for 60 s, RAM above 90%, GPU above 82 °C or less than 15 GB free on C:, at most once every 10 minutes. In Do Not Disturb only a quiet entry in Notifications remains.
-- The **quick context action** recognizes an error, code or a foreign language on your computer. The full answer from Gemini needs R2 consent, and secrets are masked first.
+- **Quick clipboard actions** open a small menu by the Orb, without the main window: *Translate (PL ↔ EN)*, *Fix style and grammar*, *Shorten (TL;DR)*, *Explain simply* and *Save to /note*. The type of the text (an error, code, a foreign language) is recognized on your computer. The four AI actions need R2 consent, and secrets are masked first. *Save to /note* works locally and masks secrets too. The answer has the *Copy* and *Open* buttons.
 
-### Camera: AetherSpace and Hand Steering
+### Camera: Hand Steering (AetherSpace AR coming in a future update)
 
-Both modes analyze the picture entirely on your computer (MediaPipe Hands + OpenCV, CPU, 0 MB VRAM). Frames stay in RAM and never reach the network or the disk. **The camera always starts turned off**, and only you can turn it on.
+The camera module analyzes the picture entirely on your computer (MediaPipe Hands + OpenCV, CPU, 0 MB VRAM). Frames stay in RAM and never reach the network or the disk. **The camera always starts turned off**, and only you can turn it on.
 
-One shared module (`backend/aether/camera/`) owns the camera, so only one mode works at a time. Turning on the second mode releases the device first, and the app tells you which mode was turned off. `Esc` and the Kill-Switch (`Ctrl+Alt+F9`) also stop the camera. In AetherSpace, so do leaving the view, hiding the window and 5 seconds without a preview.
+One shared module (`backend/aether/camera/`) owns the camera. `Esc` and the Kill-Switch (`Ctrl+Alt+F9`) also stop the camera.
 
-#### AetherSpace: an AR scene
+#### AetherSpace AR *(Coming in a future update)*
 
-Open it from the top bar, the Orb menu or *Settings → Vision and AR*, or say *“Open AetherSpace”*. Opening it does not turn on the camera. Everything also works with a mouse.
+AetherSpace AR is temporarily disabled in 1.0 behind the central `ENABLE_AETHER_SPACE = false` feature flag while the AR scene is being refined for a future update.
 
-| Gesture | What it does in the scene |
+| Planned gesture | What it does in the scene |
 |---|---|
 | **Pointing with a finger** | Moves the scene cursor and highlights an element |
 | **Pinch (thumb + index finger)** | Clicks a button, drags a window by its bar, resizes it by its corner, draws on the Board, rotates a 3D model |
@@ -407,19 +419,21 @@ As an option, your index finger can move the Windows pointer, but it never click
 
 ## 6. Extension Store and Plugin SDK
 
-The local catalog (`catalog/catalog.json`) has 15 ready packages with a **SHA-256** checksum. 12 of them are `sandbox_html` pages in an isolated frame. The other 3 are `builtin_lazy` panels that load on demand.
+The local catalog (`catalog/catalog.json`) has 17 ready packages with a **SHA-256** checksum. 14 of them are `sandbox_html` pages in an isolated frame. The other 3 are `builtin_lazy` panels that load on demand.
 
 | `.aext` package | UI mode | Risk | What it does |
 |---|---|---|---|
 | `dev-monitor` | `sandbox_html` | **R3** | Listening ports, top RAM/CPU/GPU VRAM users, ending a process after R3 consent, with an R4 block for Windows processes |
 | `offline-inspector` | `sandbox_html` | **R0** | JSON formatter and validator, line-by-line diff, Base64/JWT/Unix, SHA-256/SHA-1/MD5, all offline |
 | `regex-cron-lab` | `sandbox_html` | **R0** | RegEx tester (Web Worker with a 250 ms limit) and a cron builder that shows the next 5 runs |
+| `cfop-trainer` | `sandbox_html` | **R2** (install: R3) | 3x3x3 cube trainer: last layer and full solves, keyboard timer, `+2`/`DNF`, CFOP splits, `ao5`/`ao12`/`ao50`, a chart of the last 50 solves, a 2-Look OLL and PLL cheat sheet, scramble import, CSV and JSON export, and an optional local camera start after R2 consent |
+| `room-sentinel` | `sandbox_html` | **R2** (install: R3) | A phone in the home network as a camera: finds people on your CPU, says it aloud and shows a picture by the Orb |
 | `arcade-timer` | `sandbox_html` | **R0** | Stopwatch (`Space`, `ao5`/`ao12`, SVG chart) and the `orb-arcade` game |
 | `ear-circle` | `sandbox_html` | **R0** | SVG circle of fifths with chord progressions and an interval quiz in Web Audio |
 | `maker-calc` | `sandbox_html` | **R0** | Scale and dimensions (`mm/cm/in/px DPI`), material and electricity cost, offline SVG QR codes |
 | `blitz-notes` | `sandbox_html` | **R0** | A 60-second review sprint, repeats of missed cards, export to Markdown and printable HTML |
 | `reflex-pulse` | `sandbox_html` | **R0** | Reaction time test in ms |
-| `ultra-orb-forge` | `sandbox_html` | **R0** · 200 XP | Skins and eye styles for the Orb |
+| `ultra-orb-forge` | `sandbox_html` | **R0** · 200 XP | Skins and eye styles for the Orb, with a preview of all 11 states |
 | `ultra-command-center` | `sandbox_html` | **R3** · 300 XP | Live CPU, RAM, GPU and disk charts, and Focus, Game and Work modes after consent |
 | `ultra-second-brain` | `sandbox_html` | **R2** · 400 XP | A local map of links between notes, the scratchpad and conversations |
 | `ultra-macro-studio` | `sandbox_html` | **R3** · 500 XP | Macros built from AETHER steps, with a preview and consent before they run |
@@ -428,6 +442,19 @@ The local catalog (`catalog/catalog.json`) has 15 ready packages with a **SHA-25
 | `study-pdf` | `builtin_lazy` | **R1** (install: R3) | Printable PDF study cards with an isolated `fpdf2` dependency |
 
 You unlock the 4 **Ultra** extensions with XP in the Store. The backend checks the price, your balance and the unlock, also during installs and updates. After that the installation is the same as for any package: a permission card and SHA-256. Uninstalling does not take the unlock away.
+
+### Room Sentinel
+
+1. Install a camera app on the spare phone, for example *IP Webcam*, and start its server. The phone must be in the same Wi-Fi network.
+2. Install *Room Sentinel* in the Store and open it from `Ctrl+K` or the Orb menu.
+3. Enter the address the app shows, with `/video` at the end: `http://192.168.1.50:8080/video`. `rtsp://` works too, and so does a login: `http://login:password@address:port/video`.
+4. Press **Start** and agree to the connection (R2). AETHER asks at every start, and never starts the watch by itself.
+
+An alert needs a person in 2 checked frames in a row. While somebody stays in view, it comes back after the set number of seconds. If the camera is lost, AETHER tries again after 1, 2, 4 and up to 30 seconds and shows the reason in the panel. The watch also works with the panel closed, but the card by the Orb is not visible when AETHER is hidden in the tray. You still hear the voice.
+
+The optional webhook sends one line of text without the picture, for example to your own [ntfy](https://ntfy.sh) server in the home network: `http://192.168.1.2:8090/topic`.
+
+It needs `onnxruntime` and OpenCV, which are in the `media` group of the backend. This is a small helper, not an alarm system: a dark, blurred or very distant person can be missed.
 
 To build the catalog again, with the same result every time:
 
@@ -452,6 +479,7 @@ More: [EXTENSIONS.md](EXTENSIONS.md) and [PLUGINS.md](PLUGINS.md).
 - The `session_token` exists only in Rust memory (`BackendState`) or in the Vite proxy. The frontend has **no secrets, and `localStorage` stays empty**.
 - Every text sent to the Google Gemini API goes through mandatory masking (`redact_text`).
 - **Nothing is sent silently.** Standby, the wake word and the double clap are off by default and process audio only in RAM. The camera starts turned off, and its picture is processed only on your CPU. Quick clipboard actions never send text without R2 consent.
+- **Updates are checked only when you click** *Check for updates* in *Settings → General and Orb → About*. AETHER asks GitHub for the newest release, compares the numbers on your computer and downloads nothing by itself.
 - **Neural voices are an online service.** When Marek or Zofia is selected, the text to be read (after `redact_text`) goes to Microsoft (Edge TTS). With Gemini TTS it goes to Google, and with ElevenLabs to ElevenLabs. Reading aloud is off by default. Supertonic 3, Windows SAPI5 and Piper send nothing, and the local XTTS-v2 clone gets text only over `127.0.0.1`.
 
 Details: [SECURITY.md](SECURITY.md).
@@ -496,6 +524,6 @@ Last full run (Windows 11, December 2026): 1,466 backend tests passed and 4 were
 | AETHER does not appear after Windows starts | The autostart entry points to a missing file or a `debug` build, or it is disabled in Task Manager | *Settings → General and Orb → Repair / clean up old autostart*, then turn the switch on again in the installed version. |
 | The installed app opens but the backend does not start | The project folder or `backend\.venv` was moved or deleted | Restore the project folder and create `backend\.venv` again ([3.2](#32-installing-the-core)). |
 | The local XTTS-v2 clone is silent | The external server is not running (AETHER does not start it), or it waits for you to accept the model license | In the folder of the clone server run `powershell -ExecutionPolicy Bypass -File start_voice_server.ps1`. Read the Coqui license and answer `y`, or set `COQUI_TOS_AGREED=1` first. The first sentence can take about 40 s. |
-| AetherSpace or Hand Steering does not turn on the camera | Missing `opencv-python` or `mediapipe`, no hand model, or the camera is used by another program | Run `backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe` and choose the right camera index (`0`, `1`, `2`) in *Settings → Vision and AR*. `scripts\media_setup.py` downloads the hand model. |
+| Hand Steering does not turn on the camera | Missing `opencv-python` or `mediapipe`, no hand model, or the camera is used by another program | Run `backend\.venv\Scripts\python.exe -m pip install opencv-python mediapipe` and choose the right camera index (`0`, `1`, `2`) in *Settings → Vision and camera*. `scripts\media_setup.py` downloads the hand model. |
 | The double clap reacts too easily or not at all | Different microphones and room echo | Adjust **Clap sensitivity** in *Settings → Voice and Audio* (`60%` by default). |
 | Port `8765` is in use | An earlier backend is still running | Quit AETHER from the system tray (*Quit AETHER*) or set `AETHER_BACKEND_PORT`. |

@@ -46,21 +46,88 @@ def protected_reason(path: Path, protected: Iterable[Path] = ()) -> str | None:
     return None
 
 
-def resolve_local(raw: str) -> Path | None:
-    """An absolute path on this computer with links resolved; None for network, device and relative paths."""
-    raw = raw.strip().strip('"')
-    if not raw or "\x00" in raw or raw.startswith(("\\\\", "//")) or not Path(raw).is_absolute():
+_KNOWN_FOLDER_IDS: dict[str, str] = {
+    "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
+    "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
+    "downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+}
+_KNOWN_FOLDER_FALLBACK: dict[str, str] = {
+    "desktop": "Desktop",
+    "documents": "Documents",
+    "downloads": "Downloads",
+}
+STANDARD_FOLDER_ALIASES: dict[str, str] = {
+    "pobrane": "downloads",
+    "pobranych": "downloads",
+    "folder pobrane": "downloads",
+    "katalog pobrane": "downloads",
+    "downloads": "downloads",
+    "pulpit": "desktop",
+    "pulpitu": "desktop",
+    "pulpicie": "desktop",
+    "folder pulpit": "desktop",
+    "katalog pulpit": "desktop",
+    "desktop": "desktop",
+    "dokumenty": "documents",
+    "dokumentow": "documents",
+    "dokumentów": "documents",
+    "dokumentach": "documents",
+    "moje dokumenty": "documents",
+    "folder dokumenty": "documents",
+    "katalog dokumenty": "documents",
+    "documents": "documents",
+    "my documents": "documents",
+}
+
+
+def resolve_standard_folder(key: str) -> Path | None:
+    """Resolve a standard user folder ('downloads', 'desktop', 'documents') to a real path in %USERPROFILE%."""
+    if key not in _KNOWN_FOLDER_FALLBACK:
         return None
+    if os.name == "nt":
+        try:
+            import pywintypes  # type: ignore[import-not-found]
+            from win32com.shell import shell  # type: ignore[import-not-found]
+
+            known = Path(shell.SHGetKnownFolderPath(pywintypes.IID(_KNOWN_FOLDER_IDS[key]), 0, None))
+            return known.resolve()
+        except Exception:
+            pass
+    return (Path.home() / _KNOWN_FOLDER_FALLBACK[key]).resolve()
+
+
+def resolve_local(raw: str, *, allow_aliases: bool = True) -> Path | None:
+    """An absolute path (or standard user folder alias like 'Pobrane'/'Downloads') with links resolved."""
+    raw = raw.strip().strip('"')
+    if not raw or "\x00" in raw or raw.startswith(("\\\\", "//")):
+        return None
+    expanded = os.path.expanduser(os.path.expandvars(raw))
+    candidate = Path(expanded)
+    if not candidate.is_absolute():
+        if not allow_aliases:
+            return None
+        normalized = expanded.replace("\\", "/")
+        first, _, rest = normalized.partition("/")
+        alias_key = STANDARD_FOLDER_ALIASES.get(first.strip().lower())
+        if alias_key is None:
+            alias_key = STANDARD_FOLDER_ALIASES.get(normalized.strip().lower())
+            rest = ""
+        if alias_key is None:
+            return None
+        base = resolve_standard_folder(alias_key)
+        if base is None:
+            return None
+        candidate = base / rest if rest else base
     try:
-        path = Path(raw).resolve()
+        path = candidate.resolve()
     except (OSError, ValueError):
         return None
     return None if str(path).startswith("\\\\") else path
 
 
-def folder_problem(raw: str, protected: Iterable[Path] = ()) -> str | None:
+def folder_problem(raw: str, protected: Iterable[Path] = (), *, allow_aliases: bool = True) -> str | None:
     """Why a folder cannot be used, in Polish, or None."""
-    path = resolve_local(raw)
+    path = resolve_local(raw, allow_aliases=allow_aliases)
     if path is None:
         return "podaj pełną ścieżkę folderu na tym komputerze"
     if reason := protected_reason(path, protected):

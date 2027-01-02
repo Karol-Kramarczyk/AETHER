@@ -1,11 +1,14 @@
 import { useEffect, useRef, type FormEvent, type RefObject } from "react";
 import type { AetherTransport } from "../services/apiClient";
 import { useDraft, type Draft } from "../services/draft";
+import { getLanguage } from "../services/i18n";
+import { instantAnswers } from "../services/instantAnswer";
 import { isClearCommand, isMuteCommand } from "../services/slashCommands";
 import { usePromptHistory } from "../services/usePromptHistory";
 import { useSlashCompletion } from "../services/useSlashCompletion";
 import { ActionRow, type QuickAction } from "./ActionRow";
 import { SendIcon, StopIcon } from "./icons";
+import { InstantAnswers } from "./InstantAnswers";
 import { SlashSuggestions } from "./SlashSuggestions";
 
 export interface QuickCommandBarProps {
@@ -22,6 +25,8 @@ export interface QuickCommandBarProps {
   /** Given while AETHER speaks or writes; replaces the send button. */
   onStop?: () => void;
   transport?: AetherTransport;
+  /** Copies the result of a calculation or a conversion; without it nothing is counted here. */
+  onCopyAnswer?: (value: string) => void;
 }
 
 /** Two rows by the Orb: a command field above five icons. */
@@ -35,6 +40,7 @@ export function QuickCommandBar({
   waiting = false,
   onStop,
   transport,
+  onCopyAnswer,
   inputRef,
   framed = true,
 }: QuickCommandBarProps & {
@@ -53,7 +59,18 @@ export function QuickCommandBar({
     }
   }, [focusesItself]);
 
+  const answers = onCopyAnswer && !past.browsing ? instantAnswers(value, getLanguage()) : [];
+  const copy = (answer: string) => {
+    setValue("");
+    past.reset();
+    onCopyAnswer?.(answer);
+  };
+
   const send = (text: string) => {
+    if (answers.length > 0) {
+      // Counted on this computer, so there is nothing to ask AETHER about, also while it is busy.
+      return copy(answers[0].value);
+    }
     const command = text.trim();
     if (isMuteCommand(command) || (clearOnly ? isClearCommand(command) : command && !disabled)) {
       setValue("");
@@ -108,15 +125,16 @@ export function QuickCommandBar({
         ) : (
           <button
             type="submit"
-            aria-label="Wyślij"
-            title="Wyślij (Enter)"
-            disabled={disabled || !value.trim()}
+            aria-label={answers.length > 0 ? "Kopiuj wynik" : "Wyślij"}
+            title={answers.length > 0 ? "Kopiuj wynik (Enter)" : "Wyślij (Enter)"}
+            disabled={answers.length === 0 && (disabled || !value.trim())}
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint/10 text-accent-text lit-tint/11 disabled:text-muted ${waiting ? "aether-wait" : ""}`}
           >
             <SendIcon />
           </button>
         )}
       </form>
+      <InstantAnswers answers={answers} onCopy={copy} />
       {!past.browsing && (
         <SlashSuggestions suggestions={slash.suggestions} selected={slash.selected} onChoose={slash.choose} />
       )}

@@ -182,6 +182,13 @@ export function OrbDock({
                     setBarOpen(false);
                     bar.onSubmit(command);
                   }}
+                  onCopyAnswer={
+                    bar.onCopyAnswer &&
+                    ((value) => {
+                      setBarOpen(false);
+                      bar.onCopyAnswer?.(value);
+                    })
+                  }
                   actions={bar.actions.map((action) => ({
                     ...action,
                     run: () => {

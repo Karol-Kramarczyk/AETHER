@@ -97,7 +97,7 @@ export function ShortcutsCard({
           </select>
         </Row>
       )}
-      {picker("context_shortcut", "Szybka akcja kontekstowa", "Czyta schowek, rozpoznaje błąd, kod lub obcy język i pokazuje krótki werdykt.", settings?.context_shortcut ?? "disabled")}
+      {picker("context_shortcut", "Szybkie akcje schowka przy Orbie", "Otwiera przy Orbie menu dla skopiowanego tekstu: przetłumacz, popraw, skróć, wyjaśnij albo zapisz do notatek.", settings?.context_shortcut ?? "disabled")}
       <Row label="Skróty stałe" description="Zarezerwowane, więc nie można ich przypisać do innej akcji.">
         <span className="space-x-2 font-mono text-muted">
           <kbd title="Kill-Switch">{KILL_SWITCH_KEYS}</kbd>

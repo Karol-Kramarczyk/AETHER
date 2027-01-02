@@ -442,6 +442,15 @@ export interface HostActionStep {
   risk: "R0" | "R1" | "R2" | "R3";
 }
 
+/** A person seen by the Room Sentinel extension; the picture is there until the alert is closed. */
+export interface SentinelDetection {
+  id: number;
+  /** Seconds since 1970. */
+  at: number;
+  confidence: number;
+  jpeg: string | null;
+}
+
 export interface HostActionPreview {
   action: string;
   risk: "R0" | "R2" | "R3";
@@ -953,6 +962,7 @@ export interface VoiceStatusResponse {
   voices: VoiceProfile[];
   last_transcript: string | null;
   last_spoken_text: string | null;
+  current_spoken_text?: string | null;
   /** Engine really heard in the latest speech, a fallback included. */
   last_engine?: string | null;
   last_voice_id?: string | null;
@@ -1327,12 +1337,24 @@ export interface QuickContextResult {
   kind: "error" | "code" | "foreign" | "text";
   title: string;
   detail: string;
-  /** The full analysis, waiting for consent; `null` without a Gemini key. */
-  task: TaskRecord | null;
-  note: string | null;
+  /** The beginning of the text with masked secrets. */
+  preview: string;
+  char_count: number;
+  /** A Gemini key is saved, so the AI actions can be used. */
+  ai_ready: boolean;
 }
 
-export type CommandBarShortcut = "Ctrl+Alt+O" | "Ctrl+Alt+A" | "Ctrl+Alt+Space" | "disabled";
+/** Newest release on GitHub; `latest` is `null` when there is none yet. */
+export interface UpdateCheckResult {
+  current: string;
+  latest: string | null;
+  update_available: boolean;
+  download_url: string | null;
+  /** The link leads straight to an installer, not to the page of the release. */
+  installer: boolean;
+}
+
+export type CommandBarShortcut = "Alt+P" | "Ctrl+Alt+P" | "Ctrl+Alt+A" | "Ctrl+Alt+Space" | "disabled";
 
 export interface AIUsageResponse {
   requests: number;
@@ -1387,6 +1409,7 @@ export interface DesktopSettings {
   accent?: AccentId;
   orb_widget_enabled?: boolean;
   orb_context_bars_enabled?: boolean;
+  orb_live_captions_enabled?: boolean;
   orb_skin?: OrbSkin;
   orb_eye_style?: OrbEyeStyle;
   orb_eyes_enabled?: boolean;
@@ -1416,6 +1439,7 @@ export interface DesktopSettingsUpdatePayload {
   accent?: AccentId;
   orb_widget_enabled?: boolean;
   orb_context_bars_enabled?: boolean;
+  orb_live_captions_enabled?: boolean;
   orb_eyes_enabled?: boolean;
   ui_sounds_enabled?: boolean;
   auto_dnd_fullscreen?: boolean;
@@ -1453,7 +1477,7 @@ export interface SystemMetrics {
 }
 
 /** Only one of these can hold the webcam at a time. */
-export type CameraMode = "aether_space" | "hand_steering";
+export type CameraMode = "aether_space" | "hand_steering" | "cfop_trainer";
 
 interface CameraFeatureStatus {
   running: boolean;

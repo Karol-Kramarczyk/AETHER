@@ -197,6 +197,41 @@ describe("ExtensionsView", () => {
     expect(window.localStorage.length).toBe(0);
   });
 
+  it("opens an enabled extension chosen from the palette or the Orb once", async () => {
+    const trainer = {
+      ...CATALOG_ITEMS[0],
+      id: "cfop-trainer",
+      name: "Trener kostki 3x3x3 (CFOP)",
+      status: "enabled",
+      enabled: true,
+      installed_at: "2026-12-31T00:00:00Z",
+      install_path: "/ext/cfop-trainer/1.0.0",
+      granted_permissions: [],
+      venv_path: null,
+      error_message: null,
+      latest_version: "1.0.0",
+    } as unknown as InstalledExtensionRecord;
+    const transport = {
+      getExtensionCatalog: vi.fn(async () => ({ extensions: [], total: 0, offline_mode: true, source_errors: [] })),
+      getInstalledExtensions: vi.fn(async () => ({ extensions: [trainer], total: 1, enabled_count: 1 })),
+      listExtensionSources: vi.fn(async () => ({ sources: [] })),
+      getExtensionSandboxUI: vi.fn(async () => ({
+        id: "cfop-trainer",
+        name: trainer.name,
+        version: "1.0.0",
+        ui_mode: "sandbox_html" as const,
+        html: "<h1>Trener</h1>",
+      })),
+    } as unknown as AetherTransport;
+    const onExtensionOpened = vi.fn();
+    render(
+      <ExtensionsView transport={transport} openExtensionId="cfop-trainer" onExtensionOpened={onExtensionOpened} />
+    );
+    expect(await screen.findByTestId("sandbox-iframe-cfop-trainer")).toHaveAttribute("sandbox", "allow-scripts");
+    expect(onExtensionOpened).toHaveBeenCalled();
+    expect(transport.getExtensionSandboxUI).toHaveBeenCalledTimes(1);
+  });
+
   it("supports Store multi-select, Select All on filtered items, R3 escalation, and resilient partial batch install", async () => {
     const batchCatalog: ExtensionCatalogItem[] = [
       CATALOG_ITEMS[0], // reflex-pulse (R0 -> R2 consent)
@@ -298,7 +333,7 @@ describe("ExtensionsView", () => {
     expect(summary).toHaveTextContent("Inspektor Offline");
     expect(summary).toHaveTextContent("Symulowany błąd jednej paczki");
     expect(confirmMock).toHaveBeenCalledTimes(2);
-    expect(onExtensionsChanged).toHaveBeenLastCalledWith({ total: 1, enabled: 1 });
+    expect(onExtensionsChanged).toHaveBeenLastCalledWith({ total: 1, enabled: 1, enabledIds: ["offline-inspector"] });
     expect(window.localStorage.length).toBe(0);
   });
 });

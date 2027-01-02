@@ -7,6 +7,29 @@ export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export type FileKind = "image" | "code" | "document";
 /** What to do with a dropped file; `index` leads to the folders searched by /ask-docs. */
 export type DropIntent = "ocr" | "summarize" | "find_bugs" | "explain" | "question" | "index";
+export type FolderDropAction = "largest" | "organize" | "index";
+
+const STANDARD_FOLDERS: Record<string, string> = {
+  downloads: "Pobrane",
+  pobrane: "Pobrane",
+  desktop: "Pulpit",
+  pulpit: "Pulpit",
+  documents: "Dokumenty",
+  dokumenty: "Dokumenty",
+};
+
+/** Recognize standard user folder names dropped onto the chat (Downloads/Pobrane, Desktop/Pulpit, Documents/Dokumenty). */
+export function standardFolderLabel(name: string): string | null {
+  return STANDARD_FOLDERS[name.trim().toLowerCase()] ?? null;
+}
+
+/** Detect when a dropped DataTransfer item is a directory rather than an individual file. */
+export function isLikelyDroppedFolder(file: File, isDirectoryEntry = false): boolean {
+  if (isDirectoryEntry) {
+    return true;
+  }
+  return !file.type && file.size === 0 && !/\.[a-z0-9]{1,10}$/i.test(file.name);
+}
 
 export function fileKind(name: string): FileKind {
   const has = (list: string[]) => list.some((ext) => name.toLowerCase().endsWith(ext));

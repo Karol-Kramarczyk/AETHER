@@ -125,10 +125,11 @@ describe("FloatingGlassOrb & ClipboardQuickActionsBar", () => {
     expect(screen.getByTestId("micro-pill")).toHaveTextContent("Zgoda R2: Zapis pliku raport.txt");
     expect(screen.queryByRole("button", { name: "Zatwierdź" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Otwórz" }));
-    expect(screen.getByTestId("consent-rows")).toHaveTextContent("Narzędzie: files.write");
     expect(screen.getByTestId("floating-orb-task-summary")).toHaveTextContent(
       "Zapis pliku raport.txt"
     );
+    fireEvent.click(screen.getByTestId("orb-consent-details-toggle"));
+    expect(screen.getByTestId("orb-consent-details")).toHaveTextContent("Narzędzie: files.write");
 
     // Submit command inside popover
     const input = screen.getByTestId("quick-command-input");

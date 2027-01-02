@@ -54,6 +54,7 @@ from aether.camera.adapter import CameraAdapter, OpenCVCameraAdapter
 from aether.camera.pipeline import CameraPipeline
 from aether.computer.backend import ComputerBackend, Win32Backend
 from aether.computer.control import ComputerControl
+from aether.config import features as feature_flags
 from aether.config.logging_setup import configure_logging, redact_text
 from aether.config.secrets import SecretStore
 from aether.config.settings import Settings, default_project_root, load_settings
@@ -70,6 +71,7 @@ from aether.core.memory.playbooks import PlaybookService
 from aether.core.notifications import NotificationCenter
 from aether.core.permissions.manager import PermissionManager
 from aether.core.timers import TimerService, announcement, overdue_report
+from aether.core.updates import UpdateChecker
 from aether.core.vault import Vault, plan_vault_command
 from aether.core.hud import Hud, Telemetry
 from aether.core.briefing import Briefing
@@ -90,6 +92,7 @@ from aether.core.workspaces import WorkspaceService
 from aether.core.language import LanguageService
 from aether.core.xp_stats import XPService
 from aether.extensions.host_bridge import HostBridge
+from aether.extensions.room_sentinel import EXTENSION_ID as ROOM_SENTINEL_ID, MODEL_FILE, RoomSentinel
 from aether.database.sqlite_store import SQLiteStore
 from aether.extensions.manager import (
     ExtensionManager,
@@ -116,6 +119,7 @@ from aether.voice.neural_tts import NeuralTTSEngine
 from aether.voice.piper_tts_engine import PiperTTS
 from aether.voice.stt import FasterWhisperSTTEngine
 from aether.voice.supertonic_tts import SupertonicTTS
+from aether.voice.tts import DEFAULT_VOICE_ID
 from aether.voice.tts_router import TTSRouter
 from aether.voice.whisper_model import MODEL_NAME, WhisperModelFiles
 from aether.voice.xtts_local import XttsLocalTTS
@@ -385,6 +389,14 @@ def create_app(
         if resolved_voice_engine.get_status()["settings"]["voice_enabled"]:
             resolved_voice_engine.speak(text[:MAX_SPOKEN_CHARS], wait=False)
 
+    def _speak_offline(text: str, spoken_language: str) -> None:
+        """With the chosen voice if it works without the internet, otherwise with the default local one."""
+        chosen = resolved_voice_engine.get_status()["settings"]["default_voice_id"]
+        offline = any(voice.id == chosen and not voice.online for voice in resolved_voice_engine.tts_engine.list_voices())
+        resolved_voice_engine.speak(
+            text, voice_id=chosen if offline else DEFAULT_VOICE_ID, wait=False, language=spoken_language
+        )
+
     watchers = Watchers(
         store,
         quiet=window_context.quiet,
@@ -641,7 +653,7 @@ def create_app(
         session_id_provider=lambda: app.state.session_id,
     )
     camera_holder["pipeline"] = camera_pipeline
-    aether_space_service = AetherSpaceService(store, camera_pipeline)
+    aether_space_service = AetherSpaceService(store, camera_pipeline) if feature_flags.ENABLE_AETHER_SPACE else None
     hand_steering_service = HandSteeringService(
         store,
         camera_pipeline,
@@ -732,6 +744,7 @@ def create_app(
             yield
         finally:
             camera_pipeline.stop()
+            room_sentinel.stop(clear=True, wait=1.0)
             reminder_service.stop()
             host_services.monitor.stop()
             window_context.stop()
@@ -787,6 +800,25 @@ def create_app(
         language=language.current,
     )
 
+    def _sentinel_model() -> Path | None:
+        installed = store.get_installed_extension(ROOM_SENTINEL_ID)
+        return Path(str(installed["install_path"])) / MODEL_FILE if installed else None
+
+    def _extension_stopped(extension_id: str, delete_data: bool) -> None:
+        if extension_id == ROOM_SENTINEL_ID:
+            room_sentinel.delete_data() if delete_data else room_sentinel.stop(clear=True)
+
+    room_sentinel = RoomSentinel(
+        store,
+        resolved_secret_store,
+        model_path=_sentinel_model,
+        speak=_speak_offline,
+        quiet=window_context.quiet,
+        language=language.current,
+        voice_enabled=lambda: resolved_voice_engine.get_status()["settings"]["voice_enabled"],
+    )
+    extension_manager.on_stopped = _extension_stopped
+    app.state.room_sentinel = room_sentinel
     app.state.plugin_manager = plugin_manager
     app.state.plugin_factory = plugin_factory
     app.state.extension_manager = extension_manager
@@ -825,6 +857,7 @@ def create_app(
     app.state.document_store = DocumentStore()
     app.state.autostart = autostart or AutostartService()
     app.state.clipboard_reader = clipboard_reader
+    app.state.update_checker = UpdateChecker(__version__)
     app.state.session_id = "uninitialized"
     app.state.started_monotonic = time.monotonic()
 

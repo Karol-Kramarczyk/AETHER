@@ -7,7 +7,7 @@
 [2. Catalog and sources](#2-catalog-and-sources) ·
 [3. Installation and isolation](#3-installation-and-isolation) ·
 [4. Bridge for `sandbox_html` pages](#4-bridge-for-sandbox_html-pages) ·
-[5. What ships with 1.0.0](#5-what-ships-with-100)
+[5. What is in the catalog](#5-what-is-in-the-catalog)
 
 AETHER has two layers:
 
@@ -140,7 +140,7 @@ The page runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origi
 | `aether:ext:notify` | Shows a short text above the page (up to 200 characters) |
 | `aether:ext:load_state`, `aether:ext:save_state` | Reads or saves the state of the extension in SQLite (`aether:host:state_loaded`) |
 | `aether:ext:send_to_chat` | Passes a question to the chat (up to 1,000 characters) |
-| `aether:ext:export_file` | Offers a file to save: `.md`, `.html`, `.svg`, `.txt` or `.json` |
+| `aether:ext:export_file` | Offers a file to save: `.md`, `.html`, `.svg`, `.txt`, `.json` or `.csv` |
 | `aether:ext:award_xp` | Reports a finished activity (`blitz`, `focus` or `mode`). The backend decides about the points |
 | `aether:ext:run_tool` | Asks to run a tool declared in the manifest. The backend checks it with R0–R4 (`aether:host:tool_result`) |
 | `aether:ext:host_action` | Asks for a host action (`aether:host:action_result`) |
@@ -155,14 +155,21 @@ The page runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origi
 | `orb_style` | R0 | Changes the skin and eyes of the Orb |
 | `knowledge_graph` | R2 | Builds a local map of links between notes, the scratchpad and conversations |
 | `run_steps` | R2, or R3 when it closes programs | Runs up to 10 steps as an ordinary AETHER task |
+| `cfop_data` | R0 | Saves and reads the solves and scrambles of the cube trainer in SQLite |
+| `camera` | R2 for the first start, then R0 | Turns the local camera on and off, and passes preview frames and palm positions to the cube trainer |
+| `room_sentinel` | R2 for every start, otherwise R0 | Watches a camera in the home network and finds people; also settings, preview frames and the list of detections |
+
+The first camera start asks for R2 consent, and AETHER remembers the answer for that extension. Turning the extension off or uninstalling it clears the consent. The page never opens the camera itself.
+
+Room Sentinel is asked about at every start. The question names the address of the camera, and the backend refuses the start if that address changed in the meantime. A new camera address also stops the watch.
 
 From R2 up, the question is shown by the AETHER window, not by the page. The backend sets the risk level, each step still goes through the `PermissionManager`, and R4 is blocked.
 
 ---
 
-## 5. What ships with 1.0.0
+## 5. What is in the catalog
 
-The catalog has 33 entries: **15 installable packages** and 18 optional modules that are built into AETHER and load on demand (`installable: false`).
+The catalog has 35 entries: **17 installable packages** and 18 optional modules that are built into AETHER and load on demand (`installable: false`).
 
 | Package | Name | UI mode | Highest tool risk | Consent to install |
 |---|---|---|---|---|
@@ -173,6 +180,8 @@ The catalog has 33 entries: **15 installable packages** and 18 optional modules 
 | `dev-monitor` | Ports & Processes | `sandbox_html` | R3 | R3 |
 | `offline-inspector` | Offline Inspector (JSON / Diff / JWT / Hash) | `sandbox_html` | R0 | R2 |
 | `regex-cron-lab` | RegEx & Cron Lab | `sandbox_html` | R0 | R2 |
+| `cfop-trainer` | 3x3x3 Cube Trainer (CFOP) | `sandbox_html` | R2 | R3 |
+| `room-sentinel` | Room Sentinel | `sandbox_html` | R2 | R3 |
 | `arcade-timer` | Mini Timer (ao5/ao12) + orb-arcade | `sandbox_html` | R0 | R2 |
 | `ear-circle` | Ear Trainer & Circle of Fifths | `sandbox_html` | R0 | R2 |
 | `maker-calc` | Maker Calculator | `sandbox_html` | R0 | R2 |
@@ -190,6 +199,7 @@ The catalog has 33 entries: **15 installable packages** and 18 optional modules 
   backend\.venv\Scripts\python.exe scripts\build_extension_catalog.py
   ```
 
+- `room-sentinel` contains a person detection model: NanoDet-Plus from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet), under the Apache License 2.0. Its license and origin are in `model/` in the package.
 - `xtts-local-bridge` is a card that shows the status of your own XTTS-v2 server. The core contains no `torch`.
 
 ### Roadmap (not part of 1.0.0)

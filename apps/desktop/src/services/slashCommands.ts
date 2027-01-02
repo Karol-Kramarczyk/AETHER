@@ -1,3 +1,4 @@
+import { ENABLE_AETHER_SPACE } from "../config/features";
 import type { PersonaId, PersonaMode, ResponseStyle, VoiceEffect } from "../types/system";
 import { fold } from "./text";
 
@@ -71,7 +72,7 @@ export const COMMANDS: Array<{ name: string; args?: string; hint: string }> = [
   { name: "ask-docs", args: "<pytanie>", hint: "Zapytaj o swoje pliki i notatki (R2)" },
   { name: "ocr", hint: "Zaznacz obszar i skopiuj tekst, bez sieci" },
   { name: "routine", args: "[nazwa]", hint: "Rutyny: lista albo uruchomienie jednej" },
-  { name: "space", hint: "Otwórz AetherSpace" },
+  ...(ENABLE_AETHER_SPACE ? [{ name: "space", hint: "Otwórz AetherSpace" }] : []),
   { name: "new", hint: "Nowa rozmowa" },
   { name: "export", hint: "Zapisz bieżącą rozmowę jako .md" },
   { name: "voice", args: "<tryb>", hint: "Efekt głosu" },
@@ -231,9 +232,12 @@ export function parseSlash(input: string): SlashAction | null {
       return args ? { type: name, question: args } : error("Podaj pytanie, np. /ask-docs kiedy jest sprawdzian z fizyki?");
     case "routine":
       return { type: name, name: args };
+    case "space":
+      return ENABLE_AETHER_SPACE
+        ? { type: "space" }
+        : error("Moduł AetherSpace AR pojawi się w kolejnej aktualizacji.");
     case "pick":
     case "clip":
-    case "space":
     case "new":
     case "clear":
     case "export":

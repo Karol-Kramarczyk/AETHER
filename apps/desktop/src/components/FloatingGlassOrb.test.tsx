@@ -134,6 +134,17 @@ describe("FloatingGlassOrb interactions", () => {
     expect(popover()).not.toBeInTheDocument();
   });
 
+  it("offers the cube trainer in the menu only when its extension is installed", () => {
+    const onOpenTrainer = vi.fn();
+    const { update } = renderOrb();
+    fireEvent.contextMenu(orb());
+    expect(screen.queryByTestId("orb-menu-trainer")).not.toBeInTheDocument();
+    update({ onOpenTrainer });
+    fireEvent.click(screen.getByTestId("orb-menu-trainer"));
+    expect(onOpenTrainer).toHaveBeenCalledTimes(1);
+    expect(popover()).not.toBeInTheDocument();
+  });
+
   it("sends the text, closes the bar and turns the button into Stop while AETHER speaks", () => {
     const onStop = vi.fn();
     const { props, update } = renderOrb();
@@ -161,12 +172,12 @@ describe("FloatingGlassOrb interactions", () => {
   });
 
   it("runs context menu actions and collapses", () => {
-    const onDescribeScreen = vi.fn();
-    renderOrb({ onDescribeScreen });
+    const onReadScreenText = vi.fn();
+    renderOrb({ onReadScreenText });
     fireEvent.contextMenu(orb());
-    expect(screen.getByRole("menuitem", { name: "Akcje ze schowka" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("menuitem", { name: /Opisz ekran/ }));
-    expect(onDescribeScreen).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("menuitem", { name: /Schowek/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Offline OCR/ }));
+    expect(onReadScreenText).toHaveBeenCalledTimes(1);
     expect(popover()).not.toBeInTheDocument();
   });
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ENABLE_AETHER_SPACE } from "../config/features";
 import { PERSONA_MODES } from "../services/slashCommands";
 import type { AppView, DndStatus, PersonaMode, ReminderItem, XPStats } from "../types/system";
 import {
@@ -183,7 +184,8 @@ export function AppHeader({
             pressed: Boolean(ambientOpen || ambientPlaying),
             testId: "header-ambient-btn",
           })}
-        {tool("AetherSpace", <CubeIcon />, () => onNavigate("aetherspace"), { current: view === "aetherspace", wide: true })}
+        {ENABLE_AETHER_SPACE &&
+          tool("AetherSpace", <CubeIcon />, () => onNavigate("aetherspace"), { current: view === "aetherspace", wide: true })}
         {tool("Pływający Orb", <PopOutIcon />, onFloatingOrb, { testId: "enter-floating-orb-btn", wide: true })}
         {onToggleEyes && tool("Oczy Orba", <EyeIcon />, onToggleEyes, { pressed: eyesEnabled, testId: "header-eyes-btn", wide: true })}
         {onToggleDnd && tool("Nie przeszkadzać", <MoonIcon />, onToggleDnd, { pressed: Boolean(dnd?.active), testId: "header-dnd-btn" })}

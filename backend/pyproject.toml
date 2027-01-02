@@ -55,6 +55,7 @@ media = [
   "av>=16,<17",  # faster-whisper 1.2 breaks on av 19
   "pytesseract>=0.3.13",
   "mediapipe>=1.5,<2.0",  # brings its own OpenCV build
+  "onnxruntime>=1.20,<2",  # Room Sentinel finds people with it
   "markitdown[pdf,docx]>=0.1.10",
   "fpdf2>=2.8,<3",  # study cards in PDF; without it a printable HTML page is saved
   "mss>=10",

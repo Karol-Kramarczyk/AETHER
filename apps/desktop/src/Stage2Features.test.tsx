@@ -116,10 +116,20 @@ describe("Stage 2 Basic Orb features, Personas, XP, and zero localStorage", () =
     expect(window.localStorage.length).toBe(0);
   });
 
-  it("ColorPickerPanel (/pick) samples colors and measures pixel distance (ΔX, ΔY)", () => {
-    render(<ColorPickerPanel onClose={vi.fn()} />);
+  it("ColorPickerPanel (/pick) samples colors and measures pixel distance (ΔX, ΔY) without a demo board", () => {
+    render(
+      <ColorPickerPanel
+        initialImage={{
+          cancelled: false,
+          width: 420,
+          height: 170,
+          image_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        }}
+        onClose={vi.fn()}
+      />
+    );
     expect(screen.getByTestId("color-picker-panel")).toBeInTheDocument();
-    expect(screen.getByTestId("pick-copy-hex")).toHaveTextContent("#9275E8");
+    expect(screen.queryByText("#9275E8")).not.toBeInTheDocument();
 
     const canvas = screen.getByTestId("pick-canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({

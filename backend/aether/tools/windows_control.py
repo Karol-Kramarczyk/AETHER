@@ -134,19 +134,23 @@ class RunTerminalArgs(BaseModel):
 # Explicit allowlist of approved Windows desktop applications (no arbitrary executables).
 APPROVED_WINDOWS_APPS: dict[str, dict[str, Any]] = {
     "notepad": {
-        "display_name": "Notatnik (Notepad)",
+        "display_name": "Notatnik",
+        "display_name_en": "Notepad",
         "candidates": ("notepad.exe", r"C:\Windows\System32\notepad.exe"),
     },
     "calc": {
-        "display_name": "Kalkulator (Calculator)",
+        "display_name": "Kalkulator",
+        "display_name_en": "Calculator",
         "candidates": ("calc.exe", r"C:\Windows\System32\calc.exe"),
     },
     "explorer": {
-        "display_name": "Eksplorator plików (Explorer)",
+        "display_name": "Eksplorator plików",
+        "display_name_en": "File Explorer",
         "candidates": ("explorer.exe", r"C:\Windows\explorer.exe"),
     },
     "code": {
         "display_name": "Visual Studio Code",
+        "display_name_en": "Visual Studio Code",
         "candidates": (
             "code.cmd",
             r"C:\Program Files\Microsoft VS Code\bin\code.cmd",
@@ -154,10 +158,12 @@ APPROVED_WINDOWS_APPS: dict[str, dict[str, Any]] = {
     },
     "wt": {
         "display_name": "Windows Terminal",
+        "display_name_en": "Windows Terminal",
         "candidates": ("wt.exe",),
     },
     "browser": {
-        "display_name": "Przeglądarka internetowa",
+        "display_name": "Przeglądarka",
+        "display_name_en": "Browser",
         "candidates": tuple(
             rf"{root}\{path}"
             for path in (
@@ -169,6 +175,12 @@ APPROVED_WINDOWS_APPS: dict[str, dict[str, Any]] = {
         ),
     },
 }
+
+
+def _app_display_name(app_id: str, ctx: ToolExecutionContext) -> str:
+    entry = APPROVED_WINDOWS_APPS[app_id]
+    english = ctx.pc is not None and getattr(ctx.pc, "language", lambda: "pl")() == "en"
+    return str(entry.get("display_name_en") if english else entry["display_name"])
 _BROWSER_NAMES = frozenset({"chrome", "firefox", "edge"})  # the default browser, when the asked one is not installed
 _BROWSER_PROG_IDS = {"ChromeHTML": "chrome.exe", "FirefoxURL": "firefox.exe", "MSEdgeHTM": "msedge.exe"}
 
@@ -438,7 +450,9 @@ def _launch_app_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str,
     if exe is None:
         raise ToolExecutionError(f"Nie odnaleziono pliku wykonywalnego dla '{app_id}'.")
 
-    display = APPROVED_WINDOWS_APPS[app_id]["display_name"]
+    display = _app_display_name(app_id, ctx)
+    english = ctx.pc is not None and getattr(ctx.pc, "language", lambda: "pl")() == "en"
+    launched_summary = f"Launched {display}." if english else f"Uruchomiono {display}."
     if ctx.app_launcher is not None:
         launched = ctx.app_launcher(app_id, exe)
         pid = int(launched.get("pid", 0))
@@ -451,7 +465,7 @@ def _launch_app_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str,
             "pid": pid,
             "exit_code": exit_code,
             "process_verified": verified,
-            "summary": f"Uruchomiono aplikację {display} (PID {pid}).",
+            "summary": launched_summary,
         }
 
     try:
@@ -469,7 +483,7 @@ def _launch_app_handler(args: BaseModel, ctx: ToolExecutionContext) -> dict[str,
         "pid": proc.pid,
         "exit_code": exit_code,
         "process_verified": verified,
-        "summary": f"Uruchomiono aplikację {display} (PID {proc.pid}).",
+        "summary": launched_summary,
     }
 
 

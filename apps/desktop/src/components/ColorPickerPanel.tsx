@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AetherTransport } from "../services/apiClient";
+import { hexToRgb, hslText, rgbText, rgbToHex, type Rgb } from "../services/color";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
+import type { ScreenPickImage } from "../types/system";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./settings/ui";
 
 interface ColorSample {
@@ -24,63 +26,58 @@ interface EyeDropperLike {
   open(): Promise<EyeDropperResult>;
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  return [
-    parseInt(clean.slice(0, 2), 16) || 0,
-    parseInt(clean.slice(2, 4), 16) || 0,
-    parseInt(clean.slice(4, 6), 16) || 0,
-  ];
-}
-
-function rgbToHsl(r: number, g: number, b: number): string {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  let h = 0;
-  let s = 0;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
-    else if (max === gn) h = (bn - rn) / d + 2;
-    else h = (rn - gn) / d + 4;
-    h /= 6;
-  }
-  return `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
-}
-
 export interface ColorPickerPanelProps {
   transport?: AetherTransport;
+  initialImage?: ScreenPickImage | null;
+  compact?: boolean;
+  onExpandFull?: () => void;
   onClose: () => void;
 }
 
-/** Smoked Optical Glass Color Picker & Pixel Ruler (/pick). Zero disk writes, R4-safe backend capture + Web fallback. */
-export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) {
+/** Smoked Optical Glass Color Picker & Pixel Ruler (/pick). Zero disk writes, R4-safe live desktop capture. */
+export function ColorPickerPanel({
+  transport,
+  initialImage = null,
+  compact = false,
+  onExpandFull,
+  onClose,
+}: ColorPickerPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const autoStartedRef = useRef(false);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [sourceLabel, setSourceLabel] = useState<string>("Plansza podglądu (kliknij punkt A i B)");
-  const [sample, setSample] = useState<ColorSample>({
-    hex: "#9275E8",
-    rgb: "rgb(146, 117, 232)",
-    hsl: "hsl(255, 71%, 68%)",
-    x: 0,
-    y: 0,
-  });
+  const [sourceLabel, setSourceLabel] = useState<string>(
+    initialImage?.image_base64
+      ? `Zrzut pulpitu w RAM (${initialImage.width} × ${initialImage.height} px, bez zapisu na dysk)`
+      : "Wybierz wycinek pulpitu lub zrzut całego ekranu (tylko w RAM)"
+  );
+  const [sample, setSample] = useState<ColorSample | null>(null);
   const [pointA, setPointA] = useState<RulerPoint | null>(null);
   const [pointB, setPointB] = useState<RulerPoint | null>(null);
   const [capturedImg, setCapturedImg] = useState<HTMLImageElement | null>(null);
 
   useEscapeLayer(true, ESC.menu, onClose);
+
+  const loadImageResult = useCallback((res: ScreenPickImage) => {
+    if (res.cancelled || !res.image_base64) {
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      setCapturedImg(img);
+      setPointA(null);
+      setPointB(null);
+      setSourceLabel(`Zrzut pulpitu w RAM (${res.width} × ${res.height} px, bez zapisu na dysk)`);
+    };
+    img.src = `data:image/png;base64,${res.image_base64}`;
+  }, []);
+
+  useEffect(() => {
+    if (initialImage?.image_base64) {
+      loadImageResult(initialImage);
+    }
+  }, [initialImage, loadImageResult]);
 
   const drawCanvas = useCallback(
     (img: HTMLImageElement | null, a: RulerPoint | null, b: RulerPoint | null) => {
@@ -96,19 +93,8 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
       } else {
         canvas.width = 420;
         canvas.height = 170;
-        const grad = ctx.createLinearGradient(0, 0, 420, 170);
-        grad.addColorStop(0, "#04070D");
-        grad.addColorStop(0.35, "#2E2459");
-        grad.addColorStop(0.68, "#9275E8");
-        grad.addColorStop(1, "#7B3FE4");
-        ctx.fillStyle = grad;
+        ctx.fillStyle = "#080B12";
         ctx.fillRect(0, 0, 420, 170);
-        // Calibration swatches for quick testing in headless/web mode
-        const swatches = ["#04070D", "#9275E8", "#7B3FE4", "#10B981", "#F59E0B", "#EF4444"];
-        swatches.forEach((col, i) => {
-          ctx.fillStyle = col;
-          ctx.fillRect(16 + i * 64, 118, 52, 34);
-        });
       }
 
       if (a) {
@@ -137,6 +123,38 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
     drawCanvas(capturedImg, pointA, pointB);
   }, [capturedImg, drawCanvas, pointA, pointB]);
 
+  const handleCaptureScreen = useCallback(
+    async (mode: "region" | "desktop" = "region") => {
+      const fn = mode === "desktop" ? transport?.captureDesktopImage : transport?.pickScreenImage;
+      if (!fn) {
+        setError("Przechwytywanie ekranu jest niedostępne w tym trybie — użyj kroplomierza EyeDropper.");
+        return;
+      }
+      setCapturing(true);
+      setError(null);
+      try {
+        const res = await fn();
+        if (res.cancelled || !res.image_base64) {
+          return;
+        }
+        loadImageResult(res);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Nie udało się przechwycić obszaru ekranu.");
+      } finally {
+        setCapturing(false);
+      }
+    },
+    [loadImageResult, transport]
+  );
+
+  useEffect(() => {
+    if (autoStartedRef.current || initialImage?.image_base64 || !transport?.pickScreenImage) {
+      return;
+    }
+    autoStartedRef.current = true;
+    void handleCaptureScreen("region");
+  }, [handleCaptureScreen, initialImage, transport]);
+
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -152,13 +170,11 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (ctx) {
       const px = ctx.getImageData(x, y, 1, 1).data;
-      const r = px[0] ?? 56;
-      const g = px[1] ?? 189;
-      const b = px[2] ?? 248;
+      const rgb: Rgb = [px[0] ?? 0, px[1] ?? 0, px[2] ?? 0];
       setSample({
-        hex: rgbToHex(r, g, b),
-        rgb: `rgb(${r}, ${g}, ${b})`,
-        hsl: rgbToHsl(r, g, b),
+        hex: rgbToHex(rgb),
+        rgb: rgbText(rgb),
+        hsl: hslText(rgb),
         x,
         y,
       });
@@ -172,44 +188,17 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
     }
   };
 
-  const handleCaptureScreen = async () => {
-    if (!transport?.pickScreenImage) {
-      setError("Przechwytywanie ekranu jest niedostępne w tym trybie — użyj planszy lub EyeDropper.");
-      return;
-    }
-    setCapturing(true);
-    setError(null);
-    try {
-      const res = await transport.pickScreenImage();
-      if (res.cancelled || !res.image_base64) {
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        setCapturedImg(img);
-        setPointA(null);
-        setPointB(null);
-        setSourceLabel(`Zrzut z RAM (${res.width} × ${res.height} px, bez zapisu na dysk)`);
-      };
-      img.src = `data:image/png;base64,${res.image_base64}`;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Nie udało się przechwycić obszaru ekranu.");
-    } finally {
-      setCapturing(false);
-    }
-  };
-
   const hasEyeDropper = typeof window !== "undefined" && "EyeDropper" in window;
   const handleEyeDropper = async () => {
     const Ctor = (window as unknown as { EyeDropper?: new () => EyeDropperLike }).EyeDropper;
     if (!Ctor) return;
     try {
       const res = await new Ctor().open();
-      const [r, g, b] = hexToRgb(res.sRGBHex);
+      const rgb = hexToRgb(res.sRGBHex) ?? [0, 0, 0];
       setSample({
         hex: res.sRGBHex.toUpperCase(),
-        rgb: `rgb(${r}, ${g}, ${b})`,
-        hsl: rgbToHsl(r, g, b),
+        rgb: rgbText(rgb),
+        hsl: hslText(rgb),
         x: 0,
         y: 0,
       });
@@ -236,26 +225,42 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
     <section
       aria-label="Color Picker i Linijka"
       data-testid="color-picker-panel"
-      className="aether-float aether-tile-enter w-full space-y-3 rounded-2xl p-4 text-xs text-fg"
+      className={`w-full space-y-2.5 text-xs text-fg ${compact ? "" : "aether-float aether-tile-enter rounded-2xl p-4"}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold">Color Picker & Linijka (/pick)</h3>
-          <p className="text-[11px] text-muted">{sourceLabel}</p>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold">Color Picker i Linijka (/pick)</h3>
+          <p className="truncate text-[11px] text-muted">{sourceLabel}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="pick-capture-btn"
             disabled={capturing}
-            onClick={() => void handleCaptureScreen()}
+            onClick={() => void handleCaptureScreen("region")}
             className={PRIMARY_BUTTON}
           >
-            {capturing ? "Zaznacz obszar…" : "Zrzut ekranu (RAM)"}
+            {capturing ? "Zaznacz obszar…" : "Zaznacz wycinek"}
           </button>
+          {transport?.captureDesktopImage && (
+            <button
+              type="button"
+              data-testid="pick-desktop-btn"
+              disabled={capturing}
+              onClick={() => void handleCaptureScreen("desktop")}
+              className={SECONDARY_BUTTON}
+            >
+              Cały ekran
+            </button>
+          )}
           {hasEyeDropper && (
             <button type="button" onClick={() => void handleEyeDropper()} className={SECONDARY_BUTTON}>
               EyeDropper
+            </button>
+          )}
+          {onExpandFull && (
+            <button type="button" onClick={onExpandFull} className={SECONDARY_BUTTON}>
+              Otwórz
             </button>
           )}
           <button type="button" onClick={onClose} className={SECONDARY_BUTTON}>
@@ -276,30 +281,36 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
         height={170}
         data-testid="pick-canvas"
         onClick={handleCanvasClick}
-        className="max-h-56 w-full cursor-crosshair rounded-xl border border-edge bg-canvas object-contain"
+        className={`${compact ? "max-h-40" : "max-h-60"} w-full cursor-crosshair rounded-xl border border-edge bg-canvas object-contain`}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-edge bg-surface p-3">
-        <div className="flex items-center gap-3">
-          <span
-            data-testid="pick-color-swatch"
-            className="h-9 w-9 shrink-0 rounded-lg border border-edge-strong"
-            style={{ backgroundColor: sample.hex }}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {[sample.hex, sample.rgb, sample.hsl].map((val) => (
-              <button
-                key={val}
-                type="button"
-                data-testid={val.startsWith("#") ? "pick-copy-hex" : undefined}
-                onClick={() => void copyValue(val)}
-                className="rounded-lg border border-edge bg-elevated px-2.5 py-1 font-mono text-[11px] lit-ring-accent/60"
-              >
-                {copied === val ? "Skopiowano!" : val}
-              </button>
-            ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-surface p-2.5">
+        {sample ? (
+          <div className="flex items-center gap-2.5">
+            <span
+              data-testid="pick-color-swatch"
+              className="h-8 w-8 shrink-0 rounded-lg border border-edge-strong"
+              style={{ backgroundColor: sample.hex }}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {[sample.hex, sample.rgb, sample.hsl].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  data-testid={val.startsWith("#") ? "pick-copy-hex" : undefined}
+                  onClick={() => void copyValue(val)}
+                  className="rounded-lg border border-edge bg-elevated px-2 py-1 font-mono text-[11px] lit-ring-accent/60"
+                >
+                  {copied === val ? "Skopiowano!" : val}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <span className="text-[11px] text-muted">
+            {capturing ? "Wybierz obszar na pulpicie…" : "Kliknij piksel na zrzucie, aby pobrać kolor"}
+          </span>
+        )}
 
         <div data-testid="pick-ruler-readout" className="font-mono text-[11px] text-muted tabular-nums">
           {pointA && pointB ? (
@@ -309,7 +320,7 @@ export function ColorPickerPanel({ transport, onClose }: ColorPickerPanelProps) 
           ) : pointA ? (
             <span>Punkt A ({pointA.x}, {pointA.y}) — kliknij punkt B, aby zmierzyć</span>
           ) : (
-            <span>Kliknij dwa punkty na podglądzie, aby zmierzyć odległość</span>
+            <span>Kliknij dwa punkty na zrzucie, aby zmierzyć odległość</span>
           )}
         </div>
       </div>

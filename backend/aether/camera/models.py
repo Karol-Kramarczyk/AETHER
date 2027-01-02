@@ -1,4 +1,4 @@
-"""Typed models shared by the two camera features (AetherSpace and Hand Steering)."""
+"""Typed models shared by the camera features (AetherSpace, Hand Steering and the CFOP trainer)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CameraMode = Literal["aether_space", "hand_steering"]
+CameraMode = Literal["aether_space", "hand_steering", "cfop_trainer"]
 GestureType = Literal[
     "none",
     "open_palm",

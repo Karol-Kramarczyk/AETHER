@@ -149,9 +149,9 @@ class KnowledgeBase:
         for raw in folders:
             if not raw.strip():
                 continue
-            if problem := folder_problem(raw, self._protected):
+            if problem := folder_problem(raw, self._protected, allow_aliases=False):
                 raise KnowledgeError(f"{raw[:160]}: {problem}.")
-            path = str(resolve_local(raw))
+            path = str(resolve_local(raw, allow_aliases=False))
             if path not in chosen:
                 chosen.append(path)
         if len(chosen) > MAX_FOLDERS:

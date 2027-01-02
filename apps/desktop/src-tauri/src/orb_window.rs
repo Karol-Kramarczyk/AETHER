@@ -15,10 +15,10 @@ const ORB_INSET: f64 = 42.0;
 /// Logical distance at which a dropped Orb sticks to a screen edge.
 const SNAP_DISTANCE: f64 = 28.0;
 const SNAP_GAP: f64 = 6.0;
-const PANEL_WIDTH: f64 = 380.0;
+const PANEL_WIDTH: f64 = 404.0;
 /// The panel tucks under the transparent part of the cell by this much.
 const PANEL_OVERLAP: f64 = 32.0;
-const PANEL_MAX_HEIGHT: f64 = 340.0;
+const PANEL_MAX_HEIGHT: f64 = 388.0;
 const FULL_SIZE: (f64, f64) = (1120.0, 780.0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -275,6 +275,8 @@ pub fn apply_mode(app: &AppHandle, floating: bool, always_on_top: bool) -> Resul
         let _ = win.set_size(LogicalSize::new(FULL_SIZE.0, FULL_SIZE.1));
         let _ = win.center();
     }
+    #[cfg(target_os = "windows")]
+    foreground::capture_current();
     let _ = win.show();
     let _ = win.set_focus();
     Ok(())
@@ -306,6 +308,8 @@ pub fn set_orb_panel(
     }
     let placement = layout(&app, &win, panel_height, false)?;
     if focus {
+        #[cfg(target_os = "windows")]
+        foreground::capture_current();
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -397,12 +401,13 @@ fn wait_for_mouse_release() {
 mod foreground {
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
-    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
-        IsWindowVisible, SetForegroundWindow, EVENT_SYSTEM_FOREGROUND, WINEVENT_OUTOFCONTEXT,
-        WINEVENT_SKIPOWNPROCESS,
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, EVENT_SYSTEM_FOREGROUND,
+        WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
     };
 
     static LAST_EXTERNAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -420,7 +425,7 @@ mod foreground {
         pid != 0 && pid != std::process::id()
     }
 
-    /// Taskbar and tray surfaces get focus on the way to AETHER; they are not what the user looks at.
+    /// Taskbar, tray, and desktop shell surfaces are not what the user is inspecting.
     fn is_shell_surface(hwnd: HWND) -> bool {
         let mut buf = [0u16; 64];
         // SAFETY: the buffer outlives the call and its length is passed along.
@@ -432,16 +437,64 @@ mod foreground {
                 | "Shell_SecondaryTrayWnd"
                 | "NotifyIconOverflowWindow"
                 | "TopLevelWindowForOverflowXamlIsland"
+                | "Progman"
+                | "WorkerW"
         )
     }
 
-    fn remember(hwnd: HWND) {
+    fn is_usable_external(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
         let mut pid = 0u32;
-        // SAFETY: `pid` is a valid out pointer; an invalid hwnd just leaves it at 0.
-        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        if pid != 0 && pid != std::process::id() && !is_shell_surface(hwnd) {
+        // SAFETY: `pid` is a valid out pointer; stale handles are rejected by IsWindow.
+        unsafe {
+            if IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+                return false;
+            }
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        if pid == 0 || pid == std::process::id() || is_shell_surface(hwnd) {
+            return false;
+        }
+        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: `rect` is a valid out pointer.
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return false;
+        }
+        rect.right - rect.left > 0 && rect.bottom - rect.top > 0
+    }
+
+    fn remember(hwnd: HWND) {
+        if is_usable_external(hwnd) {
             LAST_EXTERNAL.store(hwnd, Ordering::SeqCst);
         }
+    }
+
+    /// Record the current foreground window right before AETHER takes focus.
+    pub fn capture_current() {
+        // SAFETY: GetForegroundWindow has no preconditions.
+        remember(unsafe { GetForegroundWindow() });
+    }
+
+    unsafe extern "system" fn find_first_external_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if is_usable_external(hwnd) {
+            let slot = lparam as *mut HWND;
+            if !slot.is_null() {
+                unsafe { *slot = hwnd };
+            }
+            return 0; // stop enumeration on the topmost external window
+        }
+        1
+    }
+
+    fn find_top_external_hwnd() -> Option<HWND> {
+        let mut found: HWND = std::ptr::null_mut();
+        // SAFETY: `found` outlives the synchronous EnumWindows call.
+        unsafe {
+            EnumWindows(Some(find_first_external_cb), (&mut found as *mut HWND) as LPARAM);
+        }
+        if found.is_null() { None } else { Some(found) }
     }
 
     unsafe extern "system" fn on_foreground(
@@ -462,6 +515,11 @@ mod foreground {
         // SAFETY: the callback is a static function and the hook lives until process exit.
         unsafe {
             remember(GetForegroundWindow());
+            if LAST_EXTERNAL.load(Ordering::SeqCst).is_null() {
+                if let Some(top) = find_top_external_hwnd() {
+                    LAST_EXTERNAL.store(top, Ordering::SeqCst);
+                }
+            }
             SetWinEventHook(
                 EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_FOREGROUND,
@@ -474,18 +532,21 @@ mod foreground {
         }
     }
 
-    /// Hand focus back; `true` only once the previous window really is in the foreground.
+    /// Hand focus back; `true` once the previous window is in front (or when no external window exists).
     pub fn restore_previous() -> bool {
-        let hwnd = LAST_EXTERNAL.load(Ordering::SeqCst);
-        // SAFETY: stale handles are rejected by IsWindow.
-        unsafe {
-            if hwnd.is_null()
-                || IsWindow(hwnd) == 0
-                || IsWindowVisible(hwnd) == 0
-                || IsIconic(hwnd) != 0
-            {
-                return false;
+        let mut hwnd = LAST_EXTERNAL.load(Ordering::SeqCst);
+        if !is_usable_external(hwnd) {
+            match find_top_external_hwnd() {
+                Some(top) => {
+                    LAST_EXTERNAL.store(top, Ordering::SeqCst);
+                    hwnd = top;
+                }
+                // Empty desktop (no external app windows open): nothing sensitive can be hidden.
+                None => return true,
             }
+        }
+        // SAFETY: `hwnd` was just validated by `is_usable_external`.
+        unsafe {
             SetForegroundWindow(hwnd);
             for _ in 0..25 {
                 if GetForegroundWindow() == hwnd {

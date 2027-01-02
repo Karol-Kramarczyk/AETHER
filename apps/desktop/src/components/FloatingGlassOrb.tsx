@@ -20,14 +20,15 @@ import {
 import type { Draft } from "../services/draft";
 import type { OrbFeeling } from "../services/slashCommands";
 import { useOrbClicks } from "../services/useOrbClicks";
-import type { MicrophoneState, OrbState, ReminderItem, TaskRecord } from "../types/system";
+import type { ApprovalRequestRecord, MicrophoneState, OrbState, ReminderItem, TaskRecord } from "../types/system";
+import { ENABLE_AETHER_SPACE } from "../config/features";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 import { OrbGeometry, STATE_PALETTES } from "./AetherOrb";
 import { ClipboardIcon, CommandIcon, GearIcon, MicIcon, PlugIcon, ScanTextIcon, SpeakerIcon } from "./icons";
 import type { QuickAction } from "./ActionRow";
-import { ConsentRows } from "./ConsentRows";
 import { MicMutedMark, MicrophoneButton } from "./MicrophoneButton";
 import { MicroPill, PillList, useCurrentPills, type PillItem } from "./MicroPill";
+import { OrbLiveCaption } from "./OrbLiveCaption";
 import { useOrbVisual, type OrbVisualState } from "./orbVisual";
 import { QuickCommandBar } from "./QuickCommandBar";
 import { useOrbitalBar, type OrbitalRequest } from "./orbital/useOrbitalBar";
@@ -37,7 +38,20 @@ const OrbitalContextBars = lazy(async () => ({
 }));
 
 /** `bar` is the two-row command bar alone; `details` adds the reply, the task and its consent. */
-export type OrbPanel = "bar" | "details" | "help" | "menu" | "clipboard" | "timers" | "notifications" | "widget" | "queue" | "context";
+export type OrbPanel =
+  | "bar"
+  | "details"
+  | "help"
+  | "menu"
+  | "clipboard"
+  | "timers"
+  | "notifications"
+  | "widget"
+  | "queue"
+  | "context"
+  | "pick"
+  | "ask-docs"
+  | "scratchpad";
 
 export interface FloatingGlassOrbProps {
   state: OrbState;
@@ -77,7 +91,7 @@ export interface FloatingGlassOrbProps {
   /** Shown for two seconds after the microphone was switched. */
   microphoneNotice?: string | null;
   onToggleMicrophone?: () => void;
-  /** Analyses the clipboard; the verdict comes back in `contextPanel`. */
+  /** Reads the clipboard; the menu of actions comes back in `contextPanel`. */
   onQuickContext?: () => void;
   contextPanel?: ((close: () => void) => ReactNode) | null;
   /** Clipboard quick actions; provided only while there is clipboard text to act on. */
@@ -132,14 +146,35 @@ export interface FloatingGlassOrbProps {
   /** A file is being dragged over the window. */
   dropActive?: boolean;
   speaking?: boolean;
+  liveCaptionsEnabled?: boolean;
+  liveCaptionText?: string | null;
   autoSpeak?: boolean;
   onToggleAutoSpeak?: () => void;
   onSpeak?: (text: string) => void;
   onNewConversation?: () => void;
   onAttachFile?: () => void;
   onSubmitCommand: (command: string) => Promise<void> | void;
+  /** Copies the result of a calculation typed in the command bar. */
+  onCopyAnswer?: (value: string) => Promise<void> | void;
   onExpandFullPanel: () => void;
   onOpenAetherSpace?: () => void;
+  onPickScreen?: () => void;
+  onAskDocs?: (question: string) => void;
+  onOpenHud?: () => void;
+  onOpenAudit?: () => void;
+  onOpenVault?: () => void;
+  onOpenBriefing?: () => void;
+  onOpenAutomation?: () => void;
+  /** Present when the CFOP trainer extension is installed and on. */
+  onOpenTrainer?: () => void;
+  /** Present when the Room Sentinel extension is installed and on. */
+  onOpenSentinel?: () => void;
+  /** Something that cannot wait, e.g. a person seen by the camera; it takes the place of everything else beside the Orb. */
+  alertCard?: ReactNode | null;
+  pickPanel?: ReactNode | null;
+  scratchpadPanel?: ReactNode | null;
+  onActivity?: () => void;
+  onTrustR2Tool?: (toolName: string) => void;
   onTriggerKillSwitch: () => void;
   onToggleListening?: () => void;
   onDescribeScreen?: () => void;
@@ -181,7 +216,7 @@ function screenSignature(): string {
  * above than that, so the panel has to be lower there.
  */
 export function maxPanelHeight(availableHeight: number): number {
-  return Math.max(160, Math.min(328, availableHeight - 468));
+  return Math.max(180, Math.min(372, availableHeight - 440));
 }
 
 /** Looks in which the Orb fades a little into the desktop. */
@@ -192,7 +227,96 @@ const FINISHED_TASK_STATUSES = ["completed", "failed"];
 const CONTENT_TOOL = /^(knowledge\.ask|clipboard\.ai_action|system\.brief|plugin\..+)$/;
 
 const MENU_ITEM_CLASS =
-  "flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-fg/85 transition lit-tint/8 hover:text-fg disabled:opacity-40";
+  "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-fg/85 transition lit-tint/8 hover:text-fg disabled:opacity-40";
+const MENU_TILE_CLASS =
+  "flex min-w-0 flex-col items-start rounded-lg border border-edge bg-tint/4 px-2.5 py-1.5 text-left text-[11px] text-fg/90 transition lit-tint/10 hover:text-fg disabled:opacity-40";
+
+function compactConsentSummary(approval: ApprovalRequestRecord): string {
+  const raw = (approval.expected_effect || approval.operation_summary || "").trim();
+  const withoutSources = raw.replace(/\s*Źródła:\s*[\s\S]*$/i, "").replace(/\s*Sources:\s*[\s\S]*$/i, "").trim();
+  const base = withoutSources || approval.operation_summary;
+  if (approval.sends_data_externally) {
+    return /sekret|ukryt|secret|masked/i.test(base) ? base : `${base} · sekrety ukryte`;
+  }
+  return /lokal|local/i.test(base) ? base : `${base} · wyłącznie lokalnie`;
+}
+
+function OrbConsentCard({
+  approval,
+  completedSteps,
+  totalSteps,
+  detailsOpen,
+  onToggleDetails,
+}: {
+  approval: ApprovalRequestRecord;
+  completedSteps: number;
+  totalSteps: number;
+  detailsOpen: boolean;
+  onToggleDetails: () => void;
+}) {
+  const targets = approval.target_resources;
+  const summary = compactConsentSummary(approval);
+  const countLabel =
+    targets.length === 1 ? "1 źródło" : targets.length >= 2 && targets.length <= 4 ? `${targets.length} źródła` : `${targets.length} źródeł`;
+  return (
+    <div key={approval.id} data-testid="orb-consent-card" className="aether-panel-enter space-y-2 rounded-lg bg-warn/8 p-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <p data-testid="orb-consent-title" className="min-w-0 flex-1 font-medium leading-snug break-words text-fg">
+          {approval.operation_summary}
+        </p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-[10px] text-muted tabular-nums">
+            {completedSteps}/{totalSteps}
+          </span>
+          <span className="rounded-full bg-warn/20 px-1.5 py-0.5 text-[10px] font-semibold text-warn-text">
+            {approval.risk_level}
+          </span>
+        </div>
+      </div>
+
+      <p data-testid="orb-consent-summary" className="line-clamp-2 text-[11px] leading-snug break-words text-fg/80 [overflow-wrap:anywhere]">
+        {summary}
+      </p>
+
+      <div>
+        <button
+          type="button"
+          data-testid="orb-consent-details-toggle"
+          aria-expanded={detailsOpen}
+          onClick={onToggleDetails}
+          className="flex w-full items-center justify-between gap-2 rounded-md bg-tint/6 px-2 py-1 text-[11px] text-muted transition hover:text-fg"
+        >
+          <span className="truncate">
+            {targets.length > 0 ? `Szczegóły / Zakres (${countLabel})` : "Szczegóły / Zakres"}
+          </span>
+          <span aria-hidden="true" className="shrink-0">
+            {detailsOpen ? "▴" : "▾"}
+          </span>
+        </button>
+        {detailsOpen && (
+          <div
+            data-testid="orb-consent-details"
+            className="mt-1.5 max-h-24 space-y-1 overflow-y-auto rounded-md border border-edge bg-canvas p-2 text-[11px] text-fg/85"
+          >
+            <p className="text-[10px] text-muted break-words">
+              Narzędzie: <code className="text-accent-text">{approval.tool_name}</code> ·{" "}
+              {approval.reversible ? "Odwracalne" : "Nieodwracalne"}
+            </p>
+            {targets.length > 0 ? (
+              <ul className="space-y-0.5 font-mono text-[10px] break-all">
+                {targets.map((target, index) => (
+                  <li key={index}>{target}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[10px] text-muted">Tylko to polecenie</p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function FloatingGlassOrb({
   state,
@@ -227,7 +351,6 @@ export function FloatingGlassOrb({
   clipboardPanel = null,
   clipboardHistoryPanel = null,
   panelRequest = null,
-  onCaptureRegion,
   onReadScreenText,
   onVoiceNote,
   holdOpen = false,
@@ -259,14 +382,31 @@ export function FloatingGlassOrb({
   documentKey = null,
   dropActive = false,
   speaking = false,
+  liveCaptionsEnabled = true,
+  liveCaptionText = null,
   autoSpeak = false,
   onToggleAutoSpeak,
   onSpeak,
   onNewConversation,
   onAttachFile,
   onSubmitCommand,
+  onCopyAnswer,
   onExpandFullPanel,
   onOpenAetherSpace,
+  onPickScreen,
+  onAskDocs,
+  onOpenHud,
+  onOpenAudit,
+  onOpenVault,
+  onOpenBriefing,
+  onOpenAutomation,
+  onOpenTrainer,
+  onOpenSentinel,
+  alertCard,
+  pickPanel = null,
+  scratchpadPanel = null,
+  onActivity,
+  onTrustR2Tool,
   onTriggerKillSwitch,
   onToggleListening,
   onDescribeScreen,
@@ -284,6 +424,9 @@ export function FloatingGlassOrb({
   const [screenKey, setScreenKey] = useState(screenSignature);
   /** The native window is already large enough for what stands beside or under the Orb. */
   const [roomMade, setRoomMade] = useState(false);
+  const [captionVisible, setCaptionVisible] = useState(false);
+  const [consentDetailsOpen, setConsentDetailsOpen] = useState(false);
+  const [askDocsQuery, setAskDocsQuery] = useState("");
   const panelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dragRef = useRef<{
@@ -306,7 +449,7 @@ export function FloatingGlassOrb({
     muted: Boolean(microphone?.muted),
     focus,
     music,
-    sleep: (sleepy || standby === true) && !awake,
+    sleep: sleepy && !awake,
   });
   const dimmed = RESTING.has(look) && !awake;
   const approval = currentTask?.pending_approval ?? null;
@@ -323,13 +466,20 @@ export function FloatingGlassOrb({
 
   // Panels opened by the user take focus; ones that announce an approval or result must not.
   const takeFocusRef = useRef(true);
-  const openPanel = useCallback((next: OrbPanel, takeFocus = true) => {
-    takeFocusRef.current = takeFocus;
-    setPanel(next);
-  }, []);
+  const openPanel = useCallback(
+    (next: OrbPanel, takeFocus = true) => {
+      takeFocusRef.current = takeFocus;
+      setPanel(next);
+      onActivity?.();
+    },
+    [onActivity]
+  );
   const closePanel = useCallback(() => setPanel(null), []);
 
   const approvalId = approval?.id ?? null;
+  useEffect(() => {
+    setConsentDetailsOpen(false);
+  }, [approvalId]);
   const taskId = currentTask?.id ?? null;
   const orbitalBar = useOrbitalBar(orbital, { native, hovered });
   // The bar says the same as the pill of its task, also after it slid back.
@@ -376,8 +526,9 @@ export function FloatingGlassOrb({
   }
   const pills = useCurrentPills(news);
   const beside = (!panelOpen || panel === "bar") && !dragging;
-  const barOpen = beside && orbitalBar.bar !== null;
-  const sideOpen = beside && (pills.length > 0 || barOpen);
+  const barOpen = beside && !alertCard && orbitalBar.bar !== null;
+  const showCaptions = beside && !alertCard && liveCaptionsEnabled && !focus;
+  const sideOpen = beside && (Boolean(alertCard) || pills.length > 0 || barOpen || (showCaptions && (captionVisible || (speaking && Boolean(liveCaptionText)))));
 
   // Keep the native window exactly as large as the sphere plus the open panel.
   useLayoutEffect(() => {
@@ -599,6 +750,14 @@ export function FloatingGlassOrb({
       transport={transport}
       inputRef={inputRef}
       framed={panel === "bar"}
+      onCopyAnswer={
+        onCopyAnswer &&
+        ((value) => {
+          // Copied first, while the window still has the focus that Windows asks for.
+          void onCopyAnswer(value);
+          closePanel();
+        })
+      }
       onSubmit={(command) => {
         // The answer comes back as a micro-pill or opens the conversation.
         if (panel === "bar") {
@@ -696,8 +855,8 @@ export function FloatingGlassOrb({
           <button
             type="button"
             data-testid="orb-quick-context-btn"
-            aria-label="Szybka akcja kontekstowa"
-            title="Szybka akcja kontekstowa: werdykt o tekście ze schowka"
+            aria-label="Szybkie akcje schowka"
+            title="Szybkie akcje schowka: przetłumacz, popraw, skróć, wyjaśnij albo zapisz"
             onClick={onQuickContext}
             className={`${ORB_BUTTON} left-[26px] text-muted hover:text-fg`}
           >
@@ -709,13 +868,14 @@ export function FloatingGlassOrb({
       {sideOpen && (
         <div
           data-testid="floating-orb-side"
-          className="pointer-events-none absolute top-0 flex h-[180px] w-[240px] flex-col justify-center gap-1.5 overflow-x-clip"
+          className="pointer-events-none absolute top-0 flex h-[180px] w-[246px] flex-col justify-center gap-1.5 overflow-x-clip pr-1"
           style={{
             [horizontal]: SIDE_OFFSET_PX,
             alignItems: placement.opens_left ? "flex-end" : "flex-start",
             ...(placement.opens_up ? { top: "auto", bottom: 0 } : {}),
           }}
         >
+          {alertCard}
           {barOpen && (
             <Suspense fallback={null}>
               <OrbitalContextBars
@@ -729,16 +889,31 @@ export function FloatingGlassOrb({
                 onPauseTimer={onPauseTimer}
                 onCancelTimer={onCancelTimer}
                 onTask={onOrbitalTask}
-                onHold={orbitalBar.hold}
-                onUse={orbitalBar.use}
+                onHold={(held) => {
+                  orbitalBar.hold(held);
+                  if (held) onActivity?.();
+                }}
+                onUse={() => {
+                  orbitalBar.use();
+                  onActivity?.();
+                }}
               />
             </Suspense>
           )}
-          {pills.length > 0 && (
+          {!alertCard && pills.length > 0 && (
             <MicroPill
               items={pills}
               side={placement.opens_left ? "left" : "right"}
               onMore={() => openPanel("queue")}
+            />
+          )}
+          {showCaptions && (
+            <OrbLiveCaption
+              speaking={speaking}
+              text={liveCaptionText}
+              enabled={liveCaptionsEnabled}
+              side={placement.opens_left ? "left" : "right"}
+              onVisibleChange={setCaptionVisible}
             />
           )}
         </div>
@@ -748,8 +923,10 @@ export function FloatingGlassOrb({
         <div
           ref={panelRef}
           data-testid="floating-orb-popover"
-          className={`absolute w-[330px] text-xs text-fg ${
-            panel === "bar" ? "" : "aether-orb-panel aether-tile-enter space-y-2.5 overflow-y-auto rounded-2xl border border-edge bg-solid p-3"
+          className={`absolute w-[346px] text-xs text-fg ${
+            panel === "bar"
+              ? ""
+              : "aether-orb-panel aether-tile-enter flex flex-col overflow-hidden rounded-2xl border border-edge bg-solid p-3"
           }`}
           style={
             {
@@ -761,344 +938,622 @@ export function FloatingGlassOrb({
             } as CSSProperties
           }
         >
-          {commandBar}
-
-          {panel === "help" && helpPanel}
-
-          {panel === "menu" && (
-            <div role="menu" aria-label="Menu Orba" data-testid="floating-orb-menu">
-              <button
-                type="button"
-                role="menuitem"
-                disabled={voiceDisabled || !onToggleListening}
-                onClick={runAndClose(onToggleListening)}
-                className={MENU_ITEM_CLASS}
-              >
-                {listening ? "Zatrzymaj nasłuch" : "Nasłuch (Push-to-Talk)"}
-              </button>
-              {onToggleStandby && standby !== null && (
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={standby}
-                  disabled={voiceDisabled}
-                  onClick={runAndClose(onToggleStandby)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Tryb uśpienia («Hej AETHER»)
-                  <span className={standby ? "text-ok-text" : "opacity-60"}>
-                    {standby ? "wł." : "wył."}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={visionDisabled || !onDescribeScreen}
-                onClick={runAndClose(onDescribeScreen)}
-                className={MENU_ITEM_CLASS}
-              >
-                Opisz ekran <span className="text-warn-text/80">zgoda R2</span>
-              </button>
-              {onAttachFile && (
-                <button type="button" role="menuitem" onClick={runAndClose(onAttachFile)} className={MENU_ITEM_CLASS}>
-                  Zapytaj o plik <span className="opacity-60">lub upuść</span>
-                </button>
-              )}
-              {onNewConversation && (
-                <button type="button" role="menuitem" onClick={runAndClose(onNewConversation)} className={MENU_ITEM_CLASS}>
-                  Nowa rozmowa
-                </button>
-              )}
-              {onToggleAutoSpeak && (
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={autoSpeak}
-                  onClick={runAndClose(onToggleAutoSpeak)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Czytaj odpowiedzi
-                  <span className={autoSpeak ? "text-ok-text" : "opacity-60"}>{autoSpeak ? "wł." : "wył."}</span>
-                </button>
-              )}
-              {onCaptureRegion && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={visionDisabled}
-                  onClick={runAndClose(onCaptureRegion)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Zaznacz obszar ekranu
-                </button>
-              )}
-              {onReadScreenText && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={visionDisabled}
-                  onClick={runAndClose(onReadScreenText)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Kopiuj tekst z ekranu <span className="opacity-60">/ocr</span>
-                </button>
-              )}
-              {onVoiceNote && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={voiceDisabled}
-                  onClick={runAndClose(onVoiceNote)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Notatka głosowa <span className="opacity-60">do 60 s</span>
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!clipboardPanel && !clipboardHistoryPanel}
-                onClick={() => openPanel("clipboard")}
-                className={MENU_ITEM_CLASS}
-              >
-                {clipboardHistoryPanel ? "Schowek i historia" : "Akcje ze schowka"}
-              </button>
-              {timersPanel && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => openPanel("timers")}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Timery i przypomnienia
-                  {timerCount > 0 && <span className="tabular-nums opacity-60">{timerCount}</span>}
-                </button>
-              )}
-              {notificationsPanel && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => openPanel("notifications")}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Powiadomienia
-                  {unreadCount > 0 && <span className="tabular-nums opacity-60">{unreadCount}</span>}
-                </button>
-              )}
-              {onToggleWidget && (
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={widgetEnabled}
-                  onClick={runAndClose(onToggleWidget)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Widżet statusu
-                  <span className={widgetEnabled ? "text-ok-text" : "opacity-60"}>{widgetEnabled ? "wł." : "wył."}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={runAndClose(onTriggerKillSwitch)}
-                className={`${MENU_ITEM_CLASS} text-danger-text`}
-              >
-                Kill-Switch <span className="opacity-60">Ctrl+Alt+F9</span>
-              </button>
-              <div className="my-1 h-px bg-tint/10" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={runAndClose(onExpandFullPanel)}
-                className={MENU_ITEM_CLASS}
-              >
-                Otwórz pełny panel
-              </button>
-              {onOpenPalette && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={runAndClose(onOpenPalette)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Paleta i wtyczki <span className="opacity-60">Ctrl+K</span>
-                </button>
-              )}
-              {onOpenAetherSpace && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={runAndClose(onOpenAetherSpace)}
-                  className={MENU_ITEM_CLASS}
-                >
-                  Otwórz AetherSpace
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!onHideToTray}
-                onClick={runAndClose(onHideToTray)}
-                className={MENU_ITEM_CLASS}
-              >
-                Ukryj do zasobnika
-              </button>
-            </div>
-          )}
-
-          {(panel === "queue" || (panel === "details" && notices.length > 0)) && (
-            <PillList items={panel === "queue" ? pills : notices} />
-          )}
-
-          {panel === "context" && contextPanel?.(closePanel)}
-
-          {panel === "timers" && timersPanel}
-
-          {panel === "notifications" && notificationsPanel}
-
-          {panel === "widget" && widgetPanel}
-
-          {panel === "clipboard" &&
-            (clipboardPanel || clipboardHistoryPanel ? (
-              <>
-                {clipboardPanel}
-                {clipboardHistoryPanel}
-              </>
-            ) : (
-              <p className="text-muted">Schowek jest pusty.</p>
-            ))}
-
-          {panel === "details" && (
+          {panel === "bar" ? (
+            commandBar
+          ) : (
             <>
-              <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
-                <span className={`truncate ${palette.text}`}>{label}</span>
-                <button
-                  type="button"
-                  data-testid="floating-kill-switch-btn"
-                  onClick={onTriggerKillSwitch}
-                  title="Globalny Kill-Switch (Ctrl+Alt+F9)"
-                  className="shrink-0 text-danger-text/75 transition hover:text-danger-text"
-                >
-                  Kill-Switch
-                </button>
-              </div>
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+                {alertCard}
+                {commandBar}
 
-              {noticeMessage && !errorMessage && (
-                <p role="status" className="px-1 text-[11px] break-all text-ok-text">
-                  {noticeMessage}
-                </p>
-              )}
-              {errorMessage && (
-                <p
-                  role="alert"
-                  className="rounded-lg bg-danger/12 px-2.5 py-1.5 text-[11px] text-danger-text"
-                >
-                  {errorMessage}
-                </p>
-              )}
+                {panel === "help" && helpPanel}
 
-              {documentPanel}
+                {panel === "pick" && pickPanel}
 
-              {replyText && (
-                <div className="rounded-lg bg-tint/5 px-2.5 py-2">
-                  <p
-                    data-testid="floating-orb-reply"
-                    className="max-h-40 overflow-y-auto leading-relaxed whitespace-pre-wrap select-text"
-                  >
-                    {replyText}
-                  </p>
-                  {onSpeak && !speaking && (
-                    <button
-                      type="button"
-                      data-testid="floating-speak-reply-btn"
-                      aria-label="Przeczytaj odpowiedź na głos"
-                      title="Przeczytaj na głos"
-                      onClick={() => onSpeak(replyText)}
-                      className="mt-1 text-muted transition hover:text-fg"
-                    >
-                      <SpeakerIcon />
-                    </button>
-                  )}
-                </div>
-              )}
-              {replyText && chips}
+                {panel === "scratchpad" && scratchpadPanel}
 
-              {currentTask && (
-                <div
-                  data-testid="floating-orb-task-summary"
-                  className="space-y-2 rounded-lg bg-tint/5 p-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate font-medium">{currentTask.title}</p>
-                    <span className="shrink-0 text-[11px] text-muted tabular-nums">
-                      {currentTask.progress.completed_steps}/{currentTask.progress.total_steps}
-                    </span>
-                  </div>
-                  {currentTask.current_step && (
-                    <p className="text-[11px] text-fg/70">
-                      {currentTask.current_step.title}
-                    </p>
-                  )}
-                  {taskSummary && (
-                    <p className="max-h-32 overflow-y-auto whitespace-pre-wrap select-text">
-                      {taskSummary}
-                    </p>
-                  )}
-                  {taskSummary && taskFinished && onSpeak && !speaking && (
-                    <button
-                      type="button"
-                      data-testid="floating-speak-task-btn"
-                      aria-label="Przeczytaj wynik na głos"
-                      title="Przeczytaj na głos"
-                      onClick={() => onSpeak(taskSummary)}
-                      className="block text-muted transition hover:text-fg"
-                    >
-                      <SpeakerIcon />
-                    </button>
-                  )}
-                  {taskContent && (
-                    <p
-                      data-testid="floating-orb-task-content"
-                      className="max-h-40 overflow-y-auto whitespace-pre-wrap select-text"
-                    >
-                      {taskContent}
-                    </p>
-                  )}
-                  {currentTask.error && <p className="text-danger-text">{currentTask.error}</p>}
-
-                  {approval && onApprove && onDeny && (
-                    <div key={approval.id} className="aether-panel-enter space-y-2 border-t border-edge pt-2">
-                      <p className="text-[11px] text-warn-text">Potrzebna zgoda {approval.risk_level}</p>
-                      <ConsentRows approval={approval} />
-                      <div className="flex gap-1.5">
+                {panel === "ask-docs" && (
+                  <div data-testid="orb-ask-docs-panel" className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium">Pytanie do plików (/ask-docs)</p>
+                      {onAttachFile && (
                         <button
                           type="button"
-                          disabled={decidingApproval}
-                          onClick={() => onApprove(approval.id)}
-                          className="flex-1 rounded-md bg-tint/12 px-2 py-1 text-[11px] font-medium lit-tint/9 disabled:opacity-40"
+                          onClick={runAndClose(onAttachFile)}
+                          className="shrink-0 rounded-md border border-edge bg-tint/6 px-2 py-1 text-[11px] lit-tint/10"
                         >
-                          Zatwierdź
+                          Wybierz plik
+                        </button>
+                      )}
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const q = askDocsQuery.trim();
+                        if (!q) return;
+                        setAskDocsQuery("");
+                        onActivity?.();
+                        if (onAskDocs) {
+                          onAskDocs(q);
+                        } else {
+                          void onSubmitCommand(`/ask-docs ${q}`);
+                        }
+                        openPanel("details", false);
+                      }}
+                      className="flex gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        data-testid="orb-ask-docs-input"
+                        aria-label="Pytanie do Twoich plików"
+                        placeholder="O co zapytać Twoje pliki?"
+                        value={askDocsQuery}
+                        onChange={(e) => {
+                          setAskDocsQuery(e.target.value);
+                          onActivity?.();
+                        }}
+                        className="min-w-0 flex-1 rounded-lg border border-edge bg-canvas px-2.5 py-1.5 text-xs placeholder:text-muted focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!askDocsQuery.trim()}
+                        className="shrink-0 rounded-lg bg-accent px-2.5 py-1.5 text-[11px] font-medium text-on-accent disabled:opacity-40"
+                      >
+                        Zapytaj
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+                {panel === "menu" && (
+                  <div role="menu" aria-label="Menu Orba" data-testid="floating-orb-menu" className="space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-1 border-b border-edge pb-2">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={voiceDisabled || !onToggleListening}
+                        onClick={runAndClose(onToggleListening)}
+                        className="rounded-md border border-edge bg-tint/6 px-2 py-1 text-[11px] lit-tint/10 disabled:opacity-40"
+                      >
+                        {listening ? "Zatrzymaj nasłuch" : "Nasłuch"}
+                      </button>
+                      {onToggleStandby && standby !== null && (
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={standby}
+                          disabled={voiceDisabled}
+                          onClick={runAndClose(onToggleStandby)}
+                          className="rounded-md border border-edge bg-tint/6 px-2 py-1 text-[11px] lit-tint/10 disabled:opacity-40"
+                        >
+                          Hej AETHER{" "}
+                          <span className={standby ? "text-ok-text" : "opacity-60"}>{standby ? "wł." : "wył."}</span>
+                        </button>
+                      )}
+                      {onToggleAutoSpeak && (
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={autoSpeak}
+                          onClick={runAndClose(onToggleAutoSpeak)}
+                          className="rounded-md border border-edge bg-tint/6 px-2 py-1 text-[11px] lit-tint/10"
+                        >
+                          TTS <span className={autoSpeak ? "text-ok-text" : "opacity-60"}>{autoSpeak ? "wł." : "wył."}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={runAndClose(onTriggerKillSwitch)}
+                        className="ml-auto rounded-md bg-danger/15 px-2 py-1 text-[11px] font-medium text-danger-text lit-danger/12"
+                      >
+                        Kill-Switch
+                      </button>
+                    </div>
+
+                    <section aria-label="Ekran i pliki" className="space-y-1">
+                      <p className="px-0.5 text-[10px] font-medium text-muted">Ekran i pliki</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-ask-docs"
+                          onClick={() => openPanel("ask-docs")}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Pytanie do plików</span>
+                          <span className="text-[10px] text-muted">/ask-docs</span>
                         </button>
                         <button
                           type="button"
-                          disabled={decidingApproval}
-                          onClick={() => onDeny(approval.id)}
-                          className="flex-1 rounded-md bg-danger/20 px-2 py-1 text-[11px] font-medium text-danger-text lit-danger/12 disabled:opacity-40"
+                          role="menuitem"
+                          data-testid="orb-menu-ocr"
+                          disabled={visionDisabled || !onReadScreenText}
+                          onClick={runAndClose(onReadScreenText)}
+                          className={MENU_TILE_CLASS}
                         >
-                          Odrzuć
+                          <span className="truncate font-medium">Offline OCR</span>
+                          <span className="text-[10px] text-muted">/ocr</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-pick"
+                          disabled={visionDisabled}
+                          onClick={runAndClose(onPickScreen ?? (() => void onSubmitCommand("/pick")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Color Picker i Linijka</span>
+                          <span className="text-[10px] text-muted">/pick</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={visionDisabled || !onDescribeScreen}
+                          onClick={runAndClose(onDescribeScreen)}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Opisz ekran</span>
+                          <span className="text-[10px] text-warn-text/80">zgoda R2</span>
+                        </button>
+                      </div>
+                    </section>
+
+                    <section aria-label="System i zasoby" className="space-y-1">
+                      <p className="px-0.5 text-[10px] font-medium text-muted">System i zasoby</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-hud"
+                          onClick={runAndClose(onOpenHud ?? (() => void onSubmitCommand("/hud")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">HUD zasobów</span>
+                          <span className="text-[10px] text-muted">/hud</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-briefing"
+                          onClick={runAndClose(onOpenBriefing ?? (() => void onSubmitCommand("/briefing")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Raport systemu</span>
+                          <span className="text-[10px] text-muted">/briefing</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-audit"
+                          onClick={runAndClose(onOpenAudit ?? (() => void onSubmitCommand("/audit")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Dziennik i Cofnij</span>
+                          <span className="text-[10px] text-muted">/audit</span>
+                        </button>
+                        {onVoiceNote && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={voiceDisabled}
+                            onClick={runAndClose(onVoiceNote)}
+                            className={MENU_TILE_CLASS}
+                          >
+                            <span className="truncate font-medium">Notatka głosowa</span>
+                            <span className="text-[10px] text-muted">do 60 s</span>
+                          </button>
+                        )}
+                      </div>
+                    </section>
+
+                    <section aria-label="Produktywność" className="space-y-1">
+                      <p className="px-0.5 text-[10px] font-medium text-muted">Produktywność</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-timer"
+                          onClick={() => (timersPanel ? openPanel("timers") : (draft?.set("/timer "), openPanel("bar")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">
+                            Timer / Pomodoro{timerCount > 0 ? ` (${timerCount})` : ""}
+                          </span>
+                          <span className="text-[10px] text-muted">/timer</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-note"
+                          onClick={runAndClose(onOpenVault ?? (() => void onSubmitCommand("/note")))}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Notatki FTS5</span>
+                          <span className="text-[10px] text-muted">/note</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-clip"
+                          disabled={!clipboardPanel && !clipboardHistoryPanel}
+                          onClick={() => openPanel("clipboard")}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Schowek</span>
+                          <span className="text-[10px] text-muted">/clip</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-decide"
+                          onClick={() => {
+                            draft?.set("/decide ");
+                            openPanel("bar");
+                          }}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Decyzja</span>
+                          <span className="text-[10px] text-muted">/decide</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-rubberduck"
+                          onClick={() => {
+                            draft?.set("/rubberduck ");
+                            openPanel("bar");
+                          }}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Rubberduck</span>
+                          <span className="text-[10px] text-muted">/rubberduck</span>
+                        </button>
+                        {onOpenTrainer && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="orb-menu-trainer"
+                            onClick={runAndClose(onOpenTrainer)}
+                            className={MENU_TILE_CLASS}
+                          >
+                            <span className="truncate font-medium">Trener kostki</span>
+                            <span className="text-[10px] text-muted">CFOP 3x3x3</span>
+                          </button>
+                        )}
+                        {onOpenSentinel && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="orb-menu-sentinel"
+                            onClick={runAndClose(onOpenSentinel)}
+                            className={MENU_TILE_CLASS}
+                          >
+                            <span className="truncate font-medium">Strażnik Korytarza</span>
+                            <span className="text-[10px] text-muted">Kamera w telefonie</span>
+                          </button>
+                        )}
+                        {notificationsPanel && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => openPanel("notifications")}
+                            className={MENU_TILE_CLASS}
+                          >
+                            <span className="truncate font-medium">
+                              Powiadomienia{unreadCount > 0 ? ` (${unreadCount})` : ""}
+                            </span>
+                            <span className="text-[10px] text-muted">dzwonek</span>
+                          </button>
+                        )}
+                      </div>
+                    </section>
+
+                    <section aria-label="Automatyzacja i konfiguracja" className="space-y-1">
+                      <p className="px-0.5 text-[10px] font-medium text-muted">Automatyzacja i konfiguracja</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-scenes"
+                          onClick={runAndClose(onOpenAutomation ?? onOpenSettings)}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Sceny Operacyjne</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-watchers"
+                          onClick={runAndClose(onOpenAutomation ?? onOpenSettings)}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Strażniki</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-store"
+                          onClick={runAndClose(onOpenPlugins)}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Sklep .aext</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="orb-menu-settings"
+                          onClick={runAndClose(onOpenSettings)}
+                          className={MENU_TILE_CLASS}
+                        >
+                          <span className="truncate font-medium">Ustawienia</span>
+                        </button>
+                      </div>
+                    </section>
+
+                    <div className="border-t border-edge pt-1.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={runAndClose(onExpandFullPanel)}
+                        className={MENU_ITEM_CLASS}
+                      >
+                        Otwórz pełny panel
+                      </button>
+                      {onOpenPalette && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={runAndClose(onOpenPalette)}
+                          className={MENU_ITEM_CLASS}
+                        >
+                          Paleta i wtyczki <span className="opacity-60">Ctrl+K</span>
+                        </button>
+                      )}
+                      {ENABLE_AETHER_SPACE && onOpenAetherSpace && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={runAndClose(onOpenAetherSpace)}
+                          className={MENU_ITEM_CLASS}
+                        >
+                          Otwórz AetherSpace
+                        </button>
+                      )}
+                      {onToggleWidget && (
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={widgetEnabled}
+                          onClick={runAndClose(onToggleWidget)}
+                          className={MENU_ITEM_CLASS}
+                        >
+                          Widżet statusu
+                          <span className={widgetEnabled ? "text-ok-text" : "opacity-60"}>
+                            {widgetEnabled ? "wł." : "wył."}
+                          </span>
+                        </button>
+                      )}
+                      {onNewConversation && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={runAndClose(onNewConversation)}
+                          className={MENU_ITEM_CLASS}
+                        >
+                          Nowa rozmowa
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={!onHideToTray}
+                        onClick={runAndClose(onHideToTray)}
+                        className={MENU_ITEM_CLASS}
+                      >
+                        Ukryj do zasobnika
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(panel === "queue" || (panel === "details" && notices.length > 0)) && (
+                  <PillList items={panel === "queue" ? pills : notices} />
+                )}
+
+                {panel === "context" && contextPanel?.(closePanel)}
+
+                {panel === "timers" && timersPanel}
+
+                {panel === "notifications" && notificationsPanel}
+
+                {panel === "widget" && widgetPanel}
+
+                {panel === "clipboard" &&
+                  (clipboardPanel || clipboardHistoryPanel ? (
+                    <>
+                      {clipboardPanel}
+                      {clipboardHistoryPanel}
+                    </>
+                  ) : (
+                    <p className="text-muted">Schowek jest pusty.</p>
+                  ))}
+
+                {panel === "details" && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+                      <span className={`min-w-0 flex-1 truncate ${palette.text}`}>{label}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="floating-open-full-btn"
+                          onClick={runAndClose(onExpandFullPanel)}
+                          className="whitespace-nowrap text-muted transition hover:text-fg"
+                        >
+                          Otwórz
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="floating-kill-switch-btn"
+                          onClick={onTriggerKillSwitch}
+                          title="Globalny Kill-Switch (Ctrl+Alt+F9)"
+                          className="whitespace-nowrap text-danger-text/80 transition hover:text-danger-text"
+                        >
+                          Kill-Switch
                         </button>
                       </div>
                     </div>
-                  )}
 
-                  {isActiveTask && onCancelTask && (
+                    {noticeMessage && !errorMessage && (
+                      <p role="status" className="px-1 text-[11px] break-words text-ok-text [overflow-wrap:anywhere]">
+                        {noticeMessage}
+                      </p>
+                    )}
+                    {errorMessage && (
+                      <p
+                        role="alert"
+                        className="rounded-lg bg-danger/12 px-2.5 py-1.5 text-[11px] break-words text-danger-text [overflow-wrap:anywhere]"
+                      >
+                        {errorMessage}
+                      </p>
+                    )}
+
+                    {documentPanel}
+
+                    {replyText && (
+                      <div className="rounded-lg bg-tint/5 px-2.5 py-2">
+                        <p
+                          data-testid="floating-orb-reply"
+                          className="max-h-40 overflow-y-auto leading-relaxed break-words whitespace-pre-wrap select-text"
+                        >
+                          {replyText}
+                        </p>
+                        {onSpeak && !speaking && (
+                          <button
+                            type="button"
+                            data-testid="floating-speak-reply-btn"
+                            aria-label="Przeczytaj odpowiedź na głos"
+                            title="Przeczytaj na głos"
+                            onClick={() => onSpeak(replyText)}
+                            className="mt-1 text-muted transition hover:text-fg"
+                          >
+                            <SpeakerIcon />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {replyText && chips}
+
+                    {currentTask && (
+                      <div
+                        data-testid="floating-orb-task-summary"
+                        className="space-y-2 rounded-lg bg-tint/5 p-2.5"
+                      >
+                        {approval && onApprove && onDeny ? (
+                          <OrbConsentCard
+                            approval={approval}
+                            completedSteps={currentTask.progress.completed_steps}
+                            totalSteps={currentTask.progress.total_steps}
+                            detailsOpen={consentDetailsOpen}
+                            onToggleDetails={() => setConsentDetailsOpen((prev) => !prev)}
+                          />
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="min-w-0 flex-1 truncate font-medium">{currentTask.title}</p>
+                              <span className="shrink-0 text-[11px] text-muted tabular-nums">
+                                {currentTask.progress.completed_steps}/{currentTask.progress.total_steps}
+                              </span>
+                            </div>
+                            {currentTask.current_step && currentTask.current_step.title !== currentTask.title && (
+                              <p className="text-[11px] break-words text-fg/70">
+                                {currentTask.current_step.title}
+                              </p>
+                            )}
+                          </>
+                        )}
+                        {taskSummary && (
+                          <p className="max-h-32 overflow-y-auto break-words whitespace-pre-wrap select-text">
+                            {taskSummary}
+                          </p>
+                        )}
+                        {taskSummary && taskFinished && onSpeak && !speaking && (
+                          <button
+                            type="button"
+                            data-testid="floating-speak-task-btn"
+                            aria-label="Przeczytaj wynik na głos"
+                            title="Przeczytaj na głos"
+                            onClick={() => onSpeak(taskSummary)}
+                            className="block text-muted transition hover:text-fg"
+                          >
+                            <SpeakerIcon />
+                          </button>
+                        )}
+                        {taskContent && (
+                          <p
+                            data-testid="floating-orb-task-content"
+                            className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap select-text"
+                          >
+                            {taskContent}
+                          </p>
+                        )}
+                        {currentTask.error && (
+                          <p className="break-words text-danger-text [overflow-wrap:anywhere]">{currentTask.error}</p>
+                        )}
+
+                        {isActiveTask && !approval && onCancelTask && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelTask(currentTask.id)}
+                            className="text-[11px] text-danger-text/80 hover:text-danger-text"
+                          >
+                            Zatrzymaj zadanie
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {panel === "details" && approval && onApprove && onDeny && (
+                <div
+                  data-testid="orb-consent-footer"
+                  className="mt-2 shrink-0 space-y-1.5 border-t border-edge bg-solid pt-2"
+                >
+                  <div className="flex gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onCancelTask(currentTask.id)}
-                      className="text-[11px] text-danger-text/80 hover:text-danger-text"
+                      data-testid="orb-approve-btn"
+                      disabled={decidingApproval}
+                      onClick={() => onApprove(approval.id)}
+                      className="flex-1 rounded-md bg-accent px-2.5 py-1.5 text-[11px] font-medium text-on-accent transition hover:opacity-90 disabled:opacity-40"
                     >
-                      Zatrzymaj zadanie
+                      Zatwierdź
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="orb-deny-btn"
+                      disabled={decidingApproval}
+                      onClick={() => onDeny(approval.id)}
+                      className="flex-1 rounded-md bg-danger/20 px-2.5 py-1.5 text-[11px] font-medium text-danger-text lit-danger/12 disabled:opacity-40"
+                    >
+                      Odrzuć
+                    </button>
+                  </div>
+                  {approval.risk_level === "R2" && onTrustR2Tool && (
+                    <button
+                      type="button"
+                      data-testid="orb-trust-r2-btn"
+                      disabled={decidingApproval}
+                      onClick={() => {
+                        onTrustR2Tool(approval.tool_name);
+                        onApprove(approval.id);
+                      }}
+                      className="w-full rounded-md border border-edge bg-tint/4 px-2 py-1 text-[10px] text-muted transition hover:text-fg disabled:opacity-40"
+                    >
+                      Zatwierdź i zaufaj R2 przez 15 min
                     </button>
                   )}
                 </div>

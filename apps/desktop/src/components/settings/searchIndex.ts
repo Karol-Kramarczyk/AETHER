@@ -1,3 +1,4 @@
+import { ENABLE_AETHER_SPACE } from "../../config/features";
 import { t } from "../../services/i18n";
 import { fold } from "../../services/text";
 import { SETTINGS_TABS, type SettingsTabId } from "./SettingsSidebar";
@@ -22,6 +23,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     "Zawsze na wierzchu": "orb okno",
     "Teraz odtwarzane pod Orbem": "orb widżet muzyka multimedia",
     "Kontekstowe paski Orba": "orb głośność timer muzyka telemetria pasek wysuwany smart dismiss",
+    "Napisy przy Orbie podczas mówienia": "orb tts mowa napisy live captions dymek",
     "Oczy Orba": "orb mina twarz",
     "Dźwięki optycznego szkła": "dzwiek audio ui klik boop",
     "Auto-DND w pełnym ekranie": "gra fullscreen nie przeszkadzaj dnd",
@@ -33,6 +35,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     "Prywatny dziennik zgód schowka": "prywatność log r2",
     "Kopia danych": "backup eksport import",
     "Kill-Switch": "stop awaryjne zatrzymanie ctrl alt f9",
+    "O aplikacji": "wersja aktualizacje update github instalator wydanie",
   }),
   ...list("ai", {
     "Połączenie z Gemini API": "klucz api google test",
@@ -63,9 +66,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   }),
   ...list("vision", {
     "Screen Vision — analiza ekranu": "ocr zrzut ekranu prywatność",
-    "AetherSpace — przestrzeń AR": "kamera hologram",
-    Kamera: "ar dłoń obraz",
-    "Limit klatek": "fps wydajność gpu",
+    ...(ENABLE_AETHER_SPACE
+      ? {
+          "AetherSpace — przestrzeń AR": "kamera hologram",
+          Kamera: "ar dłoń obraz",
+          "Limit klatek": "fps wydajność gpu",
+        }
+      : {}),
     "Hand Steering — sterowanie dłonią": "gesty kursor mysz",
   }),
   ...list("automation", {

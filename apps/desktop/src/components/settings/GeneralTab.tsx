@@ -5,15 +5,17 @@ import type {
   DesktopSettingsUpdatePayload,
   OrbPanelSide,
 } from "../../types/system";
+import { AboutCard } from "./AboutCard";
 import { AccentPicker, ThemePicker } from "./AccentPicker";
 import { BackupCard } from "./BackupCard";
 import { LanguageCard, StartupCard } from "./StartupCard";
 import { Card, DANGER_BUTTON, FIELD, Row, SECONDARY_BUTTON, ToggleRow } from "./ui";
 
 const SHORTCUTS: Array<{ value: CommandBarShortcut; label: string }> = [
-  { value: "Ctrl+Alt+O", label: "Ctrl+Alt+O" },
-  { value: "Ctrl+Alt+A", label: "Ctrl+Alt+A" },
+  { value: "Alt+P", label: "Alt+P" },
+  { value: "Ctrl+Alt+P", label: "Ctrl+Alt+P" },
   { value: "Ctrl+Alt+Space", label: "Ctrl+Alt+Space" },
+  { value: "Ctrl+Alt+A", label: "Ctrl+Alt+A" },
   { value: "disabled", label: "Wyłączony" },
 ];
 
@@ -112,6 +114,14 @@ export function GeneralTab({
           onChange={(next) => void onUpdate?.({ orb_context_bars_enabled: next })}
         />
         <ToggleRow
+          label="Napisy przy Orbie podczas mówienia"
+          description="Pokazuje lekki dymek napisów na żywo obok pływającego Orba podczas odczytu TTS i płynnie go wygasza po zakończeniu mowy."
+          checked={settings?.orb_live_captions_enabled ?? true}
+          disabled={locked}
+          testId="orb-live-captions-toggle"
+          onChange={(next) => void onUpdate?.({ orb_live_captions_enabled: next })}
+        />
+        <ToggleRow
           label="Oczy Orba"
           description="Spokojne oczy w szklanej kuli: mrugają, zerkają na kursor i pokazują stan AETHER-a."
           checked={settings?.orb_eyes_enabled ?? true}
@@ -178,7 +188,7 @@ export function GeneralTab({
           <select
             aria-label="Skrót paska Orba"
             data-testid="command-bar-shortcut-select"
-            value={settings?.command_bar_shortcut ?? "Ctrl+Alt+O"}
+            value={settings?.command_bar_shortcut ?? "Alt+P"}
             disabled={locked}
             onChange={(e) =>
               void onUpdate?.({ command_bar_shortcut: e.target.value as CommandBarShortcut })
@@ -251,6 +261,8 @@ export function GeneralTab({
           </button>
         </Row>
       </Card>
+
+      {transport?.checkForUpdates && <AboutCard transport={transport} />}
     </div>
   );
 }

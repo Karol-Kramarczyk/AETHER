@@ -18,7 +18,7 @@ from aether.ai.providers.base import (
     ModelNotFoundError,
     ProviderUnavailableError,
 )
-from aether.ai.protocol import ReportSplitter
+from aether.ai.protocol import ReportSplitter, VerdictOnlySplitter
 from aether.api.security import require_session_token
 from aether.tools.models import ToolExecutionError
 
@@ -305,8 +305,12 @@ async def chat_stream(
         completed = False
         try:
             if payload.speak and not request.app.state.window_context.quiet():
-                formal = engine.get_persona_mode() == "protocol"
-                splitter = ReportSplitter(english=engine.language() == "en") if formal else None
+                english = engine.language() == "en"
+                if payload.chat_mode == "decide":
+                    splitter = VerdictOnlySplitter(english=english)
+                else:
+                    formal = engine.get_persona_mode() == "protocol"
+                    splitter = ReportSplitter(english=english) if formal else None
                 speech = await run_in_threadpool(request.app.state.voice_engine.open_reply, splitter)
             yield _format_sse(first_event["event"], first_event["data"])
             async for item in stream_iter:

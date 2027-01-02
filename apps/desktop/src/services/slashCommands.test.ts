@@ -77,9 +77,9 @@ describe("suggestSlash", () => {
   });
 
   it("lists all commands and narrows them down", () => {
-    expect(suggestSlash("/", context)).toHaveLength(29);
+    expect(suggestSlash("/", context)).toHaveLength(28);
     expect(suggestSlash("/cle", context)).toEqual([{ value: "/clear", hint: "Wyczyść czat z widoku", complete: true }]);
-    expect(suggestSlash("/s", context).map((item) => item.value)).toEqual(["/space", "/style"]);
+    expect(suggestSlash("/s", context).map((item) => item.value)).toEqual(["/style"]);
     expect(suggestSlash("/persona s", context)[0]).toMatchObject({ value: "/persona senior", complete: true });
     expect(suggestSlash("zwykły tekst", context)).toEqual([]);
   });

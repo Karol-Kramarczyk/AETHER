@@ -1,9 +1,13 @@
-"""Repository hygiene regression tests: no private user paths and no /demo in public docs."""
+"""Repository hygiene regression tests: no private user paths, no /demo in public docs, and packages built from their sources."""
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
+import json
 import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -109,3 +113,29 @@ def test_catalog_has_no_absolute_disk_paths() -> None:
     text = catalog_path.read_text(encoding="utf-8")
     assert not re.search(r"(?i)[a-z]:\\\\", text), "Absolute Windows path found in catalog/catalog.json"
     assert '"external_path"' not in text, "Absolute external_path should not be baked into catalog/catalog.json"
+
+
+def test_packed_extension_pages_match_their_sources() -> None:
+    """After a change of a page, the shared parts or the Orb: run scripts/build_extension_catalog.py."""
+    spec = importlib.util.spec_from_file_location("build_catalog", REPO_ROOT / "scripts" / "build_extension_catalog.py")
+    assert spec is not None and spec.loader is not None
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    entries = json.loads((REPO_ROOT / "catalog" / "catalog.json").read_text(encoding="utf-8"))["extensions"]
+    packed = [entry for entry in entries if entry.get("package_file")]
+    files = {entry["package_file"] for entry in packed}
+    assert files == {f"packages/{path.name}" for path in (REPO_ROOT / "catalog" / "packages").glob("*.aext")}
+    compared = 0
+    for entry in packed:
+        package = REPO_ROOT / "catalog" / entry["package_file"]
+        assert hashlib.sha256(package.read_bytes()).hexdigest() == entry["sha256"], entry["id"]
+        page = builder.EXT_SOURCES_DIR / entry["id"] / "ui" / "index.html"
+        if not page.is_file():
+            continue
+        with zipfile.ZipFile(package) as archive:
+            inside = archive.read("ui/index.html")
+        source = builder._with_shared(page.read_bytes(), page.parent.parent)
+        assert inside.replace(b"\r\n", b"\n") == source.replace(b"\r\n", b"\n"), entry["id"]
+        assert b"*{{" not in inside and b"{{LL_" not in inside, entry["id"]
+        compared += 1
+    assert compared >= 6

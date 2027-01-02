@@ -175,6 +175,10 @@ def camera() -> FakeCamera:
 
 @pytest.fixture
 def client(tmp_path: Path, camera: FakeCamera, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr("aether.config.features.ENABLE_AETHER_SPACE", True)
+    monkeypatch.setattr("aether.api.server.ENABLE_AETHER_SPACE", True, raising=False)
+    monkeypatch.setattr("aether.api.camera.ENABLE_AETHER_SPACE", True, raising=False)
+    monkeypatch.setattr("aether.api.commands.ENABLE_AETHER_SPACE", True, raising=False)
     monkeypatch.setattr(
         "aether.hand_steering.pointer.WindowsPointer.escape_pressed", lambda self: False
     )

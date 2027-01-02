@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { documentFileError, fileKind, type DropIntent, type FileKind } from "../services/documentFile";
+import {
+  documentFileError,
+  fileKind,
+  isLikelyDroppedFolder,
+  standardFolderLabel,
+  type DropIntent,
+  type FileKind,
+  type FolderDropAction,
+} from "../services/documentFile";
 import { ESC, useEscapeLayer } from "../services/useEscapeLayer";
 
 const KINDS: Record<FileKind, { label: string; actions: Array<{ intent: DropIntent; label: string }> }> = {
@@ -44,16 +52,19 @@ export function FileDropZone({
   direct = false,
   onActive,
   onFile,
+  onFolder,
 }: {
   /** The small Orb window has no room for the frame and opens the file at once. */
   direct?: boolean;
   onActive?: (active: boolean) => void;
   onFile: (file: File, intent: DropIntent | null) => void;
+  onFolder?: (folderName: string, action: FolderDropAction) => void;
 }) {
   const [dragged, setDragged] = useState<FileKind | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const callbacks = useRef({ onActive, onFile, direct });
-  callbacks.current = { onActive, onFile, direct };
+  const [droppedFolder, setDroppedFolder] = useState<string | null>(null);
+  const callbacks = useRef({ onActive, onFile, onFolder, direct });
+  callbacks.current = { onActive, onFile, onFolder, direct };
 
   useEffect(() => {
     const drag = (kind: FileKind | null) => {
@@ -67,6 +78,7 @@ export function FileDropZone({
           e.dataTransfer.dropEffect = "copy";
         }
         setFile(null);
+        setDroppedFolder(null);
         drag(draggedKind(e));
       }
     };
@@ -86,6 +98,16 @@ export function FileDropZone({
       if (!dropped) {
         return;
       }
+      const entry = (e.dataTransfer?.items?.[0] as DataTransferItem & { webkitGetAsEntry?: () => { isDirectory?: boolean } | null })?.webkitGetAsEntry?.();
+      if (isLikelyDroppedFolder(dropped, Boolean(entry?.isDirectory))) {
+        if (callbacks.current.direct) {
+          callbacks.current.onFolder?.(dropped.name, "largest");
+        } else {
+          setFile(null);
+          setDroppedFolder(dropped.name);
+        }
+        return;
+      }
       const chosen = (e.target as Element | null)?.closest?.<HTMLElement>("[data-drop-intent]")?.dataset.dropIntent as
         | DropIntent
         | undefined;
@@ -93,6 +115,7 @@ export function FileDropZone({
       if (callbacks.current.direct || (chosen && fits && !documentFileError(dropped))) {
         callbacks.current.onFile(dropped, chosen ?? null);
       } else {
+        setDroppedFolder(null);
         setFile(dropped);
       }
     };
@@ -106,9 +129,10 @@ export function FileDropZone({
     };
   }, []);
 
-  const visible = !direct && (dragged !== null || file !== null);
+  const visible = !direct && (dragged !== null || file !== null || droppedFolder !== null);
   const close = () => {
     setFile(null);
+    setDroppedFolder(null);
     setDragged(null);
     onActive?.(false);
   };
@@ -116,6 +140,81 @@ export function FileDropZone({
   if (!visible) {
     return null;
   }
+
+  if (droppedFolder !== null) {
+    const standard = standardFolderLabel(droppedFolder);
+    return (
+      <div
+        data-testid="file-drop-zone"
+        className="aether-scrim fixed inset-0 z-50 flex items-center justify-center p-4"
+        onClick={(e) => e.target === e.currentTarget && close()}
+      >
+        <div
+          role="dialog"
+          aria-label="Upuszczony folder"
+          data-testid="folder-drop-dialog"
+          className="aether-float aether-panel-enter w-full max-w-md space-y-4 rounded-2xl p-6 text-center text-xs text-fg"
+        >
+          <div>
+            <p className="truncate text-sm font-semibold" title={droppedFolder}>
+              {droppedFolder}
+            </p>
+            <p className="mt-1 text-muted">
+              {standard
+                ? `Rozpoznano standardowy folder (${standard}). Wybierz akcję:`
+                : "Upuszczono folder zamiast pojedynczego pliku. Możesz dodać go do indeksu /ask-docs lub użyć nazwy folderu w poleceniu."}
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {standard && onFolder && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onFolder(droppedFolder, "largest");
+                  }}
+                  className="rounded-lg border border-edge-strong bg-tint/6 px-3.5 py-2 font-medium lit-tint/9"
+                >
+                  Największe pliki
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onFolder(droppedFolder, "organize");
+                  }}
+                  className="rounded-lg border border-edge-strong bg-tint/6 px-3.5 py-2 font-medium lit-tint/9"
+                >
+                  Podgląd porządków
+                </button>
+              </>
+            )}
+            {onFolder && (
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onFolder(droppedFolder, "index");
+                }}
+                className="rounded-lg border border-edge-strong bg-tint/6 px-3.5 py-2 font-medium lit-tint/9"
+              >
+                Indeks /ask-docs
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={close}
+              className="rounded-lg border border-edge px-3.5 py-2 text-muted hover:text-fg"
+            >
+              Zamknij
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const kind = KINDS[file ? fileKind(file.name) : dragged!];
   const problem = file && documentFileError(file);
   return (
